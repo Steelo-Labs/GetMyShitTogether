@@ -126,3 +126,33 @@ def test_a_folder_that_is_closed_to_the_person_only_shows_its_size():
     rooms = {}
     size, n, _, again = t.weigh(os.path.join("X", "Box"), "Box", {}, lambda *a: None, rooms)
     assert (size, n, again) == (22, 3, []) and rooms == {"Box/open": [10, 1], "Box/shut": [12, 2]}
+
+
+def test_a_closed_folder_in_a_part_that_can_be_made_again_keeps_its_names_too():
+    def row(number, name, size=0, rights=1):
+        raw = name.encode("utf-16-le")
+        return table.ROW.pack(number, size, table._EPOCH, 0, 0 if size else 0x10, 0, rights, len(raw)) + raw
+    box = os.path.join("X", "Box")
+    t = table.Table("X", 5, {6: row(7, "node_modules"), 7: row(8, "shut", rights=2) + row(12, "open"), 8: row(9, "secret name", rights=2), 9: row(10, "b.txt", 5), 12: row(13, "c.txt", 3)}, lambda f: [])
+    t.at[box], t.may[1] = (6, 1), True
+    asked = []
+    t._may = lambda rights, full: asked.append(full) or rights == 1
+    rooms = {}
+    size, n, _, again = t.weigh(box, "Box", {"node_modules": ()}, lambda *a: None, rooms)
+    assert (size, n) == (8, 2) and again[0][:3] == ["Box/node_modules", 8, 2]
+    assert rooms == {"Box/node_modules/shut": [5, 1], "Box/node_modules/open": [3, 1]}
+    assert os.path.join(box, "node_modules", "shut") in asked  # the real folder is asked, not an empty name
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows is asked")
+def test_windows_opens_a_film_only_after_a_click_and_never_an_odd_file(drive, monkeypatch):
+    pytest.importorskip("PIL")
+    for name in ("a.mp4", "b.eps", "c.svg"):
+        drive.put(f"Trips/{name}", b"x")
+    scan.scan(drive.store)
+    seen = []
+    monkeypatch.setattr(preview, "_explorer", lambda path, side, asked: seen.append((os.path.basename(path), asked)) or 1 / 0)
+    for name, asked in (("a.mp4", False), ("a.mp4", True), ("b.eps", True), ("c.svg", True)):
+        with pytest.raises(ValueError):
+            preview.picture(drive.store, f"Trips/{name}", 320, asked)
+    assert seen == [("a.mp4", False), ("a.mp4", True)]

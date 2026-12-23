@@ -175,7 +175,7 @@ class App:
         return self._read(work)
 
     def get_picture(self, q) -> dict:
-        return self._read(lambda s: {"src": preview.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))))})
+        return self._read(lambda s: {"src": preview.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))), q.get("asked") == "1")})
 
     def get_clear(self, q) -> dict:
         return self._read(lambda s: clear.offers(s, min(5000, int(q.get("most", 60)))))

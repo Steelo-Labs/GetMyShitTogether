@@ -480,8 +480,8 @@ class Table:
         unpack, base, kids, looked = ROW.unpack_from, ROW.size, self.kids, 0
         while todo:
             number, rights, full, here, part, room, deep = todo.pop()
-            if part is None and not self._may(rights, full):
-                part, deep = ["", 0, 0, 0], DEEP  # closed to this person: only how big it is, and no name of what is in it
+            if (part is None or deep < DEEP) and not self._may(rights, full):
+                part, deep = part or ["", 0, 0, 0], DEEP  # closed to this person: only how big it is, and no name of what is in it
             rows, i, size, count, newest = kids.get(number, b""), 0, 0, 0, 0
             while i < len(rows):
                 ref, bytes_, changed, _, flags, tag, rights, n = unpack(rows, i)
@@ -493,8 +493,8 @@ class Table:
                     if changed > newest:
                         newest = changed
                 elif part is not None:
-                    below = f"{room}/{rows[i - n:i].decode('utf-16-le', 'replace')}" if deep < DEEP else room
-                    todo.append((ref, rights, "", "", part, below, deep + 1))
+                    name = rows[i - n:i].decode("utf-16-le", "replace") if deep < DEEP else ""
+                    todo.append((ref, rights, os.path.join(full, name) if name else "", "", part, f"{room}/{name}" if name else room, deep + 1))
                 else:
                     name = rows[i - n:i].decode("utf-16-le", "replace")
                     beside, mine = rebuilt.get(name.lower()), None

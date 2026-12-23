@@ -1,5 +1,6 @@
-"""A picture of a file for the page. Photos are opened here; for a film or a document Windows is asked for the
-picture that the Explorer shows. Everything is made in memory."""
+"""A picture of a file for the page. Photos are opened here. For a film or a document Windows is asked for the picture
+that the Explorer shows: one that it has already, or a new one only when the person clicks, as the file is opened by
+other programs for that and may come from anywhere. Everything is made in memory."""
 
 from __future__ import annotations
 
@@ -12,9 +13,12 @@ from . import paths as P
 from .store import Store
 
 
-def picture(store: Store, path: str, side: int = 320) -> str:
+SHELL = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".pdf", ".docx", ".xlsx", ".pptx"}
+
+
+def picture(store: Store, path: str, side: int = 320, asked: bool = False) -> str:
     """Only of files that are in the index and really on this computer: opening one that is in the cloud would fetch it."""
-    row = store.rows("SELECT ext,kind FROM files WHERE state IN ('ok','pinned','sorted') AND path=?", (path,))
+    row = store.rows("SELECT ext FROM files WHERE state IN ('ok','pinned','sorted') AND path=?", (path,))
     if not row:
         raise ValueError("That file is not on the list any more.")
     full = os.path.join(P.native(store.root), *path.split("/"))
@@ -22,8 +26,8 @@ def picture(store: Store, path: str, side: int = 320) -> str:
         if row[0]["ext"] in alike.readable():
             im = alike.open_picture(full, side)[0]
             im.thumbnail((side, side))
-        elif P.WINDOWS and alike.readable() and row[0]["kind"] in ("video", "document", "photo"):
-            im = _explorer(full, side)
+        elif P.WINDOWS and alike.readable() and row[0]["ext"] in SHELL:
+            im = _explorer(full, side, asked)
         else:
             raise ValueError
         out = io.BytesIO()
@@ -33,7 +37,7 @@ def picture(store: Store, path: str, side: int = 320) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-def _explorer(path: str, side: int):
+def _explorer(path: str, side: int, asked: bool):
     import ctypes
     from ctypes import wintypes as w
 
@@ -52,7 +56,7 @@ def _explorer(path: str, side: int):
         ole.CLSIDFromString(ctypes.c_wchar_p("{bcc18b79-ba16-442f-80c4-8a59c30c463b}"), kind)
         if shell.SHCreateItemFromParsingName(ctypes.c_wchar_p(path.removeprefix("\\\\?\\")), None, kind, ctypes.byref(item)) or not item:
             raise OSError("not known to the Explorer")
-        if call(3, w.SIZE, ctypes.c_int, ctypes.POINTER(w.HBITMAP))(item, w.SIZE(side, side), 0x8, ctypes.byref(bitmap)):  # 8: a real picture, not an icon
+        if call(3, w.SIZE, ctypes.c_int, ctypes.POINTER(w.HBITMAP))(item, w.SIZE(side, side), 0x8 if asked else 0x18, ctypes.byref(bitmap)):  # 8: no icon. 16: only if it is there already
             raise OSError("no picture")
         gdi.GetDIBits.argtypes = [w.HDC, w.HBITMAP, w.UINT, w.UINT, ctypes.c_void_p, ctypes.c_void_p, w.UINT]
         user.GetDC.restype = w.HDC

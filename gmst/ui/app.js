@@ -957,8 +957,12 @@ const eye = new IntersectionObserver((seen) => { for (const s of seen) if (s.isI
 function preview(g) {
   const ext = (leaf(g.keep).match(/\.([^.]{1,5})$/)?.[1] ?? "file").toUpperCase();
   const sheet = h("b", { style: { background: `var(--${g.kind})`, color: `var(--on-${g.kind})` } }, ext);
-  const look = h("button", { className: "look", disabled: true, "aria-label": `See ${leaf(g.keep)} bigger`, onclick: () => bigger({ items: [{ path: g.keep, size: g.size }] }, 0) }, sheet);
+  const look = h("button", { className: "look", disabled: true, "aria-label": `See ${leaf(g.keep)} bigger`, onclick: act(async () => {
+    await api(`picture?${query({ path: g.keep, side: 1400, asked: 1 })}`);  // says so when there is none
+    bigger({ items: [{ path: g.keep, size: g.size }] }, 0);
+  }) }, sheet);
   if (!["photo", "video", "document"].includes(g.kind)) return look;
+  if (/^(MP4|MOV|M4V|MKV|AVI|WMV|WEBM|PDF|DOCX|XLSX|PPTX)$/.test(ext) && /Windows/.test(navigator.userAgent)) { look.disabled = false; look.title = "Click to see what is in it"; }
   look.show = () => api(`picture?${query({ path: g.keep })}`).then((p) => { look.replaceChildren(h("img", { alt: "", src: p.src })); look.disabled = false; }, () => {});
   eye.observe(look);
   return look;
@@ -1060,7 +1064,7 @@ function bigger(g, at) {
     const i = g.items[at], asked = at;
     what.textContent = [g.items.length > 1 && `${at + 1} of ${g.items.length}`, i.w && `${i.w} × ${i.h}`, size(i.size)].filter(Boolean).join(" · ");
     where.textContent = soft(i.path);
-    const src = (got[at] ??= (await api(`picture?${query({ path: i.path, side: 1400 })}`)).src);
+    const src = (got[at] ??= (await api(`picture?${query({ path: i.path, side: 1400, asked: 1 })}`)).src);
     if (asked === at) { img.src = src; img.alt = leaf(i.path); }
   });
   const d = dialog(img, h("div", { className: "row between" }, h("div", { className: "grow" }, what, where), h("div", { className: "row" },
