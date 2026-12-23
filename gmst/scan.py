@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
@@ -307,6 +308,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
 
     if fresh := not store.rows("SELECT 1 FROM files LIMIT 1"):
         store.index(False)
+    # A Mac shows its system and its files as one drive, though they are two.
+    same = {os.stat(p).st_dev for p in ([base, "/Users"] if sys.platform == "darwin" and base == "/" else [base])}
     stack = [("", base)]
     pool = ThreadPoolExecutor(16, "list")
     ahead = listed or Ahead(pool)
@@ -348,8 +351,12 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                 if name.lower() in P.SYSTEM_DIRS or P.is_hidden(name, st):
                     held.append(rel)
                     continue
-                if P.is_synced(os.path.join(here, name).removeprefix("\\\\?\\")):
+                if not (P.WINDOWS or listed) and st.st_dev not in same:  # another drive, seen through a folder of this one
+                    held.append(rel)
+                elif P.is_synced(os.path.join(here, name).removeprefix("\\\\?\\")):
                     keep_whole(child, "synced with the cloud")
+                elif os.path.splitext(name)[1].lower() in P.PACKAGES:
+                    keep_whole(child, "app or document made of many files")
                 elif name.lower().endswith("_files") and name[:-6].lower() in pages:
                     saved_pages.add(name[:-6].lower())
                     keep_whole(child, "saved web page")

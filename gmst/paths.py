@@ -6,6 +6,8 @@ import hashlib
 import os
 import re
 import stat
+import string
+import sys
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -43,6 +45,13 @@ PROJECT_EXTS = {
     ".fcpbundle", ".veg", ".kdenlive", ".blend", ".c4d", ".max", ".ma", ".mb", ".als", ".flp",
     ".logicx", ".ptx", ".cpr", ".rpp", ".tex", ".indd", ".lrcat", ".lrlibrary",
     ".photoslibrary", ".musiclibrary", ".tvlibrary", ".dll", ".so", ".dylib", ".app",
+}
+# On a Mac these look like one file and are a folder. Some documents are, too. Never opened, wherever they lie.
+PACKAGES = {
+    ".app", ".pages", ".numbers", ".key", ".rtfd", ".band", ".logicx", ".photoslibrary", ".aplibrary", ".migratedphotolibrary",
+    ".imovielibrary", ".theater", ".fcpbundle", ".lrlibrary", ".lrdata", ".musiclibrary", ".tvlibrary", ".xcodeproj", ".xcworkspace",
+    ".xcarchive", ".playground", ".framework", ".bundle", ".plugin", ".component", ".vst", ".vst3", ".aaxplugin", ".kext", ".prefpane",
+    ".pkg", ".mpkg", ".download", ".sparsebundle", ".backupbundle", ".dvdmedia", ".scptd", ".workflow", ".graffle", ".pvm", ".utm", ".vmwarevm",
 }
 # Single files that an app or a shortcut finds by path. They stay put.
 PINNED_EXTS = PROJECT_EXTS | {
@@ -271,7 +280,34 @@ def synced_dirs() -> tuple[str, ...]:
     found = [os.environ[k] for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
              if os.environ.get(k)]
     found += [str(Path.home() / n) for n in ("Dropbox", "Google Drive", "iCloudDrive")]
+    if sys.platform == "darwin":  # “Desktop & Documents Folders” in iCloud: the folders look like any other
+        found += [str(p) for n in ("Desktop", "Documents") if _in_icloud(p := Path.home() / n)]
     return tuple(os.path.normcase(os.path.abspath(p)) for p in found)
+
+
+def _in_icloud(folder: Path) -> bool:
+    if (Path.home() / "Library/Mobile Documents/com~apple~CloudDocs" / folder.name).exists():
+        return True
+    import ctypes
+    ask = ctypes.CDLL(None).getxattr
+    ask.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    ask.restype = ctypes.c_ssize_t
+    return any(ask(os.fsencode(folder), mark, None, 0, 0, 0) >= 0 for mark in (b"com.apple.icloud.desktop", b"com.apple.file-provider-domain-id"))
+
+
+def drives() -> list[str]:
+    """Where a person would look for their drives."""
+    if WINDOWS:
+        return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
+    found = ["/"]
+    for shelf in ("/Volumes", "/media", "/run/media", "/mnt"):  # plugged in: right there, or one deeper under the person's name
+        for p in sorted([*Path(shelf).glob("*"), *Path(shelf).glob("*/*")]) if os.path.isdir(shelf) else ():
+            try:
+                if not p.is_symlink() and os.path.ismount(p) and os.access(p, os.W_OK):
+                    found.append(str(p))
+            except OSError:
+                continue
+    return found
 
 
 _SYNC_NAME = re.compile(rf"{re.escape(os.sep)}(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)(\b|temp|cache)", re.I)

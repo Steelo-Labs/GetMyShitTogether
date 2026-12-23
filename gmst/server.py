@@ -11,7 +11,6 @@ import json
 import os
 import secrets
 import shutil
-import string
 import threading
 import time
 import traceback
@@ -116,7 +115,7 @@ class App:
 
     def get_places(self, q) -> dict:
         drives = []
-        for d in ([f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")] if P.WINDOWS else ["/"]):
+        for d in P.drives():
             try:
                 u = shutil.disk_usage(d)
             except OSError:

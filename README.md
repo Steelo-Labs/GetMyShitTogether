@@ -83,7 +83,8 @@ Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Rev
 
 - System folders, installed programs and game libraries
 - Code repositories, video edits, music sessions and other projects whose files refer to each other
-- Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud
+- Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud. That includes a Mac's Desktop and Documents when iCloud keeps them
+- Mac apps, photo libraries, and Pages, Keynote or Logic files that are really a folder. They stay where they are, even in Downloads
 - Links, hidden files, shortcuts, mailboxes, databases and disk images
 - Folders you named yourself, with two exceptions: one that lies in Downloads or on the Desktop, and an album of pictures, films or music. Those are planned as a whole or not at all. If one of its files is open in another program at that moment, that file stays behind and is listed
 - A copy of a whole computer (`Old Mac/Users/ann`), as it may be someone else's
@@ -157,4 +158,4 @@ New file formats and new kinds of model are each one small class or function. Se
 
 ## Status
 
-Young. Tested on Windows 11 and on Linux. macOS should work, but nobody has tried it yet. Apache 2.0.
+Young. Tested on Windows 11, Linux and macOS 26 on Apple silicon. Apache 2.0.

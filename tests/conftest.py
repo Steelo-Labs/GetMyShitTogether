@@ -16,6 +16,9 @@ def own_home(tmp_path, monkeypatch):
     P.synced_dirs.cache_clear()
     # On Windows pytest works inside AppData, which the tool rightly refuses.
     monkeypatch.setattr(P, "SYSTEM_DIRS", P.SYSTEM_DIRS - {"appdata"})
+    # On a Mac it works inside /private, which belongs to the system as well.
+    refused = P.is_posix_system
+    monkeypatch.setattr(P, "is_posix_system", lambda root: tmp_path not in (root, *root.parents) and refused(root))
     yield
     P.synced_dirs.cache_clear()
 

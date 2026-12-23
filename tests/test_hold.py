@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+import sys
 
 import pytest
 
@@ -247,3 +248,46 @@ def test_undo_finds_a_rename_that_wrongly_reported_a_failure(drive, monkeypatch)
     run = mover.apply(drive.store)["run"]
     monkeypatch.setattr(mover, "_rename", real)
     assert mover.undo(drive.store, run)["moved"] == 1 and drive.files() == before
+
+
+def test_a_mac_document_made_of_many_files_is_never_opened(drive):
+    for place in ("Downloads", "Stuff"):
+        for p in ("Essay.pages/Data/photo.jpg", "Deck.key/Data/photo.jpg", "Song.logicx/Media/take.wav", "Foo.app/Contents/a.png"):
+            drive.put(f"{place}/{p}", "the same bytes")
+    drive.put("Downloads/holiday.jpg", "the same bytes")
+    drive.look()
+    assert list(drive.moves()) == ["Downloads/holiday.jpg"]
+    assert not [d for d in drive.moves().values() if d.startswith(P.DUPES)]
+
+
+def test_another_drive_inside_this_one_is_not_entered(drive, monkeypatch):
+    if P.WINDOWS:
+        pytest.skip("drives have letters there")
+    drive.put("Downloads/a.jpg", "1")
+    drive.put("usb/Downloads/b.jpg", "2")
+    real = os.DirEntry.stat
+
+    class Entry:
+        def __init__(self, e):
+            self.e, self.name, self.path = e, e.name, e.path
+
+        def __getattr__(self, name):
+            return getattr(self.e, name)
+
+        def stat(self, follow_symlinks=True):
+            st = real(self.e, follow_symlinks=follow_symlinks)
+            return os.stat_result((*st[:2], st.st_dev + 1, *st[3:])) if self.name == "usb" else st
+    listing = scan._entries
+    monkeypatch.setattr(scan, "_entries", lambda folder: [Entry(e) for e in listing(folder)])
+    drive.look()
+    assert list(drive.moves()) == ["Downloads/a.jpg"]
+
+
+def test_a_desktop_in_icloud_is_a_synced_folder(tmp_path, monkeypatch):
+    if sys.platform != "darwin":
+        pytest.skip("only a Mac has it")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for n in ("Desktop", "Documents", "Library/Mobile Documents/com~apple~CloudDocs/Desktop"):
+        (tmp_path / n).mkdir(parents=True)
+    P.synced_dirs.cache_clear()
+    assert P.is_synced(str(tmp_path / "Desktop/a")) and not P.is_synced(str(tmp_path / "Documents/a"))
