@@ -426,3 +426,11 @@ def test_design_work_is_not_a_holiday_picture(drive):
     assert p["Downloads/Images/App-UI-Screens/Frame 1.png"] == "Media/Design/App-UI-Screens/Frame 1.png"
     assert p["Downloads/acme logo.png"] == "Media/Design/acme logo.png"
     assert p["Downloads/beach.png"] == "Media/Photos/2020/beach.png"
+
+
+def test_the_plan_counts_the_files_inside_a_project_as_staying(drive):
+    drive.put("code/app/.git/HEAD", "x")
+    drive.put("code/app/main.py", "print()")
+    drive.put("Downloads/IMG_20200102_1.jpg", "photo")
+    assert len(drive.look()) == 1
+    assert plan.summary(drive.store)["files"] == 3

@@ -426,7 +426,8 @@ def summary(store: Store) -> dict:
     count = {r["folder"]: r for r in store.rows(
         "SELECT folder, COUNT(*) n, SUM(size) bytes, SUM(conf<0.8) shaky FROM moves GROUP BY folder")}
     total = store.rows("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM moves")[0]
-    files = store.rows("SELECT COUNT(*) n FROM files")[0]["n"]
+    # From the scan, as the table has no rows for the files inside a project.
+    files = (store.get("scan") or {}).get("files", total["n"])
 
     def row(fid: str) -> dict:
         c = count.get(fid)

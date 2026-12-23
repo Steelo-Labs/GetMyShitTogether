@@ -18,6 +18,7 @@ import json
 import re
 import unicodedata
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from urllib.parse import urlsplit
@@ -284,12 +285,13 @@ def picture(path: str, ext: str, size: int) -> str | None:
 
 def find_local() -> list[dict]:
     """Model servers that are already running on this machine."""
-    out = []
-    for name, port in (("Ollama", 11434), ("LM Studio", 1234), ("llama.cpp", 8080), ("Local router", 8090)):
+    def ask(name: str, port: int) -> dict | None:
+        url = f"http://127.0.0.1:{port}"
         try:
-            url = f"http://127.0.0.1:{port}"
-            models = LocalModel(url, "", timeout=1.5).models()
+            return {"name": name, "url": url, "models": LocalModel(url, "", timeout=1.5).models()}
         except ModelError:
-            continue
-        out.append({"name": name, "url": url, "models": models})
-    return out
+            return None
+
+    # Asked at the same time: Windows takes seconds to say that nobody is at home.
+    with ThreadPoolExecutor(4) as pool:
+        return [x for x in pool.map(ask, ("Ollama", "LM Studio", "llama.cpp", "Local router"), (11434, 1234, 8080, 8090)) if x]

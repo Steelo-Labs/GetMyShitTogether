@@ -45,7 +45,7 @@ The index and the journals are in `%LOCALAPPDATA%\GetMyShitTogether` on Windows 
 
 ```
 pip install pyinstaller ".[pdf]"
-pyinstaller --onefile --name gmst --collect-data gmst gmst/__main__.py
+pyinstaller --onefile --name gmst --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
 ```
 
 Not there yet: similar but not identical photos, a test run on macOS, and a download for macOS.

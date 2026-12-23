@@ -1,8 +1,8 @@
+![Get My Shit Together](docs/banner.png)
+
 # GetMyShitTogether
 
 Tidy a whole drive. Delete nothing.
-
-![The map of a messy drive](docs/now.png)
 
 Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. You read the plan, change what you like, and only then does anything move. One click puts everything back.
 
@@ -30,6 +30,20 @@ git clone https://github.com/Steelo-Labs/GetMyShitTogether && cd GetMyShitTogeth
 python tests/make_demo.py demo
 python -m gmst ui demo
 ```
+
+## What it looks like
+
+**The map.** Every block is a folder. **After** shows the same files where the plan puts them.
+
+![The map of a messy drive](docs/now.png)
+
+**The plan.** What moves, where to, and why. Rename a folder, switch it off, or place one file yourself.
+
+![The plan, folder by folder](docs/plan.png)
+
+**Done.** Before and after, and one button to put it all back.
+
+![Before and after](docs/done.png)
 
 ## What it promises
 
