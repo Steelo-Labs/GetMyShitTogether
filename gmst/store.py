@@ -13,9 +13,6 @@ CREATE TABLE IF NOT EXISTS files(
   path TEXT PRIMARY KEY, name TEXT, ext TEXT, kind TEXT, size INT, mtime INT,
   state TEXT,            -- ok | pinned | cloud | sorted | beside
   gen INT, partial TEXT, full TEXT, text TEXT, year INT);
-CREATE INDEX IF NOT EXISTS files_size ON files(size);
-CREATE INDEX IF NOT EXISTS files_full ON files(full);
-CREATE INDEX IF NOT EXISTS files_ext ON files(ext);
 CREATE TABLE IF NOT EXISTS totals(  -- the files directly in each folder, so that the map need not count them all again
   folder TEXT, kind TEXT, size INT, n INT, PRIMARY KEY(folder, kind)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS units(path TEXT PRIMARY KEY, why TEXT, size INT, count INT, gen INT);
@@ -39,6 +36,7 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 # Added later. An index made before that gets the column when it is opened.
 ADDED = [("units", "newest", "INT"),
          ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
+         ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
          ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
          ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece
 
@@ -53,6 +51,13 @@ class Store:
         for table, column, kind in ADDED:
             if column not in {r["name"] for r in self.rows(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+        self.index()
+
+    def index(self, there: bool = True) -> None:
+        """A million new rows go in much faster when these are only made afterwards."""
+        for c in ("size", "full", "ext"):
+            self.db.execute(f"CREATE INDEX IF NOT EXISTS files_{c} ON files({c})" if there else f"DROP INDEX IF EXISTS files_{c}")
 
     def get(self, key: str, default=None):
         row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, clear, dupes, mover, plan, recipe, where
+from . import __version__, clear, dupes, mover, plan, recipe, table, where
 from . import scan as scanner
 from .store import Store
 
@@ -80,6 +80,8 @@ def _report(result: dict, verb: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if (told := sys.argv[1:] if argv is None else argv)[:1] == [table.COMMAND]:  # gmst.exe, started again as administrator
+        return table.helper(*told[1:4])
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -95,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
                        ("apply", "carry out the plan last made"), ("runs", "list what was done before")):
         s = sub.add_parser(name, help=text)
         s.add_argument("path")
+        if name == "scan":
+            s.add_argument("--quick", action="store_true", help="read the drive's own list of files; Windows asks for your permission")
         if name == "plan":
             s.add_argument("--recipe", help="a built-in recipe or a .toml file")
             s.add_argument("--loose-only", action="store_true", default=None, help="only Downloads, Desktop and the like")
@@ -145,12 +149,16 @@ def main(argv: list[str] | None = None) -> int:
         store = Store(scanner.check_root(a.path))
         if a.cmd == "scan":
             store.set("plan", None)
-            r = scanner.scan(store, line)
+            r = scanner.scan(store, line, quick=a.quick)
             dupes.find(store, line)
             line.end()
             g = dupes.groups(store)
             print(f"{r['files']:,} files, {size(r['bytes'])}. {r['units']:,} projects and apps stay whole.")
             print(f"{sum(len(x['extra']) for x in g):,} extra copies take {size(sum(x['waste'] for x in g))}.")
+            if a.quick and not r["quick"]:
+                print("The drive's own list could not be read, so every folder was opened instead.")
+            elif not a.quick and store.root.parent == store.root and table.can(store.root):
+                print("Next time, --quick lists a whole drive much faster. Windows asks for your permission.")
             if r["unreadable"]:
                 print(f"{r['unreadable']:,} places could not be read.")
         elif a.cmd == "plan":

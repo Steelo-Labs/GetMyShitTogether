@@ -193,10 +193,11 @@ async function start() {
   document.body.classList.add("home");
   const places = await api("places");
   const typed = h("input", { type: "text", placeholder: "Or type a folder, such as D:\\Old laptop", "aria-label": "Folder to sort", className: "grow", spellcheck: false });
+  const quick = h("input", { type: "checkbox", checked: true });
   const open = act(async (path) => {
     ui.state = await api("open", { path });
     Object.assign(ui, { tab: "map", mode: "now", at: "", folder: null, find: "" });
-    if (!ui.state.scan) await api("scan", {});
+    if (!ui.state.scan) await api("scan", { quick: places.drives.some((d) => d.quick && d.path === ui.state.root) && quick.checked });
     await refresh();
   });
   main.replaceChildren(h("section", { className: "start" },
@@ -209,6 +210,7 @@ async function start() {
       h("span", { className: "meter" }, h("i", { style: { width: `${(100 * d.used) / d.total}%` } })),
       h("span", { className: "num muted" }, `${size(d.used)} used of ${size(d.total)}`, d.system && h("br"), d.system && "Runs this computer: look only"),
       h("span", { className: "pull" })))),
+    places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives the quick way."), " Windows asks for your permission first, as the tool then reads the drive’s own list of files. It only reads.")),
     h("form", { className: "row", onsubmit: (e) => { e.preventDefault(); open(typed.value); } },
       typed, h("button", { type: "submit" }, "Open"), h("button", { type: "button", onclick: act(() => browse(typed.value, open)) }, "Browse…")),
     h("div", { className: "chips" }, places.folders.map((f) => h("button", { onclick: () => open(f) }, f))),
@@ -312,7 +314,7 @@ function scanView() {
   const seen = { files: 0, bytes: 0, same: 0, sameBytes: 0 };
   return { update(j) {
     for (const k in seen) seen[k] = j[k] ?? seen[k];
-    const now = /^(Starting|Listing)/.test(j.stage) ? 0 : /twins|copies/.test(j.stage) ? 1 : 2;
+    const now = /^(Starting|Listing|Waiting|Reading the)/.test(j.stage) ? 0 : /twins|copies/.test(j.stage) ? 1 : 2;
     if (now !== on) {
       since = Date.now();
       on = now;
@@ -322,7 +324,7 @@ function scanView() {
     at.textContent = j.at ? soft(j.at) : "";
     const part = j.total ? j.done / j.total : null, bar = steps[on];
     if (bar) { bar.el.classList.toggle("open", part === null); bar.fill.style.width = part === null ? "" : `${100 * part}%`; }
-    steps[0].line.textContent = seen.files ? `${size(seen.bytes)}${on ? " in all" : " so far"}` : "Starting";
+    steps[0].line.textContent = seen.files ? `${size(seen.bytes)}${on ? " in all" : " so far"}` : j.total ? `${Math.round((100 * j.done) / j.total)}% of the drive’s own list` : /^Waiting/.test(j.stage) ? j.stage : "Starting";
     if (on === 1) steps[1].line.textContent = (seen.same ? `${n(seen.same)} identical so far` : "None so far") + (j.total ? `. Read ${size(j.done)} of ${size(j.total)}${left(since, j.done, j.total)}` : "");
     if (on > 1) steps[1].line.textContent = seen.same ? `${n(seen.same)} identical ${seen.same === 1 ? "file" : "files"}, ${size(seen.sameBytes)}` : "None found";
     if (on === 2 && steps[2]) steps[2].line.textContent = j.stage === "Asking the local model" ? `The model reads ${n(j.done)} of ${n(j.total)}` : j.total ? `${n(j.done)} of ${n(j.total)} files${left(since, j.done, j.total)}` : "Working it out";

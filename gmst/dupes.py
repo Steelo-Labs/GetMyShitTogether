@@ -119,9 +119,8 @@ def find(store: Store, progress: Progress = lambda **_: None,
                     tell(stage=label, done=done, total=total, at=latest)
 
     # Files already in _Duplicates are read too: the plan must know what their last twin is.
-    # In the order of their paths, as files of one folder mostly lie close together.
     counts = _counts(store)
-    rows = [r for r in store.rows("SELECT path,ext,kind,size,state FROM files WHERE state IN ('ok','sorted') AND size>0 AND size IN "
+    rows = [r for r in store.rows("SELECT path,ext,kind,size,state,begins FROM files WHERE state IN ('ok','sorted') AND size>0 AND size IN "
                                   "(SELECT size FROM files WHERE state IN ('ok','sorted') AND size>0 GROUP BY size HAVING COUNT(*)>1) "
                                   "ORDER BY path") if r["state"] == "sorted" or counts(r)]
     known = {r["path"]: r for r in store.rows("SELECT path,partial,full FROM files WHERE partial IS NOT NULL")}
@@ -131,6 +130,13 @@ def find(store: Store, progress: Progress = lambda **_: None,
     # Among a million small files many have the same size by chance: those are only compared with their own type.
     could = {alike[r["path"]] for r in rows if r["state"] == "sorted" or P.is_loose(r["path"])}
     rows = [r for r in rows if sets[alike[r["path"]]] > 1 and (r["size"] >= SMALL or alike[r["path"]] in could)]
+    # Folder by folder, in the order the folders lie on the disk when that is known. File by file is slower on a hard
+    # disk: opening a file costs more than reading its beginning, and files of one folder are opened together cheaply.
+    first: dict[str, int] = {}
+    for r in rows:
+        folder = r["path"].rpartition("/")[0]
+        first[folder] = min(first.get(folder, r["begins"] or 0), r["begins"] or 0)
+    rows.sort(key=lambda r: (first[r["path"].rpartition("/")[0]], r["path"]))
     fill("partial", [r for r in rows if r["path"] not in known], "Comparing likely twins")
     with store.db:  # a small file was read whole already
         store.db.execute("UPDATE files SET full=partial WHERE size<=? AND partial IS NOT NULL", (EDGE,))

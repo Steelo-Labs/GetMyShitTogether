@@ -9,10 +9,12 @@ SOURCE = Path(__file__).parent.parent / "gmst"
 DELETES = {"remove", "unlink", "rmdir", "removedirs", "rmtree", "truncate", "replace_file", "DeleteFileW",
            "RemoveDirectoryW", "MoveFileExW", "SHFileOperationW", "send2trash", "copyfile", "copytree", "copy2"}
 CHANGES = {"rename", "renames", "move", "mkdir", "makedirs", "symlink", "link", "write_text", "write_bytes",
-           "touch", "chmod", "utime", "renameat2", "renamex_np", "system", "popen", "Popen", "startfile"}
+           "touch", "chmod", "utime", "renameat2", "renamex_np", "system", "popen", "Popen", "startfile",
+           "ShellExecuteExW", "ShellExecuteW", "CreateProcessW", "WinExec", "WriteFile"}
 # Every place allowed to change anything on disk, and how.
 ALLOWED = {("mover.py", "rename"), ("mover.py", "mkdir"), ("mover.py", "renameat2"), ("mover.py", "renamex_np"),
-           ("paths.py", "mkdir")}  # paths.py makes the tool's own folder
+           ("paths.py", "mkdir"),  # the tool's own folder
+           ("table.py", "ShellExecuteExW")}  # starts the helper that reads the list of a drive
 
 
 def offences(code: str, file: str) -> list[str]:

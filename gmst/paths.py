@@ -274,14 +274,14 @@ def synced_dirs() -> tuple[str, ...]:
     return tuple(os.path.normcase(os.path.abspath(p)) for p in found)
 
 
-_SYNC_NAME = re.compile(r"^(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)(\b|temp|cache)", re.I)
+_SYNC_NAME = re.compile(rf"{re.escape(os.sep)}(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)(\b|temp|cache)", re.I)
 SYNC_MARKS = {".dropbox", ".dropbox.cache", ".nextcloudsync.log", ".owncloudsync.log", ".stfolder", ".sync"}
 
 
 def is_synced(path: str) -> bool:
     p = os.path.normcase(path)
     return any(p == s or p.startswith(s + os.sep) for s in synced_dirs()) or \
-        any(_SYNC_NAME.match(part) for part in Path(path).parts[1:])
+        bool(_SYNC_NAME.search(path))
 
 
 def is_posix_system(root: Path) -> bool:

@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import clear, dupes, extract, flow, judge, mover, plan, recipe, where
+from . import clear, dupes, extract, flow, judge, mover, plan, recipe, table, where
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -121,7 +121,7 @@ class App:
                 u = shutil.disk_usage(d)
             except OSError:
                 continue
-            drives.append({"path": d, "used": u.used, "total": u.total, "system": P.is_system_drive_root(Path(d))})
+            drives.append({"path": d, "used": u.used, "total": u.total, "system": P.is_system_drive_root(Path(d)), "quick": table.can(Path(d))})
         user = [str(p) for n in ("Downloads", "Desktop", "Documents", "Pictures")
                 if (p := Path.home() / n).is_dir() and not P.is_synced(str(p))]
         return {"drives": drives, "folders": [str(Path.home()), *user]}
@@ -217,7 +217,9 @@ class App:
     def post_scan(self, b) -> dict:
         def work(s, progress, stop):
             s.set("plan", None)
-            result = scanner.scan(s, progress, stop)
+            if isinstance(b.get("quick"), bool):
+                s.set("quick", b["quick"])
+            result = scanner.scan(s, progress, stop, quick=bool(s.get("quick")))
             dupes.find(s, progress, stop)
             if not P.is_system_drive_root(s.root):
                 plan.make(s, progress, stop)

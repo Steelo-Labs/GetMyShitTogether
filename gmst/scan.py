@@ -10,6 +10,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from . import paths as P
+from . import table
 from .store import Store
 
 KINDS = {
@@ -174,8 +175,12 @@ def _biggest(found: dict, most: int = 80) -> list[dict]:
 
 
 def scan(store: Store, progress: Progress = lambda **_: None,
-         cancelled: Callable[[], bool] = lambda: False) -> dict:
+         cancelled: Callable[[], bool] = lambda: False, quick: bool = False) -> dict:
+    """quick: read the drive's own list of files, if Windows and the person allow it. The rules are the same either way."""
     root = store.root
+    listed = table.read(root, P.native(root), _entries, progress, cancelled) if quick and table.can(root) else None
+    if cancelled():
+        raise Cancelled
     gen, began = (store.get("gen") or 0) + 1, time.time_ns()
     base = P.native(root)
     seen = seen_bytes = unreadable = 0
@@ -189,8 +194,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
         # A file that has not changed keeps its hashes and extracted text.
         same = "size=excluded.size AND mtime=excluded.mtime"
         store.db.executemany(
-            "INSERT INTO files(path,name,ext,kind,size,mtime,state,gen) VALUES(?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(path) DO UPDATE SET state=excluded.state, gen=excluded.gen, kind=excluded.kind,"
+            "INSERT INTO files(path,name,ext,kind,size,mtime,state,gen,begins) VALUES(?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(path) DO UPDATE SET state=excluded.state, gen=excluded.gen, kind=excluded.kind, begins=COALESCE(excluded.begins, begins),"
             f" partial=CASE WHEN {same} THEN partial END, full=CASE WHEN {same} THEN full END,"
             f" text=CASE WHEN {same} THEN text END, year=CASE WHEN {same} THEN year END,"
             " size=excluded.size, mtime=excluded.mtime", batch)
@@ -213,10 +218,10 @@ def scan(store: Store, progress: Progress = lambda **_: None,
         cell[0] += size
         cell[1] += count
 
-    def tick(where: str):
+    def tick(where: str, size: int = 0, count: int = 0):
         if cancelled():
             raise Cancelled
-        tell(where)
+        tell(where, size, count)
 
     class Whole:
         """A folder that stays whole, and what was counted in it so far. Nothing inside it is indexed."""
@@ -275,7 +280,6 @@ def scan(store: Store, progress: Progress = lambda **_: None,
 
     def measure_all():
         """In rounds that get longer, so that a few giants do not use up the time of all the others."""
-        nonlocal seen, seen_bytes
         end, left = time.monotonic() + ALL, []
         whole.sort(key=lambda w: w.rel.count("/"))  # the ones a person sees first
         for i in range(0, len(whole), 50):
@@ -284,17 +288,28 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             while batch and time.monotonic() < until:
                 batch, turn = [w for w in batch if time.monotonic() > until or not w.measure(min(turn, until - time.monotonic()))], turn * 4
             left += batch
-        short = {w.rel for w in left}
+        finish({w.rel for w in left})
+
+    def weigh_all():
+        """The same with the drive's own list. That is quick, so all of it is counted."""
         for w in whole:
+            w.size, w.count, w.newest, w.again = listed.weigh(os.path.join(base, *w.rel.split("/")), w.rel, REBUILT, lambda *n: tick(w.rel, *n))
+            finish(set(), [w])
+
+    def finish(short: set[str], done: list[Whole] = whole):
+        nonlocal seen, seen_bytes
+        for w in done:
             why = w.why + ", bigger than shown" * (w.rel in short)
             units.append((w.rel, why, w.size, w.count, gen, w.newest or None))
             spare.extend((path, "rebuilt", size, n, when, gen) for path, size, n, when in w.again)
             seen, seen_bytes = seen + w.count, seen_bytes + w.size
             note(w.rel, "project", w.size, w.count)
 
+    if fresh := not store.rows("SELECT 1 FROM files LIMIT 1"):
+        store.index(False)
     stack = [("", base)]
     pool = ThreadPoolExecutor(16, "list")
-    ahead = Ahead(pool)
+    ahead = listed or Ahead(pool)
     try:
         while stack:
             rel, here = stack.pop()
@@ -326,7 +341,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             pages = {os.path.splitext(n)[0].lower() for n, _ in files if n.lower().endswith((".html", ".htm"))}
             saved_pages = set()
             already_sorted = P.is_sorted(rel + "/x")
-            for name, st in dirs:
+            for name, st in reversed(dirs):  # so that the first one is on top: rows in the order of their paths are written faster
                 child = f"{rel}/{name}" if rel else name
                 if not rel and name.lower() == P.LOG.lower():  # this tool's own lists
                     continue
@@ -351,15 +366,17 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                 state = ("sorted" if already_sorted else "cloud" if P.is_cloud_only(st) and not beside
                          else _state(name, ext, ext in (".html", ".htm") and stem.lower() in saved_pages))
                 batch.append((f"{rel}/{name}" if rel else name, name, ext, KIND_OF.get(ext, "other"),
-                              st.st_size, st.st_mtime_ns, state, gen))
+                              st.st_size, st.st_mtime_ns, state, gen, getattr(st, "begins", None)))
                 seen += 1
                 seen_bytes += st.st_size
                 note(rel, batch[-1][3], st.st_size, 1)
             if len(batch) > 5000:
                 flush()
             tick(rel)
-        measure_all()
+        weigh_all() if listed else measure_all()
         flush()
+        if fresh:
+            store.index()
         store.db.executemany("INSERT OR REPLACE INTO units(path,why,size,count,gen,newest) VALUES(?,?,?,?,?,?)", units)
         store.db.executemany("INSERT OR REPLACE INTO spare VALUES(?,?,?,?,?,?)", spare)
         # Rows of the index only: forget files that are no longer on the drive.
@@ -374,7 +391,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
         raise
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    result = {"files": seen, "bytes": seen_bytes, "unreadable": unreadable, "units": len(units)}
+    result = {"files": seen, "bytes": seen_bytes, "unreadable": unreadable, "units": len(units), "quick": bool(listed)}
     store.set("gen", gen)
     store.set("root", str(root))
     store.set("catalogues", catalogues)

@@ -60,6 +60,12 @@ python -m gmst ui demo
 - **It keeps one of everything.** Just before a duplicate moves, it is compared byte for byte with the one that is kept.
 - **You can put everything back**, even after a crash or when the drive has a new letter. Each move is written to a journal before it happens.
 
+## Scan a whole drive the quick way
+
+Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
+
+A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool on your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way.
+
 ## Where things go
 
 | Group | Inside |
@@ -109,6 +115,7 @@ The tool only talks to a model on `127.0.0.1`. A model only ever picks from your
 
 ```
 gmst scan  E:\            what is there, and how much of it twice
+gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
 gmst plan  E:\ --full     where everything would go
 gmst clear E:\            what you may not need: keep or discard
