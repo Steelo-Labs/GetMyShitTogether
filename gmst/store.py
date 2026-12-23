@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS spare(  -- folders that a program can make again, or 
 CREATE TABLE IF NOT EXISTS choices(path TEXT PRIMARY KEY, choice TEXT);  -- discard | keep
 CREATE TABLE IF NOT EXISTS offers(  -- what could go: only a question, until there is a choice
   path TEXT PRIMARY KEY, grp TEXT, why TEXT, size INT, n INT, newest INT, whole INT);
+CREATE TABLE IF NOT EXISTS looks(  -- what a photo looks like, for as long as its size and date stay the same
+  path TEXT PRIMARY KEY, size INT, mtime INT, reads INT, w INT, h INT, taken INT, hash TEXT, grey BLOB, hues BLOB);
+CREATE TABLE IF NOT EXISTS alike(path TEXT PRIMARY KEY, grp INT, rank INT);  -- sets of photos that look the same
 CREATE TABLE IF NOT EXISTS keepers(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS overrides(path TEXT PRIMARY KEY, folder TEXT);
 CREATE TABLE IF NOT EXISTS judged(

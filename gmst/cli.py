@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, clear, dupes, mover, plan, recipe, table, where
+from . import __version__, alike, clear, dupes, mover, plan, recipe, table, where
 from . import scan as scanner
 from .store import Store
 
@@ -118,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path")
     s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
     s.add_argument("item", nargs="*", help="as listed")
+    s = sub.add_parser("alike", help="find photos that look the same, such as a smaller copy; moves nothing")
+    s.add_argument("path")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
     s.add_argument("--json", action="store_true")
@@ -232,6 +235,22 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {size(x['size']):>8}  {(x['choice'] or '?'):<8} {x['path']}  ({x['why']})")
             print(f"\nDiscarded so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _ToDelete when you run gmst plan and gmst apply."
                   if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
+        elif a.cmd == "alike":
+            if not store.get("scan"):
+                raise ValueError(f"Scan first: gmst scan \"{a.path}\"")
+            r = alike.find(store, line)
+            line.end()
+            sets = alike.groups(store)
+            if a.json:
+                print(json.dumps(sets, ensure_ascii=False, indent=1))
+                return 0
+            for g in sets[:50]:
+                print(f"\n{'One moment' if g['moment'] else 'The same picture'}, {len(g['items'])} photos")
+                for i in g["items"]:
+                    print(f"  {i['w']:>5} × {i['h']:<5} {size(i['size']):>8}  {i['path']}")
+            if len(sets) > 50:
+                print(f"\n… and {len(sets) - 50:,} more sets")
+            print(f"\n{r['photos']:,} photos, {len(sets):,} sets that look the same. Nothing moves until you choose: gmst ui \"{a.path}\"")
         elif a.cmd == "runs":
             for r in mover.runs(store):
                 print(f"{r['run']}  moved {r['moved']:,}  can be put back: {r['undoable']:,}"
@@ -246,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
             r = mover.undo(store, run, line)
             line.end()
             scanner.follow(store, r["went"], [f["path"] for f in r["skipped"]])
+            clear.forget(store, [back for _, back, _ in r["went"]])
             store.set("plan", None)
             return _report(r, "Put back")
     except (ValueError, mover.Refused, OSError) as e:

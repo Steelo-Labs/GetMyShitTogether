@@ -13,8 +13,9 @@ dependencies = []
 
 [project.optional-dependencies]
 pdf = ["pypdf>=5"]
+photos = ["pillow>=11", "pi-heif>=1"]
 ocr = ["easyocr>=1.7", "pypdf>=5"]
-dev = ["pytest>=8", "pypdf>=5"]
+dev = ["pytest>=8", "pypdf>=5", "pillow>=11"]
 
 [project.scripts]
 gmst = "gmst.cli:main"

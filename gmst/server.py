@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import clear, dupes, extract, flow, judge, mover, plan, recipe, table, where
+from . import alike, clear, dupes, extract, flow, judge, mover, plan, recipe, table, where
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -158,6 +158,19 @@ class App:
                     "total": len(every), "copies": sum(len(g["extra"]) for g in every),
                     "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every)}
         return self._read(work)
+
+    def get_alike(self, q) -> dict:
+        def work(s: Store):
+            every, at = alike.groups(s), max(0, int(q.get("offset", 0)))
+            open_ = [g for g in every if not g["answered"]]
+            return {"ready": bool(alike.readable()), "last": s.get("alike"), "total": len(every), "open": len(open_), "more": sum(g["more"] for g in every),
+                    "discard": {"n": sum(i["choice"] == "discard" for g in every for i in g["items"]),
+                                "bytes": sum(i["size"] for g in every for i in g["items"] if i["choice"] == "discard")},
+                    "groups": every[at:at + 30], **({} if at else alike.waiting(s))}
+        return self._read(work)
+
+    def get_picture(self, q) -> dict:
+        return self._read(lambda s: {"src": alike.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))))})
 
     def get_clear(self, q) -> dict:
         return self._read(lambda s: clear.offers(s, min(5000, int(q.get("most", 60)))))
@@ -306,6 +319,14 @@ class App:
                     s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
         return self._edit(work)
 
+    def post_alike(self, b) -> dict:
+        """Look for photos that look the same. Only when asked: every photo has to be read."""
+        return self.run("alike", alike.find)
+
+    def post_pick(self, b) -> dict:
+        keep = b.get("keep")
+        return self._edit(lambda s: alike.choose(s, [str(p) for p in b.get("group", [])], None if keep is None else [str(p) for p in keep]))
+
     def post_choose(self, b) -> dict:
         """Keep or discard. Only a “discard”, or taking one back, changes the plan."""
         paths, choice = [str(p) for p in b.get("paths", [])], b.get("choice")
@@ -352,9 +373,7 @@ class App:
             tiles = self.trip.get("tiles") if self.trip.get("run") == run and not self.trip["back"] else None
             self._set_out(flow.Flow(back, back=True), {"back": True, "tiles": tiles, "facts": None})
             result = mover.undo(s, run, progress, stop)
-            clear_again = [b for _, b, _ in result["went"]]  # put back means: not to be thrown out after all
-            with s.db:
-                s.db.executemany("DELETE FROM choices WHERE path=?", [(p,) for p in clear_again])
+            clear.forget(s, [b for _, b, _ in result["went"]])
             return self._landed(s, progress, result, result | {
                 "skipped": result["skipped"][:300], "skippedCount": len(result["skipped"])})
         return self.run("undo", work)

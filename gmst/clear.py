@@ -248,6 +248,13 @@ def choose(store: Store, paths: list[str], choice: str | None) -> None:
             store.db.executemany("INSERT INTO choices VALUES(?,?)", [(p, choice) for p in paths])
 
 
+def forget(store: Store, paths: list[str]) -> None:
+    """These were put back, which means: not to be thrown out after all."""
+    with store.db:
+        store.db.executemany("DELETE FROM choices WHERE path=?", [(p,) for p in paths])
+        store.db.executemany("DELETE FROM overrides WHERE path=? AND folder='clear'", [(p,) for p in paths])
+
+
 def offers(store: Store, most: int = 200) -> dict:
     """For the page: each group with its biggest things and what was said about them."""
     out = []

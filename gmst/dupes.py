@@ -130,13 +130,7 @@ def find(store: Store, progress: Progress = lambda **_: None,
     # Among a million small files many have the same size by chance: those are only compared with their own type.
     could = {alike[r["path"]] for r in rows if r["state"] == "sorted" or P.is_loose(r["path"])}
     rows = [r for r in rows if sets[alike[r["path"]]] > 1 and (r["size"] >= SMALL or alike[r["path"]] in could)]
-    # Folder by folder, in the order the folders lie on the disk when that is known. File by file is slower on a hard
-    # disk: opening a file costs more than reading its beginning, and files of one folder are opened together cheaply.
-    first: dict[str, int] = {}
-    for r in rows:
-        folder = r["path"].rpartition("/")[0]
-        first[folder] = min(first.get(folder, r["begins"] or 0), r["begins"] or 0)
-    rows.sort(key=lambda r: (first[r["path"].rpartition("/")[0]], r["path"]))
+    rows = by_folder(rows)
     fill("partial", [r for r in rows if r["path"] not in known], "Comparing likely twins")
     with store.db:  # a small file was read whole already
         store.db.execute("UPDATE files SET full=partial WHERE size<=? AND partial IS NOT NULL", (EDGE,))
@@ -145,6 +139,16 @@ def find(store: Store, progress: Progress = lambda **_: None,
     fill("full", [r for r in rows if r["path"] in known and not known[r["path"]]["full"] and
                   heads[(r["size"], known[r["path"]]["partial"])] > 1], "Reading twins")
     tell()
+
+
+def by_folder(rows: list) -> list:
+    """Folder by folder, in the order the folders lie on the disk when that is known. File by file is slower on a hard
+    disk: opening a file costs more than reading its beginning, and files of one folder are opened together cheaply."""
+    first: dict[str, int] = {}
+    for r in rows:
+        folder = r["path"].rpartition("/")[0]
+        first[folder] = min(first.get(folder, r["begins"] or 0), r["begins"] or 0)
+    return sorted(rows, key=lambda r: (first[r["path"].rpartition("/")[0]], r["path"]))
 
 
 def messiness(path: str) -> int:

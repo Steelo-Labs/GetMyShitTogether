@@ -145,7 +145,8 @@ def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = 
                 name = dst.rpartition("/")[2]
                 state = "sorted" if P.is_sorted(dst) else _state(name, os.path.splitext(name)[1].lower())
                 db.execute("UPDATE OR REPLACE files SET path=?, name=?, state=? WHERE path=?", (dst, name, state, src))
-                db.execute("UPDATE OR REPLACE judged SET path=? WHERE path=?", (dst, src))
+                for table in ("judged", "looks", "alike"):
+                    db.execute(f"UPDATE OR REPLACE {table} SET path=? WHERE path=?", (dst, src))
                 continue
             inside = db.execute("SELECT path,name,ext FROM files WHERE path>? AND path<?", (src + "/", src + "0")).fetchall()
             db.executemany("UPDATE OR REPLACE files SET path=?, state=? WHERE path=?", [
