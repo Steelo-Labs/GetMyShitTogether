@@ -71,6 +71,22 @@ def test_copies_are_told_as_they_are_found_and_never_taken_back(drive, monkeypat
     assert next(g for g in told[-1]["copies"] if g["kind"] == "video")["keep"] == "Videos/film.mp4"
 
 
+def test_the_count_is_exact_once_everything_was_gone_through(drive, monkeypatch):
+    """The drive's own list gives an estimate first. It may not stay on the screen while the copies are looked for."""
+    for i in range(7):
+        drive.put(f"Code/app/deep/{i}.js", "x")
+    drive.put("Code/app/package.json", "{}")
+
+    class Listed:
+        files, list = 3, staticmethod(lambda folder, next_up=(): scan._entries(folder))
+        weigh = staticmethod(lambda folder, rel, rebuilt, tick: (9, 8, 1, []))
+    monkeypatch.setattr(scan.table, "can", lambda root: True)
+    monkeypatch.setattr(scan.table, "read", lambda *a: Listed)
+    job = {}
+    out = scan.scan(drive.store, lambda **kw: job.update(kw), quick=True)
+    assert (job["files"], job["bytes"]) == (out["files"], out["bytes"]) == (8, 9)
+
+
 def test_a_first_plan_is_there_before_the_copies_are_looked_for(drive, monkeypatch):
     drive.put("Downloads/a.jpg", b"1" * 300)
     drive.put("Desktop/a (1).jpg", b"1" * 300)

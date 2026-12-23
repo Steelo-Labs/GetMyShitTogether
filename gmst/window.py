@@ -68,6 +68,16 @@ def can() -> bool:
         return False
 
 
+def missing() -> bool:
+    """Say what an older Windows lacks. True when that was said."""
+    if not P.WINDOWS:
+        return False
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, "Windows needs one more part to show this app: the Microsoft Edge WebView2 Runtime. It is free, from Microsoft. "
+                                     "Install it, then start the app again.", "GetMyShitTogether", 0x40)
+    return True
+
+
 def _dark() -> bool:
     if not P.WINDOWS:
         return False

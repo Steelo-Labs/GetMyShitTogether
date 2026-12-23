@@ -385,6 +385,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
         raise
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+    progress(stage="Listing files", files=seen, bytes=seen_bytes)  # counted now, not estimated
     result = {"files": seen, "bytes": seen_bytes, "unreadable": unreadable, "units": len(units), "quick": bool(listed)}
     store.set("gen", gen)
     store.set("root", str(root))

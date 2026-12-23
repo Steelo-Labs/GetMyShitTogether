@@ -422,7 +422,7 @@ function scanView() {
     early ||= /own list/.test(j.stage) && Boolean(j.found);
     look.line.textContent = on ? `${size(seen.bytes)} in all` : /^Waiting/.test(j.stage) ? "Waiting for your yes" : j.total ? `${/own list/.test(j.stage) ? "Reading the drive’s list" : "Going through each folder"}: ${pct}` : seen.files ? `${size(seen.bytes)} so far` : "Starting";
     if (canPlan && on >= 1) first.line.textContent = j.draft ? `${files(j.draft.moves)} ${j.draft.moves === 1 ? "has" : "have"} a better place` : j.total ? `${n(j.done)} of ${n(j.total)} read` : "Working it out";
-    if (phase >= 2) twins.line.textContent = (seen.same ? `${n(seen.same)} so far, ${size(seen.sameBytes)}` : "None so far") + (phase === 2 && pct ? `. ${pct}` : phase === 3 ? ". Finishing the plan" : "");
+    if (phase >= 2) twins.line.textContent = (seen.same ? `${n(seen.same)} so far, ${size(seen.sameBytes)}` : "None so far") + (phase === 2 && pct ? `. ${/^Reading/.test(j.stage) ? "Full check" : "Quick look"}: ${pct}` : phase === 3 ? ". Finishing the plan" : "");
     document.title = `${share !== null ? `${Math.round(100 * share)}% · ` : ""}Looking · GetMyShitTogether`;
     if (j.draft && told !== "draft") { told = "draft"; draft(j.draft); }
     if (on === 0 && j.top && j.top !== now) { gone.add(now); now = j.top; mark(); }

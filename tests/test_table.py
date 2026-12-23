@@ -54,6 +54,28 @@ def test_it_finds_what_the_drive_has(picture):
     assert got["big.bin"].begins and picture[got["big.bin"].begins * 4096:][:4096] == b"b" * 4096
 
 
+def test_the_early_map_misses_nothing_that_the_drive_has(picture):
+    """Also what is kept in several records: a file in very many pieces, a folder with very many files."""
+    want = {}
+    paths = json.loads((HERE / "small.json").read_text("utf-8"))
+    for path, (size, _, _) in paths.items():
+        if size >= 0 and path != "door":
+            top, _, below = path.rpartition("/")[0].partition("/")
+            cell = want.setdefault((top, below.partition("/")[0]), [0, 0])
+            cell[0] += size
+            cell[1] += 1
+    seen, sketch = [], table.Sketch()
+    for _ in table.Drive(io.BytesIO(picture)).pieces(lambda done, total: seen.append(sketch.blocks()), sketch):
+        pass
+    got = {}
+    for b in seen[-1]:
+        cell = got.setdefault(tuple(b["now"][:2]), [0, 0])
+        cell[0] += b["bytes"]
+        cell[1] += b["n"]
+    assert got == {k: v for k, v in want.items() if v[0]}
+    assert not any(size for size, _ in sketch.sums.values())  # only empty files of the drive itself have no folder
+
+
 def test_a_damaged_record_is_left_out(picture):
     bad = bytearray(picture)
     at = next(i for i in range(4 * 4096, len(bad), 1024) if bad[i:i + 4] == b"FILE" and "named.txt".encode("utf-16-le") in bad[i:i + 1024])

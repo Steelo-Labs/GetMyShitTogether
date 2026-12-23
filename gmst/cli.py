@@ -141,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
             if not getattr(a, "browser", False) and not getattr(a, "no_browser", False) and window.can():
                 window.run(getattr(a, "path", None))
                 return 0
+            if sys.stdout is None and window.missing():  # the app without a terminal: a page in a browser could not be closed
+                return 1
             serve(getattr(a, "path", None), getattr(a, "port", 0), not getattr(a, "no_browser", False))
         except scanner.RootRefused as e:
             print(e, file=sys.stderr)

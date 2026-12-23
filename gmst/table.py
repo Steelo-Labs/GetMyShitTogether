@@ -100,6 +100,11 @@ class Sketch:
             self.place[ref] = self._in(up, above, name.decode("utf-16-le", "replace") if up and not (up[2] and up[1]) else "", flags)
             todo += self.later.pop(ref, ())
 
+    def file(self, folder: int, kind: str, size: int) -> None:
+        cell = self.sums.setdefault((folder, kind), [0, 0])
+        cell[0] += size
+        cell[1] += 1
+
     def _in(self, up, above: int, name: str, flags: int):
         if up is None or up[1] and up[2]:
             return up
@@ -335,7 +340,7 @@ class Drive:
                     if flags & 0x10:
                         sketch.folder(ref, parent, name, flags)
                         continue
-                    key = parent, kind_of.get(name[name.rfind(b".\0"):].lower(), "other")
+                    key = parent, kind_of.get(name[name.rfind(b".\0"):].lower(), "other")  # as in Sketch.file, but without a call for each of millions
                     cell = sums.get(key)
                     if cell:
                         cell[0] += bytes_
@@ -351,7 +356,13 @@ class Drive:
                 changed, flags, rights = s["first"]
                 for parent, name in s["names"]:
                     kids.setdefault(parent, []).append(pack(ref, s["size"], changed, s["start"], flags, s["tag"], rights, len(name)) + name)
+                    if sketch and s["tag"] not in (SYMLINK, JUNCTION):
+                        if flags & 0x10:
+                            sketch.folder(ref, parent, name, flags)
+                        else:
+                            sketch.file(parent, kind_of.get(name[name.rfind(b".\0"):].lower(), "other"), s["size"])
         yield {folder: b"".join(rows) for folder, rows in kids.items()}
+        tell(self.total, self.total)  # with those in more than one record: folders with many files, big files in many pieces
 
 
 # ---- the helper ----
