@@ -59,6 +59,9 @@ SYSTEM_DIRS = {
 MARKS = {".git", ".hg", ".svn", "node_modules"}
 
 
+DEEP = 3  # how many folders down the map can look into a project or the system
+
+
 class Unreadable(Exception):
     """This drive cannot be read this way. The usual way still works."""
 
@@ -83,7 +86,7 @@ class Sketch:
     come much later, so files wait here until their folders are known. A sketch: the scan itself decides."""
 
     def __init__(self):
-        self.place: dict[int, tuple[str, str, bool] | None] = {}  # folder: (top folder, folder in it, a project?), None if left out
+        self.place: dict[int, tuple[str, str, str] | None] = {}  # folder: (top folder, folder in it, “project”, “system” or nothing)
         self.later: dict[int, list] = {}  # folders that wait for the one above them
         self.sums: dict[tuple[int, str], list[int]] = {}  # files that wait for theirs
         self.found: dict[tuple[str, str, str], list[int]] = {}
@@ -93,7 +96,7 @@ class Sketch:
         todo = [(ref, above, name, flags)]
         while todo:
             ref, above, name, flags = todo.pop()
-            up = ("", "", False) if above & _NUMBER == 5 else self.place.get(above, 0)
+            up = ("", "", "") if above & _NUMBER == 5 else self.place.get(above, 0)
             if up == 0:
                 self.later.setdefault(above, []).append((ref, above, name, flags))
                 continue
@@ -109,20 +112,19 @@ class Sketch:
         if up is None or up[1] and up[2]:
             return up
         low = name.lower()
-        if low in MARKS and up[0]:
-            up = self.place[above] = (up[0], up[1], True)
-        if not up[2] and (low in SYSTEM_DIRS or low[0] in ".$" or flags & 6):  # 6: hidden, or the system's
-            return None
-        return (name, "", False) if not up[0] else (up[0], name, up[2]) if not up[1] else up
+        if low in MARKS and up[0] and not up[2]:
+            up = self.place[above] = (up[0], up[1], "project")
+        what = up[2] or ("system" if low in SYSTEM_DIRS or low[0] in ".$" or flags & 6 else "")  # 6: hidden, or the system's
+        return (name, "", what) if not up[0] else (up[0], name, what) if not up[1] else (up[0], up[1], what)
 
     def blocks(self) -> list[dict]:
         wait = {}
         for (folder, kind), (size, n) in self.sums.items():
-            at = ("", "", False) if folder & _NUMBER == 5 else self.place.get(folder, 0)
+            at = ("", "", "") if folder & _NUMBER == 5 else self.place.get(folder, 0)
             if at == 0:
                 wait[folder, kind] = [size, n]
             elif at:
-                cell = self.found.setdefault((at[0], at[1], "project" if at[2] else kind), [0, 0])
+                cell = self.found.setdefault((at[0], at[1], at[2] or kind), [0, 0])
                 cell[0] += size
                 cell[1] += n
                 self.bytes += size
@@ -468,15 +470,18 @@ class Table:
             out.append(e)
         return out
 
-    def weigh(self, folder: str, rel: str, rebuilt: dict[str, tuple], tick: Callable[[int, int], None]) -> tuple[int, int, int, list]:
-        """All that is in a folder: bytes, files, last change, and the same for each part that its tools can make again."""
+    def weigh(self, folder: str, rel: str, rebuilt: dict[str, tuple], tick: Callable[[int, int], None],
+              rooms: dict[str, list[int]] | None = None) -> tuple[int, int, int, list]:
+        """All that is in a folder: bytes, files, last change, and the same for each part that its tools can make again.
+        rooms gets the bytes and files of each folder in it, DEEP folders down; what is deeper counts for the last of them."""
+        rooms = {} if rooms is None else rooms
         total, again = [0, 0, 0], []
-        todo = [(self.at[folder][0], self.at[folder][1], folder, rel, None)] if folder in self.at else []
+        todo = [(self.at[folder][0], self.at[folder][1], folder, rel, None, rel, 0)] if folder in self.at else []
         unpack, base, kids, looked = ROW.unpack_from, ROW.size, self.kids, 0
         while todo:
-            number, rights, full, here, part = todo.pop()
+            number, rights, full, here, part, room, deep = todo.pop()
             if part is None and not self._may(rights, full):
-                continue
+                part, deep = ["", 0, 0, 0], DEEP  # closed to this person: only how big it is, and no name of what is in it
             rows, i, size, count, newest = kids.get(number, b""), 0, 0, 0, 0
             while i < len(rows):
                 ref, bytes_, changed, _, flags, tag, rights, n = unpack(rows, i)
@@ -488,15 +493,20 @@ class Table:
                     if changed > newest:
                         newest = changed
                 elif part is not None:
-                    todo.append((ref, rights, "", "", part))
+                    below = f"{room}/{rows[i - n:i].decode('utf-16-le', 'replace')}" if deep < DEEP else room
+                    todo.append((ref, rights, "", "", part, below, deep + 1))
                 else:
                     name = rows[i - n:i].decode("utf-16-le", "replace")
                     beside, mine = rebuilt.get(name.lower()), None
                     if beside is not None and (not beside or self._names(rows) & set(beside)):
                         mine = [f"{here}/{name}", 0, 0, 0]
                         again.append(mine)
-                    todo.append((ref, rights, os.path.join(full, name), f"{here}/{name}", mine))
+                    todo.append((ref, rights, os.path.join(full, name), f"{here}/{name}", mine,
+                                 f"{room}/{name}" if deep < DEEP else room, deep + 1))
             total[0], total[1] = total[0] + size, total[1] + count
+            if count:
+                cell = rooms.setdefault(room, [0, 0])
+                cell[0], cell[1] = cell[0] + size, cell[1] + count
             if part is None:
                 total[2] = max(total[2], newest)
             else:

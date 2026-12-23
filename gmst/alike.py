@@ -12,8 +12,6 @@ comparing all pairs. The squares then decide.
 
 from __future__ import annotations
 
-import base64
-import io
 import os
 import time
 from collections import defaultdict
@@ -45,7 +43,7 @@ def readable() -> set[str]:
     return EXTS | (PHONE if find_spec("pi_heif") else set())
 
 
-def _open(path: str, side: int):
+def open_picture(path: str, side: int):
     """The picture, turned the right way up and not much bigger than asked, and its real size."""
     from PIL import Image, ImageOps
     formats = FORMATS
@@ -77,7 +75,7 @@ def _taken(im) -> int | None:
 def look(path: str) -> tuple | None:
     """(width, height, taken, hash, grey, hues), or None if it cannot be read or shows next to nothing."""
     try:
-        im, (w, h), taken = _open(path, SIDE * 4)
+        im, (w, h), taken = open_picture(path, SIDE * 4)
         if min(w, h) < 200:
             return None
         small = im.resize((SIDE, SIDE), 4)  # 4: the average of all that a pixel covers
@@ -222,17 +220,3 @@ def choose(store: Store, group: list[str], keep: list[str] | None) -> None:
         if keep is not None:
             store.db.executemany("INSERT INTO choices VALUES(?,'keep')", [(p,) for p in set(group) & set(keep)])
             store.db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'clear')", [(p,) for p in set(group) - set(keep)])
-
-
-def picture(store: Store, path: str, side: int = 320) -> str:
-    """A small version for the page. Made in memory; only of photos that are in the index."""
-    if not store.rows("SELECT 1 FROM alike a JOIN files f ON f.path=a.path AND f.state='ok' WHERE a.path=?", (path,)):
-        raise ValueError("That photo is not on the list any more.")
-    try:
-        im, *_ = _open(os.path.join(P.native(store.root), *path.split("/")), side)
-        im.thumbnail((side, side))
-        out = io.BytesIO()
-        im.save(out, "JPEG", quality=82)
-    except Exception as e:
-        raise ValueError("That photo cannot be shown.") from e
-    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()

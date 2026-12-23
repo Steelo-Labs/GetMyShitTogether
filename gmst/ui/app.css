@@ -16,6 +16,8 @@
   --archive: #8a5cb8;  --on-archive: #ffffff;
   --other: #8b968f;    --on-other: #10201a;
   --project: #c3cec6;  --on-project: #10201a;
+  --system: #ccd6df;   --on-system: #10201a;
+  --unknown: #f1f3f0;  --on-unknown: #43534b;
 
   --label: "Bahnschrift", "DIN Alternate", "Roboto", "Noto Sans", system-ui, sans-serif;
   --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -35,7 +37,9 @@
     --audio: #35996b;   --on-audio: #07130f;
     --archive: #9a6fcb; --on-archive: #07130f;
     --other: #77837c;   --on-other: #07130f;
-    --project: #33453c; --on-project: #edf4ef;
+    --project: #3b5146; --on-project: #edf4ef;
+    --system: #31414f;  --on-system: #edf4ef;
+    --unknown: #222c27; --on-unknown: #a3b3aa;
   }
 }
 
@@ -188,6 +192,15 @@ details > summary { cursor: pointer; padding: 6px 0; font-weight: 600; width: fi
 .copyset label .fate { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .copyset label:has(:checked) .fate { color: var(--act); font-weight: 600; }
 
+.pair { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; align-items: start; }
+.pair > div { display: grid; gap: 4px; min-width: 0; }
+.pair .look { padding: 0; border: 0; width: 132px; height: 132px; background: var(--well); border-radius: var(--r); display: grid; place-items: center; overflow: hidden; cursor: zoom-in; }
+.pair .look:disabled { cursor: default; opacity: 1; }
+.pair .look img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pair .look img:not([src]) { visibility: hidden; }
+.pair .look b { display: grid; place-items: center; width: 74px; height: 92px; border-radius: 4px 18px 4px 4px; font-size: 15px; letter-spacing: .02em; }
+.copyset label.fixed { cursor: default; grid-template-columns: minmax(0, 1fr) auto; }
+.copyset label.fixed.kept .fate { color: var(--act); font-weight: 600; }
 .shots > ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 18px; }
 .shots header { align-items: center; }
 .shots li { display: grid; gap: 6px; align-content: start; grid-template-rows: auto auto 1fr auto; min-width: 0; }
@@ -360,6 +373,8 @@ dialog .end { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wr
 .list button:hover { background: var(--well); }
 .toast { position: fixed; bottom: 24px; left: 50%; translate: -50% 0; background: var(--ink); color: var(--sheet); border-radius: var(--r); padding: 11px 18px; max-width: min(560px, calc(100vw - 32px)); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 30; }
 .toast.on { opacity: 1; }
+.blank.wide { max-width: 64ch; }
+.blank .chips { justify-content: center; }
 .blank { margin: auto; max-width: 48ch; text-align: center; padding: 48px 0; display: grid; gap: 10px; justify-items: center; }
 
 @media (max-width: 940px) {
@@ -374,6 +389,9 @@ dialog .end { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wr
   .moves .cols { display: none; }
   .copyset label { grid-template-columns: 17px minmax(0, 1fr); }
   .copyset label .fate { grid-column: 2; }
+  .copyset label.fixed .fate { grid-column: 1; }
+  .pair { grid-template-columns: 72px minmax(0, 1fr); }
+  .pair .look { width: 72px; height: 72px; }
   .wordmark svg { height: 26px; }
   .hero { grid-template-columns: minmax(0, 1fr); }
   .lockup { width: 190px; }

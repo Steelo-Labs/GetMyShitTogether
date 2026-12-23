@@ -208,5 +208,5 @@ def groups(store: Store, without: Callable[[str], bool] = lambda path: False, co
             out.append({"keep": keep["path"], "extra": extra, "size": keep["size"], "kind": keep["kind"],
                         "also": [r["path"] for r in rest if r["path"] not in extra],
                         "waste": keep["size"] * len(extra)})
-    out.sort(key=lambda g: (-g["waste"], g["keep"]))
+    out.sort(key=lambda g: (-g["waste"], -g["size"] * len(g["also"]), g["keep"]))
     return out

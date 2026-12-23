@@ -20,6 +20,8 @@ JUNK = {"desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store", ".picasa.ini", "
 
 # Folders that stay whole are only measured for the map, so all of that together may take this many seconds.
 ALL = 90.0
+CLOSED = 90.0  # and for the system, programs and hidden folders: these are only shown
+ROOMS = 3000  # folders in one whole folder that the map keeps apart
 
 # Folders inside a project that its own tools make again, and what has to lie beside them to be sure.
 REBUILT = {"node_modules": (), "bower_components": (), ".venv": (), "venv": (), ".tox": (), ".next": (), ".nuxt": (), ".parcel-cache": (),
@@ -27,6 +29,9 @@ REBUILT = {"node_modules": (), "bower_components": (), ".venv": (), "venv": (), 
            "build": ("pubspec.yaml", "build.gradle", "build.gradle.kts", "cmakelists.txt")}
 
 Progress = Callable[..., None]
+
+
+OURS_NOT = ("belongs to the system or to a program", "hidden")  # why a folder is only shown
 
 
 class Cancelled(Exception):
@@ -171,6 +176,9 @@ def scan(store: Store, progress: Progress = lambda **_: None,
     units: list[tuple] = []
     spare: list[tuple] = []
     catalogues: list[str] = []  # projects with a Lightroom catalogue, which finds its photos by path
+    closed: list = []  # what is only shown
+    big: list[tuple] = []  # hidden files that take real space, such as the one Windows keeps its memory in
+    inside: list[tuple] = []
     held: list[str] = []  # folders holding something that is skipped, so they cannot move whole
 
     def flush():
@@ -214,11 +222,12 @@ def scan(store: Store, progress: Progress = lambda **_: None,
     class Whole:
         """A folder that stays whole, and what was counted in it so far. Nothing inside it is indexed."""
 
-        def __init__(self, rel: str, why: str):
-            self.rel, self.why = rel, why
+        def __init__(self, rel: str, why: str, rebuilt: dict = REBUILT):
+            self.rel, self.why, self.rebuilt = rel, why, rebuilt
+            self.rooms: dict[str, list[int]] = {}
             self.size = self.count = self.newest = 0
             self.again: list[list] = []  # what its tools can make again: [path, size, files, last change]
-            self.todo = deque([(os.path.join(base, *rel.split("/")), rel, None)])
+            self.todo = deque([(os.path.join(base, *rel.split("/")), rel, None, rel, 0)])
 
         def measure(self, seconds: float) -> bool:
             """Count on for a while. Is all of it counted now?"""
@@ -226,25 +235,27 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             while self.todo:
                 if cancelled():
                     raise Cancelled
-                full, here, part = self.todo.pop()
+                full, here, part, room, deep = self.todo.pop()
                 try:
                     entries = ahead.list(full, (t[0] for t in reversed(self.todo)))
                 except OSError:
                     continue
                 names = {e.name.lower() for e in entries} if part is None else ()
+                before = self.size, self.count
                 for e in entries:
                     try:
                         if P.is_door(e):
                             continue
                         if e.is_dir(follow_symlinks=False):
-                            beside = REBUILT.get(e.name.lower()) if part is None else None
+                            next_ = (f"{room}/{e.name}", deep + 1) if deep < table.DEEP else (room, deep)
+                            beside = self.rebuilt.get(e.name.lower()) if part is None else None
                             if beside is not None and (not beside or names & set(beside)):
                                 self.again.append([f"{here}/{e.name}", 0, 0, 0])
-                                self.todo.appendleft((e.path, "", self.again[-1]))  # the person's own files first
+                                self.todo.appendleft((e.path, "", self.again[-1], *next_))  # the person's own files first
                             elif part is None:
-                                self.todo.append((e.path, f"{here}/{e.name}", None))
+                                self.todo.append((e.path, f"{here}/{e.name}", None, *next_))
                             else:
-                                self.todo.appendleft((e.path, "", part))
+                                self.todo.appendleft((e.path, "", part, *next_))
                         else:
                             st = e.stat(follow_symlinks=False)
                             self.size += st.st_size
@@ -255,20 +266,25 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                                 part[1:] = part[1] + st.st_size, part[2] + 1, max(part[3], st.st_mtime_ns)
                     except OSError:
                         continue
+                if self.count > before[1]:
+                    cell = self.rooms.setdefault(room, [0, 0])
+                    cell[0], cell[1] = cell[0] + self.size - before[0], cell[1] + self.count - before[1]
                 tell(self.rel, self.size, self.count)
                 if time.monotonic() > until:
                     break
             return not self.todo
 
     whole: list[Whole] = []
+    boxes: list[tuple] = []
+    shown = shown_bytes = 0
 
     def keep_whole(rel: str, why: str):
         tick(rel)
         whole.append(Whole(rel, why))
 
-    def measure_all():
+    def measure_all(whole: list[Whole], seconds: float):
         """In rounds that get longer, so that a few giants do not use up the time of all the others."""
-        end, left = time.monotonic() + ALL, []
+        end, left = time.monotonic() + seconds, []
         whole.sort(key=lambda w: w.rel.count("/"))  # the ones a person sees first
         for i in range(0, len(whole), 50):
             batch, turn = whole[i:i + 50], .1
@@ -276,22 +292,38 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             while batch and time.monotonic() < until:
                 batch, turn = [w for w in batch if time.monotonic() > until or not w.measure(min(turn, until - time.monotonic()))], turn * 4
             left += batch
-        finish({w.rel for w in left})
+        turn = 1.0
+        while left and time.monotonic() < end:  # the others were quick, so there is time for the giants
+            left, turn = [w for w in left if time.monotonic() > end or not w.measure(min(turn, end - time.monotonic()))], turn * 2
+        short = {w.rel for w in left}
+        for w in whole:
+            finish(w, w.rel in short)
 
     def weigh_all():
         """The same with the drive's own list. That is quick, so all of it is counted."""
-        for w in whole:
-            w.size, w.count, w.newest, w.again = listed.weigh(os.path.join(base, *w.rel.split("/")), w.rel, REBUILT, lambda *n: tick(w.rel, *n))
-            finish(set(), [w])
+        for w in [*whole, *closed]:
+            w.size, w.count, w.newest, w.again = listed.weigh(os.path.join(base, *w.rel.split("/")), w.rel, w.rebuilt, lambda *n: tick(w.rel, *n), w.rooms)
+            finish(w)
 
-    def finish(short: set[str], done: list[Whole] = whole):
-        nonlocal seen, seen_bytes
-        for w in done:
-            why = w.why + ", bigger than shown" * (w.rel in short)
+    def finish(w: Whole, short: bool = False):
+        nonlocal seen, seen_bytes, shown, shown_bytes
+        why, system = w.why + ", bigger than shown" * short, w.why.startswith(OURS_NOT)
+        if system:
+            boxes.append((w.rel, why, w.size, w.count, gen))
+            shown, shown_bytes = shown + w.count, shown_bytes + w.size
+        else:
             units.append((w.rel, why, w.size, w.count, gen, w.newest or None))
             spare.extend((path, "rebuilt", size, n, when, gen) for path, size, n, when in w.again)
-            seen, seen_bytes = seen + w.count, seen_bytes + w.size
-            note(w.rel, "project", w.size, w.count)
+        rooms = w.rooms
+        for _ in range(table.DEEP):  # too many: the small ones count for the folder above
+            for path in sorted(rooms, key=lambda p: -rooms[p][0])[ROOMS:]:
+                size, n = rooms.pop(path)
+                above = rooms.setdefault(path if path == w.rel else path.rpartition("/")[0], [0, 0])
+                above[0], above[1] = above[0] + size, above[1] + n
+        inside.extend((path, w.rel, size, n, gen) for path, (size, n) in rooms.items())
+        w.rooms = {}
+        seen, seen_bytes = seen + w.count, seen_bytes + w.size
+        note(w.rel, "system" if system else "project", w.size, w.count)
 
     if fresh := not store.rows("SELECT 1 FROM files LIMIT 1"):
         store.index(False)
@@ -337,6 +369,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                     continue
                 if name.lower() in P.SYSTEM_DIRS or P.is_hidden(name, st):
                     held.append(rel)
+                    if (P.WINDOWS or listed or st.st_dev in same) and not (sys.platform == "darwin" and child in ("System/Volumes", "Volumes")):
+                        closed.append(Whole(child, OURS_NOT[0] if name.lower() in P.SYSTEM_DIRS else OURS_NOT[1], {}))
                     continue
                 if not (P.WINDOWS or listed) and st.st_dev not in same:  # another drive, seen through a folder of this one
                     held.append(rel)
@@ -354,6 +388,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                 if P.is_hidden(name, st) and not beside:
                     if name.lower() not in JUNK:
                         held.append(rel)
+                    if st.st_size >= 10 << 20 and not P.is_cloud_only(st):
+                        big.append((f"{rel}/{name}" if rel else name, OURS_NOT[1], st.st_size, 1, gen))
                     continue
                 stem, ext = os.path.splitext(name)
                 ext = ext.lower()
@@ -367,16 +403,27 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             if len(batch) > 5000:
                 flush()
             tick(rel)
-        weigh_all() if listed else measure_all()
+        for path, _, size, n, _ in big:
+            seen, seen_bytes, shown, shown_bytes = seen + n, seen_bytes + size, shown + n, shown_bytes + size
+            note(path, "system", size, n)
+        if listed:
+            weigh_all()
+        else:
+            measure_all(whole, ALL)
+            measure_all(closed, CLOSED)
         flush()
         if fresh:
             store.index()
         store.db.executemany("INSERT OR REPLACE INTO units(path,why,size,count,gen,newest) VALUES(?,?,?,?,?,?)", units)
         store.db.executemany("INSERT OR REPLACE INTO spare VALUES(?,?,?,?,?,?)", spare)
+        store.db.executemany("INSERT OR REPLACE INTO closed VALUES(?,?,?,?,?)", boxes + big)
+        store.db.executemany("INSERT OR REPLACE INTO inside VALUES(?,?,?,?,?)", inside)
         # Rows of the index only: forget files that are no longer on the drive.
         store.db.execute("DELETE FROM files WHERE gen<>?", (gen,))
         store.db.execute("DELETE FROM units WHERE gen<>?", (gen,))
         store.db.execute("DELETE FROM spare WHERE gen<>?", (gen,))
+        store.db.execute("DELETE FROM closed WHERE gen<>?", (gen,))
+        store.db.execute("DELETE FROM inside WHERE gen<>?", (gen,))
         store.db.execute("DELETE FROM moves")
         add_up(store)
         store.db.commit()
@@ -386,7 +433,9 @@ def scan(store: Store, progress: Progress = lambda **_: None,
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     progress(stage="Listing files", files=seen, bytes=seen_bytes)  # counted now, not estimated
-    result = {"files": seen, "bytes": seen_bytes, "unreadable": unreadable, "units": len(units), "quick": bool(listed)}
+    result = {"files": seen, "bytes": seen_bytes, "unreadable": unreadable, "units": len(units), "quick": bool(listed),
+              "closed": shown, "closedBytes": shown_bytes, "whole": sum(u[3] for u in units),
+              "short": sum("bigger" in r[1] for r in units + boxes)}
     store.set("gen", gen)
     store.set("root", str(root))
     store.set("catalogues", catalogues)

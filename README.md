@@ -47,7 +47,7 @@ python -m gmst ui demo
 
 ![A scan at work: the map, the first plan and the extra copies so far](docs/scan.png)
 
-**The map.** Every block is a folder. Point at a block to see where it goes, click it for the details. **After** shows the same files where the plan puts them.
+**The map.** Every block is a folder. Point at a block to see where it goes, click it for the details. What the tool never touches, such as Windows, programs and hidden folders, is on it too, so that the map adds up to the drive. **After** shows the same files where the plan puts them.
 
 ![The map of a messy drive](docs/now.png)
 
@@ -80,7 +80,7 @@ python -m gmst ui demo
 
 Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
 
-A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool over a connection inside your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way.
+A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool over a connection inside your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way: the map shows how big they are, and nothing of what is in them.
 
 ## How similar photos are found
 

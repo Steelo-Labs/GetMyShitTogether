@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, judge, mover, plan, recipe, table, where
+from . import alike, clear, dupes, extract, flow, judge, mover, plan, preview, recipe, table, where
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -95,6 +95,8 @@ class App:
             out |= {"scan": s.get("scan"), "planned": s.get("plan") is not None and s.get("scan") is not None,
                     "canPlan": not P.is_system_drive_root(self.root)}
             if out["scan"] and os.path.ismount(self.root):  # say what the map leaves out
+                out["canQuick"] = table.can(self.root) and len(self.root.parts) == 1
+                out["old"] = "closed" not in out["scan"]  # that version left out what it does not sort, and said so only in passing
                 try:
                     out["uncounted"] = max(0, shutil.disk_usage(self.root).used - out["scan"]["bytes"])
                 except OSError:
@@ -158,7 +160,8 @@ class App:
             at = max(0, int(q.get("offset", 0)))
             return {"groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
                     "total": len(every), "copies": sum(len(g["extra"]) for g in every),
-                    "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every)}
+                    "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every),
+                    "alsoBytes": sum(g["size"] * len(g["also"]) for g in every), "looked": s.rows("SELECT COUNT(*) FROM files WHERE state='ok'")[0][0]}
         return self._read(work)
 
     def get_alike(self, q) -> dict:
@@ -172,7 +175,7 @@ class App:
         return self._read(work)
 
     def get_picture(self, q) -> dict:
-        return self._read(lambda s: {"src": alike.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))))})
+        return self._read(lambda s: {"src": preview.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))))})
 
     def get_clear(self, q) -> dict:
         return self._read(lambda s: clear.offers(s, min(5000, int(q.get("most", 60)))))

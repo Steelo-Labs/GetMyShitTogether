@@ -498,9 +498,23 @@ def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = 
     def place(path: str) -> str:
         parts = path.split("/")[:-1]
         return parts[0] if parts and parts[0] in P.ASIDE else "/".join(parts[:2])
-    if kind == "project":
-        rows = [r for r in store.rows("SELECT path,why,size,count FROM units ORDER BY size DESC")
-                if (r["path"] + "/").startswith(prefix)]
+    if kind in ("project", "system"):
+        of = "units" if kind == "project" else "closed"
+        rows = [r for r in store.rows(f"SELECT path,why,size,count FROM {of} ORDER BY size DESC") if (r["path"] + "/").startswith(prefix)]
+        one = rows[0] if len(rows) == 1 else next((r for r in store.rows(f"SELECT path,why,size,count FROM {of}") if prefix.startswith(r["path"] + "/")), None)
+        if one:  # one of them, or a folder in it: its biggest folders
+            here_ = max(prefix, one["path"] + "/", key=len)
+            found: dict[str, list[int]] = {}
+            all_ = [0, 0]
+            for r in store.db.execute("SELECT path,size,n FROM inside WHERE unit=?", (one["path"],)):
+                if (r["path"] + "/").startswith(here_):
+                    name = r["path"][len(here_):].partition("/")[0]
+                    cell = found.setdefault(name, [0, 0])
+                    for c in (cell, all_):
+                        c[0], c[1] = c[0] + r["size"], c[1] + r["n"]
+            if all_[1]:
+                top = sorted(((s, name) for name, (s, _) in found.items() if name), reverse=True)[:6]
+                return {"n": all_[1], "bytes": all_[0], "goes": [], "files": [{"path": here_ + name, "size": s, "why": ""} for s, name in top], "why": one["why"]}
         return {"n": sum(r["count"] for r in rows), "bytes": sum(r["size"] for r in rows), "goes": [],
                 "files": [{"path": r["path"], "size": r["size"], "why": r["why"]} for r in rows[:6]]}
     def here(path: str) -> bool:
@@ -563,7 +577,7 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
     def add(path: str, kind: str, size: int, n: int, folder: bool = False, moved: bool = True):
         dst = after.get(path, path) if moved else path
         here = dst if mode == "after" else path
-        if not here.startswith(prefix):
+        if not (here + "/" if folder else here).startswith(prefix):
             return
         if at:
             a = b = P.three(here[len(prefix):] + ("/." if folder else ""))
@@ -588,17 +602,29 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
     for path, kind, size in _moving(store):
         add(path, kind, -size, -1, moved=False)
         add(path, kind, size, 1)
-    for r in store.db.execute("SELECT path,size,count FROM units"):
-        out = [p for p in parts if p["unit"] == r["path"]]
-        add(r["path"], "project", max(0, r["size"] - sum(p["size"] for p in out)), max(0, r["count"] - sum(p["n"] for p in out)), folder=True)
-        for p in out:
-            after[p["src"]] = p["dst"]
-            add(p["src"], "project", p["size"], p["n"], folder=True)
+    rooms: dict[str, dict] = defaultdict(dict)  # the folders in each whole or closed folder
+    for r in store.db.execute("SELECT path,unit,size,n FROM inside"):
+        rooms[r["unit"]][r["path"]] = [r["size"], r["n"]]
+    for kind, of in (("project", "units"), ("system", "closed")):
+        for r in store.db.execute(f"SELECT path,size,count FROM {of}"):
+            mine = rooms.get(r["path"]) or {r["path"]: [r["size"], r["count"]]}
+            for p in parts if kind == "project" else ():
+                if p["unit"] != r["path"]:
+                    continue
+                room = p["src"]
+                while room not in mine and room != r["path"]:
+                    room = room.rpartition("/")[0]
+                cell = mine.setdefault(room, [0, 0])
+                cell[0], cell[1] = cell[0] - p["size"], cell[1] - p["n"]
+                after[p["src"]] = p["dst"]
+                add(p["src"], "project", p["size"], p["n"], folder=True)
+            for path, (size, n) in mine.items():
+                add(path, kind, size, n, folder=True)
     ranked = sorted(cells.items(), key=lambda c: -c[1][0])
     merged: dict[tuple, list] = defaultdict(lambda: [0, 0])
     for i, (k, (size, n)) in enumerate(ranked):
         if i >= limit:
-            k = (k[0], "…", "", k[3], "…", "", "other", False)
+            k = (k[0], "…", "", k[3], "…", "", k[6] if k[6] in ("project", "system") else "other", False)
         merged[k][0] += size
         merged[k][1] += n
     return {"at": at, "mode": mode, "tiles": [

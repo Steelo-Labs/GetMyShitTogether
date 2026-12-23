@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS totals(  -- the files directly in each folder, so tha
 CREATE TABLE IF NOT EXISTS units(path TEXT PRIMARY KEY, why TEXT, size INT, count INT, gen INT);
 CREATE TABLE IF NOT EXISTS spare(  -- folders that a program can make again, or that hold only leftovers
   path TEXT PRIMARY KEY, why TEXT, size INT, count INT, newest INT, gen INT);
+CREATE TABLE IF NOT EXISTS closed(  -- what is never sorted nor indexed: the system, programs and hidden things. Only their size, for the map
+  path TEXT PRIMARY KEY, why TEXT, size INT, count INT, gen INT);
+CREATE TABLE IF NOT EXISTS inside(  -- the folders in a whole or a closed folder, for the map. Each without the folders that have a row themselves
+  path TEXT PRIMARY KEY, unit TEXT, size INT, n INT, gen INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS choices(path TEXT PRIMARY KEY, choice TEXT);  -- discard | keep
 CREATE TABLE IF NOT EXISTS offers(  -- what could go: only a question, until there is a choice
   path TEXT PRIMARY KEY, grp TEXT, why TEXT, size INT, n INT, newest INT, whole INT);

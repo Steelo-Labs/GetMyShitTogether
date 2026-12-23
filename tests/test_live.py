@@ -32,8 +32,9 @@ def sketch(rows, sizes, seed=None):
 def test_the_early_map_is_right_in_whatever_order_the_drive_lists_things(seed):
     rows = [(20, 5, "Photos"), (21, 20, "Rome"), (22, 21, "Day 1"), (30, 5, "Windows"), (31, 30, "fonts"), (40, 5, ".secret")]
     got, s = sketch(rows, [(22, "photo", 100), (21, "photo", 10), (20, "video", 5), (31, "other", 999), (40, "other", 999), (5, "document", 1)], seed)
-    assert got == {("Photos", "Rome", "photo"): (110, 2), ("Photos", "", "video"): (5, 1), ("", "", "document"): (1, 1)}
-    assert (s.files, s.bytes) == (4, 116)
+    assert got == {("Photos", "Rome", "photo"): (110, 2), ("Photos", "", "video"): (5, 1), ("", "", "document"): (1, 1),
+                   ("Windows", "fonts", "system"): (999, 1), (".secret", "", "system"): (999, 1)}
+    assert (s.files, s.bytes) == (6, 2114)
 
 
 def test_a_project_is_seen_as_one_on_the_early_map():
@@ -79,7 +80,7 @@ def test_the_count_is_exact_once_everything_was_gone_through(drive, monkeypatch)
 
     class Listed:
         files, list = 3, staticmethod(lambda folder, next_up=(): scan._entries(folder))
-        weigh = staticmethod(lambda folder, rel, rebuilt, tick: (9, 8, 1, []))
+        weigh = staticmethod(lambda folder, rel, rebuilt, tick, rooms: (9, 8, 1, []))
     monkeypatch.setattr(scan.table, "can", lambda root: True)
     monkeypatch.setattr(scan.table, "read", lambda *a: Listed)
     job = {}

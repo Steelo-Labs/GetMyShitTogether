@@ -118,11 +118,11 @@ def test_a_file_that_only_pretends_to_be_a_photo_is_not_opened(tmp_path, monkeyp
     with Image.open(fake) as im:
         assert im.format == "EPS"  # so without the limit it would be opened
     with pytest.raises(OSError):
-        alike._open(str(fake), 128)
+        alike.open_picture(str(fake), 128)
     assert alike.look(str(fake)) is None
 
 
-def test_the_page_shows_photos_of_a_set_and_no_others(drive, page):
+def test_the_page_shows_photos_that_are_in_the_index_and_no_others(drive, page):
     drive.put("Trips/a.jpg", jpeg(scene(1)))
     drive.put("Downloads/small.jpg", jpeg(scene(1).resize((450, 337))))
     drive.put("Downloads/other.jpg", jpeg(scene(2)))
@@ -134,7 +134,7 @@ def test_the_page_shows_photos_of_a_set_and_no_others(drive, page):
     group = [i["path"] for i in d["groups"][0]["items"]]
     assert d["total"] == 1 and group == ["Trips/a.jpg", "Downloads/small.jpg"]
     assert page("/api/picture?path=Trips/a.jpg")[1]["src"].startswith("data:image/jpeg;base64,")
-    for bad in ("Downloads/other.jpg", "../x.jpg", "C:/x.jpg"):
+    for bad in ("Downloads/gone.jpg", "../x.jpg", "C:/x.jpg"):
         assert page(f"/api/picture?path={bad}")[0] == 400
     assert page("/api/pick", {"group": group, "keep": []})[0] == 400
     assert page("/api/pick", {"group": group, "keep": group[:1]})[0] == 200
