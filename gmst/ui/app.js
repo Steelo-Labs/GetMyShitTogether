@@ -15,7 +15,7 @@ const TABS = { map: "Map", dupes: "Duplicates", clear: "Clear out", plan: "Plan"
 const SHORT = { ...KINDS, archive: "Archives", project: "Projects", other: "Other" };
 const DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_ToDelete", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR];
 
-const ui = { tab: "map", mode: "now", at: "", folder: null, find: "", state: null };
+const ui = { tab: "map", twins: "file", mode: "now", at: "", folder: null, find: "", state: null };
 
 // ---- small helpers ----
 
@@ -239,7 +239,7 @@ async function browse(from, open, title = "Choose a folder", label = "Open this 
 
 // ---- jobs ----
 
-const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model" };
+const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos" };
 
 async function watch() {
   shut?.();
@@ -282,7 +282,7 @@ function plainView() {
     const part = j.total ? j.done / j.total : null;
     bar.classList.toggle("open", part === null);
     fill.style.width = part === null ? "" : `${100 * part}%`;
-    count.textContent = j.total ? `${j.stage}: ${n(j.done)} of ${n(j.total)}` : j.stage;
+    count.textContent = j.total ? `${j.stage}: ${n(j.done)} of ${n(j.total)}${j.name === "alike" ? left(j.began * 1000, j.done, j.total) : ""}` : j.stage;
     at.textContent = j.at ?? "";
   } };
 }
@@ -791,9 +791,14 @@ function tip(e, title, text, more) {
 
 // ---- duplicates ----
 
+/** Two questions on one page: the same file twice, and photos that only look the same. */
+const twinsSwitch = () => h("div", { className: "switch", role: "group", "aria-label": "What to compare" }, [["file", "Same file"], ["look", "Similar photos"]].map(([id, label]) =>
+  h("button", { "aria-pressed": String(ui.twins === id), onclick: act(async () => { ui.twins = id; await render(); }) }, label)));
+
 async function renderDupes() {
+  if (ui.twins === "look") return renderAlike();
   const d = await api("dupes");
-  if (!d.total) return frame(blank("No duplicates", "Every file in here is the only one of its kind."));
+  if (!d.total) return frame(h("div", {}, twinsSwitch()), blank("No duplicates", "Every file in here is the only one of its kind."));
   const list = h("div", { className: "copies" });
   const more = h("button", {}, "Show more");
   const add = (page) => {
@@ -801,7 +806,7 @@ async function renderDupes() {
     more.hidden = list.children.length >= page.total;
   };
   more.onclick = act(async () => add(await api(`dupes?offset=${list.children.length}`)));
-  frame(
+  frame(h("div", {}, twinsSwitch()),
     h("div", { className: "headline" }, h("div", {},
       h("h1", {}, `${n(d.copies)} extra ${d.copies === 1 ? "copy" : "copies"}, ${size(d.waste)}`),
       h("p", { className: "muted" }, `Same size, same content. One of each is kept, and right before a copy moves it is compared with that one, byte for byte. Copies in loose places such as Downloads go to ${DUPES}, for you to look through.${d.also ? ` ${n(d.also)} more ${d.also === 1 ? "copy is" : "copies are"} in folders with a name, so they stay. Pick the one to keep and the rest of its set goes too.` : ""}`))),
@@ -822,6 +827,97 @@ function copySet(g) {
       h("span", { className: "path" }, soft(p)),
       h("span", { className: "fate" }, p === g.keep ? "Kept" : g.also.includes(p) ? "Stays, in a folder with a name" : g.stay.includes(p) ? "Left alone, as you asked" : "Goes to " + DUPES))).map((l, i) => { l.dataset.path = all[i]; return l; }));
   return set;
+}
+
+/** Photos that look the same. The tool shows them side by side and has no opinion, apart from which one is the biggest. */
+async function renderAlike() {
+  const d = await api("alike"), top = h("div", {}, twinsSwitch());
+  if (!d.ready) return frame(top, blank("One part is missing", "To look at photos the tool needs a reader for pictures. Install it with: pip install \"getmyshittogether[photos]\", then start the tool again."));
+  if (!d.photos) return frame(top, blank("No photos to compare", "Photos in projects, in synced folders and in folders you left alone are not looked at."));
+  const search = (label, main) => h("button", { className: main ? "act" : "", onclick: act(async () => { await api("alike", {}); await watch(); }) }, label);
+  const unread = d.unread > 0 && ` ${things(d.unread, "photo")} from an iPhone (HEIC) cannot be read here.`;
+  if (!d.last) return frame(top, blank("Find photos that look the same",
+    `A smaller copy, one that a chat app saved again, or several shots of one moment. Every photo has to be opened once: ${n(d.photos)} here, ${size(d.newBytes)}.${d.new > 5000 ? " On a hard disk that can take an hour or more. You can stop at any time and go on later." : ""}${unread || ""}`, search("Look at the photos", true)));
+  const again = d.new > 0 && h("div", { className: "stale" }, `${n(d.new)} ${d.new === 1 ? "photo was" : "photos were"} not looked at yet.`, search("Look at the rest"));
+  if (!d.total) return frame(top, again, blank("No two photos look the same", `${n(d.last.photos)} photos were compared. Cropped copies are not recognised.${unread || ""}`));
+
+  const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" });
+  const say = (now, stale) => {
+    said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} to let go, ${size(now.discard.bytes)}` : "Nothing to let go yet"), h("span", { className: "muted" }, ` · ${n(now.open)} ${now.open === 1 ? "set" : "sets"} without an answer, so they stay`));
+    go.hidden = !stale && !now.discard.n;
+    go.textContent = stale ? "Update the plan" : "Read the plan";
+    go.onclick = act(async () => { ui.folder = now.discard.n ? CLEAR : null; ui.tab = "plan"; if (!stale) return render(); await api("replan", {}); await watch(); });
+  };
+  const now = { discard: d.discard, open: d.open };
+  // Pictures are fetched when they come into view: a set can lie anywhere on a slow disk.
+  const eye = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting) { eye.unobserve(s.target); s.target.show(); } }, { rootMargin: "400px" });
+
+  const shots = (g) => {
+    const total = () => { const out = g.items.filter((i) => i.choice === "discard"); return { n: out.length, bytes: out.reduce((a, i) => a + i.size, 0), open: g.items.some((i) => !i.choice) ? 1 : 0 }; };
+    const pick = act(async (item) => {
+      const kept = g.items.filter((i) => i.choice === "keep"), on = item.choice === "keep";
+      const keep = on ? kept.filter((i) => i !== item) : [...kept, item];
+      await answer(keep.length ? keep : null);
+    });
+    const answer = async (keep) => {
+      const before = total();
+      await api("pick", { group: g.items.map((i) => i.path), keep: keep && keep.map((i) => i.path) });
+      for (const i of g.items) i.choice = keep ? (keep.includes(i) ? "keep" : "discard") : null;
+      const after = total();
+      now.discard = { n: now.discard.n + after.n - before.n, bytes: now.discard.bytes + after.bytes - before.bytes };
+      now.open += after.open - before.open;
+      paint();
+      say(now, true);
+    };
+    const tiles = g.items.map((i, at) => {
+      const img = h("img", { alt: "", width: i.w, height: i.h, decoding: "async" });
+      img.show = () => api(`picture?${query({ path: i.path })}`).then((p) => { img.src = p.src; }, () => { img.replaceWith(h("span", { className: "nopic muted" }, "Cannot be shown")); });
+      eye.observe(img);
+      const fate = h("span", { className: "fate" }), use = h("button", { onclick: () => pick(i) });
+      const el = h("li", {}, h("button", { className: "look", "aria-label": `See ${leaf(i.path)} bigger`, onclick: () => bigger(g, at) }, img),
+        h("div", {}, h("b", { className: "num" }, `${i.w} × ${i.h}`), h("span", { className: "num muted" }, ` · ${size(i.size)}`), at === 0 && g.items.some((o) => o.w * o.h < i.w * i.h) && h("span", { className: "muted" }, " · the biggest")),
+        h("small", { className: "path muted" }, soft(i.path)), h("div", { className: "row between" }, use, fate));
+      el.paint = () => {
+        el.dataset.choice = i.choice ?? "";
+        use.textContent = i.choice === "keep" ? "Kept" : "Keep this";
+        use.setAttribute("aria-pressed", String(i.choice === "keep"));
+        use.setAttribute("aria-label", `Keep ${leaf(i.path)}`);
+        fate.textContent = i.choice === "discard" ? `Goes to ${CLEAR}` : "";
+      };
+      return el;
+    });
+    const all = h("button", { className: "quiet", onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
+    const paint = () => { tiles.forEach((t) => t.paint()); all.textContent = g.items.every((i) => i.choice === "keep") ? "Take that back" : g.items.length === 2 ? "Keep both" : `Keep all ${g.items.length}`; };
+    paint();
+    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.moment ? `Taken ${apart(g.apart)} apart` : "Look the same"), all), h("ul", {}, tiles));
+  };
+  const list = h("div", { className: "copies" }), more = h("button", {}, "Show more");
+  const add = (page) => { list.append(...page.groups.map(shots)); more.hidden = list.children.length >= page.total; };
+  more.onclick = act(async () => add(await api(`alike?offset=${list.children.length}`)));
+  frame(top, h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${n(d.total)} ${d.total === 1 ? "set" : "sets"} of similar photos`),
+    h("p", { className: "muted" }, `They look the same but are not the same file, so look before you choose. Keep the ones you want, and the rest of the set goes to ${CLEAR} when you carry out the plan. A set without an answer stays.${unread || ""}`))),
+  again, list, h("div", {}, more), h("div", { className: "verdict" }, said, go));
+  add(d);
+  say(now, (await api("plan")).stale);
+}
+const apart = (s) => (s < 120 ? `${s} ${s === 1 ? "second" : "seconds"}` : s < 7200 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${n(Math.round(s / 86400))} days`);
+
+/** One photo at a time, in the same place: small differences show best when one replaces the other. */
+function bigger(g, at) {
+  const img = h("img", { alt: "" }), what = h("p", { className: "num" }), where = h("p", { className: "path muted" }), got = {};
+  const show = act(async (to) => {
+    at = (to + g.items.length) % g.items.length;
+    const i = g.items[at], asked = at;
+    what.textContent = `${at + 1} of ${g.items.length} · ${i.w} × ${i.h} · ${size(i.size)}`;
+    where.textContent = soft(i.path);
+    const src = (got[at] ??= (await api(`picture?${query({ path: i.path, side: 1400 })}`)).src);
+    if (asked === at) { img.src = src; img.alt = leaf(i.path); }
+  });
+  const d = dialog(img, h("div", { className: "row between" }, h("div", { className: "grow" }, what, where), h("div", { className: "row" },
+    h("button", { onclick: () => show(at - 1), "aria-label": "The one before" }, "←"), h("button", { onclick: () => show(at + 1), "aria-label": "The next one" }, "→"), h("button", { onclick: () => d.close() }, "Close"))));
+  d.classList.add("lightbox");
+  d.addEventListener("keydown", (e) => { const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (step) show(at + step); });
+  show(at);
 }
 
 // ---- clear out ----

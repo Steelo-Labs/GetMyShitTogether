@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
 
 from .paths import workspace
@@ -44,18 +45,31 @@ ADDED = [("units", "newest", "INT"),
          ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece
 
 
+_opening = threading.Lock()  # making a new index is no job for two at once: SQLite does not wait its turn there
+
+
 class Store:
     def __init__(self, root: Path):
+        with _opening:
+            self._open(root)
+
+    def _open(self, root: Path) -> None:
         self.root = root
         self.dir = workspace(root)
         self.db = sqlite3.connect(self.dir / "index.sqlite", check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;" + SCHEMA)
-        for table, column, kind in ADDED:
-            if column not in {r["name"] for r in self.rows(f"PRAGMA table_info({table})")}:
-                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-
+        missing = [a for a in ADDED if a[1] not in self._columns(a[0])]
+        if missing:
+            self.db.execute("BEGIN IMMEDIATE")  # the page and a job may both be the first to open it
+            with self.db:
+                for table, column, kind in missing:
+                    if column not in self._columns(table):
+                        self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.index()
+
+    def _columns(self, table: str) -> set[str]:
+        return {r["name"] for r in self.rows(f"PRAGMA table_info({table})")}
 
     def index(self, there: bool = True) -> None:
         """A million new rows go in much faster when these are only made afterwards."""

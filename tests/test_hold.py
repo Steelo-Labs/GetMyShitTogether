@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -291,3 +292,12 @@ def test_a_desktop_in_icloud_is_a_synced_folder(tmp_path, monkeypatch):
         (tmp_path / n).mkdir(parents=True)
     P.synced_dirs.cache_clear()
     assert P.is_synced(str(tmp_path / "Desktop/a")) and not P.is_synced(str(tmp_path / "Documents/a"))
+
+
+def test_a_new_index_can_be_opened_by_several_at_once(tmp_path):
+    for i in range(15):
+        root = tmp_path / str(i)
+        root.mkdir()
+        with ThreadPoolExecutor(6) as pool:
+            for s in pool.map(lambda _: Store(root), range(6)):
+                s.close()

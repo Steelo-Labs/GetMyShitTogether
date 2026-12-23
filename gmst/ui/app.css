@@ -178,6 +178,19 @@ details > summary { cursor: pointer; padding: 6px 0; font-weight: 600; width: fi
 .copyset label .fate { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .copyset label:has(:checked) .fate { color: var(--act); font-weight: 600; }
 
+.shots > ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 18px; }
+.shots header { align-items: center; }
+.shots li { display: grid; gap: 6px; align-content: start; grid-template-rows: auto auto 1fr auto; min-width: 0; }
+.shots .look { padding: 0; border: 0; background: var(--well); height: 190px; display: grid; place-items: center; overflow: hidden; cursor: zoom-in; }
+.shots img { width: auto; height: auto; max-width: 100%; max-height: 190px; display: block; }
+.shots img:not([src]), .lightbox img:not([src]) { visibility: hidden; }
+.shots .fate { font-size: 14px; color: var(--ink-2); }
+.shots .row.between { align-items: center; }
+.shots [aria-pressed=true] { background: var(--act); color: var(--sheet); border-color: transparent; font-weight: 600; }
+.shots li[data-choice=discard] .look { opacity: .45; }
+.lightbox { width: min(1240px, calc(100vw - 32px)); }
+.lightbox img { display: block; margin: 0 auto 16px; max-width: 100%; height: calc(100dvh - 210px); object-fit: contain; }
+
 /* ---- plan ---- */
 .plan { display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 36px; align-items: start; }
 .shelf { display: grid; gap: 1px; }

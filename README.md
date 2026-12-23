@@ -14,16 +14,24 @@ It runs on your computer. There is no account, no upload and no dependency to in
 
 **Windows, nothing to install:** download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) and double-click it. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**. Close the black window to stop it.
 
-**Linux, macOS, or Windows with Python 3.12 or newer:**
+**A Mac with Apple silicon, nothing to install:** paste this in Terminal.
 
 ```
-pip install "getmyshittogether[pdf] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
+curl -L https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst-mac -o gmst && chmod +x gmst && ./gmst
+```
+
+It is not signed either. If you download it with a browser instead, macOS blocks it until you allow it under **System Settings → Privacy & Security**. The first time it opens a folder, macOS may ask if Terminal may see it.
+
+**Linux, an Intel Mac, or Windows with Python 3.12 or newer:**
+
+```
+pip install "getmyshittogether[pdf,photos] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
 gmst
 ```
 
 Your browser opens. Pick a drawer.
 
-`[pdf]` lets it read PDF files, and `gmst.exe` can do that too. Use `[ocr]` in place of `[pdf]` to also read scans and pictures of text. OCR needs about 1 GB, and it fetches its reading model the first time you use it.
+`pdf` lets it read PDF files and `photos` lets it compare pictures. The downloads can do both. Add `ocr` to also read scans and pictures of text. OCR needs about 1 GB, and it fetches its reading model the first time you use it.
 
 To try it on something harmless first, make a messy drive out of nothing:
 
@@ -38,6 +46,10 @@ python -m gmst ui demo
 **The map.** It builds itself while the drive is scanned. Every block is a folder. Point at a block to see where it goes, click it for the details. **After** shows the same files where the plan puts them.
 
 ![The map of a messy drive](docs/now.png)
+
+**Similar photos.** A smaller copy, one that a chat app saved again, or a few shots of one moment. You see them side by side and keep the ones you want. The tool chooses nothing, and one of each set always stays.
+
+![Photos that look the same, side by side, with a choice for each](docs/similar.png)
 
 **The plan.** What moves, where to, and why. Rename a folder, switch it off, or place one file yourself.
 
@@ -65,6 +77,14 @@ python -m gmst ui demo
 Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
 
 A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool on your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way.
+
+## How similar photos are found
+
+Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found, and 95% of the brighter ones. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
+
+It does not recognise cropped copies or black and white versions, and it does not compare films. A match is a question, not a proof: look before you choose.
+
+On a hard disk this can take an hour or more for a hundred thousand photos, so it only runs when you ask. It goes on where it stopped.
 
 ## Where things go
 
@@ -119,6 +139,7 @@ gmst scan  E:\            what is there, and how much of it twice
 gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
 gmst plan  E:\ --full     where everything would go
+gmst alike E:\            photos that look the same but are not the same file
 gmst clear E:\            what you may not need: keep or discard
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files

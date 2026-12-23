@@ -245,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(sets, ensure_ascii=False, indent=1))
                 return 0
             for g in sets[:50]:
-                print(f"\n{'One moment' if g['moment'] else 'The same picture'}, {len(g['items'])} photos")
+                print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} photos")
                 for i in g["items"]:
                     print(f"  {i['w']:>5} × {i['h']:<5} {size(i['size']):>8}  {i['path']}")
             if len(sets) > 50:
