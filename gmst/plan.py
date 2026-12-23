@@ -1,0 +1,482 @@
+"""Stage 3: a proposed place for every file. Writes to the index, never to the drive."""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+from collections import Counter, defaultdict
+from collections.abc import Callable
+
+from . import dupes, extract, hold, judge, recipe as recipes
+from . import paths as P
+from .hold import alone, leave_alone  # noqa: F401
+from .scan import Cancelled, Progress
+from .store import Store
+
+DEFAULTS = {
+    "scope": "all",      # all: also folders with a name that lie in Downloads and the like, whole
+                         # loose: only loose files
+    "dupes": True,       # gather extra copies in _Duplicates
+    "review": True,      # gather unplaceable loose files in _Review; else leave them
+    "ocr": False,
+    "model_url": "", "model": "",
+}
+# Files that mean nothing without the one they belong to.
+SIDECAR = re.compile(r"\.(xmp|srt|vtt|ass|ssa|sub|idx|nfo|aae|thm|lrc|cue|pp3|dop|json|r\d\d|z\d\d|\d{3})$", re.I)
+MEDIA = ("photo", "video", "audio")
+PHOTOS = (".heic", ".jpg", ".jpeg")
+
+
+def settings(store: Store) -> dict:
+    return DEFAULTS | (store.get("settings") or {})
+
+
+def current_recipe(store: Store) -> dict:
+    return store.get("recipe") or recipes.load()
+
+
+def is_stale(store: Store) -> bool:
+    """Was something changed since the plan was made? Also from another root, for folders to leave alone."""
+    return bool(store.get("stale")) or (store.get("plan") or {}).get("alone", []) != alone(store)
+
+
+def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Progress,
+               cancelled: Callable[[], bool]) -> tuple[dict[str, judge.Verdict], str | None]:
+    """Cheapest signal first: name and folder, then the text, then a model."""
+    root = P.native(store.root)
+    reads = extract.available()
+    folders = [{k: v for k, v in f.items() if k not in ("path", "off")} for f in recipe["folders"]]
+    key = hashlib.sha256(json.dumps([folders, opts["ocr"], opts["model_url"], opts["model"], reads, judge.RULES])
+                         .encode()).hexdigest()[:16]
+    cached = {r["path"]: r for r in store.rows("SELECT * FROM judged WHERE recipe=?", (key,))}
+    out: dict[str, judge.Verdict] = {}
+    fresh: list[str] = []
+    hard: list[tuple[str, str]] = []
+    model = judge.connect(opts["model_url"], opts["model"]) if opts["model_url"] else None
+    problem = None
+    texts: list[tuple[str, str]] = []
+
+    def save():
+        with store.db:
+            store.db.executemany("UPDATE files SET text=? WHERE path=?", texts)
+            store.db.executemany("INSERT OR REPLACE INTO judged VALUES(?,?,?,?,?,?,?)", [
+                (p, by_path[p]["size"], by_path[p]["mtime"], key, out[p].folder, out[p].conf, out[p].why)
+                for p in fresh])
+        texts.clear()
+        fresh.clear()
+
+    by_path = {r["path"]: r for r in rows}
+    for i, r in enumerate(rows):
+        if i % 200 == 0:
+            if cancelled():
+                save()
+                raise Cancelled
+            progress(stage="Reading files", done=i, total=len(rows), at=r["path"])
+        c = cached.get(r["path"])
+        if c and (c["size"], c["mtime"]) == (r["size"], r["mtime"]):
+            out[r["path"]] = judge.Verdict(c["folder"], c["conf"], c["why"])
+            continue
+        v = judge.rules(r["path"], r["ext"], r["kind"], "", recipe)
+        # A camera photo carries a date and needs no OCR; a scan or a screenshot does not.
+        full = os.path.join(root, *r["path"].split("/"))
+        picture = r["ext"] in extract.OCR_EXTS and v.conf < 0.85 and (opts["ocr"] or (model and model.sees))
+        if picture and extract.camera_year(full):
+            picture = False
+        if picture and model and model.sees:
+            hard.append((r["path"], ""))
+        elif v.conf < 0.85 and (r["ext"] in extract.READERS or picture):
+            text = r["text"]
+            if text is None or (opts["ocr"] and not text):
+                if cancelled():
+                    save()
+                    raise Cancelled
+                progress(stage="Reading files", done=i, total=len(rows), at=r["path"])
+                text = extract.text(full, r["ext"], r["size"], opts["ocr"])
+                texts.append((text, r["path"]))
+            v = judge.rules(r["path"], r["ext"], r["kind"], text, recipe)
+            if v.conf < judge.SURE and r["kind"] == "document" and r["ext"] not in P.TECHNICAL:
+                hard.append((r["path"], text))
+        out[r["path"]] = v
+        fresh.append(r["path"])
+        if len(fresh) > 2000:
+            save()
+
+    if model and hard:
+        try:
+            for i in range(0, len(hard), model.BATCH):
+                if cancelled():
+                    raise Cancelled
+                part = hard[i:i + model.BATCH]
+                progress(stage="Asking the local model", done=i, total=len(hard), at=part[0][0])
+                files = [{"path": p, "text": t, "image": judge.picture(os.path.join(root, *p.split("/")), by_path[p]["ext"],
+                                                                       by_path[p]["size"]) if model.sees else None}
+                         for p, t in part]
+                for (path, _), v in zip(part, model.judge(files, recipe)):
+                    if v and v.folder and (v.conf >= judge.SURE or out[path].conf < judge.SURE):
+                        out[path] = v
+                        fresh.append(path)
+        except judge.ModelError as e:
+            problem = f"{e} The files it did not reach are marked as unsure."
+            # Do not remember the gaps, or the next try would skip them.
+            with store.db:
+                store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in hard])
+            fresh = [p for p in fresh if p not in {h for h, _ in hard}]
+        except Cancelled:
+            with store.db:
+                store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in hard])
+            raise
+    save()
+    return out, problem
+
+
+def _year(store: Store, r, root: str) -> int:
+    if r["year"]:
+        return r["year"]
+    year = extract.name_year(r["name"])
+    if not year:  # “Images/2021/a.jpg”: someone sorted it before
+        year = next((int(f) for f in reversed(r["path"].split("/")[:-1]) if re.fullmatch(r"(19[89]|20[0-4])\d", f)), None)
+    if not year and r["kind"] == "photo":
+        year = extract.camera_year(os.path.join(root, *r["path"].split("/")))
+    year = year or dt.datetime.fromtimestamp(max(0, r["mtime"]) / 1e9).year
+    store.db.execute("UPDATE files SET year=? WHERE path=?", (year, r["path"]))
+    return year
+
+
+# “123456”, “AB12345678”: a case, a claim, an order.
+_REF = re.compile(r"(?<![A-Za-z0-9])(?=(?:[A-Z]*\d){5})[A-Z]{0,4}\d[A-Z0-9]{4,10}(?![A-Za-z0-9])")
+_DATE = re.compile(r"((19|20)\d\d(0\d|1[0-2])([0-2]\d|3[01])?|([0-2]\d|3[01])(0\d|1[0-2])((19|20)?\d\d))")
+_REPLY = re.compile(r"^((fwd?|re|tr|gmail)[ _:-]+)+", re.I)
+_COPY_NO = re.compile(r"(\s*\(\d+\)|[ _-]+copy)+$", re.I)
+
+
+def _refs(rows: list) -> dict[str, str]:
+    """{file: the number it shares with two or more others}. Dates and photos do not count."""
+    by_ref: dict[str, set] = defaultdict(set)
+    for r in rows:
+        if r["kind"] in ("document", "archive"):
+            for ref in _REF.findall(r["name"]):
+                if not _DATE.fullmatch(ref):
+                    by_ref[ref].add(r["path"])
+    out = {}
+    for ref, paths in sorted(by_ref.items(), key=lambda b: (len(b[1]), b[0])):
+        if len(paths) >= 3:
+            out.update(dict.fromkeys(paths, ref))  # the number shared by most wins
+    return out
+
+
+def _agree(judged: dict[str, judge.Verdict], sets: dict[str, list[str]], why: str) -> None:
+    """Files that belong together get one answer: that of the ones that could be read."""
+    for name, paths in sets.items():
+        votes = Counter()
+        for p in paths:
+            if judged[p].folder and judged[p].conf >= judge.SURE:
+                votes[judged[p].folder] += judged[p].conf
+        if len(paths) < 2 or not votes:
+            continue
+        fid, weight = votes.most_common(1)[0]
+        # One lucky word must not decide for a dozen files.
+        if weight < 0.6 * votes.total() or 3 * sum(judged[p].folder == fid and judged[p].conf >= judge.SURE for p in paths) < len(paths):
+            continue
+        for p in paths:
+            if judged[p].folder != fid and judged[p].conf < 0.85 or judged[p].conf < judge.SURE:
+                judged[p] = judge.Verdict(fid, 0.7, why.format(name))
+
+
+def _companions(rows: list) -> dict[str, str]:
+    """{file: the file it belongs to}: subtitles, edits beside a photo, a live photo's film."""
+    leads: dict[tuple[str, str], str] = {}
+    for r in rows:
+        if r["state"] == "beside" or (SIDECAR.search(r["name"]) and r["ext"] != ".json"):
+            continue
+        folder = r["path"].rpartition("/")[0].lower()
+        name = r["name"].lower()
+        stem = name[:len(name) - len(r["ext"])]
+        leads[(folder, name)] = r["path"]
+        if (folder, stem) not in leads or r["ext"] in PHOTOS:
+            leads[(folder, stem)] = r["path"]
+    out = {}
+    for r in rows:
+        folder, name = r["path"].rpartition("/")[0].lower(), r["name"].lower()
+        lead = None
+        if r["state"] == "beside":
+            lead = leads.get((folder, name[2:]))
+        elif r["ext"] == ".mov":  # the moving half of a live photo
+            lead = leads.get((folder, name[:-4]))
+            lead = lead if lead and lead.lower().endswith(PHOTOS) else None
+        elif SIDECAR.search(name):
+            part = name
+            while not lead and "." in part:  # film.en.srt, film.en, film
+                part = part.rpartition(".")[0]
+                # A .json belongs to a file only when it carries its whole name.
+                if r["ext"] != ".json" or "." in part:
+                    lead = leads.get((folder, part))
+        if lead and lead != r["path"]:
+            out[r["path"]] = lead
+    return out
+
+
+def make(store: Store, progress: Progress = lambda **_: None,
+         cancelled: Callable[[], bool] = lambda: False) -> dict:
+    if P.is_system_drive_root(store.root):
+        raise ValueError("This drive runs the computer, so it can be looked at but not rearranged as a whole. "
+                         "Choose your own user folder, or another drive.")
+    opts, recipe = settings(store), current_recipe(store)
+    folders = {f["id"]: f for f in recipe["folders"]}
+    overrides = dict(store.rows("SELECT path,folder FROM overrides"))
+    native = P.native(store.root)
+    keep_out = alone(store)
+    out_of_it, stays = P.holds(keep_out), hold.held(store)
+    every = [r for r in store.rows("SELECT path,name,ext,kind,size,mtime,text,year,state,full FROM files "
+                                   "WHERE state IN ('ok','beside') ORDER BY path") if not out_of_it(r["path"])]
+    rows = [r for r in every if r["state"] == "ok"]
+    by_path = {r["path"]: r for r in every}
+    taken = {r[0].lower() for r in store.rows("SELECT path FROM files")}
+    units = [r[0] for r in store.rows("SELECT path FROM units")] + keep_out
+    unit_set = {u.lower() for u in units}
+    dirs = {"/".join(p.split("/")[:n]) for p in taken for n in range(1, p.count("/") + 1)}
+    moves: dict[str, tuple] = {}
+
+    def place(dst: str) -> str:
+        """A free name: “a.jpg”, “a (2).jpg”. Also steers clear of projects."""
+        parts = dst.split("/")
+        for n in range(1, len(parts)):
+            while "/".join(parts[:n]).lower() in unit_set:
+                parts[n - 1] += " (sorted)"
+        folder, name = "/".join(parts[:-1]), parts[-1]
+        stem, ext = os.path.splitext(name)
+        n = 1
+        while (new := f"{folder}/{stem}{f' ({n})' if n > 1 else ''}{ext}").lower() in taken:
+            n += 1
+        taken.add(new.lower())
+        return new
+
+    def fits(dst: str) -> bool:
+        """Many Windows programs cannot open a longer path. Such a file stays where it is."""
+        return not P.WINDOWS or len(str(store.root)) + len(dst) < 235
+
+    def send(path: str, dst: str, job: str, folder: str, conf: float, why: str, keeper: str | None = None):
+        r = by_path[path]
+        moves[path] = (path, place(dst), job, folder, conf, why, r["size"], r["mtime"], keeper)
+
+    follows = _companions(every)
+    company: dict[str, list[str]] = defaultdict(list)
+    for child, lead in follows.items():
+        company[lead].append(child)
+
+    # Extra copies. A file and its companions go together or not at all.
+    keepers: set[str] = set()
+    # The same, from earlier runs: its twin is already in a _Duplicates folder.
+    gone = {r["full"] for r in store.rows("SELECT path,full FROM files WHERE state='sorted' AND full IS NOT NULL")
+            if P.DUPES.lower() in r["path"].lower().split("/")}
+    if opts["dupes"]:
+        keep_of = {p: g["keep"] for g in dupes.groups(store) for p in g["extra"] if overrides.get(p) != "stay"}
+        for path, keep in keep_of.items():
+            lead = follows.get(path, path)
+            if lead in keep_of and all(c in keep_of for c in company[lead]) and \
+                    all(fits(f"{P.DUPES}/{p}") for p in (lead, *company[lead])):
+                send(path, f"{P.DUPES}/{path}", "dupe", P.DUPES, 1.0, "identical copy", keep)
+                keepers.add(keep)
+
+    # A folder with a name moves whole or stays: an album, a trip, a client.
+    left = [r for r in rows if r["path"] not in moves and (r["path"] in overrides or not P.is_home_copy(r["path"]))]
+    named: dict[str, list] = defaultdict(list)
+    loose = []
+    for r in left:
+        if P.is_loose(r["path"]) or r["path"] in overrides:
+            if r["path"] not in follows or r["path"] in overrides:
+                loose.append(r)
+        elif opts["scope"] == "all":
+            top, movable = P.named_folder(r["path"])
+            if movable or "/" not in top:  # one at the very top goes only if it is all media, see below
+                named[top].append(r)
+    fixed_places = [*units, *(store.get("held") or []),
+                    *(r[0] for r in store.rows("SELECT path FROM files WHERE state IN ('pinned','cloud','sorted')"))]
+    # Also a copy of someone's computer, and a song or photo that some program finds by path.
+    fixed_places += [r["path"] for r in every if P.is_home_copy(r["path"]) or stays(r["path"], r["kind"])]
+    broken = {"/".join(p.split("/")[:n]) for p in fixed_places for n in range(1, p.count("/") + 2)}
+    for top in [t for t in named if t in broken]:
+        named.pop(top)
+    loose = [r for r in loose if r["path"] in overrides or not stays(r["path"], r["kind"]) and
+             not (r["ext"] in P.PLAYLISTS)]
+    for top, group in list(named.items()):
+        # Outside a dumping ground, a file of an unknown kind may mean that an app lives here.
+        parent = top.rpartition("/")[0]
+        app = not any(P.is_dump(d) for d in parent.split("/")) and any(
+            r["kind"] == "other" and r["ext"] not in P.PLAYLISTS and r["path"] not in follows or r["ext"] in P.TECHNICAL for r in group)
+        if not parent:  # “Rome 2019” is an album; “Clients”, with a logo in each folder, is not
+            deep = sum(r["kind"] == "photo" and r["path"].count("/") > 1 for r in group)
+            app = app or 2 * deep > len(group) or any(r["kind"] not in MEDIA and r["path"] not in follows for r in group)
+        if app:
+            named.pop(top)
+
+    judged, problem = _judge_all(store, [r for r in loose if r["path"] not in overrides]
+                                 + [r for g in named.values() for r in g], recipe, opts, progress, cancelled)
+
+    # One case, one place: first the same name again, then the same number.
+    refs = _refs(every)
+    papers = [r for r in loose if r["path"] in judged and r["kind"] in ("document", "archive")]
+    series: dict[str, list[str]] = defaultdict(list)
+    cases: dict[str, list[str]] = defaultdict(list)
+    for r in papers:
+        stem = _COPY_NO.sub("", _REPLY.sub("", os.path.splitext(r["name"])[0])).lower()
+        if len(stem) >= 8:
+            series[stem].append(r["path"])
+        if r["path"] in refs:
+            cases[refs[r["path"]]].append(r["path"])
+    _agree(judged, series, "same name as others in here")
+    _agree(judged, cases, "shares the number {}")
+
+    def base(f: dict, year: Callable[[], int | None], ref: str = "") -> str:
+        dest = f["path"].replace("/{ref}", f"/{ref}" if ref else "")
+        if "{year}" not in dest:
+            return dest
+        y = year()
+        if y:
+            return dest.replace("{year}", str(y))
+        return "/".join(p for part in dest.split("/") if (p := part.replace("{year}", "").strip(" -_")))
+
+    def at_home(f: dict, path: str) -> bool:
+        return path.lower().startswith(f["path"].split("/{")[0].lower() + "/")
+
+    for top, group in named.items():
+        votes = Counter(v.folder for r in group if (v := judged[r["path"]]).folder in folders and v.conf >= judge.SURE)
+        if not votes:
+            continue
+        fid, agree = votes.most_common(1)[0]
+        f = folders[fid]
+        if all(r["kind"] in MEDIA or r["ext"] in P.PLAYLISTS for r in group):  # a trip is one trip, films and pictures together
+            agree = sum(n for i, n in votes.items() if folders[i]["path"].split("/")[0] == f["path"].split("/")[0])
+        if agree < 0.8 * sum(r["ext"] not in P.PLAYLISTS for r in group) or f["off"] or at_home(f, top + "/"):
+            continue
+        name = top.rsplit("/", 1)[-1]
+        years = Counter()
+
+        def album_year() -> int | None:
+            if named_year := extract.name_year(name):
+                return named_year
+            years.update(_year(store, r, native) for r in group if judged[r["path"]].folder == fid)
+            year, most = years.most_common(1)[0]
+            # “WhatsApp” or “Wallpapers”, filled over many years, belongs to none of them.
+            return year if most >= 0.6 * years.total() or max(years) - min(years) <= 1 else None
+        dest, n, plain = base(f, album_year), 1, name
+        while f"{dest}/{name}".lower() in dirs or f"{dest}/{name}".lower() in unit_set:
+            n += 1
+            name = f"{plain} ({n})"  # two trips called “Trip” stay two trips
+        members = [r["path"] for r in group] + [c for r in group for c in company[r["path"]] if by_path[c]["state"] == "beside"]
+        if not all(fits(f"{dest}/{name}{p[len(top):]}") for p in members):
+            continue
+        dirs.add(f"{dest}/{name}".lower())
+        for path in members:
+            send(path, f"{dest}/{name}{path[len(top):]}", "tidy", fid, 0.8 if agree < len(group) else judged[group[0]["path"]].conf,
+                 f"“{plain}” moves as a whole")
+
+    unsure = 0
+    for r in loose:
+        path, choice = r["path"], overrides.get(r["path"])
+        if choice == "stay":
+            continue
+        by_hand = choice in folders
+        v = judge.Verdict(choice, 1.0, "you chose this") if by_hand else \
+            judged.get(path) or judge.rules(path, r["ext"], r["kind"], r["text"] or "", recipe)
+        if v.folder not in folders or v.conf < judge.SURE:
+            if r["kind"] == "other" or r["ext"] in P.TECHNICAL:
+                continue  # it may belong to a program
+            unsure += 1
+            # The kept one of a set of copies never joins the others in a holding folder.
+            if opts["review"] and fits(f"{P.REVIEW}/{path}") and path not in keepers and not (r["full"] and r["full"] in gone):
+                send(path, f"{P.REVIEW}/{path}", "review", P.REVIEW, v.conf, v.why)
+            continue
+        f = folders[v.folder]
+        if not by_hand and (f["off"] or at_home(f, path)):
+            continue
+        folder = base(f, lambda: _year(store, r, native), refs.get(path, ""))
+        dst = f"{folder}/{r['name']}"
+        if dst.lower() != path.lower() and all(fits(f"{folder}/{by_path[p]['name']}") for p in (path, *company[path])):
+            send(path, dst, "tidy", f["id"], v.conf, v.why)
+
+    for child, lead in follows.items():
+        if lead in moves and child not in moves and moves[lead][2] != "dupe" and overrides.get(child) != "stay":
+            _, dst, job, fid, conf, *_ = moves[lead]
+            old, name = by_path[lead]["name"], by_path[child]["name"]
+            new = dst.rsplit("/", 1)[-1]
+            if name.startswith("._"):
+                name = "._" + new
+            elif name.lower().startswith(old.lower()):
+                name = new + name[len(old):]
+            else:
+                stem = os.path.splitext(old)[0]
+                name = os.path.splitext(new)[0] + name[len(stem):]
+            send(child, f"{dst.rpartition('/')[0]}/{name}", job, fid, conf, f"goes with {old}")
+
+    with store.db:
+        store.db.execute("DELETE FROM moves")
+        store.db.executemany("INSERT INTO moves VALUES(?,?,?,?,?,?,?,?,?)", moves.values())
+    result = {"moves": len(moves), "unsure": unsure, "problem": problem, "alone": keep_out}
+    store.set("plan", result)
+    store.set("stale", False)
+    return result
+
+
+def summary(store: Store) -> dict:
+    """The plan folder by folder, for a person to read."""
+    recipe = current_recipe(store)
+    count = {r["folder"]: r for r in store.rows(
+        "SELECT folder, COUNT(*) n, SUM(size) bytes, SUM(conf<0.8) shaky FROM moves GROUP BY folder")}
+    total = store.rows("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM moves")[0]
+    files = store.rows("SELECT COUNT(*) n FROM files")[0]["n"]
+
+    def row(fid: str) -> dict:
+        c = count.get(fid)
+        return {"n": c["n"] if c else 0, "bytes": c["bytes"] if c else 0, "shaky": c["shaky"] if c else 0}
+    return {"recipe": recipe["name"], "moves": total["n"], "bytes": total["bytes"], "files": files,
+            "folders": [{**f, **row(f["id"])} for f in recipe["folders"]],
+            "dupes": row(P.DUPES), "review": row(P.REVIEW), "settings": settings(store),
+            "problem": (store.get("plan") or {}).get("problem"), "planned": store.get("plan") is not None,
+            "stale": store.get("plan") is not None and is_stale(store), "alone": alone(store),
+            "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0]}
+
+
+def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> dict:
+    """Blocks for the map. At the top level each block knows its place both now and
+    after the plan, so the page can move it from one to the other."""
+    after = {r["src"]: r["dst"] for r in store.rows("SELECT src,dst FROM moves")}
+    dupe = {r["src"] for r in store.rows("SELECT src FROM moves WHERE job='dupe'")}
+    at = at.strip("/")
+    prefix = at + "/" if at else ""
+
+    def three(path: str) -> tuple[str, ...]:
+        parts = path.split("/")
+        return tuple(parts[i] if len(parts) > i + 1 else "" for i in range(3))
+
+    cells: dict[tuple, list] = defaultdict(lambda: [0, 0])
+
+    def add(path: str, kind: str, size: int, n: int, folder: bool = False):
+        dst = after.get(path, path)
+        here = dst if mode == "after" else path
+        if not here.startswith(prefix):
+            return
+        if at:
+            a = b = three(here[len(prefix):] + ("/." if folder else ""))
+        else:
+            a, b = (three(p + ("/." if folder else "")) for p in (path, dst))
+        cell = cells[(*a, *b, kind, path in dupe)]
+        cell[0] += size
+        cell[1] += n
+
+    for r in store.db.execute("SELECT path,kind,size FROM files"):
+        add(r["path"], r["kind"], r["size"], 1)
+    for r in store.db.execute("SELECT path,size,count FROM units"):
+        add(r["path"], "project", r["size"], r["count"], folder=True)
+    ranked = sorted(cells.items(), key=lambda c: -c[1][0])
+    merged: dict[tuple, list] = defaultdict(lambda: [0, 0])
+    for i, (k, (size, n)) in enumerate(ranked):
+        if i >= limit:
+            k = (k[0], "…", "", k[3], "…", "", "other", False)
+        merged[k][0] += size
+        merged[k][1] += n
+    return {"at": at, "mode": mode, "tiles": [
+        {"now": k[:3], "after": k[3:6], "kind": k[6], "dupe": k[7], "bytes": v[0], "n": v[1]}
+        for k, v in sorted(merged.items(), key=lambda c: -c[1][0]) if v[0] > 0]}

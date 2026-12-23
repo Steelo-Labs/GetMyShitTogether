@@ -1,0 +1,402 @@
+"""The local page. Listens on this machine only, and only answers its own page.
+
+Any website open in the browser can send requests to 127.0.0.1. So every call
+needs the token that is in the page's address, and a Host header that is ours.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import secrets
+import shutil
+import string
+import threading
+import time
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import dupes, extract, judge, mover, plan, recipe
+from . import paths as P
+from . import scan as scanner
+from .store import Store
+
+UI = Path(__file__).parent / "ui"
+TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+
+
+class Busy(Exception):
+    pass
+
+
+class App:
+    """One root at a time, one job at a time."""
+
+    def __init__(self) -> None:
+        self.root: Path | None = None
+        self.job: dict = {"state": "idle"}
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+
+    def store(self) -> Store:
+        if not self.root:
+            raise ValueError("Choose a drive or a folder first.")
+        return Store(self.root)
+
+    def run(self, name: str, work) -> dict:
+        with self.lock:
+            if self.job["state"] == "running":
+                raise Busy
+            self.stop.clear()
+            self.job = {"state": "running", "name": name, "stage": "Starting", "began": time.time()}
+        job = self.job
+
+        def progress(**kw):
+            job.update({"done": None, "total": None} | kw)
+
+        def body():
+            store = None
+            try:
+                store = self.store()
+                job["result"] = work(store, progress, self.stop.is_set)
+                job["state"] = "done"
+            except scanner.Cancelled:
+                job["state"] = "cancelled"
+            except (ValueError, mover.Refused, OSError) as e:
+                job.update(state="failed", error=str(e))
+            except Exception:
+                traceback.print_exc()
+                job.update(state="failed", error="Something broke inside the tool. The terminal shows the details.")
+            finally:
+                if store:
+                    store.close()
+
+        threading.Thread(target=body, daemon=True).start()
+        return job
+
+    # ---- reads ----
+
+    def get_state(self, q) -> dict:
+        out = {"root": str(self.root) if self.root else None, "job": self.job, "sep": os.sep,
+               "scan": None, "planned": False}
+        if self.root:
+            s = self.store()
+            out |= {"scan": s.get("scan"), "planned": s.get("plan") is not None and s.get("scan") is not None,
+                    "canPlan": not P.is_system_drive_root(self.root)}
+            s.close()
+        return out
+
+    def get_job(self, q) -> dict:
+        return self.job
+
+    def get_places(self, q) -> dict:
+        drives = []
+        for d in ([f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")] if P.WINDOWS else ["/"]):
+            try:
+                u = shutil.disk_usage(d)
+            except OSError:
+                continue
+            drives.append({"path": d, "used": u.used, "total": u.total, "system": P.is_system_drive_root(Path(d))})
+        user = [str(p) for n in ("Downloads", "Desktop", "Documents", "Pictures")
+                if (p := Path.home() / n).is_dir() and not P.is_synced(str(p))]
+        return {"drives": drives, "folders": [str(Path.home()), *user]}
+
+    def get_browse(self, q) -> dict:
+        path = Path(os.path.abspath(q.get("path") or str(Path.home())))
+        found = []
+        try:
+            with os.scandir(path) as it:
+                for e in it:
+                    if e.is_dir(follow_symlinks=False) and not P.is_door(e) and \
+                            not P.is_hidden(e.name, e.stat(follow_symlinks=False)):
+                        found.append(e.name)
+        except OSError as e:
+            raise ValueError(f"That folder cannot be opened: {e.strerror}") from e
+        return {"path": str(path), "parent": str(path.parent) if path.parent != path else None,
+                "folders": sorted(found, key=str.lower)[:500]}
+
+    def get_tools(self, q) -> dict:
+        return {"servers": judge.find_local(), "reads": extract.available(), "recipes": recipe.built_in()}
+
+    def get_map(self, q) -> dict:
+        return self._read(lambda s: plan.treemap(s, "after" if q.get("mode") == "after" else "now", q.get("at", "")))
+
+    def get_units(self, q) -> dict:
+        return self._read(lambda s: {"units": [dict(r) for r in s.rows(
+            "SELECT path,why,size,count FROM units ORDER BY size DESC LIMIT 300")]})
+
+    def get_dupes(self, q) -> dict:
+        def work(s: Store):
+            every = dupes.groups(s)
+            stay = {r[0] for r in s.rows("SELECT path FROM overrides WHERE folder='stay'")}
+            at = max(0, int(q.get("offset", 0)))
+            return {"groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
+                    "total": len(every), "copies": sum(len(g["extra"]) for g in every),
+                    "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every)}
+        return self._read(work)
+
+    def get_plan(self, q) -> dict:
+        return self._read(plan.summary)
+
+    def get_moves(self, q) -> dict:
+        def work(s: Store):
+            where, args = "folder=?", [q.get("folder", "")]
+            if q.get("find"):
+                where += " AND instr(lower(src), ?)>0"
+                args.append(q["find"].lower())
+            n = s.rows(f"SELECT COUNT(*) FROM moves WHERE {where}", args)[0][0]
+            rows = s.rows(f"SELECT src,dst,job,conf,why,size,keeper FROM moves WHERE {where} "
+                          "ORDER BY conf, src LIMIT 80 OFFSET ?", [*args, max(0, int(q.get("offset", 0)))])
+            return {"moves": [dict(r) for r in rows], "total": n}
+        return self._read(work)
+
+    def get_changed(self, q) -> dict:
+        return self._read(lambda s: {"files": [dict(r) for r in s.rows(
+            "SELECT path,folder FROM overrides ORDER BY path LIMIT 500")]})
+
+    def get_runs(self, q) -> dict:
+        return self._read(lambda s: {"runs": mover.runs(s)})
+
+    def _read(self, work):
+        s = self.store()
+        try:
+            return work(s)
+        finally:
+            s.close()
+
+    # ---- actions ----
+
+    def _edit(self, work) -> dict:
+        """A change to the plan. Never while a job reads it."""
+        if self.job["state"] == "running":
+            raise Busy
+        def and_mark(s: Store):
+            work(s)
+            s.set("stale", True)
+        self._read(and_mark)
+        return {"ok": True}
+
+    def post_open(self, b) -> dict:
+        root = scanner.check_root(str(b.get("path", "")))
+        if self.job["state"] == "running":
+            raise Busy
+        self.root, self.job = root, {"state": "idle"}
+        return self.get_state({})
+
+    def post_scan(self, b) -> dict:
+        def work(s, progress, stop):
+            s.set("plan", None)
+            result = scanner.scan(s, progress, stop)
+            dupes.find(s, progress, stop)
+            if not P.is_system_drive_root(s.root):
+                plan.make(s, progress, stop)
+            return result
+        return self.run("scan", work)
+
+    def post_replan(self, b) -> dict:
+        return self.run("plan", plan.make)
+
+    def post_settings(self, b) -> dict:
+        def work(s: Store):
+            now = plan.settings(s)
+            for k, default in plan.DEFAULTS.items():
+                if k in b:
+                    if type(b[k]) is not type(default):
+                        raise ValueError(f"Wrong value for {k}.")
+                    now[k] = b[k]
+            if now["model_url"]:
+                try:
+                    now["model_url"] = judge.check_local(now["model_url"])
+                    judge.connect(now["model_url"], now["model"])
+                except judge.ModelError as e:
+                    raise ValueError(str(e)) from e
+            s.set("settings", now)
+        return self._edit(work)
+
+    def post_recipe(self, b) -> dict:
+        if "id" in b:
+            if b["id"] not in {r["id"] for r in recipe.built_in()}:
+                raise ValueError("There is no such recipe.")
+            new = recipe.load(b["id"])
+        else:
+            new = recipe.validate(b)
+        return self._edit(lambda s: s.set("recipe", new))
+
+    def post_suggest(self, b) -> dict:
+        def work(s, progress, stop):
+            opts = plan.settings(s)
+            if not opts["model_url"]:
+                raise ValueError("Choose a local model first.")
+            progress(stage="Asking the local model for folder ideas")
+            now = plan.current_recipe(s)
+            sample = [r[0] for r in s.rows("SELECT path FROM files WHERE state='ok' AND kind='document' "
+                                           "ORDER BY substr(full||path, 3), random() LIMIT 150")]
+            sample = sample or [r[0] for r in s.rows("SELECT path FROM files WHERE state='ok' ORDER BY random() LIMIT 150")]
+            try:
+                model = judge.connect(opts["model_url"], opts["model"])
+                if not isinstance(model, judge.ChatModel):
+                    raise ValueError("This model decides but does not write. Choose a chat model for ideas.")
+                ideas = model.suggest(sample, now)
+            except judge.ModelError as e:
+                raise ValueError(str(e)) from e
+            have = {f["path"].lower() for f in now["folders"]}
+            good = []
+            for idea in ideas:
+                try:
+                    f = recipe.validate({"folder": [idea | {"kinds": ["document"]}]})["folders"][0]
+                except (ValueError, AttributeError):
+                    continue
+                if f["path"].lower() not in have:
+                    good.append(f)
+            return {"ideas": good}
+        return self.run("suggest", work)
+
+    def post_keep(self, b) -> dict:
+        path, group = str(b.get("path", "")), [str(p) for p in b.get("group", [])]
+
+        def work(s: Store):
+            with s.db:
+                s.db.executemany("DELETE FROM keepers WHERE path=?", [(p,) for p in group])
+                s.db.execute("INSERT OR REPLACE INTO keepers VALUES(?)", (path,))
+        return self._edit(work)
+
+    def post_override(self, b) -> dict:
+        paths, folder = [str(p) for p in b.get("paths", [])][:5000], b.get("folder")
+
+        def work(s: Store):
+            if folder not in (None, "stay") and folder not in {f["id"] for f in plan.current_recipe(s)["folders"]}:
+                raise ValueError("There is no such folder in the recipe.")
+            with s.db:
+                s.db.executemany("DELETE FROM overrides WHERE path=?", [(p,) for p in paths])
+                if folder:
+                    s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
+        return self._edit(work)
+
+    def post_alone(self, b) -> dict:
+        return self._edit(lambda s: plan.leave_alone(s, str(b.get("path", "")), b.get("on") is not False))
+
+    def post_apply(self, b) -> dict:
+        def work(s, progress, stop):
+            if s.get("plan") is None or plan.is_stale(s) or s.rows("SELECT COUNT(*) FROM moves")[0][0] != b.get("moves"):
+                raise ValueError("The plan changed since you read it. Look at it again first.")
+            result = mover.apply(s, progress, stop)
+            self._rescan(s, progress)
+            return result | {"skipped": result["skipped"][:300], "skippedCount": len(result["skipped"]),
+                             "empty": result["empty"][:300], "emptyCount": len(result["empty"])}
+        return self.run("apply", work)
+
+    def post_undo(self, b) -> dict:
+        def work(s, progress, stop):
+            result = mover.undo(s, str(b.get("run", "")), progress, stop)
+            self._rescan(s, progress)
+            return result | {"skipped": result["skipped"][:300], "skippedCount": len(result["skipped"])}
+        return self.run("undo", work)
+
+    @staticmethod
+    def _rescan(s: Store, progress) -> None:
+        """The index must match the drive again, but a slow list must not hide the result."""
+        s.set("plan", None)
+        progress(stage="Checking the result")
+        scanner.scan(s)
+
+    def post_cancel(self, b) -> dict:
+        self.stop.set()
+        return {"ok": True}
+
+
+def handler(app: App, token: str, port: int):
+    hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 60
+
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code: int, body: bytes, kind: str = "application/json"):
+            self.send_response(code)
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                             "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                             "frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, data):
+            self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))
+
+        def _api(self, prefix: str, name: str, arg):
+            if not hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode()):
+                return self._json(403, {"error": "Open the page from the link in the terminal."})
+            method = getattr(app, f"{prefix}_{name}", None)
+            if not method:
+                return self._json(404, {"error": "There is no such call."})
+            try:
+                self._json(200, method(arg))
+            except Busy:
+                self._json(409, {"error": "Wait for the current job to finish, or stop it."})
+            except (ValueError, mover.Refused, OSError) as e:
+                self._json(400, {"error": str(e)})
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {"error": "Something broke inside the tool. The terminal shows the details."})
+
+        def do_GET(self):
+            if self.headers.get("Host") not in hosts:
+                return self._json(403, {"error": "Wrong address."})
+            u = urlsplit(self.path)
+            if u.path.startswith("/api/"):
+                return self._api("get", u.path[5:], {k: v[0] for k, v in parse_qs(u.query).items()})
+            name = "index.html" if u.path == "/" else u.path[1:]
+            file = UI / name
+            if "/" in name or "\\" in name or file.suffix not in TYPES or not file.is_file():
+                return self._json(404, {"error": "Not found."})
+            self._send(200, file.read_bytes(), TYPES[file.suffix])
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if self.headers.get("Host") not in hosts or length > 8 << 20:
+                self.close_connection = True
+                return self._json(403, {"error": "Refused."})
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._json(400, {"error": "That request makes no sense."})
+            path = urlsplit(self.path).path
+            self._api("post", path[5:] if path.startswith("/api/") else "", body)
+
+    return Handler
+
+
+def serve(path: str | None = None, port: int = 0, open_browser: bool = True) -> None:
+    app = App()
+    if path:
+        app.root = scanner.check_root(path)
+    token = os.environ.get("GMST_TOKEN") or secrets.token_urlsafe(24)
+    server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
+    server.RequestHandlerClass = handler(app, token, server.server_port)
+    server.daemon_threads = True
+    url = f"http://127.0.0.1:{server.server_port}/#{token}"
+    print(f"GetMyShitTogether is open at {url}\nTo stop, press Ctrl+C or close this window.", flush=True)
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        if app.job["state"] == "running":
+            app.stop.set()
+            print("Finishing the current file…")
+            while app.job["state"] == "running":
+                time.sleep(0.1)

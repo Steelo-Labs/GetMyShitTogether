@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>GetMyShitTogether</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="tape" href="#" id="home" aria-label="GetMyShitTogether, choose another place"><span>Get</span><span>My</span><span>Shit</span><span>Together</span></a>
+  <div class="where" id="where" hidden>
+    <span class="path" id="root"></span>
+    <button class="quiet" id="rescan">Scan again</button>
+  </div>
+</header>
+<main id="main" tabindex="-1"></main>
+<div id="tip" class="tip" role="presentation" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

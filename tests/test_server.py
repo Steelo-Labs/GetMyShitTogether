@@ -1,0 +1,114 @@
+"""The page's API: the whole journey, and who may not use it."""
+
+import http.client
+import json
+import threading
+import time
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from gmst import server
+
+
+@pytest.fixture
+def page(drive):
+    app = server.App()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), None)
+    srv.RequestHandlerClass = server.handler(app, "secret", srv.server_port)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def call(path, body=None, token="secret", host=None):
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+        c.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None,
+                  {"X-GMST-Token": token, "Host": host or f"127.0.0.1:{srv.server_port}"})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, json.loads(data) if "json" in r.getheader("Content-Type") else data
+
+    def job(name, body=None):
+        status, out = call(f"/api/{name}", body or {})
+        assert status == 200, out
+        for _ in range(400):
+            j = call("/api/job")[1]
+            if j["state"] != "running":
+                return j
+            time.sleep(0.02)
+        raise AssertionError("the job hangs")
+    call.job = job
+    yield call
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_the_whole_journey(drive, page):
+    drive.put("Downloads/a.jpg", b"1" * 300)
+    drive.put("Desktop/a (1).jpg", b"1" * 300)
+    drive.put("Downloads/song.mp3", "x")
+    before = drive.files()
+    assert page("/api/open", {"path": str(drive.root)})[0] == 200
+    assert page.job("scan")["state"] == "done"
+    assert page("/api/dupes")[1]["copies"] == 1
+    p = page("/api/plan")[1]
+    assert p["moves"] == 3 and not p["stale"]
+    # A change makes the plan stale, and a stale plan cannot be carried out.
+    page("/api/override", {"paths": ["Downloads/song.mp3"], "folder": "stay"})
+    assert page.job("apply", {"moves": 3})["state"] == "failed"
+    assert drive.files() == before
+    page.job("replan")
+    assert page.job("apply", {"moves": 99})["state"] == "failed"
+    done = page.job("apply", {"moves": 2})
+    assert done["result"]["moved"] == 2 and "Downloads/song.mp3" in drive.files()
+    run = page("/api/runs")[1]["runs"][0]
+    assert run["undoable"] == 2
+    assert page.job("undo", {"run": run["run"]})["result"]["moved"] == 2
+    assert {k: v for k, v in drive.files().items() if "manifest" not in k} == before
+    assert page("/api/runs")[1]["runs"][0]["undoable"] == 0
+
+
+def test_a_folder_can_be_left_alone_from_the_page(drive, page):
+    drive.put("Dad/Downloads/a.jpg", "1")
+    page("/api/open", {"path": str(drive.root)})
+    page.job("scan")
+    assert page("/api/plan")[1]["moves"] == 1
+    page("/api/alone", {"path": "Dad"})
+    assert page("/api/plan")[1]["stale"]
+    page.job("replan")
+    p = page("/api/plan")[1]
+    assert p["moves"] == 0 and p["alone"] == ["Dad"]
+    assert page("/api/alone", {"path": str(drive.root)})[0] == 400
+
+
+def test_the_copy_to_keep_can_be_chosen(drive, page):
+    drive.put("Rome/a.jpg", b"1" * 300)
+    drive.put("Desktop/b.jpg", b"1" * 300)
+    page("/api/open", {"path": str(drive.root)})
+    page.job("scan")
+    g = page("/api/dupes")[1]["groups"][0]
+    assert g["keep"] == "Rome/a.jpg"
+    page("/api/keep", {"path": "Desktop/b.jpg", "group": [g["keep"], *g["extra"]]})
+    page.job("replan")
+    assert drive.moves()["Rome/a.jpg"] == "_Duplicates/Rome/a.jpg"
+
+
+@pytest.mark.parametrize("kw", [{"token": "wrong"}, {"token": ""}, {"host": "evil.example"}])
+def test_strangers_get_nothing(drive, page, kw):
+    assert page("/api/state", **kw)[0] == 403
+    assert page("/api/open", {"path": str(drive.root)}, **kw)[0] == 403
+
+
+@pytest.mark.parametrize("path", ["/../server.py", "/..%2fserver.py", "/..\\server.py", "/C:/Windows/win.ini", "/nope.js"])
+def test_only_the_page_itself_is_served(page, path):
+    assert page(path)[0] == 404
+
+
+def test_bad_input_is_explained(drive, page):
+    assert page("/api/map")[0] == 400
+    assert "no folder" in page("/api/open", {"path": str(drive.root / "none")})[1]["error"]
+    page("/api/open", {"path": str(drive.root)})
+    assert "this computer" in page("/api/settings", {"model_url": "http://example.com"})[1]["error"]
+    assert page("/api/recipe", {"folders": [{"id": "a", "path": "../.."}]})[0] == 400
+    assert page("/api/undo", {"run": "../../x"})[0] == 200
+    assert page("/api/nonsense", {})[0] == 404

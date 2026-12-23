@@ -1,0 +1,118 @@
+# GetMyShitTogether
+
+Tidy a whole drive. Delete nothing.
+
+![The map of a messy drive](docs/now.png)
+
+Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. You read the plan, change what you like, and only then does anything move. One click puts everything back.
+
+It runs on your computer. There is no account, no upload and no dependency to install apart from Python.
+
+## Start
+
+**Windows, nothing to install:** download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) and double-click it. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**. Close the black window to stop it.
+
+**Linux, macOS, or Windows with Python 3.12 or newer:**
+
+```
+pip install "getmyshittogether[pdf] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
+gmst
+```
+
+Your browser opens. Pick a drawer.
+
+`[pdf]` lets it read PDF files, and `gmst.exe` can do that too. Use `[ocr]` in place of `[pdf]` to also read scans and pictures of text. OCR needs about 1 GB, and it fetches its reading model the first time you use it.
+
+To try it on something harmless first, make a messy drive out of nothing:
+
+```
+git clone https://github.com/Steelo-Labs/GetMyShitTogether && cd GetMyShitTogether
+python tests/make_demo.py demo
+python -m gmst ui demo
+```
+
+## What it promises
+
+- **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
+- **It never overwrites a file.** The operating system refuses the move if the name is taken.
+- **It moves files only within one drive**, by renaming them. It never copies and deletes.
+- **It keeps one of everything.** Just before a duplicate moves, it is compared byte for byte with the one that is kept.
+- **You can put everything back**, even after a crash or when the drive has a new letter. Each move is written to a journal before it happens.
+
+## Where things go
+
+| Group | Inside |
+|---|---|
+| `Documents` | Finance, Legal, Personal, Work, Learning, Books |
+| `Media` | Photos, Videos, Audio, Design, by year and by album |
+| `Software` | Installers |
+| `Archives` | Zip files whose name does not say what is inside |
+
+`Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
+
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. Both keep the path the file had. What you delete from there is up to you.
+
+## What it leaves alone
+
+- System folders, installed programs and game libraries
+- Code repositories, video edits, music sessions and other projects whose files refer to each other
+- Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud
+- Links, hidden files, shortcuts, mailboxes, databases and disk images
+- Folders you named yourself, with two exceptions: one that lies in Downloads or on the Desktop, and an album of pictures, films or music. Those are planned as a whole or not at all. If one of its files is open in another program at that moment, that file stays behind and is listed
+- A copy of a whole computer (`Old Mac/Users/ann`), as it may be someone else's
+- Any folder you tell it to: open it on the map and choose **Leave this folder alone**. Nothing in it moves, and its files do not count as copies of yours. It also holds when you open another folder on that drive, or the drive gets a new letter
+- Music that a playlist or a player's library points to, and photos in a Lightroom catalogue. It can only see playlists and catalogues on the drive you opened, and no catalogue deep inside a project folder
+- On Windows, files whose new path would be too long for many programs
+- The drive that runs the computer: you can look at it, but open your own user folder to sort
+
+Some programs remember a file by its place, such as a list of recent files. They will not find a file that moved.
+
+After an undo, the folders it made are still there, but empty. It does not remove folders either.
+
+## Use a local model
+
+Rules place most files by name, folder and content. A model on your computer can place the rest. Start one, then choose it under **Plan → How to sort**.
+
+| Server | Models |
+|---|---|
+| llama.cpp | Decision models such as [Clef-2](https://huggingface.co/ggml-org/Clef-2-GGUF), which answer with a probability for each folder. Any chat model too |
+| Ollama, LM Studio | Any chat model |
+
+With llama.cpp, give it room for a whole page of text at once: `llama-server -m model.gguf -c 8192 -b 4096 -ub 4096`.
+
+A chat model can also suggest folders that fit your files. A decision model that can see gets pictures directly, so a photo of a receipt lands with the receipts.
+
+The tool only talks to a model on `127.0.0.1`. A model only ever picks from your list of folders.
+
+## Command line
+
+```
+gmst scan  E:\            what is there, and how much of it twice
+gmst leave E:\ "Dad"      leave a whole folder alone
+gmst plan  E:\ --full     where everything would go
+gmst apply E:\            move it, after you type yes
+gmst undo  E:\            put the last run back
+```
+
+## Make it yours
+
+A **recipe** is a short text file that says which folders exist and what belongs in each:
+
+```toml
+[[folder]]
+id = "invoices"
+path = "Documents/Finance/Invoices/{year}"
+about = "Invoices, receipts and bills"
+kinds = ["document", "photo"]
+words = ["invoice", "receipt", "amount due"]
+```
+
+`{year}` is filled in for each file. `{ref}` is a case number that several files share.
+
+Use yours with `gmst plan E:\ --recipe mine.toml`. If it would help others, add it to `gmst/recipes` and open a pull request.
+
+New file formats and new kinds of model are each one small class or function. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Status
+
+Version 0.1. Tested on Windows 11 and on Linux. macOS should work, but nobody has tried it yet. Apache 2.0.

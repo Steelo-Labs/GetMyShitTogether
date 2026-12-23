@@ -1,0 +1,56 @@
+"""The promise: this tool deletes nothing. Checked on the source itself."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+SOURCE = Path(__file__).parent.parent / "gmst"
+DELETES = {"remove", "unlink", "rmdir", "removedirs", "rmtree", "truncate", "replace_file", "DeleteFileW",
+           "RemoveDirectoryW", "MoveFileExW", "SHFileOperationW", "send2trash", "copyfile", "copytree", "copy2"}
+CHANGES = {"rename", "renames", "move", "mkdir", "makedirs", "symlink", "link", "write_text", "write_bytes",
+           "touch", "chmod", "utime", "renameat2", "renamex_np", "system", "popen", "Popen", "startfile"}
+# Every place allowed to change anything on disk, and how.
+ALLOWED = {("mover.py", "rename"), ("mover.py", "mkdir"), ("mover.py", "renameat2"), ("mover.py", "renamex_np"),
+           ("paths.py", "mkdir")}  # paths.py makes the tool's own folder
+
+
+def offences(code: str, file: str) -> list[str]:
+    out = []
+    for node in ast.walk(ast.parse(code)):
+        name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+        if name == "system" and isinstance(node, ast.Name):
+            continue  # a variable, not os.system
+        if name in DELETES or (name in CHANGES and (file, name) not in ALLOWED):
+            out.append(f"{file}:{node.lineno} {name}")
+        if isinstance(node, ast.Attribute) and name == "replace" and isinstance(node.value, ast.Name) \
+                and node.value.id == "os":
+            out.append(f"{file}:{node.lineno} os.replace")
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
+            if {"subprocess", "send2trash"} & set(names) or (DELETES | {"rename", "replace"}) & set(names):
+                out.append(f"{file}:{node.lineno} import")
+        if isinstance(node, ast.Call) and name is None:
+            fn = node.func
+            called = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
+            if called == "open":
+                mode = [a.value for a in node.args[1:2] if isinstance(a, ast.Constant)] + \
+                       [k.value.value for k in node.keywords if k.arg == "mode" and isinstance(k.value, ast.Constant)]
+                if any(isinstance(m, str) and set(m) & set("wa+") for m in mode):
+                    out.append(f"{file}:{node.lineno} open for writing over a file")
+    return out
+
+
+def test_source_has_no_way_to_delete():
+    files = list(SOURCE.rglob("*.py"))
+    assert len(files) > 8
+    assert [o for f in files for o in offences(f.read_text("utf-8"), f.name)] == []
+
+
+@pytest.mark.parametrize("bad", [
+    "import os\nos.remove('x')", "p.unlink()", "import shutil\nshutil.rmtree('x')", "import os\nos.replace('a','b')",
+    "import shutil\nshutil.move('a','b')", "open('x','w')", "open('x', mode='a')", "from os import remove",
+    "import subprocess", "p.rename('b')",
+])
+def test_the_check_itself_catches(bad):
+    assert offences(bad, "other.py")

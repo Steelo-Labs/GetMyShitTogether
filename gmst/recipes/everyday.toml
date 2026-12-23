@@ -1,0 +1,168 @@
+# A recipe says which folders exist and what belongs in each.
+# {year} is filled in per file. {ref} is a case or claim number that three or
+# more files share; without one, that level is left out. The first folder wins
+# a tie, so put the most specific ones first. The longest words win: “witness
+# statement” is never read as “statement”. "about" is what a model reads.
+
+name = "Everyday"
+about = "Documents, Media, Software and Archives. A sensible home for one person's drive."
+
+# ---- Documents ----
+
+[[folder]]
+id = "legal"
+path = "Documents/Legal/{ref}"
+about = "Court cases, claims, disputes, estates and letters from or to lawyers"
+kinds = ["document"]
+words = ["witness statement", "without prejudice", "claimant", "defendant", "county court", "high court", "tribunal", "judgment", "judgement", "court order", "consent order", "letter before claim", "particulars of claim", "solicitor", "barrister", "litigation", "legal proceedings", "companies act", "formal notice", "complaint", "undertaking", "exhibit", "subject access request", "probate", "power of attorney", "succession", "tribunal judiciaire", "avocat", "notaire", "rechtsanwalt", "klage"]
+
+[[folder]]
+id = "invoices"
+path = "Documents/Finance/Invoices/{year}"
+about = "Invoices, receipts, bills and order confirmations"
+kinds = ["document", "photo"]
+words = ["invoice", "receipt", "bill", "order confirmation", "purchase confirmation", "amount due", "vat number", "rechnung", "facture", "factura", "votre achat"]
+
+[[folder]]
+id = "statements"
+path = "Documents/Finance/Statements/{year}"
+about = "Bank, card, pension and investment statements"
+kinds = ["document"]
+words = ["statement", "bank statement", "account statement", "sort code", "iban", "opening balance", "closing balance", "pension", "relevé de compte", "kontoauszug"]
+
+[[folder]]
+id = "tax-pay"
+path = "Documents/Finance/Tax and pay/{year}"
+about = "Tax returns, payslips and forms from a tax office or employer"
+kinds = ["document"]
+words = ["tax return", "payslip", "hmrc", "p60", "p45", "self assessment", "w-2", "1099", "salary", "payroll", "tax", "bulletin de paie", "avis d'imposition", "urssaf"]
+
+[[folder]]
+id = "health"
+path = "Documents/Personal/Health"
+about = "Medical letters, prescriptions, test results and insurance claims for treatment"
+kinds = ["document", "photo"]
+words = ["prescription", "medical", "medical check", "patient", "hospital", "clinic", "dentist", "vaccination", "blood test", "health report", "mri", "x-ray", "ultrasound", "irm", "échographie", "ordonnance", "clinique", "médicale"]
+
+[[folder]]
+id = "identity"
+path = "Documents/Personal/Identity and travel"
+about = "Passports, visas, licences, tickets, bookings and boarding passes"
+kinds = ["document", "photo"]
+words = ["passport", "visa", "driving licence", "driver license", "boarding pass", "itinerary", "booking", "flight", "flight booking", "hotel booking", "hotel", "airbnb", "e-ticket", "train ticket", "birth certificate", "passeport"]
+
+[[folder]]
+id = "home"
+path = "Documents/Personal/Home and car"
+about = "Tenancy, mortgage, utilities, manuals, warranties and vehicle papers"
+kinds = ["document"]
+words = ["tenancy", "tenancy agreement", "mortgage", "lease", "council tax", "warranty", "user manual", "user guide", "mot certificate", "mot test", "home insurance", "car insurance", "electricity", "broadband"]
+
+[[folder]]
+id = "cv"
+path = "Documents/Work/CV and applications"
+about = "CVs, biographies, cover letters, references and job applications"
+kinds = ["document"]
+words = ["cv", "resume", "résumé", "curriculum vitae", "cover letter", "job application", "personal statement", "biography", "professional background", "recommendation letter", "lettre de motivation"]
+
+[[folder]]
+id = "technical"
+path = "Documents/Work/Technical"
+about = "Notes, reports and logs about software"
+kinds = ["document"]
+words = ["api", "api contract", "changelog", "release notes", "readme", "test coverage", "coverage", "crash", "stack trace", "code review"]
+
+[[folder]]
+id = "contracts"
+path = "Documents/Work/Contracts"
+about = "Signed or draft agreements, offers, terms and NDAs"
+kinds = ["document"]
+words = ["contract", "agreement", "nda", "non-disclosure", "offer letter", "offer of engagement", "terms and conditions", "data processing", "dpa", "shareholder", "contrat", "vertrag"]
+
+[[folder]]
+id = "presentations"
+path = "Documents/Work/Presentations"
+about = "Slides and pitch decks"
+exts = [".ppt", ".pptx", ".key", ".odp"]
+
+[[folder]]
+id = "spreadsheets"
+path = "Documents/Work/Spreadsheets"
+about = "Spreadsheets and tables that fit nowhere more specific"
+exts = [".xls", ".xlsx", ".ods", ".csv", ".numbers"]
+
+[[folder]]
+id = "study"
+path = "Documents/Learning"
+about = "Course notes, lectures, essays, papers and research"
+kinds = ["document"]
+words = ["lecture", "lecture notes", "syllabus", "essay", "dissertation", "homework", "assignment", "exam", "coursework", "research report", "market research"]
+
+[[folder]]
+id = "books"
+path = "Documents/Books"
+about = "E-books"
+exts = [".epub", ".mobi", ".azw3"]
+
+# ---- Media ----
+
+[[folder]]
+id = "screenshots"
+path = "Media/Photos/Screenshots/{year}"
+about = "Screenshots and screen captures"
+kinds = ["photo"]
+words = ["screenshot", "screen shot", "bildschirmfoto", "capture d'écran", "schermafbeelding"]
+
+[[folder]]
+id = "design"
+path = "Media/Design"
+about = "Logos, app screens, mockups, stock pictures and source files from design programs"
+kinds = ["photo"]
+exts = [".psd", ".ai", ".xcf", ".svg"]
+words = ["logo", "app icon", "icon", "favicon", "mockup", "mock-up", "wireframe", "app ui", "ui screen", "ui design", "app screen", "stock photo", "stock image", "banner", "flyer", "brand asset", "branding", "moodboard"]
+
+[[folder]]
+id = "photos"
+path = "Media/Photos/{year}"
+about = "Photographs and other pictures"
+kinds = ["photo"]
+
+[[folder]]
+id = "recordings"
+path = "Media/Videos/Screen recordings/{year}"
+about = "Screen recordings"
+kinds = ["video"]
+words = ["screen recording", "screenrecording", "screen-recording", "obs"]
+
+[[folder]]
+id = "videos"
+path = "Media/Videos/{year}"
+about = "Films, clips and camera videos"
+kinds = ["video"]
+
+[[folder]]
+id = "voice"
+path = "Media/Audio/Voice notes/{year}"
+about = "Voice notes, dictation and recorded calls"
+kinds = ["audio"]
+words = ["voice note", "voice memo", "voice message", "voice recording", "call recording", "ptt", "dictation"]
+
+[[folder]]
+id = "audio"
+path = "Media/Audio"
+about = "Music, podcasts and other sound"
+kinds = ["audio"]
+
+# ---- The rest ----
+
+[[folder]]
+id = "installers"
+path = "Software/Installers"
+about = "Installers and disk images"
+exts = [".exe", ".msi", ".msix", ".dmg", ".pkg", ".apk", ".deb", ".rpm", ".appimage", ".iso"]
+
+[[folder]]
+id = "archives"
+path = "Archives"
+about = "Zip files whose name does not say what is inside"
+kinds = ["archive"]

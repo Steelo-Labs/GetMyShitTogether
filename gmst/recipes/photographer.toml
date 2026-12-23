@@ -1,0 +1,65 @@
+name = "Photographer"
+about = "Raw files, edits and exports kept apart, by year."
+
+[[folder]]
+id = "raw"
+path = "Media/Photos/Raw/{year}"
+about = "Raw files straight from the camera"
+exts = [".raw", ".cr2", ".cr3", ".nef", ".arw", ".dng", ".orf", ".rw2", ".raf"]
+
+[[folder]]
+id = "edits"
+path = "Media/Photos/Edits/{year}"
+about = "Layered working files"
+exts = [".psd", ".xcf", ".tif", ".tiff", ".ai"]
+
+[[folder]]
+id = "screenshots"
+path = "Media/Photos/Screenshots/{year}"
+about = "Screenshots"
+kinds = ["photo"]
+words = ["screenshot", "screen shot"]
+
+[[folder]]
+id = "photos"
+path = "Media/Photos/Exports/{year}"
+about = "Finished pictures and camera JPEGs"
+kinds = ["photo"]
+
+[[folder]]
+id = "video"
+path = "Media/Videos/{year}"
+about = "Clips and films"
+kinds = ["video"]
+
+[[folder]]
+id = "clients"
+path = "Business/Contracts and releases"
+about = "Client contracts, model releases, briefs and licences"
+kinds = ["document"]
+words = ["contract", "agreement", "model release", "licence", "license", "brief", "shoot"]
+
+[[folder]]
+id = "money"
+path = "Business/Invoices/{year}"
+about = "Invoices, quotes and receipts"
+kinds = ["document"]
+words = ["invoice", "receipt", "quote", "estimate", "amount due"]
+
+[[folder]]
+id = "audio"
+path = "Media/Audio"
+about = "Music and sound"
+kinds = ["audio"]
+
+[[folder]]
+id = "software"
+path = "Software"
+about = "Installers, presets and plug-ins"
+exts = [".exe", ".msi", ".dmg", ".pkg", ".lrtemplate", ".cube"]
+
+[[folder]]
+id = "archives"
+path = "Archives"
+about = "Zip files and other archives"
+kinds = ["archive"]
