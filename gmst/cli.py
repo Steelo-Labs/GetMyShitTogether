@@ -1,4 +1,4 @@
-"""The command line. With no command it opens the page."""
+"""The command line. With no command it opens the app."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ class Line:
     def __call__(self, stage: str = "", done=None, total=None, files=None, **_) -> None:
         if self.on and time.time() - self.last > 0.1:
             self.last = time.time()
-            what = f"{files:,} files" if files else f"{100 * (done or 0) // total}%" if total else ""
+            what = f"{100 * (done or 0) // total}%" if total else f"{files:,} files" if files else ""
             print(f"\r{stage} {what}".ljust(60), end="", file=sys.stderr, flush=True)
 
     def end(self) -> None:
@@ -88,8 +88,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="gmst", description="Tidy a whole drive. Delete nothing.")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
-    s = sub.add_parser("ui", help="open the page (this is the default)")
+    s = sub.add_parser("ui", help="open the app (this is the default)")
     s.add_argument("path", nargs="?")
+    s.add_argument("--browser", action="store_true", help="in your browser instead of a window of its own")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     for name, text in (("scan", "list the files, find duplicates and show what is there"),
@@ -134,8 +135,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd in (None, "ui"):
+        from . import window
         from .server import serve
         try:
+            if not getattr(a, "browser", False) and not getattr(a, "no_browser", False) and window.can():
+                window.run(getattr(a, "path", None))
+                return 0
             serve(getattr(a, "path", None), getattr(a, "port", 0), not getattr(a, "no_browser", False))
         except scanner.RootRefused as e:
             print(e, file=sys.stderr)

@@ -1,4 +1,5 @@
-"""The local page. Listens on this machine only, and only answers its own page.
+"""What the page can ask for, and the page in a browser for those who want that (gmst ui --browser).
+Listens on this machine only, and only answers its own page.
 
 Any website open in the browser can send requests to 127.0.0.1. So every call
 needs the token that is in the page's address, and a Host header that is ours.
@@ -43,6 +44,7 @@ class App:
         self.trip: dict = {}  # what the last move or undo was, for the page to draw
         self.lock = threading.Lock()
         self.stop = threading.Event()
+        self.closing = False  # the window waits for the last file
 
     def store(self) -> Store:
         if not self.root:
@@ -72,9 +74,9 @@ class App:
                 job["state"] = "cancelled"
             except (ValueError, mover.Refused, OSError) as e:
                 job.update(state="failed", error=str(e))
-            except Exception:
+            except Exception as e:
                 traceback.print_exc()
-                job.update(state="failed", error="Something broke inside the tool. The terminal shows the details.")
+                job.update(state="failed", error=broke(e))
             finally:
                 self.pairs = None
                 if store:
@@ -232,8 +234,16 @@ class App:
             if isinstance(b.get("quick"), bool):
                 s.set("quick", b["quick"])
             result = scanner.scan(s, progress, stop, quick=bool(s.get("quick")))
+            if not P.is_system_drive_root(s.root):  # a first plan now, as looking for copies can take long. It is made again after that
+                progress(stage="Making a first plan", step=1)
+                plan.make(s, progress, stop)
+                s.set("stale", True)
+                progress(stage="Looking for copies", step=2, draft=plan.draft(s))
+            else:
+                progress(stage="Looking for copies", step=2)
             dupes.find(s, progress, stop)
             if not P.is_system_drive_root(s.root):
+                progress(stage="Finishing the plan", step=3)
                 plan.make(s, progress, stop)
             return result
         out = self.run("scan", work)
@@ -402,6 +412,29 @@ class App:
         return {"ok": True}
 
 
+def answer(app: App, prefix: str, name: str, arg: dict) -> tuple[int, dict]:
+    """One call of the page, through the window or through the local address."""
+    method = getattr(app, f"{prefix}_{name}", None)
+    if not method:
+        return 404, {"error": "There is no such call."}
+    try:
+        out = method(arg)
+        if prefix == "post":
+            app.pairs = None
+        return 200, out
+    except Busy:
+        return 409, {"error": "Wait for the current job to finish, or stop it."}
+    except (ValueError, mover.Refused, OSError) as e:
+        return 400, {"error": str(e)}
+    except Exception as e:
+        traceback.print_exc()
+        return 500, {"error": broke(e)}
+
+
+def broke(e: Exception) -> str:
+    return f"Something broke inside the tool ({type(e).__name__}: {str(e)[:200]}). Nothing was lost. Please tell us on GitHub."
+
+
 def handler(app: App, token: str, port: int):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -432,21 +465,7 @@ def handler(app: App, token: str, port: int):
         def _api(self, prefix: str, name: str, arg):
             if not hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode()):
                 return self._json(403, {"error": "Open the page from the link in the terminal."})
-            method = getattr(app, f"{prefix}_{name}", None)
-            if not method:
-                return self._json(404, {"error": "There is no such call."})
-            try:
-                answer = method(arg)
-                if prefix == "post":
-                    app.pairs = None
-                self._json(200, answer)
-            except Busy:
-                self._json(409, {"error": "Wait for the current job to finish, or stop it."})
-            except (ValueError, mover.Refused, OSError) as e:
-                self._json(400, {"error": str(e)})
-            except Exception:
-                traceback.print_exc()
-                self._json(500, {"error": "Something broke inside the tool. The terminal shows the details."})
+            self._json(*answer(app, prefix, name, arg))
 
         def do_GET(self):
             if self.headers.get("Host") not in hosts:

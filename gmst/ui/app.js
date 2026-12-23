@@ -2,7 +2,7 @@
 import { drawFlow } from "./flow.js";
 import { layout } from "./treemap.js";
 
-const token = location.hash.slice(1);
+const token = location.hash.slice(1), inApp = Boolean(window.inApp);
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 
@@ -76,8 +76,18 @@ function toast(text) {
   toastTimer = setTimeout(() => $("toast").classList.remove("on"), 5000);
 }
 
+/** In the app the calls go straight to the tool, inside one program. Only the page in a browser needs an address. */
+const door = inApp && new Promise((ready) => (window.pywebview?.api?.call ? ready() : addEventListener("pywebviewready", () => ready(), { once: true })));
+
 async function api(name, body) {
   const post = body !== undefined;
+  if (inApp) {
+    await door;
+    const [path, q] = name.split("?");
+    const [code, data] = await window.pywebview.api.call(post ? "post" : "get", path, body ?? Object.fromEntries(new URLSearchParams(q)));
+    if (code !== 200) throw new Error(data.error);
+    return data;
+  }
   let r;
   try {
     r = await fetch(`/api/${name}`, {
@@ -139,7 +149,7 @@ hold.label = (el, label) => { el.querySelector(".act span").textContent = label;
 // It is the same card everywhere: what it is, where it goes, the biggest files, and what can be done.
 
 let shut = null;
-function card({ title, kind, dupe, line, parts = [], heading, list = [], note, actions = [], from, onclose }) {
+function card({ title, kind, dupe, line, parts = [], heading, list = [], listed, note, actions = [], from, onclose }) {
   shut?.();
   $("tip").hidden = true;
   const said = h("p", { className: "muted" }, line), body = h("div", { className: "stack" });
@@ -154,7 +164,7 @@ function card({ title, kind, dupe, line, parts = [], heading, list = [], note, a
     o.note && h("p", {}, o.note),
     o.actions?.length > 0 && h("div", { className: "row" }, o.actions),
   ].filter(Boolean));
-  fill({ parts, heading, list, note, actions });
+  fill({ parts, heading, list, listed, note, actions });
   const at = from?.getBoundingClientRect();  // never on top of what was clicked
   el.classList.toggle("west", Boolean(at) && at.left + at.width / 2 > innerWidth / 2);
   document.body.append(el);
@@ -163,10 +173,20 @@ function card({ title, kind, dupe, line, parts = [], heading, list = [], note, a
   return { fill, say: (text) => { said.textContent = text; }, open: () => el.isConnected };
 }
 addEventListener("keydown", (e) => { if (e.key === "Escape" && shut && !document.querySelector("dialog[open]")) shut(); });
-addEventListener("pointerdown", (e) => { if (shut && !e.target.closest(".card, dialog, .stop, .bed, .tile, .stats button")) shut(); });
+addEventListener("pointerdown", (e) => { if (shut && !e.target.closest(".card, dialog, .stop, .bed, .tile, .stats button, .twins button")) shut(); });
 
+/** Also where the clipboard of the browser is not there, as in the app. */
+async function copy(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const box = h("textarea", { value: text, style: { position: "fixed", opacity: 0 } });
+  (document.querySelector("dialog[open]") ?? document.body).append(box);
+  box.select();
+  const done = document.execCommand("copy");
+  box.remove();
+  if (!done) throw new Error("That could not be copied.");
+}
 const whole = (rel) => ui.state.root.replace(/[\\/]$/, "") + ui.state.sep + rel.replaceAll("/", ui.state.sep);
-const copyPath = (rel) => h("button", { onclick: act(async () => { await navigator.clipboard.writeText(whole(rel)); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy its path");
+const copyPath = (rel) => h("button", { onclick: act(async () => { await copy(whole(rel)); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy its path");
 
 /** A block of the map: what is in it, and where it goes. */
 async function openBlock(b, { mode, from, into, planned }) {
@@ -200,27 +220,36 @@ async function start() {
     if (!ui.state.scan) await api("scan", { quick: places.drives.some((d) => d.quick && d.path === ui.state.root) && quick.checked });
     await refresh();
   });
+  const name = (f) => (f === places.folders[0] ? "Your user folder" : f.split(/[\\/]/).pop());
   main.replaceChildren(h("section", { className: "start" },
     h("div", { className: "hero" }, h("div", {},
       h("h1", {}, "Which drawer needs sorting?"),
       h("p", { className: "lead" }, "Pick a drive or a folder. You get a map of what is in it, a list of the duplicates, and a plan for where everything should go.")),
     h("div", {}, $("logo").content.cloneNode(true))),
-    h("div", { className: "cabinet" }, places.drives.map((d) => h("button", { className: "drawer", onclick: () => open(d.path) },
-      h("span", { className: "holder" }, d.path),
-      h("span", { className: "meter" }, h("i", { style: { width: `${(100 * d.used) / d.total}%` } })),
-      h("span", { className: "num muted" }, `${size(d.used)} used of ${size(d.total)}`, d.system && h("br"), d.system && "Runs this computer: look only"),
-      h("span", { className: "pull" })))),
+    h("div", { className: "cabinet" }, places.drives.map((d) => {
+      const part = d.used / d.total;
+      return h("button", { className: "drawer", onclick: () => open(d.path) },
+        h("span", { className: "label" }, h("span", { className: "holder" }, d.path), h("span", { className: "num" }, `${size(d.total - d.used)} free`)),
+        h("span", { className: "meter" }, h("i", { className: part > .9 ? "full" : "", style: { width: `${100 * part}%` } })),
+        h("span", { className: "num muted" }, `${size(d.used)} of ${size(d.total)} used`),
+        d.system && h("span", { className: "muted" }, "Runs this computer: look only"),
+        h("span", { className: "pull" }));
+    })),
+    h("div", { className: "row chips" }, h("button", { className: "pick", onclick: act(() => browse("", open)) }, "Choose a folder…"),
+      places.folders.map((f) => h("button", { onclick: () => open(f), "aria-label": f }, name(f)))),
+    !inApp && h("form", { className: "row", onsubmit: (e) => { e.preventDefault(); open(typed.value); } }, typed, h("button", { type: "submit" }, "Open")),
     places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives the quick way."), " Windows asks for your permission first, as the tool then reads the drive’s own list of files. It only reads.")),
-    h("form", { className: "row", onsubmit: (e) => { e.preventDefault(); open(typed.value); } },
-      typed, h("button", { type: "submit" }, "Open"), h("button", { type: "button", onclick: act(() => browse(typed.value, open)) }, "Browse…")),
-    h("div", { className: "chips" }, places.folders.map((f) => h("button", { onclick: () => open(f) }, f))),
     h("div", { className: "promise" },
-      h("p", {}, h("b", {}, "Nothing is deleted"), "The tool has no way to delete a file. Extra copies are gathered in one folder for you to review."),
-      h("p", {}, h("b", {}, "Nothing moves until you say so"), "And every move can be put back afterwards."),
-      h("p", {}, h("b", {}, "Nothing leaves this computer"), "No account, no upload. Reading and sorting happen here."))));
+      h("p", {}, h("b", {}, "Nothing is deleted"), "Extra copies go to one folder for you to review."),
+      h("p", {}, h("b", {}, "Nothing moves until you say so"), "And every move can be put back."),
+      h("p", {}, h("b", {}, "Nothing leaves this computer"), "No account, no upload."))));
 }
 
 async function browse(from, open, title = "Choose a folder", label = "Open this folder") {
+  if (inApp) {  // the window of the system itself
+    const path = await window.pywebview.api.folder(from || "");
+    return path ? open(path) : undefined;
+  }
   const list = h("div", { className: "list" });
   const here = h("p", { className: "path" });
   const choose = h("button", { className: "act" }, label);
@@ -287,53 +316,127 @@ function plainView() {
   } };
 }
 
-/** The scan: the map builds itself while three steps say what is known so far. */
+const idOf = (t) => [...t.now, ...(t.after ?? []), t.kind, t.dupe].join("|");
+/** The map with the copies found so far hatched: each one is taken out of the block it lies in. */
+function hatch(tiles, copies) {
+  const at = new Map(), key = (now, kind) => `${now.join("/")}|${kind}`;
+  for (const t of tiles) {
+    const k = key(t.now, t.kind), same = at.get(k);
+    if (same) { same.bytes += t.bytes; same.n += t.n; } else at.set(k, { now: t.now, kind: t.kind, dupe: false, bytes: t.bytes, n: t.n });
+  }
+  const out = [];
+  for (const c of copies) {
+    const from = at.get(key(c.now, c.kind)) ?? at.get(key([c.now[0], "…", ""], "other"));
+    if (!from) continue;
+    from.bytes -= c.bytes; from.n -= c.n;
+    out.push({ ...c, now: from.now, dupe: true });
+  }
+  return [...at.values(), ...out].filter((t) => t.bytes > 0);
+}
+
+/** The scan. Everything that is known so far is on the screen: the map as it grows, then a first plan, then each copy as it is found. */
 function scanView() {
   const step = (title, text) => {
     const line = h("p", { className: "num muted" }, text), fill = h("i");
     return { line, fill, el: h("li", {}, h("b", {}, title), line, h("div", { className: "bar" }, fill)) };
   };
-  const steps = [step("Look at everything", "Starting"), step("Find extra copies", "Next"), ...(ui.state.canPlan === false ? [] : [step("Make a plan", "After that")])];
+  const canPlan = ui.state.canPlan !== false;
+  const look = step("Look at everything", "Starting"), first = step("Make a first plan", "Next"), twins = step("Find extra copies", canPlan ? "After that" : "Next");
+  const steps = canPlan ? [look, first, twins] : [look, twins];
   const title = h("h1", { className: "num" }, "Opening the drawer"), at = h("p", { className: "at muted" });
   const box = h("div", { className: "map live" }), crumbs = h("div", { className: "crumbs", hidden: true });
-  main.replaceChildren(h("section", { className: "sheet enter" },
+  const wait_ = h("div", { className: "blank ask" });
+  const part = (name) => { const body = h("div", { className: "stack" }), el = h("section", { hidden: true }, h("h2", {}, name), body); return { el, body }; };
+  const found = part("Extra copies so far"), plan = part("Where things would go"), maybe = part("You may not need"), kinds = part("What is in it");
+  const rail = h("aside", { className: "rail" }, found.el, plan.el, maybe.el, kinds.el);
+  main.replaceChildren(h("section", { className: "sheet enter scan" },
     h("div", { className: "headline" }, h("div", { className: "grow" }, title, at), stopButton()),
-    h("ol", { className: "steps" }, steps.map((s) => s.el)), crumbs, box));
-  let on = -1, since = 0, drawn = 0, tiles = null, real = false, inside = "";
-  const draw = () => tiles && drawMap(box, tiles, { mode: "now", at: inside, into: real ? into : null, click: real });
+    h("ol", { className: "steps" }, steps.map((s) => s.el)), crumbs, h("div", { className: "watching" }, box, rail)));
+  let on = -1, since = 0, drawn = 0, tiles = null, base = null, real = false, inside = "", early = false, now = "", said = "", told = "";
+  const gone = new Set();
+  /** With the drive's own list the map is there before the folders were gone through: those still to come are pale. */
+  const mark = () => {
+    for (const el of box.children) {
+      const top = el.dataset.top, pale = early && now && !gone.has(top) && top !== now;
+      el.classList.toggle("later", pale);
+      el.classList.toggle("here", on === 0 && top === now && top !== "" && el.classList.contains("group"));
+    }
+  };
+  const draw = () => { if (tiles) { drawMap(box, tiles, { mode: "now", at: inside, into: real ? into : null, click: real }); mark(); } };
+  const kindsNow = () => {
+    const sum = new Map();
+    for (const t of tiles) sum.set(t.kind, (sum.get(t.kind) ?? 0) + t.bytes);
+    kinds.el.hidden = false;
+    kinds.body.replaceChildren(h("ul", { className: "plain" }, [...sum].sort((a, b) => b[1] - a[1]).map(([k, b]) => h("li", {}, swatch(k), h("span", {}, KINDS[k]), h("span", { className: "num" }, size(b))))));
+  };
   // Reading for copies can take long on a big drive. The map can be walked through in the meantime.
   const into = act(async (to) => {
-    tiles = (await api(`map?${query({ mode: "now", at: to })}`)).tiles;
+    base = (await api(`map?${query({ mode: "now", at: to })}`)).tiles;
     inside = to;
+    tiles = to ? base : hatch(base, hatched);
     crumbs.hidden = !to;
     crumbs.replaceChildren(h("button", { className: "quiet", onclick: () => into("") }, "Whole place"), h("span", { className: "muted" }, "/"), h("b", { style: { padding: "0 8px" } }, soft(to)));
     draw();
   });
+  let hatched = [];
   const eye = new ResizeObserver(() => (box.isConnected ? draw() : eye.disconnect()));
   eye.observe(box);
   const seen = { files: 0, bytes: 0, same: 0, sameBytes: 0 };
+  const known = new Set();
+  const copies = (j) => {
+    const list = j.copies ?? [];
+    found.el.hidden = !list.length;
+    found.body.replaceChildren(h("ul", { className: "plain twins" }, list.slice(0, 7).map((g) => {
+      const fresh = !known.has(g.keep), extra = (p) => ({ path: p, size: g.size, why: `extra, in ${soft(folderOf(p))}` });
+      known.add(g.keep);
+      return h("li", { className: fresh ? "fresh" : "" }, h("button", { onclick: (e) => card({ title: leaf(g.keep), kind: g.kind, dupe: true, from: e.currentTarget, line: `${n(g.n)} extra ${g.n === 1 ? "copy" : "copies"}, ${size(g.waste)}`, listed: "The same file",
+        list: [{ path: g.keep, size: g.size, why: `stays, in ${soft(folderOf(g.keep)) || "the top folder"}` }, ...g.extra.map(extra)], note: "You can choose another one to keep when the scan is done." }) },
+      swatch(g.kind, true), h("span", { className: "path" }, h("b", {}, leaf(g.keep)), h("small", {}, `also in ${soft(folderOf(g.extra[0])) || "the top folder"}${g.n > 1 ? ` and ${n(g.n - 1)} more` : ""}`)), h("span", { className: "num" }, size(g.waste))));
+    })), list.length > 7 && h("p", { className: "muted" }, "The biggest are on top."));
+  };
+  const draft = (d) => {
+    plan.el.hidden = !d.places.length;
+    plan.body.replaceChildren(h("ul", { className: "plain twins" }, d.places.slice(0, 6).map((p) => h("li", {}, h("button", { disabled: !p.one, onclick: (e) => card({ title: groupName(p.name), from: e.currentTarget, line: `${files(p.n)}, ${size(p.bytes)}`, listed: "For example", list: [{ path: p.one.src, size: p.bytes / p.n, why: `from ${soft(folderOf(p.one.src)) || "the top folder"} to ${soft(folderOf(p.one.dst))}: ${p.one.why}` }], note: "This is a first plan. You read and change it before anything moves." }) },
+      h("i", { className: "arrow", "aria-hidden": "true" }, "→"), h("span", { className: "path" }, h("b", {}, groupName(p.name))), h("span", { className: "num" }, files(p.n)))))));
+    maybe.el.hidden = !d.maybe.length;
+    maybe.body.replaceChildren(h("ul", { className: "plain two" }, d.maybe.map((m) => h("li", {}, h("span", {}, m.title), h("span", { className: "num" }, size(m.bytes))))));
+  };
   return { update(j) {
     for (const k in seen) seen[k] = j[k] ?? seen[k];
-    const now = /^(Starting|Listing|Waiting|Reading the)/.test(j.stage) ? 0 : /twins|copies/.test(j.stage) ? 1 : 2;
-    if (now !== on) {
-      since = Date.now();
-      on = now;
+    const phase = j.step ?? 0, next = phase === 0 ? 0 : canPlan ? Math.min(phase, 2) : 1;
+    if (next !== on || j.stage !== said) since = Date.now();
+    said = j.stage;
+    if (next !== on) {
+      on = next;
       steps.forEach((s, i) => { s.el.className = i < on ? "done" : i === on ? "on" : ""; });
     }
+    if (/^Waiting/.test(j.stage)) {
+      if (!wait_.isConnected) { wait_.replaceChildren(h("h2", {}, "Say yes in the Windows window"), h("p", { className: "muted" }, "It may be behind this one, or blinking in the taskbar. If you say no, the folders are opened one by one: slower, with the same result.")); box.append(wait_); }
+    } else wait_.remove();
     if (seen.files) title.textContent = files(seen.files);
     at.textContent = j.at ? soft(j.at) : "";
-    const part = j.total ? j.done / j.total : null, bar = steps[on];
-    if (bar) { bar.el.classList.toggle("open", part === null); bar.fill.style.width = part === null ? "" : `${100 * part}%`; }
-    steps[0].line.textContent = seen.files ? `${size(seen.bytes)}${on ? " in all" : " so far"}` : j.total ? `${Math.round((100 * j.done) / j.total)}% of the drive’s own list` : /^Waiting/.test(j.stage) ? j.stage : "Starting";
-    if (on === 1) steps[1].line.textContent = (seen.same ? `${n(seen.same)} identical so far` : "None so far") + (j.total ? `. Read ${size(j.done)} of ${size(j.total)}${left(since, j.done, j.total)}` : "");
-    if (on > 1) steps[1].line.textContent = seen.same ? `${n(seen.same)} identical ${seen.same === 1 ? "file" : "files"}, ${size(seen.sameBytes)}` : "None found";
-    if (on === 2 && steps[2]) steps[2].line.textContent = j.stage === "Asking the local model" ? `The model reads ${n(j.done)} of ${n(j.total)}` : j.total ? `${n(j.done)} of ${n(j.total)} files${left(since, j.done, j.total)}` : "Working it out";
-    document.title = `${bar && part !== null ? `${Math.round(100 * part)}% · ` : ""}Looking · GetMyShitTogether`;
-    if (on && !real) { real = true; into("").then(() => box.classList.remove("live")); }
-    else if (!on && j.found && Date.now() - drawn > 800) {
+    const share = j.total ? Math.min(1, j.done / j.total) : null, bar = steps[on];
+    bar.el.classList.toggle("open", share === null);
+    bar.fill.style.width = share === null ? "" : `${100 * share}%`;
+    const pct = share === null ? "" : `${Math.floor(100 * share)}%${left(since, j.done, j.total)}`;
+    early ||= /own list/.test(j.stage) && Boolean(j.found);
+    look.line.textContent = on ? `${size(seen.bytes)} in all` : /^Waiting/.test(j.stage) ? "Waiting for your yes" : j.total ? `${/own list/.test(j.stage) ? "Reading the drive’s list" : "Going through each folder"}: ${pct}` : seen.files ? `${size(seen.bytes)} so far` : "Starting";
+    if (canPlan && on >= 1) first.line.textContent = j.draft ? `${files(j.draft.moves)} ${j.draft.moves === 1 ? "has" : "have"} a better place` : j.total ? `${n(j.done)} of ${n(j.total)} read` : "Working it out";
+    if (phase >= 2) twins.line.textContent = (seen.same ? `${n(seen.same)} so far, ${size(seen.sameBytes)}` : "None so far") + (phase === 2 && pct ? `. ${pct}` : phase === 3 ? ". Finishing the plan" : "");
+    document.title = `${share !== null ? `${Math.round(100 * share)}% · ` : ""}Looking · GetMyShitTogether`;
+    if (j.draft && told !== "draft") { told = "draft"; draft(j.draft); }
+    if (on === 0 && j.top && j.top !== now) { gone.add(now); now = j.top; mark(); }
+    if (on && !real) { real = true; early = false; into("").then(() => { box.classList.remove("live"); kindsNow(); }); }
+    else if (!on && j.found && Date.now() - drawn > 1000) {
       drawn = Date.now();
-      tiles = j.found.map((t) => ({ ...t, id: `${t.now[0]}/${t.kind}` }));
-      draw();
+      tiles = j.found;
+      draw(); kindsNow();
+    }
+    if (real && phase >= 2 && j.hatched && Date.now() - drawn > 1500 && JSON.stringify(j.hatched) !== JSON.stringify(hatched)) {
+      drawn = Date.now();
+      hatched = j.hatched;
+      copies(j);
+      if (!inside && base) { tiles = hatch(base, hatched); draw(); }
     }
   } };
 }
@@ -405,7 +508,7 @@ async function moveView() {
 async function finished(j) {
   ui.state = await api("state");
   if (j.state === "failed") { toast(j.error); if (j.trip) ui.tab = "history"; }
-  if (j.state === "cancelled") toast("Stopped. Nothing was moved.");
+  if (j.state === "cancelled") toast(ui.state.scan ? "Stopped. Nothing was moved. This is what was found so far." : "Stopped. Nothing was moved.");
   if (j.result && (j.name === "apply" || j.name === "undo")) return result(j);
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
   if (!ui.state.scan) return start();
@@ -640,11 +743,11 @@ function drawMap(box, tiles, { mode, at = "", into = null, click = false, route 
   const place = (el, r) => Object.assign(el.style, { transform: `translate(${r.x}px,${r.y}px)`, width: `${Math.max(0, r.w)}px`, height: `${Math.max(0, r.h)}px` });
   const keep = new Set();
   const groups = new Map();
-  tiles.forEach((t, i) => {
+  tiles.forEach((t) => {
     const g = t[mode][0];
     if (!groups.has(g)) groups.set(g, { name: g, bytes: 0, n: 0, tiles: [] });
     const group = groups.get(g);
-    group.bytes += t.bytes; group.n += t.n; group.tiles.push({ ...t, i: t.id ?? i });
+    group.bytes += t.bytes; group.n += t.n; group.tiles.push({ ...t, i: idOf(t) });
   });
   const total = [...groups.values()].reduce((a, g) => a + g.bytes, 0);
   // Folders too small to read share one block. The rest are drawn large enough for a name.
@@ -669,6 +772,7 @@ function drawMap(box, tiles, { mode, at = "", into = null, click = false, route 
       box.prepend(el);
       requestAnimationFrame(() => { el.style.opacity = 1; });
     }
+    el.dataset.top = g.name;
     const roomy = r.h > 40 && r.w > 44, gap = 3;
     const head = el.firstChild;
     head.hidden = !roomy;
@@ -690,6 +794,7 @@ function drawMap(box, tiles, { mode, at = "", into = null, click = false, route 
           tile.dataset.key = key;
           box.append(tile);
         }
+        tile.dataset.top = g.name;
         const w = r.w - 2, hh = r.h - 2;
         tile.className = `tile${t.dupe ? " dupe" : ""}${click ? " open" : ""}${extra}`;
         Object.assign(tile.style, { backgroundColor: `var(--${t.kind})`, color: `var(--on-${t.kind})`, padding: w < 24 || hh < 18 ? 0 : "" });
@@ -749,6 +854,7 @@ function drawMap(box, tiles, { mode, at = "", into = null, click = false, route 
           box.append(el);
           requestAnimationFrame(() => { el.style.opacity = 1; });
         }
+        el.dataset.top = g.name;
         el.firstChild.replaceChildren(label, h("span", { className: "num" }, size(s.bytes)));
         el.firstChild.onclick = () => into?.([at, g.name, s.name].filter(Boolean).join("/"));
         place(el, { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 });
@@ -1131,7 +1237,7 @@ function logCard(from) {
   const note = `Files in ${ui.state.root} were sorted with GetMyShitTogether. If a file or folder is not where you expect it, run: gmst where "<old path or part of the name>" --json. Without that command, search the .tsv files in ${whole(LOG)}, newest first: each line has the old path and the new one. Do not delete anything in ${ASIDE.join(", ")} without asking me.`;
   card({ title: LOG, line: "A list on the drive itself: every file, where it was and where it is now.", from,
     note: "Do you work with AI agents? Give them this note, and they find what they were working on.",
-    actions: [h("button", { onclick: act(async () => { await navigator.clipboard.writeText(note); toast("Copied. Paste it in the instructions of your agent."); }) }, "Copy the note for agents"), copyPath(LOG)] });
+    actions: [h("button", { onclick: act(async () => { await copy(note); toast("Copied. Paste it in the instructions of your agent."); }) }, "Copy the note for agents"), copyPath(LOG)] });
 }
 
 async function options(p) {
@@ -1203,7 +1309,7 @@ async function renderHistory() {
     const me = ++last, d = q.trim().length > 1 ? await api(`where?${query({ q })}`) : { found: null };
     if (me !== last) return;
     found.replaceChildren(...(d.found ?? []).map((x) => h("li", {}, h("span", { className: "path" }, h("b", {}, x.path.replaceAll("\\", "\\\u200b")), h("small", { className: "muted" }, x.was ? `was ${x.was.replaceAll("\\", "\\\u200b")}` : "has not moved", !x.exists && ". Not there any more")),
-      h("button", { onclick: act(async () => { await navigator.clipboard.writeText(x.path); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy its path"))));
+      h("button", { onclick: act(async () => { await copy(x.path); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy its path"))));
     if (d.found && !d.found.length) found.replaceChildren(h("li", { className: "muted" }, "Nothing has that name, now or before."));
   });
   frame(
@@ -1229,5 +1335,6 @@ async function renderHistory() {
 
 $("home").onclick = act(async (e) => { e.preventDefault(); if ((await api("state")).job.state === "running") return toast("Wait for the current job to finish, or stop it."); await start(); });
 $("rescan").onclick = act(async () => { await api("scan", {}); Object.assign(ui, { mode: "now", at: "" }); await watch(); });
-if (!token) main.replaceChildren(blank("Open the link from the terminal", "This page only answers to the full address that “gmst” prints when it starts."));
+window.closingSoon = () => toast("Finishing the current file, then the window closes.");
+if (!token && !inApp) main.replaceChildren(blank("Open the link from the terminal", "This page only answers to the full address that “gmst” prints when it starts."));
 else refresh().catch((e) => main.replaceChildren(blank("Not connected", e.message)));

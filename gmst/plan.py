@@ -454,6 +454,20 @@ def summary(store: Store) -> dict:
             "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0]}
 
 
+def draft(store: Store) -> dict:
+    """The plan in a few lines, to show while the copies are still being looked for."""
+    rows = store.rows("SELECT folder, SUM(n) n, SUM(size) bytes FROM moves GROUP BY folder ORDER BY 2 DESC")
+    names = {f["id"]: f["path"].split("/{")[0] for f in current_recipe(store)["folders"]}
+    some = store.rows("SELECT src,dst,folder,why FROM moves WHERE NOT whole ORDER BY conf DESC, size DESC LIMIT 400")
+    one = {}
+    for r in some:
+        one.setdefault(r["folder"], {"src": r["src"], "dst": r["dst"], "why": r["why"]})
+    may = store.rows("SELECT grp, SUM(size) bytes FROM offers GROUP BY grp ORDER BY 2 DESC")
+    title = {g: t for g, t, _ in clear.GROUPS}
+    return {"moves": sum(r["n"] for r in rows), "places": [{"name": names.get(r["folder"], r["folder"]), "n": r["n"], "bytes": r["bytes"], "one": one.get(r["folder"])} for r in rows[:8]],
+            "maybe": [{"title": title.get(r["grp"], r["grp"]), "bytes": r["bytes"]} for r in may[:5]]}
+
+
 def destinations(store: Store) -> dict[str, tuple[str, str, str]]:
     """{file: (new place, job, why)}, also for the files in a folder that goes in one piece."""
     out = {}
@@ -544,10 +558,6 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
     at = at.strip("/")
     prefix = at + "/" if at else ""
 
-    def three(path: str) -> tuple[str, ...]:
-        parts = path.split("/", 3)
-        return tuple(parts[:3]) if len(parts) > 3 else (*parts[:-1], "", "", "")[:3]
-
     cells: dict[tuple, list] = defaultdict(lambda: [0, 0])
 
     def add(path: str, kind: str, size: int, n: int, folder: bool = False, moved: bool = True):
@@ -556,9 +566,9 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
         if not here.startswith(prefix):
             return
         if at:
-            a = b = three(here[len(prefix):] + ("/." if folder else ""))
+            a = b = P.three(here[len(prefix):] + ("/." if folder else ""))
         else:
-            a, b = (three(p + ("/." if folder else "")) for p in (path, dst))
+            a, b = (P.three(p + ("/." if folder else "")) for p in (path, dst))
         cell = cells[(*a, *b, kind, moved and path in dupe)]
         cell[0] += size
         cell[1] += n
@@ -569,7 +579,7 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
             add_up(store)
     inside = " WHERE folder=? OR folder>? AND folder<?" if at and mode == "now" else ""
     for r in store.db.execute(f"SELECT folder,kind,size,n FROM totals{inside}", (at, at + "/", at + "0") if inside else ()):
-        here = three(f"{r['folder']}/."[len(prefix):] if r["folder"] else ".")  # like add(), for a million files at once
+        here = P.three(f"{r['folder']}/."[len(prefix):] if r["folder"] else ".")  # like add(), for a million files at once
         if not r["folder"].startswith(prefix) and r["folder"] != at:
             continue
         cell = cells[(*here, *here, r["kind"], False)]

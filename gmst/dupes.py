@@ -81,14 +81,22 @@ def find(store: Store, progress: Progress = lambda **_: None,
         with store.db:
             store.db.execute("UPDATE files SET partial=NULL, full=NULL")
         store.set("reads", READS)
-    told = [0.0]
+    next_tell = [0.0]
+    counts = _counts(store)
 
     def tell(**now):
-        """How many files are proven to be the same as another one so far."""
-        n, size = store.rows("SELECT COALESCE(SUM(c-1),0), COALESCE(SUM((c-1)*size),0) FROM (SELECT COUNT(*) c, size FROM files "
-                             "WHERE state='ok' AND full IS NOT NULL GROUP BY full, size HAVING c>1)")[0]
-        progress(**({"stage": "Looking for copies"} | now), same=n, sameBytes=size)
-        told[0] = time.monotonic()
+        """The copies so far, by the same rules as at the end, so that no number has to be taken back."""
+        began = time.monotonic()
+        sets, blocks = [g for g in groups(store, counts=counts) if g["extra"]], defaultdict(lambda: [0, 0])
+        for g in sets:
+            for path in g["extra"]:
+                cell = blocks[(*P.three(path), g["kind"])]
+                cell[0] += g["size"]
+                cell[1] += 1
+        progress(**({"stage": "Looking for copies"} | now), same=sum(len(g["extra"]) for g in sets), sameBytes=sum(g["waste"] for g in sets),
+                 copies=[{k: g[k] for k in ("keep", "size", "kind", "waste")} | {"extra": g["extra"][:3], "n": len(g["extra"])} for g in sets[:40]],
+                 hatched=[{"now": k[:3], "kind": k[3], "bytes": b, "n": n} for k, (b, n) in blocks.items()])
+        next_tell[0] = time.monotonic() + max(1, 10 * (time.monotonic() - began))
 
     def fill(column: str, rows: list, label: str) -> None:
         whole = column == "full"
@@ -103,8 +111,9 @@ def find(store: Store, progress: Progress = lambda **_: None,
 
         # Short reads: many at once, so that a hard disk can pick the best order. Long ones: one after the other there.
         with ThreadPoolExecutor(8 if not whole else 1 if slow else 4) as pool:
-            for start in range(0, len(rows), 200):
-                part = rows[start:start + 200]
+            step = 40 if whole else 200  # what is found is shown after each of these
+            for start in range(0, len(rows), step):
+                part = rows[start:start + step]
                 base, latest = done, part[0]["path"]
                 read(0)
                 paths, ids = [os.path.join(root, *r["path"].split("/")) for r in part], {}
@@ -112,14 +121,14 @@ def find(store: Store, progress: Progress = lambda **_: None,
                 if cancelled():
                     raise Cancelled
                 with store.db:
-                    store.db.executemany(f"UPDATE files SET {column}=?, ino=? WHERE path=?",
+                    # A small file was read whole already, so it can be known as a copy right away.
+                    store.db.executemany(f"UPDATE files SET {column}=?1, ino=?2{', full=CASE WHEN size<=%d THEN ?1 END' % EDGE if not whole else ''} WHERE path=?3",
                                          [(h, ids.get(path), r["path"]) for h, r, path in zip(got, part, paths)])
                 done = base + sum(_cost(r["size"], whole) for r in part)  # also right when a file was locked or shorter than listed
-                if time.monotonic() - told[0] > 1:
+                if time.monotonic() > next_tell[0]:
                     tell(stage=label, done=done, total=total, at=latest)
 
     # Files already in _Duplicates are read too: the plan must know what their last twin is.
-    counts = _counts(store)
     rows = [r for r in store.rows("SELECT path,ext,kind,size,state,begins FROM files WHERE state IN ('ok','sorted') AND size>0 AND size IN "
                                   "(SELECT size FROM files WHERE state IN ('ok','sorted') AND size>0 GROUP BY size HAVING COUNT(*)>1) "
                                   "ORDER BY path") if r["state"] == "sorted" or counts(r)]
@@ -132,7 +141,7 @@ def find(store: Store, progress: Progress = lambda **_: None,
     rows = [r for r in rows if sets[alike[r["path"]]] > 1 and (r["size"] >= SMALL or alike[r["path"]] in could)]
     rows = by_folder(rows)
     fill("partial", [r for r in rows if r["path"] not in known], "Comparing likely twins")
-    with store.db:  # a small file was read whole already
+    with store.db:  # also those from before
         store.db.execute("UPDATE files SET full=partial WHERE size<=? AND partial IS NOT NULL", (EDGE,))
     known = {r["path"]: r for r in store.rows("SELECT path,partial,full FROM files WHERE partial IS NOT NULL")}
     heads = Counter((r["size"], known[r["path"]]["partial"]) for r in rows if r["path"] in known)
@@ -155,10 +164,11 @@ def messiness(path: str) -> int:
     """How little a file's place says about it. Lower is a better home."""
     *folders, name = path.split("/")
     score = 2 * bool(_COPY.search(name)) + 2 * P.is_loose(path)
-    return score + any(P.MESSY.match(f) or _COPY.search(f) for f in folders)
+    # “Videos” says more than “Desktop”, though both are loose.
+    return score + any(P.is_dump(f) for f in folders) + any(P.MESSY.match(f) or _COPY.search(f) for f in folders)
 
 
-def groups(store: Store, without: Callable[[str], bool] = lambda path: False) -> list[dict]:
+def groups(store: Store, without: Callable[[str], bool] = lambda path: False, counts: Callable | None = None) -> list[dict]:
     """Duplicate groups, biggest saving first.
 
     keep: the copy that is kept. extra: copies in loose places, which can go.
@@ -167,7 +177,7 @@ def groups(store: Store, without: Callable[[str], bool] = lambda path: False) ->
     without: files that will be gone. None of them may be the copy that is kept.
     """
     chosen = {r[0] for r in store.rows("SELECT path FROM keepers")}
-    counts = _counts(store)
+    counts = counts or _counts(store)
     by_hash: dict[tuple, list] = defaultdict(list)
     for r in store.rows(
             "SELECT path,ext,size,mtime,kind,full,ino FROM files WHERE state='ok' AND full IN "

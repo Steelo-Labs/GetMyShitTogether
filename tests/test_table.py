@@ -14,6 +14,7 @@ from gmst import scan, table
 from gmst.scan import _entries
 
 HERE = Path(__file__).parent
+maps = []  # those the last reading showed on the way
 
 
 @pytest.fixture(scope="module")
@@ -78,14 +79,15 @@ def ask(monkeypatch, tmp_path, picture, token=None, drive="C:"):
 
     class Root:
         drive = "C:"
-    stages = []
-    t = table.read(Root, str(tmp_path), lambda folder: [], lambda **k: stages.append(k["stage"]), start=start)
+    stages, maps[:] = [], []
+    t = table.read(Root, str(tmp_path), lambda folder: [], lambda **k: stages.append(k["stage"]) or maps.extend([k["found"]] if "found" in k else []), start=start)
     return t, stages
 
 
 def test_the_helper_hands_everything_over(monkeypatch, tmp_path, picture):
     t, stages = ask(monkeypatch, tmp_path, picture)
     assert sum(len(r) for r in t.kids.values()) > 10000 and stages[-1].startswith("Reading")
+    assert maps[-1] and t.files > 10 and sum(b["n"] for b in maps[-1]) == t.files  # the map was there while it was read
 
 
 def test_without_a_yes_or_a_drive_there_is_no_table(monkeypatch, tmp_path, picture):

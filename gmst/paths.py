@@ -12,6 +12,8 @@ from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
+from .table import SYSTEM_DIRS
+
 WINDOWS = os.name == "nt"
 
 DUPES = "_Duplicates"
@@ -21,16 +23,8 @@ ASIDE = (DUPES, REVIEW, CLEAR)
 LOG = "_Moved"       # the lists of what went where, for people and their agents
 
 # Folders that belong to the system or to an app. Never entered.
-SYSTEM_DIRS = {
-    "windows", "windows.old", "program files", "program files (x86)", "programdata",
-    "$recycle.bin", "system volume information", "recovery", "perflogs", "appdata",
-    "application data", "local settings", "msocache", "windowsapps", "wpsystem", "xboxgames",
-    "steamlibrary", "steamapps", "epic games", "gog games", "my games", "saved games",
-    "windowspowershell", "powershell", "outlook files", "lost+found", "node_modules",
-    "__pycache__", "site-packages",
-}
 if not WINDOWS:
-    SYSTEM_DIRS |= {"library", "applications", "system", "proc", "sys", "dev", "usr", "etc", "var"}
+    SYSTEM_DIRS = SYSTEM_DIRS | {"library", "applications", "system", "proc", "sys", "dev", "usr", "etc", "var"}
 
 # A folder holding one of these is a project: its files refer to each other by
 # path, so moving any of them would break it. It stays whole, where it is.
@@ -353,3 +347,9 @@ def clean_folder(path: str) -> str:
     if parts[0].lower() in SYSTEM_DIRS:
         raise ValueError(f"“{parts[0]}” is a system folder name. Choose another.")
     return "/".join(parts[:6])
+
+
+def three(path: str) -> tuple[str, ...]:
+    """The first three folders a file is in: its place on the map."""
+    parts = path.split("/", 3)
+    return tuple(parts[:3]) if len(parts) > 3 else (*parts[:-1], "", "", "")[:3]

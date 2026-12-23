@@ -13,16 +13,7 @@ from pathlib import Path
 from . import paths as P
 from . import table
 from .store import Store
-
-KINDS = {
-    "photo": "jpg jpeg png gif webp heic heif tif tiff bmp raw cr2 cr3 nef arw dng orf rw2 raf svg psd ai xcf avif",
-    "video": "mp4 mov mkv avi wmv m4v webm mpg mpeg 3gp mts m2ts flv",
-    "audio": "mp3 wav flac aac m4a ogg opus wma aiff aif mid midi",
-    "document": "pdf doc docx odt rtf txt md pages xls xlsx ods csv numbers ppt pptx odp key epub mobi azw3 "
-                "html htm eml msg ics vcf json xml yaml yml log",
-    "archive": "zip rar 7z tar gz bz2 xz tgz iso dmg exe msi msix apk pkg deb rpm appimage jar",
-}
-KIND_OF = {"." + e: kind for kind, exts in KINDS.items() for e in exts.split()}
+from .table import KIND_OF, blocks
 
 # Left by file managers. A folder can move without them.
 JUNK = {"desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store", ".picasa.ini", ".nomedia"}
@@ -166,16 +157,6 @@ def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = 
         add_up(store)
 
 
-def _biggest(found: dict, most: int = 80) -> list[dict]:
-    """The blocks of the map so far, in the shape the page draws."""
-    out: dict[tuple[str, str], list[int]] = {}
-    for i, ((top, kind), (size, n)) in enumerate(sorted(found.items(), key=lambda f: -f[1][0])):
-        cell = out.setdefault((top, kind) if i < most else ("…", "other"), [0, 0])
-        cell[0] += size
-        cell[1] += n
-    return [{"now": [top, "", ""], "kind": kind, "dupe": False, "bytes": b, "n": n} for (top, kind), (b, n) in out.items() if b]
-
-
 def scan(store: Store, progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False, quick: bool = False) -> dict:
     """quick: read the drive's own list of files, if Windows and the person allow it. The rules are the same either way."""
@@ -203,20 +184,25 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             " size=excluded.size, mtime=excluded.mtime", batch)
         batch.clear()
 
-    found: dict[tuple[str, str], list[int]] = {}  # (top folder, kind): bytes, files. For the map that grows
+    found: dict[tuple[str, str, str], list[int]] = {}  # (top folder, folder in it, kind): bytes, files. For the map that grows
     told = 0.0
 
     def tell(where: str, size: int = 0, count: int = 0):
         """Once in a while, all that was found so far. In between, only the counts."""
         nonlocal told
+        top = where.partition("/")[0]
+        if listed:  # the map is there already. Now each folder on it is gone through
+            return progress(stage="Checking every folder", done=min(seen + count, listed.files), total=listed.files or None, at=where or str(root), top=top)
         extra = {}
-        if time.monotonic() - told > .5:
-            told = time.monotonic()
-            extra["found"] = _biggest(found)
-        progress(stage="Listing files", files=seen + count, bytes=seen_bytes + size, at=where or str(root), **extra)
+        if time.monotonic() > told:
+            began = time.monotonic()
+            extra["found"] = blocks(found)
+            told = time.monotonic() + max(.5, 10 * (time.monotonic() - began))
+        progress(top=top, stage="Listing files", files=seen + count, bytes=seen_bytes + size, at=where or str(root), **extra)
 
     def note(rel: str, kind: str, size: int, count: int):
-        cell = found.setdefault((rel.partition("/")[0], kind), [0, 0])
+        top, _, below = rel.partition("/")
+        cell = found.setdefault((top, below.partition("/")[0], kind), [0, 0])
         cell[0] += size
         cell[1] += count
 
