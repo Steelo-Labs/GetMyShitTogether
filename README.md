@@ -12,26 +12,26 @@ It runs on your computer. There is no account, no upload and no dependency to in
 
 ## Start
 
-**Windows, nothing to install:** download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) and double-click it. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**. Close the black window to stop it.
+**Windows:** download [GetMyShitTogether.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether.exe) and double-click it. There is nothing to install. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**.
 
-**A Mac with Apple silicon, nothing to install:** paste this in Terminal.
-
-```
-curl -L https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst-mac -o gmst && chmod +x gmst && ./gmst
-```
-
-It is not signed either. If you download it with a browser instead, macOS blocks it until you allow it under **System Settings → Privacy & Security**. The first time it opens a folder, macOS may ask if Terminal may see it.
-
-**Linux, an Intel Mac, or Windows with Python 3.12 or newer:**
+**A Mac with Apple silicon:** paste this in Terminal. It puts the app in your Applications folder and opens it.
 
 ```
-pip install "getmyshittogether[pdf,photos] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
+curl -L https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether-mac.zip -o /tmp/gmst.zip && ditto -xk /tmp/gmst.zip /Applications && open /Applications/GetMyShitTogether.app
+```
+
+It is not signed either. If you download it with a browser instead, macOS blocks it until you allow it under **System Settings → Privacy & Security**. macOS also asks before the app may see your Downloads, Desktop or Documents.
+
+**Linux, an Intel Mac, or with Python 3.12 or newer:**
+
+```
+pip install "getmyshittogether[app,pdf,photos] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
 gmst
 ```
 
-Your browser opens. Pick a drawer.
+Pick a drawer. The app has a window of its own: no browser, and no web address on your computer. Where the window cannot open, such as on a Linux without GTK or Qt, the same thing opens in your browser. `gmst ui --browser` asks for that.
 
-`pdf` lets it read PDF files and `photos` lets it compare pictures. The downloads can do both. Add `ocr` to also read scans and pictures of text. OCR needs about 1 GB, and it fetches its reading model the first time you use it.
+`app` is the window. `pdf` lets it read PDF files and `photos` lets it compare pictures. The downloads can do all three. Add `ocr` to also read scans and pictures of text. OCR needs about 1 GB, and it fetches its reading model the first time you use it.
 
 To try it on something harmless first, make a messy drive out of nothing:
 
@@ -43,7 +43,11 @@ python -m gmst ui demo
 
 ## What it looks like
 
-**The map.** It builds itself while the drive is scanned. Every block is a folder. Point at a block to see where it goes, click it for the details. **After** shows the same files where the plan puts them.
+**The scan.** The map builds while the drive is read, and a first plan is there before the search for copies begins. Extra copies get stripes as they are confirmed. So you can judge early if you trust it. Stop when you like: once all files are listed, it keeps what it found.
+
+![A scan at work: the map, the first plan and the extra copies so far](docs/scan.png)
+
+**The map.** Every block is a folder. Point at a block to see where it goes, click it for the details. **After** shows the same files where the plan puts them.
 
 ![The map of a messy drive](docs/now.png)
 
@@ -76,7 +80,7 @@ python -m gmst ui demo
 
 Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
 
-A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool on your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way.
+A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool over a connection inside your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way.
 
 ## How similar photos are found
 
@@ -133,6 +137,8 @@ A chat model can also suggest folders that fit your files. A decision model that
 The tool only talks to a model on `127.0.0.1`. A model only ever picks from your list of folders.
 
 ## Command line
+
+`pip` gives you the `gmst` command. Without Python, download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) or, for a Mac, [gmst-mac](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst-mac).
 
 ```
 gmst scan  E:\            what is there, and how much of it twice

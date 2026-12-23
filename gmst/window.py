@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 
@@ -79,6 +80,9 @@ def missing() -> bool:
 
 
 def _dark() -> bool:
+    if sys.platform == "darwin":
+        import Foundation
+        return Foundation.NSUserDefaults.standardUserDefaults().stringForKey_("AppleInterfaceStyle") == "Dark"
     if not P.WINDOWS:
         return False
     import winreg
@@ -90,7 +94,13 @@ def _dark() -> bool:
 
 
 def _paint(window) -> None:
-    """The bar at the top in the colour of the app. Windows 11 can do that; an older one keeps its own."""
+    """The bar at the top in the colour of the app. Windows 11 and a Mac can do that; an older Windows keeps its own."""
+    if sys.platform == "darwin":  # a clear bar shows the colour of the window, and light text needs the dark look
+        import AppKit
+        window.native.setTitlebarAppearsTransparent_(True)
+        bar = window.native.contentView().superview().subviews().lastObject()
+        if bar.respondsToSelector_("setBackgroundColor:"):
+            bar.setBackgroundColor_(AppKit.NSColor.clearColor())
     if P.WINDOWS:
         import ctypes
         dark = _dark()
