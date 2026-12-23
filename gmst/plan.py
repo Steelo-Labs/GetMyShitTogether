@@ -440,6 +440,37 @@ def summary(store: Store) -> dict:
             "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0]}
 
 
+def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = False, direct: bool = False) -> dict:
+    """What is in one block of the map: how much, the biggest files, and where they go or come from."""
+    at = at.strip("/")
+    prefix = at + "/" if at else ""
+    n = size = 0
+    big: list[tuple] = []
+    other: Counter = Counter()
+
+    def place(path: str) -> str:
+        parts = path.split("/")[:-1]
+        return parts[0] if parts and parts[0] in (P.DUPES, P.REVIEW) else "/".join(parts[:2])
+    if kind == "project":
+        rows = [r for r in store.rows("SELECT path,why,size,count FROM units ORDER BY size DESC")
+                if (r["path"] + "/").startswith(prefix)]
+        return {"n": sum(r["count"] for r in rows), "bytes": sum(r["size"] for r in rows), "goes": [],
+                "files": [{"path": r["path"], "size": r["size"], "why": r["why"]} for r in rows[:6]]}
+    for r in store.db.execute("SELECT f.path, f.size, m.dst, m.job, m.why FROM files f LEFT JOIN moves m ON m.src=f.path "
+                              "WHERE ?='' OR f.kind=?", (kind, kind)):
+        new = r["dst"] or r["path"]
+        here, there = (new, r["path"]) if mode == "after" else (r["path"], new)
+        if not here.startswith(prefix) or (direct and "/" in here[len(prefix):]) or (kind and (r["job"] == "dupe") != dupe):
+            continue
+        n += 1
+        size += r["size"]
+        other[place(there) if r["dst"] else None] += 1
+        if len(big) < 6 or r["size"] > big[-1][0]:
+            big = sorted([*big, (r["size"], here, r["why"])], key=lambda b: -b[0])[:6]
+    return {"n": n, "bytes": size, "files": [{"path": p, "size": s, "why": w} for s, p, w in big],
+            "goes": [{"place": p, "n": c} for p, c in other.most_common(4)]}
+
+
 def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> dict:
     """Blocks for the map. At the top level each block knows its place both now and
     after the plan, so the page can move it from one to the other."""

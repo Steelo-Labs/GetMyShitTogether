@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import threading
+import time
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +20,8 @@ EDGE = 64 * 1024
 _COPY = re.compile(r"(\(\d+\)|\bcopy\b|\bkopie\b)", re.I)
 
 
-def _digest(path: str, size: int, whole: bool, cancelled: Callable[[], bool]) -> str | None:
+def _digest(path: str, size: int, whole: bool, cancelled: Callable[[], bool],
+            read: Callable[[int], None] = lambda n: None) -> str | None:
     h = hashlib.blake2b(digest_size=32)
     try:
         with open(path, "rb") as f:
@@ -27,10 +30,12 @@ def _digest(path: str, size: int, whole: bool, cancelled: Callable[[], bool]) ->
                     if cancelled():
                         return None
                     h.update(chunk)
+                    read(len(chunk))
             else:
                 h.update(f.read(EDGE))
                 f.seek(size - EDGE)
                 h.update(f.read(EDGE))
+                read(2 * EDGE)
     except OSError:
         return None  # locked or gone: never called a duplicate
     return h.hexdigest()
@@ -39,24 +44,43 @@ def _digest(path: str, size: int, whole: bool, cancelled: Callable[[], bool]) ->
 def find(store: Store, progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False, workers: int = 4) -> None:
     root = P.native(store.root)
+    told = [0.0]
+
+    def tell(**now):
+        """How many files are proven to be the same as another one so far."""
+        n, size = store.rows("SELECT COALESCE(SUM(c-1),0), COALESCE(SUM((c-1)*size),0) FROM (SELECT COUNT(*) c, size FROM files "
+                             "WHERE state='ok' AND full IS NOT NULL GROUP BY full, size HAVING c>1)")[0]
+        progress(**({"stage": "Looking for copies"} | now), same=n, sameBytes=size)
+        told[0] = time.monotonic()
 
     def fill(column: str, rows: list, label: str) -> None:
         def cost(r) -> int:
             return min(r["size"], 2 * EDGE) if column == "partial" else r["size"]
 
-        total, done = sum(map(cost, rows)), 0
+        total, done, latest = sum(map(cost, rows)), 0, ""
+        lock = threading.Lock()
+
+        def read(n: int):
+            nonlocal done
+            with lock:
+                done += n
+                progress(stage=label, done=min(done, total), total=total, at=latest)
+
         with ThreadPoolExecutor(workers) as pool:
             for start in range(0, len(rows), 100):
                 part = rows[start:start + 100]
-                progress(stage=label, done=done, total=total, at=part[0]["path"])
+                base, latest = done, part[0]["path"]
+                read(0)
                 got = list(pool.map(lambda r: _digest(os.path.join(root, *r["path"].split("/")), r["size"],
-                                                      column == "full", cancelled), part))
+                                                      column == "full", cancelled, read), part))
                 if cancelled():
                     raise Cancelled
                 with store.db:
                     store.db.executemany(f"UPDATE files SET {column}=? WHERE path=?",
                                          [(h, r["path"]) for h, r in zip(got, part)])
-                done += sum(map(cost, part))
+                done = base + sum(map(cost, part))  # also right when a file was locked or shorter than listed
+                if time.monotonic() - told[0] > 1:
+                    tell(stage=label, done=done, total=total, at=latest)
 
     # Files already in _Duplicates are read too: the plan must know what their last twin is.
     fill("partial", store.rows(
@@ -69,6 +93,7 @@ def find(store: Store, progress: Progress = lambda **_: None,
         "SELECT f.path,f.size FROM files f JOIN (SELECT size s,partial p FROM files WHERE state IN ('ok','sorted') "
         "AND partial IS NOT NULL GROUP BY size,partial HAVING COUNT(*)>1) g ON f.size=g.s AND f.partial=g.p "
         "WHERE f.state IN ('ok','sorted') AND f.full IS NULL"), "Reading twins in full")
+    tell()
 
 
 def messiness(path: str) -> int:

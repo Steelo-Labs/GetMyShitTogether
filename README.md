@@ -4,6 +4,8 @@
 
 Tidy a whole drive. Delete nothing.
 
+![A move: folders on the left empty into folders on the right, then the map goes from a mess to tidy](docs/move.gif)
+
 Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. You read the plan, change what you like, and only then does anything move. One click puts everything back.
 
 It runs on your computer. There is no account, no upload and no dependency to install apart from Python.
@@ -33,7 +35,7 @@ python -m gmst ui demo
 
 ## What it looks like
 
-**The map.** Every block is a folder. **After** shows the same files where the plan puts them.
+**The map.** It builds itself while the drive is scanned. Every block is a folder. Point at a block to see where it goes, click it for the details. **After** shows the same files where the plan puts them.
 
 ![The map of a messy drive](docs/now.png)
 
@@ -41,7 +43,7 @@ python -m gmst ui demo
 
 ![The plan, folder by folder](docs/plan.png)
 
-**Done.** Before and after, and one button to put it all back.
+**Done.** What changed, before and after, and one button to put it all back.
 
 ![Before and after](docs/done.png)
 

@@ -137,11 +137,15 @@ def _new_run(store: Store, suffix: str = "") -> tuple[str, Path]:
     raise Refused("too many runs in one second")
 
 
+# Duplicates go first, while the copies they are compared with are still in place.
+ORDER = "SELECT * FROM moves ORDER BY job<>'dupe', dst"
+
+
 def apply(store: Store, progress: Progress = lambda **_: None,
           cancelled: Callable[[], bool] = lambda: False) -> dict:
     """Carry out the approved plan. Duplicates go first, while their keepers are in place."""
     root = store.root
-    moves = store.rows("SELECT * FROM moves ORDER BY job<>'dupe', dst")
+    moves = store.rows(ORDER)
     run, path = _new_run(store)
     journal = Journal(path)
     moved = moved_bytes = 0
@@ -155,6 +159,7 @@ def apply(store: Store, progress: Progress = lambda **_: None,
             if cancelled():
                 stopped = True
                 break
+            ok = False
             try:
                 src, dst = _full(root, m["src"]), _full(root, m["dst"])
                 _check_parents(root, m["src"])
@@ -174,12 +179,13 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 journal.write(op="skip", n=i, src=m["src"], why=why)
                 skipped.append({"path": m["src"], "why": why})
             else:
+                ok = True
                 moved += 1
                 moved_bytes += m["size"]
                 now_at[m["src"]] = m["dst"]
                 if m["job"] == "dupe":
                     manifest.append([m["dst"], m["src"], m["keeper"], m["size"]])
-            progress(stage="Moving files", done=i + 1, total=len(moves), at=m["src"], skipped=len(skipped))
+            progress(stage="Moving files", done=i + 1, total=len(moves), at=m["src"], to=m["dst"], ok=ok, skipped=len(skipped))
         if manifest:
             _write_manifest(root, run, [[a, b, now_at.get(k, k), n] for a, b, k, n in manifest])
         journal.write(op="end", moved=moved, bytes=moved_bytes, skipped=len(skipped), stopped=stopped)
@@ -264,15 +270,25 @@ def runs(store: Store) -> list[dict]:
     return out
 
 
+def _find(store: Store, run: str | Path) -> Path:
+    path = run if isinstance(run, Path) else next((p for p in _journals(store) if p.stem == run), None)
+    if not path or not path.is_file():
+        raise Refused("there is no such run")
+    return path
+
+
+def to_undo(store: Store, run: str) -> list[tuple[str, str, int]]:
+    """The files an undo would put back: (where it is, where it was, size)."""
+    return [(r["dst"], r["src"], r["size"]) for r in _pending(store.root, read_journal(_find(store, run)))]
+
+
 def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False) -> dict:
     """Put every file of a run back, last move first. Safe to repeat.
 
     run: a name from runs(), or the Path of a journal from another computer.
     """
-    path = run if isinstance(run, Path) else next((p for p in _journals(store) if p.stem == run), None)
-    if not path or not path.is_file():
-        raise Refused("there is no such run")
+    path = _find(store, run)
     root = store.root
     todo = _pending(root, read_journal(path))
     _, undo_path = _new_run(store, "-undo")
@@ -286,6 +302,7 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
             if cancelled():
                 stopped = True
                 break
+            ok = False
             try:
                 now, was = _full(root, r["dst"]), _full(root, r["src"])
                 _check_parents(root, r["dst"])
@@ -298,11 +315,12 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
                 _rename(now, was)
                 journal.done(i)
                 back += 1
+                ok = True
             except (OSError, Refused) as e:
                 why = _reason(e)
                 journal.write(op="skip", n=i, src=r["dst"], why=why)
                 skipped.append({"path": r["dst"], "why": why})
-            progress(stage="Putting files back", done=i + 1, total=len(todo), at=r["src"], skipped=len(skipped))
+            progress(stage="Putting files back", done=i + 1, total=len(todo), at=r["dst"], to=r["src"], ok=ok, skipped=len(skipped))
         journal.write(op="end", moved=back, skipped=len(skipped), stopped=stopped)
     finally:
         journal.close()

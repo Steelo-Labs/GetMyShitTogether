@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "getmyshittogether"
-version = "0.1.1"
+version = "0.2.0"
 description = "Tidy a whole drive. Delete nothing. Local, reviewable, undoable."
 readme = "README.md"
 license = "Apache-2.0"

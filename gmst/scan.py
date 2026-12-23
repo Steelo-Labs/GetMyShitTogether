@@ -88,6 +88,16 @@ def project_reason(name: str, dirs: list[str], files: list[str]) -> str | None:
     return None
 
 
+def _biggest(found: dict, most: int = 80) -> list[dict]:
+    """The blocks of the map so far, in the shape the page draws."""
+    out: dict[tuple[str, str], list[int]] = {}
+    for i, ((top, kind), (size, n)) in enumerate(sorted(found.items(), key=lambda f: -f[1][0])):
+        cell = out.setdefault((top, kind) if i < most else ("…", "other"), [0, 0])
+        cell[0] += size
+        cell[1] += n
+    return [{"now": [top, "", ""], "kind": kind, "dupe": False, "bytes": b, "n": n} for (top, kind), (b, n) in out.items() if b]
+
+
 def scan(store: Store, progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False) -> dict:
     root = store.root
@@ -109,10 +119,27 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             " size=excluded.size, mtime=excluded.mtime", batch)
         batch.clear()
 
+    found: dict[tuple[str, str], list[int]] = {}  # (top folder, kind): bytes, files. For the map that grows
+    told = 0.0
+
+    def tell(where: str, size: int = 0, count: int = 0):
+        """Once in a while, all that was found so far. In between, only the counts."""
+        nonlocal told
+        extra = {}
+        if time.monotonic() - told > .5:
+            told = time.monotonic()
+            extra["found"] = _biggest(found)
+        progress(stage="Listing files", files=seen + count, bytes=seen_bytes + size, at=where or str(root), **extra)
+
+    def note(rel: str, kind: str, size: int, count: int):
+        cell = found.setdefault((rel.partition("/")[0], kind), [0, 0])
+        cell[0] += size
+        cell[1] += count
+
     def tick(where: str):
         if cancelled():
             raise Cancelled
-        progress(stage="Listing files", files=seen, bytes=seen_bytes, at=where or str(root))
+        tell(where)
 
     spent = 0.0
 
@@ -127,7 +154,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
         while todo and time.monotonic() < until:
             if cancelled():
                 raise Cancelled
-            progress(stage="Listing files", files=seen + count, bytes=seen_bytes + size, at=rel)
+            tell(rel, size, count)
             try:
                 with os.scandir(todo.pop()) as it:
                     for e in it:
@@ -153,6 +180,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
         why += "" if full else ", bigger than shown"
         units.append((rel, why, size, count, gen))
         seen, seen_bytes = seen + count, seen_bytes + size
+        note(rel, "project", size, count)
 
     stack = [""]
     try:
@@ -213,6 +241,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                               st.st_size, st.st_mtime_ns, state, gen))
                 seen += 1
                 seen_bytes += st.st_size
+                note(rel, batch[-1][3], st.st_size, 1)
             if len(batch) > 5000:
                 flush()
             tick(rel)

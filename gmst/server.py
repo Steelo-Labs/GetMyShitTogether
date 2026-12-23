@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import dupes, extract, judge, mover, plan, recipe
+from . import dupes, extract, flow, judge, mover, plan, recipe
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -39,6 +39,8 @@ class App:
     def __init__(self) -> None:
         self.root: Path | None = None
         self.job: dict = {"state": "idle"}
+        self.flow: flow.Flow | None = None
+        self.trip: dict = {}  # what the last move or undo was, for the page to draw
         self.lock = threading.Lock()
         self.stop = threading.Event()
 
@@ -56,6 +58,8 @@ class App:
         job = self.job
 
         def progress(**kw):
+            if self.flow and "ok" in kw:
+                self.flow.went(kw["at"], kw.pop("ok"))
             job.update({"done": None, "total": None} | kw)
 
         def body():
@@ -81,7 +85,7 @@ class App:
     # ---- reads ----
 
     def get_state(self, q) -> dict:
-        out = {"root": str(self.root) if self.root else None, "job": self.job, "sep": os.sep,
+        out = {"root": str(self.root) if self.root else None, "job": dict(self.job), "sep": os.sep,
                "scan": None, "planned": False}
         if self.root:
             s = self.store()
@@ -91,7 +95,17 @@ class App:
         return out
 
     def get_job(self, q) -> dict:
-        return self.job
+        job = dict(self.job)  # a copy, as the job goes on while this is written out
+        if job.get("trip") and self.flow:
+            job |= {"arrived": self.flow.done[:], "stayed": self.flow.stayed[:]}
+        return job
+
+    def get_trip(self, q) -> dict:
+        return self.trip
+
+    def get_peek(self, q) -> dict:
+        return self._read(lambda s: plan.peek(s, q.get("at", ""), "after" if q.get("mode") == "after" else "now",
+                                              q.get("kind", ""), q.get("dupe") == "1", q.get("direct") == "1"))
 
     def get_places(self, q) -> dict:
         drives = []
@@ -184,7 +198,7 @@ class App:
         root = scanner.check_root(str(b.get("path", "")))
         if self.job["state"] == "running":
             raise Busy
-        self.root, self.job = root, {"state": "idle"}
+        self.root, self.job, self.flow, self.trip = root, {"state": "idle"}, None, {}
         return self.get_state({})
 
     def post_scan(self, b) -> dict:
@@ -195,7 +209,9 @@ class App:
             if not P.is_system_drive_root(s.root):
                 plan.make(s, progress, stop)
             return result
-        return self.run("scan", work)
+        out = self.run("scan", work)
+        self.flow, self.trip = None, {}
+        return out
 
     def post_replan(self, b) -> dict:
         return self.run("plan", plan.make)
@@ -283,25 +299,42 @@ class App:
         def work(s, progress, stop):
             if s.get("plan") is None or plan.is_stale(s) or s.rows("SELECT COUNT(*) FROM moves")[0][0] != b.get("moves"):
                 raise ValueError("The plan changed since you read it. Look at it again first.")
+            self._set_out(flow.Flow((r["src"], r["dst"], r["size"]) for r in s.rows(mover.ORDER)),
+                          {"back": False, "tiles": plan.treemap(s)["tiles"], "facts": flow.facts(s)})
             result = mover.apply(s, progress, stop)
-            self._rescan(s, progress)
-            return result | {"skipped": result["skipped"][:300], "skippedCount": len(result["skipped"]),
-                             "empty": result["empty"][:300], "emptyCount": len(result["empty"])}
+            self.trip["run"] = result["run"] if not result["stopped"] and not result["skipped"] else None
+            return self._landed(s, progress, result | {
+                "skipped": result["skipped"][:300], "skippedCount": len(result["skipped"]),
+                "empty": result["empty"][:300], "emptyCount": len(result["empty"])})
         return self.run("apply", work)
 
     def post_undo(self, b) -> dict:
         def work(s, progress, stop):
-            result = mover.undo(s, str(b.get("run", "")), progress, stop)
-            self._rescan(s, progress)
-            return result | {"skipped": result["skipped"][:300], "skippedCount": len(result["skipped"])}
+            run = str(b.get("run", ""))
+            # Straight after a move that went to plan, the same map plays backwards.
+            tiles = self.trip.get("tiles") if self.trip.get("run") == run and not self.trip["back"] else None
+            self._set_out(flow.Flow(mover.to_undo(s, run), back=True), {"back": True, "tiles": tiles, "facts": None})
+            result = mover.undo(s, run, progress, stop)
+            return self._landed(s, progress, result | {
+                "skipped": result["skipped"][:300], "skippedCount": len(result["skipped"])})
         return self.run("undo", work)
 
-    @staticmethod
-    def _rescan(s: Store, progress) -> None:
-        """The index must match the drive again, but a slow list must not hide the result."""
+    def _set_out(self, lanes: flow.Flow, trip: dict) -> None:
+        self.flow, self.trip = lanes, trip | {"lanes": lanes.lanes, "run": None}
+        self.job["trip"] = True
+
+    def _landed(self, s: Store, progress, result: dict) -> dict:
+        """The files are in place, and the page may say so. Then the index is made to match the drive.
+        If that fails the move still happened, so it must not be called a failure."""
+        self.job["result"] = result
         s.set("plan", None)
         progress(stage="Checking the result")
-        scanner.scan(s)
+        try:
+            scanner.scan(s)
+        except Exception:
+            traceback.print_exc()
+            s.set("scan", None)
+        return result
 
     def post_cancel(self, b) -> dict:
         self.stop.set()
