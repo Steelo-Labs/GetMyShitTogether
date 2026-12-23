@@ -28,6 +28,8 @@ from .store import Store
 
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 PHONE = {".heic", ".heif"}  # these need one more reader
+# What a file may turn out to be, whatever its name says. Pillow knows more, and hands some of it (EPS) to other programs.
+FORMATS = ("JPEG", "PNG", "WEBP", "BMP", "TIFF")
 READS = 1            # raise it when what is kept of a picture changes
 LEAST = 20 * 1024    # bytes. Below that it is an icon, not a photo
 SIDE, HUES = 32, 8   # the grey square and the coloured one
@@ -46,10 +48,12 @@ def readable() -> set[str]:
 def _open(path: str, side: int):
     """The picture, turned the right way up and not much bigger than asked, and its real size."""
     from PIL import Image, ImageOps
+    formats = FORMATS
     if os.path.splitext(path)[1].lower() in PHONE:
         import pi_heif
         pi_heif.register_heif_opener()
-    im = Image.open(path)
+        formats += ("HEIF",)
+    im = Image.open(path, formats=formats)
     full, taken = im.size, _taken(im)
     im.draft("RGB", (side, side))  # a JPEG can be unpacked at an eighth of its size, many times faster
     im = ImageOps.exif_transpose(im)

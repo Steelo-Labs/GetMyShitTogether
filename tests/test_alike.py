@@ -109,6 +109,19 @@ def test_a_stopped_search_goes_on_and_a_changed_photo_is_looked_at_again(drive, 
     assert alike.waiting(drive.store)["new"] == 1
 
 
+def test_a_file_that_only_pretends_to_be_a_photo_is_not_opened(tmp_path, monkeypatch):
+    """Pillow would hand an EPS file to another program to draw it."""
+    from PIL import EpsImagePlugin
+    monkeypatch.setattr(EpsImagePlugin, "Ghostscript", lambda *a, **k: pytest.fail("another program was started"))
+    fake = tmp_path / "holiday.jpg"
+    scene(1).save(fake, "EPS")
+    with Image.open(fake) as im:
+        assert im.format == "EPS"  # so without the limit it would be opened
+    with pytest.raises(OSError):
+        alike._open(str(fake), 128)
+    assert alike.look(str(fake)) is None
+
+
 def test_the_page_shows_photos_of_a_set_and_no_others(drive, page):
     drive.put("Trips/a.jpg", jpeg(scene(1)))
     drive.put("Downloads/small.jpg", jpeg(scene(1).resize((450, 337))))
