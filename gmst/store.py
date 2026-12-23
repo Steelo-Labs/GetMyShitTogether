@@ -15,17 +15,32 @@ CREATE TABLE IF NOT EXISTS files(
   gen INT, partial TEXT, full TEXT, text TEXT, year INT);
 CREATE INDEX IF NOT EXISTS files_size ON files(size);
 CREATE INDEX IF NOT EXISTS files_full ON files(full);
+CREATE INDEX IF NOT EXISTS files_ext ON files(ext);
+CREATE TABLE IF NOT EXISTS totals(  -- the files directly in each folder, so that the map need not count them all again
+  folder TEXT, kind TEXT, size INT, n INT, PRIMARY KEY(folder, kind)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS units(path TEXT PRIMARY KEY, why TEXT, size INT, count INT, gen INT);
+CREATE TABLE IF NOT EXISTS spare(  -- folders that a program can make again, or that hold only leftovers
+  path TEXT PRIMARY KEY, why TEXT, size INT, count INT, newest INT, gen INT);
+CREATE TABLE IF NOT EXISTS choices(path TEXT PRIMARY KEY, choice TEXT);  -- discard | keep
+CREATE TABLE IF NOT EXISTS offers(  -- what could go: only a question, until there is a choice
+  path TEXT PRIMARY KEY, grp TEXT, why TEXT, size INT, n INT, newest INT, whole INT);
 CREATE TABLE IF NOT EXISTS keepers(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS overrides(path TEXT PRIMARY KEY, folder TEXT);
 CREATE TABLE IF NOT EXISTS judged(
   path TEXT PRIMARY KEY, size INT, mtime INT, recipe TEXT, folder TEXT, conf REAL, why TEXT);
 CREATE TABLE IF NOT EXISTS moves(
-  src TEXT PRIMARY KEY, dst TEXT, job TEXT,  -- dupe | tidy | review
+  src TEXT PRIMARY KEY, dst TEXT, job TEXT,  -- dupe | tidy | review | clear
   folder TEXT, conf REAL, why TEXT, size INT, mtime INT, keeper TEXT);
 CREATE INDEX IF NOT EXISTS moves_folder ON moves(folder);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
+
+
+# Added later. An index made before that gets the column when it is opened.
+ADDED = [("units", "newest", "INT"),
+         ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
+         ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
+         ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece
 
 
 class Store:
@@ -34,7 +49,10 @@ class Store:
         self.dir = workspace(root)
         self.db = sqlite3.connect(self.dir / "index.sqlite", check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;" + SCHEMA)
+        self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;" + SCHEMA)
+        for table, column, kind in ADDED:
+            if column not in {r["name"] for r in self.rows(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def get(self, key: str, default=None):
         row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

@@ -189,7 +189,7 @@ def test_an_old_plan_is_not_carried_out_after_a_stopped_scan(drive):
     drive.look()
     drive.store.set("plan", None)  # what a scan does first; stopped, it leaves the old moves
     assert main(["leave", str(drive.root), "Dad"]) == 0
-    assert main(["apply", str(drive.root), "--yes"]) == 2
+    assert main(["apply", str(drive.root), "--plan", "x"]) == 2
     assert "Dad/Downloads/invoice.pdf" in drive.files()
 
 

@@ -1,4 +1,9 @@
-"""Exact duplicates: same size, then same ends, then the same 256-bit hash."""
+"""Duplicates: same size, then the same beginning, then the same content.
+
+Files up to BIG are read in full. A bigger one is read at many points: on a hard disk that is
+the difference between hours and minutes. It is still never taken on trust, as the mover
+compares every copy byte for byte with the one that is kept, right before it moves.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +12,7 @@ import os
 import re
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
@@ -16,34 +21,66 @@ from . import paths as P
 from .scan import Cancelled, Progress
 from .store import Store
 
-EDGE = 64 * 1024
+EDGE = 128 * 1024
+BIG = 32 << 20
+POINTS = 24  # places looked at in a big file, its beginning and its end among them
+SMALL = 1 << 20
+READS = 2    # raise it when what is read changes, so that remembered hashes are dropped
 _COPY = re.compile(r"(\(\d+\)|\bcopy\b|\bkopie\b)", re.I)
 
 
+def _cost(size: int, whole: bool) -> int:
+    return min(size, EDGE) if not whole else size if size <= BIG else POINTS * EDGE
+
+
 def _digest(path: str, size: int, whole: bool, cancelled: Callable[[], bool],
-            read: Callable[[int], None] = lambda n: None) -> str | None:
+            read: Callable[[int], None] = lambda n: None, ids: dict[str, str] | None = None) -> str | None:
     h = hashlib.blake2b(digest_size=32)
     try:
-        with open(path, "rb") as f:
-            if whole or size <= 2 * EDGE:
-                while chunk := f.read(4 << 20):
+        with open(path, "rb", buffering=0) as f:
+            if ids is not None:  # known now, so that finding hard links need not visit every file again
+                st = os.fstat(f.fileno())
+                ids[path] = f"{st.st_dev}:{st.st_ino}"
+            if whole and size > BIG:
+                for i in range(POINTS):
                     if cancelled():
                         return None
-                    h.update(chunk)
-                    read(len(chunk))
-            else:
-                h.update(f.read(EDGE))
-                f.seek(size - EDGE)
-                h.update(f.read(EDGE))
-                read(2 * EDGE)
+                    f.seek(i * (size - EDGE) // (POINTS - 1))
+                    h.update(f.read(EDGE))
+                read(POINTS * EDGE)
+                return "~" + h.hexdigest()
+            left = size if whole else min(size, EDGE)
+            while left > 0 and (chunk := f.read(min(left, 4 << 20))):
+                if cancelled():
+                    return None
+                h.update(chunk)
+                left -= len(chunk)
+                read(len(chunk))
     except OSError:
         return None  # locked or gone: never called a duplicate
     return h.hexdigest()
 
 
+def _counts(store: Store) -> Callable:
+    """row → can this file be one of a set of copies? If not, it is not read either."""
+    alone, stays = P.holds(hold.alone(store)), hold.held(store)
+
+    def test(r) -> bool:
+        path = r["path"]
+        if alone(path) or P.is_home_copy(path) or stays(path, r["kind"]):
+            return False
+        # Two programs may each need their own copy of the same data file.
+        return P.is_loose(path) or not (r["kind"] == "other" or r["ext"] in P.TECHNICAL)
+    return test
+
+
 def find(store: Store, progress: Progress = lambda **_: None,
-         cancelled: Callable[[], bool] = lambda: False, workers: int = 4) -> None:
-    root = P.native(store.root)
+         cancelled: Callable[[], bool] = lambda: False) -> None:
+    root, slow = P.native(store.root), P.spins(store.root)
+    if store.get("reads") != READS:
+        with store.db:
+            store.db.execute("UPDATE files SET partial=NULL, full=NULL")
+        store.set("reads", READS)
     told = [0.0]
 
     def tell(**now):
@@ -54,10 +91,8 @@ def find(store: Store, progress: Progress = lambda **_: None,
         told[0] = time.monotonic()
 
     def fill(column: str, rows: list, label: str) -> None:
-        def cost(r) -> int:
-            return min(r["size"], 2 * EDGE) if column == "partial" else r["size"]
-
-        total, done, latest = sum(map(cost, rows)), 0, ""
+        whole = column == "full"
+        total, done, latest = sum(_cost(r["size"], whole) for r in rows), 0, ""
         lock = threading.Lock()
 
         def read(n: int):
@@ -66,33 +101,43 @@ def find(store: Store, progress: Progress = lambda **_: None,
                 done += n
                 progress(stage=label, done=min(done, total), total=total, at=latest)
 
-        with ThreadPoolExecutor(workers) as pool:
-            for start in range(0, len(rows), 100):
-                part = rows[start:start + 100]
+        # Short reads: many at once, so that a hard disk can pick the best order. Long ones: one after the other there.
+        with ThreadPoolExecutor(8 if not whole else 1 if slow else 4) as pool:
+            for start in range(0, len(rows), 200):
+                part = rows[start:start + 200]
                 base, latest = done, part[0]["path"]
                 read(0)
-                got = list(pool.map(lambda r: _digest(os.path.join(root, *r["path"].split("/")), r["size"],
-                                                      column == "full", cancelled, read), part))
+                paths, ids = [os.path.join(root, *r["path"].split("/")) for r in part], {}
+                got = list(pool.map(lambda r, path: _digest(path, r["size"], whole, cancelled, read, ids), part, paths))
                 if cancelled():
                     raise Cancelled
                 with store.db:
-                    store.db.executemany(f"UPDATE files SET {column}=? WHERE path=?",
-                                         [(h, r["path"]) for h, r in zip(got, part)])
-                done = base + sum(map(cost, part))  # also right when a file was locked or shorter than listed
+                    store.db.executemany(f"UPDATE files SET {column}=?, ino=? WHERE path=?",
+                                         [(h, ids.get(path), r["path"]) for h, r, path in zip(got, part, paths)])
+                done = base + sum(_cost(r["size"], whole) for r in part)  # also right when a file was locked or shorter than listed
                 if time.monotonic() - told[0] > 1:
                     tell(stage=label, done=done, total=total, at=latest)
 
     # Files already in _Duplicates are read too: the plan must know what their last twin is.
-    fill("partial", store.rows(
-        "SELECT path,size FROM files WHERE state IN ('ok','sorted') AND size>0 AND partial IS NULL AND size IN "
-        "(SELECT size FROM files WHERE state IN ('ok','sorted') AND size>0 GROUP BY size HAVING COUNT(*)>1)"),
-        "Comparing likely twins")
+    # In the order of their paths, as files of one folder mostly lie close together.
+    counts = _counts(store)
+    rows = [r for r in store.rows("SELECT path,ext,kind,size,state FROM files WHERE state IN ('ok','sorted') AND size>0 AND size IN "
+                                  "(SELECT size FROM files WHERE state IN ('ok','sorted') AND size>0 GROUP BY size HAVING COUNT(*)>1) "
+                                  "ORDER BY path") if r["state"] == "sorted" or counts(r)]
+    known = {r["path"]: r for r in store.rows("SELECT path,partial,full FROM files WHERE partial IS NOT NULL")}
+    alike = {r["path"]: (r["size"], "" if r["size"] >= SMALL else r["kind"] if r["kind"] == "photo" else r["ext"]) for r in rows}
+    sets = Counter(alike.values())
+    # A set that lies entirely in folders with a name stays anyway. Small ones are not worth hours of reading.
+    # Among a million small files many have the same size by chance: those are only compared with their own type.
+    could = {alike[r["path"]] for r in rows if r["state"] == "sorted" or P.is_loose(r["path"])}
+    rows = [r for r in rows if sets[alike[r["path"]]] > 1 and (r["size"] >= SMALL or alike[r["path"]] in could)]
+    fill("partial", [r for r in rows if r["path"] not in known], "Comparing likely twins")
     with store.db:  # a small file was read whole already
-        store.db.execute("UPDATE files SET full=partial WHERE size<=? AND partial IS NOT NULL", (2 * EDGE,))
-    fill("full", store.rows(
-        "SELECT f.path,f.size FROM files f JOIN (SELECT size s,partial p FROM files WHERE state IN ('ok','sorted') "
-        "AND partial IS NOT NULL GROUP BY size,partial HAVING COUNT(*)>1) g ON f.size=g.s AND f.partial=g.p "
-        "WHERE f.state IN ('ok','sorted') AND f.full IS NULL"), "Reading twins in full")
+        store.db.execute("UPDATE files SET full=partial WHERE size<=? AND partial IS NOT NULL", (EDGE,))
+    known = {r["path"]: r for r in store.rows("SELECT path,partial,full FROM files WHERE partial IS NOT NULL")}
+    heads = Counter((r["size"], known[r["path"]]["partial"]) for r in rows if r["path"] in known)
+    fill("full", [r for r in rows if r["path"] in known and not known[r["path"]]["full"] and
+                  heads[(r["size"], known[r["path"]]["partial"])] > 1], "Reading twins")
     tell()
 
 
@@ -103,23 +148,21 @@ def messiness(path: str) -> int:
     return score + any(P.MESSY.match(f) or _COPY.search(f) for f in folders)
 
 
-def groups(store: Store) -> list[dict]:
+def groups(store: Store, without: Callable[[str], bool] = lambda path: False) -> list[dict]:
     """Duplicate groups, biggest saving first.
 
     keep: the copy that is kept. extra: copies in loose places, which can go.
     also: copies in folders a person named, which stay, as three client folders may
     each need the same logo. Choosing a copy to keep by hand turns those into extras.
+    without: files that will be gone. None of them may be the copy that is kept.
     """
     chosen = {r[0] for r in store.rows("SELECT path FROM keepers")}
-    alone, stays = P.holds(hold.alone(store)), hold.held(store)
+    counts = _counts(store)
     by_hash: dict[tuple, list] = defaultdict(list)
     for r in store.rows(
-            "SELECT path,ext,size,mtime,kind,full FROM files WHERE state='ok' AND full IN "
+            "SELECT path,ext,size,mtime,kind,full,ino FROM files WHERE state='ok' AND full IN "
             "(SELECT full FROM files WHERE state='ok' AND full IS NOT NULL GROUP BY full HAVING COUNT(*)>1)"):
-        if alone(r["path"]) or P.is_home_copy(r["path"]) or stays(r["path"], r["kind"]):
-            continue
-        # Two programs may each need their own copy of the same data file.
-        if P.is_loose(r["path"]) or not (r["kind"] == "other" or r["ext"] in P.TECHNICAL):
+        if not without(r["path"]) and counts(r):
             by_hash[(r["full"], r["size"])].append(r)
     out = []
     root = P.native(store.root)
@@ -127,13 +170,16 @@ def groups(store: Store) -> list[dict]:
         distinct, ids = [], set()
         for r in sorted(rows, key=lambda r: (r["path"] not in chosen, messiness(r["path"]), r["mtime"],
                                              len(r["path"]), r["path"])):
-            try:
-                st = os.lstat(os.path.join(root, *r["path"].split("/")))
-            except OSError:
+            ino = r["ino"]
+            if not ino:
+                try:
+                    st = os.lstat(os.path.join(root, *r["path"].split("/")))
+                except OSError:
+                    continue
+                ino = f"{st.st_dev}:{st.st_ino}"
+            if ino in ids:  # a hard link: the same file, not a copy
                 continue
-            if (st.st_dev, st.st_ino) in ids:  # a hard link: the same file, not a copy
-                continue
-            ids.add((st.st_dev, st.st_ino))
+            ids.add(ino)
             distinct.append(r)
         if len(distinct) > 1:
             keep, *rest = distinct

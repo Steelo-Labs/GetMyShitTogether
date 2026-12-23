@@ -36,7 +36,9 @@ class Drive:
         return p
 
     def files(self) -> dict[str, bytes]:
-        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        """All but the lists that the tool writes about its own moves."""
+        return {k: p.read_bytes() for p in self.root.rglob("*")
+                if p.is_file() and not (k := p.relative_to(self.root).as_posix()).startswith(P.LOG + "/")}
 
     def look(self, **settings) -> dict[str, str]:
         """Scan and plan. Returns {from: to}."""

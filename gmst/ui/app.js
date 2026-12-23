@@ -10,10 +10,10 @@ const KINDS = {
   document: "Documents", photo: "Pictures", video: "Video", audio: "Sound",
   archive: "Archives and installers", project: "Projects, left whole", other: "Everything else",
 };
-const TABS = { map: "Map", dupes: "Duplicates", plan: "Plan", history: "History" };
+const TABS = { map: "Map", dupes: "Duplicates", clear: "Clear out", plan: "Plan", history: "History" };
 /** Short names, for blocks with little room. */
 const SHORT = { ...KINDS, archive: "Archives", project: "Projects", other: "Other" };
-const DUPES = "_Duplicates", REVIEW = "_Review";
+const DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_ToDelete", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR];
 
 const ui = { tab: "map", mode: "now", at: "", folder: null, find: "", state: null };
 
@@ -104,6 +104,34 @@ function dialog(...content) {
   d.showModal();
   return d;
 }
+
+/** A button for moving files. It must be held for a second, so nothing moves through a slip of the hand.
+ *  Screen readers and the like send a click without a press: those are asked a second time instead. */
+function hold(label, go) {
+  const HOLD = calm ? 700 : 1000, text = h("span", {}, label);
+  let timer = null, pressed = 0, asked = 0;
+  const run = act(async () => { button.disabled = true; try { await go(); } finally { button.disabled = false; } });
+  const press = (e) => {
+    if (timer || button.disabled || (e.type === "pointerdown" ? e.button : e.repeat || ![" ", "Enter"].includes(e.key))) return;
+    if (e.type === "keydown") e.preventDefault();
+    pressed = Date.now();
+    button.classList.add("held");
+    timer = setTimeout(() => { timer = null; release(); run(); }, HOLD);
+    hint.hidden = true;
+  };
+  const release = () => { if (timer) hint.hidden = false; clearTimeout(timer); timer = null; button.classList.remove("held"); };
+  const button = h("button", { className: "act hold", style: { "--hold": `${HOLD}ms` }, onpointerdown: press, onkeydown: press, onpointerup: release, onpointerleave: release, onpointercancel: release, onkeyup: release, onblur: release,
+    onclick: (e) => {
+      if (e.detail || Date.now() - pressed < HOLD + 400) return;
+      if (Date.now() - asked < 6000) return run();
+      asked = Date.now();
+      text.textContent = "Press again to go ahead";
+      setTimeout(() => { text.textContent = label; }, 6000);
+    } }, text);
+  const hint = h("small", { className: "muted holdhint", hidden: true, role: "status" }, "Keep it pressed for a second.");
+  return h("span", { className: "holder-of" }, hint, button);
+}
+hold.label = (el, label) => { el.querySelector(".act span").textContent = label; };
 
 // ---- the card: click anything to know more ----
 //
@@ -421,19 +449,22 @@ async function result(j) {
     b.dataset.mode = id;
     return b;
   }));
-  const undo = moved && r.moved > 0 && h("button", { disabled: true, onclick: act(async () => { await api("undo", { run: r.run }); await watch(); }) }, "Put everything back");
-  const next = h("button", { className: "act", disabled: true, onclick: act(async () => { await api("scan", {}); Object.assign(ui, { tab: "map", mode: "now", at: "" }); await watch(); }) }, moved ? "Explore the new map" : "See the map");
+  const undo = moved && r.moved > 0 && h("button", { disabled: true, onclick: () => confirmUndo({ run: r.run, undoable: r.moved }) }, "Put everything back…");
+  const agents = r.moved > 0 && h("button", { className: "quiet", onclick: (e) => logCard(e.currentTarget) }, "Where did it all go?");
+  const next = h("button", { className: "act", disabled: true, onclick: act(async () => { Object.assign(ui, { tab: "map", mode: "now", at: "" }); if (ready) return render(); await api("scan", {}); await watch(); }) }, moved ? "Explore the new map" : "See the map");
   const words = (text) => h("h1", { className: "stamp", "aria-label": text }, text.split(" ").map((w, i) => h("span", { "aria-hidden": "true", className: w === "shit" ? "pink" : "", style: { animationDelay: `${i * 90}ms` } }, w)));
   const inPlace = (to) => trip.lanes.filter((l) => l.to === to).flatMap((l) => l.files).sort((a, b) => b.size - a.size).slice(0, 5).map((x) => ({ path: x.dst, size: x.size, why: `was in ${soft(folderOf(x.src))}` }));
   const stats = moved && all && f && [
-    [f.filed, "filed", (el) => {
+    f.filed > 0 && [f.filed, "filed", (el) => {
       const rows = new Map();
-      for (const l of trip.lanes) if (l.to !== DUPES && l.to !== REVIEW) rows.set(l.to, { n: (rows.get(l.to)?.n ?? 0) + l.n, kind: l.kind });
+      for (const l of trip.lanes) if (!ASIDE.includes(l.to)) rows.set(l.to, { n: (rows.get(l.to)?.n ?? 0) + l.n, kind: l.kind });
       card({ title: files(f.filed) + " filed", line: "Each one in the folder the plan gave it.", heading: "Now in", from: el, parts: [...rows].sort((a, b) => b[1].n - a[1].n).map(([k, x]) => ({ name: groupName(k), kind: x.kind, value: n(x.n) })) });
     }],
     f.dupes > 0 && [f.dupes, `extra ${f.dupes === 1 ? "copy" : "copies"}, ${size(f.dupeBytes)}`, (el) => card({ title: DUPES, line: `${files(f.dupes)}, ${size(f.dupeBytes)}. One of each stayed in its place.`, from: el, list: inPlace(DUPES),
       note: "Look through them when you like. What you delete there is space you get back. A list in the folder names the copy that was kept.", actions: [copyPath(DUPES)] })],
     f.review > 0 && [f.review, "for you to look at", (el) => card({ title: REVIEW, line: `${files(f.review)} that nothing could place with confidence.`, from: el, list: inPlace(REVIEW), note: "They kept the path they had, so you can sort them by hand.", actions: [copyPath(REVIEW)] })],
+    f.clear > 0 && [f.clear, `you let go, ${size(f.clearBytes)}`, (el) => card({ title: CLEAR, line: `${files(f.clear)}, ${size(f.clearBytes)}. Only what you marked as discard.`, from: el, list: inPlace(CLEAR),
+      note: "Still on the drive. Delete them there yourself when you are sure, and you have the space back.", actions: [copyPath(CLEAR)] })],
     [0, "deleted"],
   ].filter(Boolean);
   frame(h("div", { className: "headline" },
@@ -441,7 +472,7 @@ async function result(j) {
       all ? words(moved ? "Your shit is together." : "Everything is back.") : h("h1", {}, `${files(r.moved)} ${moved ? "moved" : "put back"}`),
       moved && all && f ? changes(f).map((c, i) => h("p", { className: "change", style: { animationDelay: `${.5 + i * .25}s` } }, c))
         : h("p", { className: "muted" }, r.stopped ? `You stopped it part of the way. What was done so far stays done${moved ? ", and can be put back" : ""}.` : r.skippedCount ? `${files(r.skippedCount)} stayed where ${r.skippedCount === 1 ? "it was" : "they were"}. The list below says why.` : `${files(r.moved)} in the place ${r.moved === 1 ? "it" : "they"} had.`)),
-    h("div", { className: "row" }, undo, next)),
+    h("div", { className: "row" }, agents, undo, next)),
   h("div", { className: "row between" }, stats ? h("div", { className: "stats" }, stats.map(([x, what, open]) => {
     const num = h("b", { className: "num" }, "0");
     setTimeout(() => rise(num, x), 350);
@@ -500,7 +531,7 @@ const blank = (title, text, ...more) => h("div", { className: "blank" }, h("h2",
 async function render() {
   shut?.();
   $("tip").hidden = true;
-  await { map: renderMap, dupes: renderDupes, plan: renderPlan, history: renderHistory }[ui.tab]();
+  await { map: renderMap, dupes: renderDupes, clear: renderClear, plan: renderPlan, history: renderHistory }[ui.tab]();
 }
 
 async function refresh() {
@@ -516,7 +547,8 @@ async function refresh() {
 async function renderMap() {
   const s = ui.state.scan;
   if (!s.files) return frame(blank("Nothing in here", "This folder has no files that can be shown."));
-  const [data, plan, units] = await Promise.all([api(`map?${query({ mode: ui.mode, at: ui.at })}`), api("plan"), api("units")]);
+  const [data, plan, units, spare] = await Promise.all([api(`map?${query({ mode: ui.mode, at: ui.at })}`), api("plan"), api("units"), api("clear?most=1")]);
+  const maybe = spare.groups.reduce((a, g) => a + g.bytes, 0) - spare.keep.bytes;
   const canPlan = ui.state.canPlan;
   const box = h("div", { className: "map still" });
   const about = h("p", { className: "muted" });
@@ -525,6 +557,7 @@ async function renderMap() {
       ? "This is how it would look. Nothing has moved yet."
       : `${plan.moves && canPlan ? `${files(s.files)}, ` : ""}${size(s.bytes)}. ${plan.dupes.n ? `${size(plan.dupes.bytes)} of it is extra copies. ` : "No extra copies found. "}` +
         (s.units ? `${n(s.units)} ${s.units === 1 ? "project stays" : "projects and apps stay"} whole.` : "") +
+        (ui.state.uncounted > Math.max(1e9, s.bytes / 50) ? ` The disk holds ${size(ui.state.uncounted)} more that is not on this map: games, system folders, hidden files and what is deep inside projects.` : "") +
         (s.unreadable ? ` ${n(s.unreadable)} places could not be read.` : "");
   };
   const flip = act(async (mode) => {
@@ -556,11 +589,11 @@ async function renderMap() {
   say();
   frame(
     h("div", { className: "headline" }, h("div", {}, h("h1", {}, plan.moves && canPlan ? `${files(plan.moves)} ${plan.moves === 1 ? "has" : "have"} a better place` : files(s.files)), about),
-      h("div", { className: "row" }, canPlan ? modes : null,
+      h("div", { className: "row" }, canPlan && maybe > 50e6 && !ui.at && h("button", { onclick: act(async () => { ui.tab = "clear"; await render(); }) }, `${size(maybe)} you may not need`), canPlan ? modes : null,
         canPlan && plan.moves > 0 && h("button", { className: "act", onclick: act(async () => { ui.tab = "plan"; await render(); }) }, "Read the plan"))),
     !canPlan && h("p", { className: "note" }, "This drive runs the computer, so it can be looked at but not rearranged as a whole. To sort your own files, open your user folder instead."),
     ui.at && h("div", { className: "row", style: { justifyContent: "space-between" } }, crumbs,
-      canPlan && ui.mode === "now" && parts[0] !== DUPES && parts[0] !== REVIEW && (kept
+      canPlan && ui.mode === "now" && !ASIDE.includes(parts[0]) && (kept
         ? h("div", { className: "row" }, h("span", { className: "muted" }, ui.at.toLowerCase() === kept.toLowerCase() ? "Left alone. Nothing in here moves." : `Left alone, with all of ${kept}.`),
           h("button", { onclick: act(() => leave(kept, false)) }, "Sort it after all"))
         : h("button", { onclick: act(() => leave(ui.at)) }, "Leave this folder alone"))),
@@ -681,7 +714,7 @@ function drawMap(box, tiles, { mode, at = "", into = null, click = false, route 
 
   /** Where a block goes, or where it came from. */
   function other(list) {
-    const far = mode === "now" ? "after" : "now", name = (t, m) => t[m].slice(0, t[m][0] === DUPES || t[m][0] === REVIEW ? 1 : 2).filter((x) => x && x !== "…").join("/") || "Top folder";
+    const far = mode === "now" ? "after" : "now", name = (t, m) => t[m].slice(0, ASIDE.includes(t[m][0]) ? 1 : 2).filter((x) => x && x !== "…").join("/") || "Top folder";
     if (list.every((t) => name(t, "now") === name(t, "after"))) return "Stays here";
     const places = [...new Set(list.map((t) => name(t, far)))];
     return `${mode === "now" ? "Goes to" : "From"} ${places.length === 1 ? places[0] : `${places.length} places`}`;
@@ -769,7 +802,7 @@ async function renderDupes() {
   frame(
     h("div", { className: "headline" }, h("div", {},
       h("h1", {}, `${n(d.copies)} extra ${d.copies === 1 ? "copy" : "copies"}, ${size(d.waste)}`),
-      h("p", { className: "muted" }, `These files are identical to the last byte. One of each is kept. Copies in loose places such as Downloads go to ${DUPES}, for you to look through.${d.also ? ` ${n(d.also)} more ${d.also === 1 ? "copy is" : "copies are"} in folders with a name, so they stay. Pick the one to keep and the rest of its set goes too.` : ""}`))),
+      h("p", { className: "muted" }, `Same size, same content. One of each is kept, and right before a copy moves it is compared with that one, byte for byte. Copies in loose places such as Downloads go to ${DUPES}, for you to look through.${d.also ? ` ${n(d.also)} more ${d.also === 1 ? "copy is" : "copies are"} in folders with a name, so they stay. Pick the one to keep and the rest of its set goes too.` : ""}`))),
     await staleBar(), list, h("div", {}, more));
   add(d);
 }
@@ -787,6 +820,51 @@ function copySet(g) {
       h("span", { className: "path" }, soft(p)),
       h("span", { className: "fate" }, p === g.keep ? "Kept" : g.also.includes(p) ? "Stays, in a folder with a name" : g.stay.includes(p) ? "Left alone, as you asked" : "Goes to " + DUPES))).map((l, i) => { l.dataset.path = all[i]; return l; }));
   return set;
+}
+
+// ---- clear out ----
+
+/** Things that could go. Every one is a question, and without an answer it stays. */
+async function renderClear() {
+  if (!ui.state.canPlan) return frame(blank("No suggestions for this drive", "It runs the computer, and its old files may be needed. Open your user folder or another drive."));
+  const d = await api("clear");
+  if (!d.groups.length) return frame(blank("Nothing to clear out", "No leftovers, no old installers and no big things you left years ago."));
+  const total = d.groups.reduce((a, g) => ({ n: a.n + g.n, bytes: a.bytes + g.bytes }), { n: 0, bytes: 0 });
+  const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" }, "Add to the plan…");
+  const say = (now, stale) => {
+    said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} to discard, ${size(now.discard.bytes)}` : "Nothing to discard yet"), h("span", { className: "muted" }, ` · ${n(now.keep.n)} to keep · ${n(total.n - now.discard.n - now.keep.n)} without an answer, so they stay`));
+    go.hidden = !stale && !now.discard.n;
+    go.textContent = stale ? "Update the plan" : "Read the plan";
+    go.onclick = act(async () => { ui.folder = now.discard.n ? CLEAR : null; ui.tab = "plan"; if (!stale) return render(); await api("replan", {}); await watch(); });
+  };
+  const choose = async (body, choice) => {
+    const { stale } = await api("choose", { ...body, choice });
+    say(await api("clear?most=0"), stale);
+  };
+  const row = (g, x) => {
+    const set = (choice) => { x.choice = choice; el.dataset.choice = choice ?? ""; for (const b of pick.children) b.setAttribute("aria-pressed", String(b.dataset.choice === choice)); };
+    const pick = h("div", { className: "switch", role: "group", "aria-label": `${leaf(x.path)}: keep or discard` }, ["keep", "discard"].map((c) => {
+      const b = h("button", { onclick: act(async () => { const next = x.choice === c ? null : c; await choose({ paths: x.paths ?? [x.path] }, next); set(next); }) }, c === "keep" ? "Keep" : "Discard");
+      b.dataset.choice = c;
+      return b;
+    }));
+    const el = h("li", {}, h("button", { className: "quiet what", onclick: (e) => card({ title: x.path, line: `${x.whole ? `A folder with ${files(x.n)}` : "One file"}, ${size(x.size)}. ${x.why}.`, from: e.currentTarget, note: g.about, actions: [copyPath(x.path)] }) },
+      h("b", { className: "path" }, soft(leaf(x.path))), h("small", { className: "muted path" }, soft(folderOf(x.path))), h("small", {}, x.why, x.whole && `, ${files(x.n)}`)), h("span", { className: "num" }, size(x.size)), pick);
+    el.set = set;
+    set(x.choice);
+    return el;
+  };
+  const group = (g) => {
+    const list = h("ul", { className: "plain offers" }, g.items.map((x) => row(g, x)));
+    const more = h("button", { hidden: g.items.length >= g.n, onclick: act(async () => { const all = (await api("clear?most=5000")).groups.find((x) => x.id === g.id); list.replaceChildren(...all.items.map((x) => row(g, x))); more.hidden = true; }) }, `Show all ${n(g.n)}`);
+    const all = (choice, label) => h("button", { onclick: act(async () => { await choose({ group: g.id }, choice); for (const el of list.children) el.set(choice); }) }, label);
+    return h("section", { className: "offer" }, h("div", { className: "row between" }, h("div", {}, h("h2", {}, g.title, h("span", { className: "num muted" }, ` ${size(g.bytes)}`)), h("p", { className: "muted" }, g.about)),
+      h("div", { className: "row" }, all("keep", g.n > 1 ? `Keep all ${n(g.n)}` : "Keep it"), g.quick && all("discard", g.n > 1 ? `Discard all ${n(g.n)}` : "Discard it"))), list, more);
+  };
+  frame(h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${size(total.bytes)} you may not need`),
+    h("p", { className: "muted" }, `You decide, one by one. What you discard moves to ${CLEAR} when you carry out the plan. It is not deleted: that is for you to do, there, when you are sure.`))),
+  d.groups.map(group), h("div", { className: "verdict" }, said, go));
+  say(d, (await api("plan")).stale);
 }
 
 // ---- plan ----
@@ -813,7 +891,7 @@ async function renderPlan() {
   if (!ui.state.canPlan) return frame(blank("No plan for this drive", "It runs the computer, so it is not rearranged as a whole. Open your user folder or another drive to sort it."));
   const p = await api("plan");
   const shown = p.folders.filter((f) => f.n || f.off || f.id === ui.folder);
-  const filled = [...shown.map((f) => f.id), p.dupes.n && DUPES, p.review.n && REVIEW].filter(Boolean);
+  const filled = [...shown.map((f) => f.id), p.dupes.n && DUPES, p.review.n && REVIEW, p.clear.n && CLEAR].filter(Boolean);
   if (!filled.includes(ui.folder)) ui.folder = [...p.folders].sort((a, b) => b.n - a.n).find((f) => f.n)?.id ?? filled[0] ?? null;
   const saveRecipe = async (folders) => { await api("recipe", { name: p.recipe, folders }); await showStale(); };
   const right = h("div", { style: { minWidth: 0 } });
@@ -839,9 +917,10 @@ async function renderPlan() {
   for (const [top, list] of tops) {
     shelf.append(h("h3", {}, top), ...list.map((f) => slot(f.id, nice(f.path).base.split("/").slice(1).join(" / ") || "All of them", f, kindOf(f), f)));
   }
-  if (p.dupes.n || p.review.n) shelf.append(h("h3", {}, "For you to look at"));
+  if (p.dupes.n || p.review.n || p.clear.n) shelf.append(h("h3", {}, "For you to look at"));
   if (p.dupes.n) shelf.append(slot(DUPES, "Extra copies", p.dupes, "other"));
   if (p.review.n) shelf.append(slot(REVIEW, "Unclear files", p.review, "other"));
+  if (p.clear.n) shelf.append(slot(CLEAR, "Your discards", p.clear, "other"));
 
   frame(
     h("div", { className: "headline" }, h("div", {},
@@ -889,6 +968,7 @@ async function showMoves(box, p, saveRecipe) {
       h("input", { type: "search", placeholder: "Find a file", "aria-label": "Find a file in this folder", value: ui.find, oninput: (e) => { ui.find = e.target.value; clearTimeout(timer); timer = setTimeout(act(() => load()), 250); } })),
     h("p", { className: "muted" },
       ui.folder === DUPES ? "Extra copies, with the path they had. Nothing here is lost: the copy that stays is named beside each one."
+        : ui.folder === CLEAR ? "What you said may go. It waits here with the path it had, until you delete it yourself."
         : ui.folder === REVIEW ? "Loose files that nothing could place with confidence. They keep the path they had, so you can sort them by hand."
           : `${f.about || "Files for this folder"}. The least certain are first.`),
     h("div", { className: "ticks" }, f && [
@@ -907,26 +987,53 @@ function moveRow(m, p) {
     await showStale();
   }) },
   h("option", { value: "" }, "As planned"), h("option", { value: "stay" }, "Leave it here"),
-  m.job !== "dupe" && p.folders.map((f) => h("option", { value: f.id }, said(f.path))));
+  m.job !== "dupe" && !m.whole && h("option", { value: "clear" }, `Discard: to ${CLEAR}`),
+  !["dupe", "clear"].includes(m.job) && p.folders.map((f) => h("option", { value: f.id }, said(f.path))));
   const shaky = m.conf < 0.8 && m.job !== "dupe";
+  if (m.job === "clear") pick.hidden = true;  // answered under Clear out
   return h("div", { className: "move" },
-    h("div", { className: "from path" }, soft(m.src), h("small", { className: "num" }, size(m.size))),
+    h("div", { className: "from path" }, soft(m.src), h("small", { className: "num" }, m.whole ? `A folder with ${files(m.n)}, ` : "", size(m.size))),
     h("div", { className: "to path" }, soft(folderOf(m.dst)) + "/", h("b", {}, leaf(m.dst)),
       h("small", { className: shaky ? "shaky" : "" }, m.keeper ? `Same as ${soft(m.keeper)}` : `${shaky && m.job === "tidy" ? "Not certain: " : ""}${m.why}`)),
     pick);
 }
 
 function confirmMove(p) {
+  const list = [
+    ["tidy", p.moves - p.dupes.n - p.review.n - p.clear.n, (x) => `${files(x)} into ${p.folders.filter((f) => f.n).length} folders`],
+    ["dupe", p.dupes.n, (x) => `${n(x)} extra ${x === 1 ? "copy" : "copies"} into ${DUPES}`],
+    ["clear", p.clear.n, (x) => `${files(x)} you discarded into ${CLEAR}`],
+    ["review", p.review.n, (x) => `${n(x)} unclear ${x === 1 ? "file" : "files"} into ${REVIEW}`],
+  ].filter(([, x]) => x > 0).map(([id, x, say]) => ({ id, n: x, label: say(x), box: h("input", { type: "checkbox", checked: true, onchange: () => count() }) }));
+  const chosen = () => list.filter((x) => x.box.checked), sum = () => chosen().reduce((a, x) => a + x.n, 0);
+  const go = hold("", async () => {
+    await api("apply", { plan: p.id, files: sum(), parts: chosen().map((x) => x.id) });
+    d.close();
+    await watch();
+  });
+  const count = () => { hold.label(go, sum() ? `Hold to move ${files(sum())}` : "Nothing chosen"); go.querySelector(".act").disabled = !sum(); };
   const d = dialog(h("div", { className: "stack" },
     h("h2", {}, `Move ${files(p.moves)}?`),
-    h("ul", {},
-      h("li", {}, `${files(p.moves - p.dupes.n - p.review.n)} into ${p.folders.filter((f) => f.n).length} folders`),
-      p.dupes.n > 0 && h("li", {}, `${n(p.dupes.n)} extra ${p.dupes.n === 1 ? "copy" : "copies"} into ${DUPES}`),
-      p.review.n > 0 && h("li", {}, `${n(p.review.n)} unclear ${p.review.n === 1 ? "file" : "files"} into ${REVIEW}`)),
+    h("div", { className: "ticks" }, list.map((x) => h("label", { className: "tick" }, x.box, x.label))),
     h("p", {}, "Nothing is deleted or overwritten. You can put everything back from History. Programs that remember a file by its old place, such as a list of recent files, will not find it there."),
-    h("div", { className: "end" }, h("button", { onclick: () => d.close() }, "Not yet"),
-      h("button", { className: "act", onclick: act(async () => { d.close();
-        await api("apply", { moves: p.moves }); await watch(); }) }, `Move ${files(p.moves)}`))));
+    h("div", { className: "end" }, h("button", { onclick: () => d.close() }, "Not yet"), go)));
+  count();
+}
+
+/** Putting files back moves them too, so it asks as well. */
+function confirmUndo(r) {
+  const d = dialog(h("div", { className: "stack" }, h("h2", {}, `Put ${files(r.undoable)} back?`),
+    h("p", {}, "Each one goes back to the place it had before. If something else has its name there now, it stays where it is and is listed."),
+    h("div", { className: "end" }, h("button", { onclick: () => d.close() }, "Not now"),
+      hold(`Hold to put ${files(r.undoable)} back`, async () => { await api("undo", { run: r.run, files: r.undoable }); d.close(); await watch(); }))));
+}
+
+/** The lists on the drive, and a note that tells an agent how to use them. */
+function logCard(from) {
+  const note = `Files in ${ui.state.root} were sorted with GetMyShitTogether. If a file or folder is not where you expect it, run: gmst where "<old path or part of the name>" --json. Without that command, search the .tsv files in ${whole(LOG)}, newest first: each line has the old path and the new one. Do not delete anything in ${ASIDE.join(", ")} without asking me.`;
+  card({ title: LOG, line: "A list on the drive itself: every file, where it was and where it is now.", from,
+    note: "Do you work with AI agents? Give them this note, and they find what they were working on.",
+    actions: [h("button", { onclick: act(async () => { await navigator.clipboard.writeText(note); toast("Copied. Paste it in the instructions of your agent."); }) }, "Copy the note for agents"), copyPath(LOG)] });
 }
 
 async function options(p) {
@@ -992,14 +1099,25 @@ async function ideas(list) {
 
 async function renderHistory() {
   const [{ runs }, { files: changed }] = await Promise.all([api("runs"), api("changed")]);
+  const found = h("ul", { className: "plain found", role: "status" });
+  let timer, last = 0;
+  const look = act(async (q) => {
+    const me = ++last, d = q.trim().length > 1 ? await api(`where?${query({ q })}`) : { found: null };
+    if (me !== last) return;
+    found.replaceChildren(...(d.found ?? []).map((x) => h("li", {}, h("span", { className: "path" }, h("b", {}, x.path.replaceAll("\\", "\\\u200b")), h("small", { className: "muted" }, x.was ? `was ${x.was.replaceAll("\\", "\\\u200b")}` : "has not moved", !x.exists && ". Not there any more")),
+      h("button", { onclick: act(async () => { await navigator.clipboard.writeText(x.path); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy its path"))));
+    if (d.found && !d.found.length) found.replaceChildren(h("li", { className: "muted" }, "Nothing has that name, now or before."));
+  });
   frame(
-    h("div", { className: "headline" }, h("div", {}, h("h1", {}, "What was moved"), h("p", { className: "muted" }, "Every move is written down before it happens, so it can be put back at any time."))),
+    h("div", { className: "headline" }, h("div", {}, h("h1", {}, "What was moved"), h("p", { className: "muted" }, "Every move is written down before it happens, so it can be put back at any time.")),
+      runs.length > 0 && h("button", { className: "quiet", onclick: (e) => logCard(e.currentTarget) }, "The list for your agents")),
+    h("input", { type: "search", className: "seek", placeholder: "Where is…? An old path, or part of a name", "aria-label": "Find a file or folder, also by the place it had", oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => look(e.target.value), 250); } }), found,
     runs.length ? h("div", { className: "scroll" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "When"), h("th", { className: "r" }, "Moved"), h("th", { className: "r" }, "Left alone"), h("th", {}, ""))),
       h("tbody", {}, runs.map((r) => h("tr", {},
         h("td", {}, new Date(r.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), !r.finished && h("div", { className: "muted" }, "Was interrupted")),
         h("td", { className: "r num" }, `${files(r.moved)}, ${size(r.bytes)}`), h("td", { className: "r num" }, n(r.skipped)),
-        h("td", { className: "r" }, r.undoable ? h("button", { onclick: act(async () => { await api("undo", { run: r.run }); await watch(); }) }, `Put ${files(r.undoable)} back`) : h("span", { className: "muted" }, "All put back")))))))
+        h("td", { className: "r" }, r.undoable ? h("button", { onclick: () => confirmUndo(r) }, `Put ${files(r.undoable)} back…`) : h("span", { className: "muted" }, "All put back")))))))
       : blank("Nothing yet", "When you carry out a plan, it is listed here with a button to put everything back."),
     changed.length > 0 && h("details", {}, h("summary", {}, `Files you decided on yourself (${n(changed.length)})`),
       h("table", {}, h("tbody", {}, changed.map((c) => {

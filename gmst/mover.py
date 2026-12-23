@@ -1,7 +1,7 @@
 """The only module that changes the user's drive.
 
-It can create a folder, rename a file inside one drive, and write a new list of
-duplicates. The operating system itself refuses a rename that would overwrite a
+It can create a folder, rename a file or a whole folder inside one drive, and write
+new lists of what it did. The operating system itself refuses a rename that would overwrite a
 file or cross to another drive, so neither can happen through a race or a bug
 here. There is no delete, and tests/test_no_delete.py keeps it that way.
 """
@@ -15,10 +15,12 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import paths as P
-from .scan import Progress
+from . import where
+from .scan import Ahead, Progress
 from .store import Store
 
 
@@ -76,7 +78,7 @@ def _identical(a: str, b: str) -> bool:
     """Byte for byte. A size, a date and an old hash can all be right about a file that changed."""
     with open(a, "rb") as f, open(b, "rb") as g:
         while True:
-            x, y = f.read(4 << 20), g.read(4 << 20)
+            x, y = f.read(16 << 20), g.read(16 << 20)  # long reads, as a hard disk jumps between the two
             if x != y:
                 return False
             if not x:
@@ -138,20 +140,81 @@ def _new_run(store: Store, suffix: str = "") -> tuple[str, Path]:
 
 
 # Duplicates go first, while the copies they are compared with are still in place.
-ORDER = "SELECT * FROM moves ORDER BY job<>'dupe', dst"
+ORDER = "SELECT * FROM moves WHERE instr(?, job) ORDER BY job<>'dupe', job<>'clear', dst"
+PARTS = ("dupe", "clear", "tidy", "review")
+
+
+def planned(store: Store, parts=PARTS) -> list:
+    """The moves of the plan in the order they go; or only some of it, such as the duplicates."""
+    return store.rows(ORDER, (" ".join(p for p in PARTS if p in parts),))
+
+
+def _untouched(folder: str, since: int, cancelled: Callable[[], bool]) -> bool:
+    """Did nothing in this folder change after that moment? It is the folder the person was shown."""
+    if not os.path.isdir(folder) or P.is_link(folder):
+        return False
+    todo = [folder]
+    with ThreadPoolExecutor(16) as pool:
+        ahead = Ahead(pool)
+        while todo:
+            if cancelled():
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise Refused("you stopped before it was checked")
+            for e in ahead.list(todo.pop(), reversed(todo)):
+                if e.stat(follow_symlinks=False).st_mtime_ns > since:
+                    return False
+                if e.is_dir(follow_symlinks=False) and not P.is_door(e):
+                    todo.append(e.path)
+    return True
+
+
+def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tuple[str, str]:
+    """Every check there is before a move. Changes nothing. Returns both full paths."""
+    root = store.root
+    src, dst = _full(root, m["src"]), _full(root, m["dst"])
+    _check_parents(root, m["src"])
+    if not (_untouched(src, m["mtime"], cancelled) if m["whole"] else _same(src, m["size"], m["mtime"])):
+        raise Refused("it changed since the scan")
+    if m["job"] == "dupe":
+        k = store.rows("SELECT size,mtime FROM files WHERE path=?", (m["keeper"],))
+        keeper = _full(root, m["keeper"])
+        if not k or not _same(keeper, k[0]["size"], k[0]["mtime"]) or not _identical(src, keeper):
+            raise Refused("it is not identical to the copy that is kept")
+    _check_parents(root, m["dst"])
+    if os.path.lexists(dst):
+        raise FileExistsError
+    return src, dst
+
+
+def rehearse(store: Store, progress: Progress = lambda **_: None,
+             cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
+    """The whole plan with every check, but without a single move, folder or list."""
+    ready = 0
+    skipped: list[dict] = []
+    moves = planned(store, parts)
+    for i, m in enumerate(moves):
+        if cancelled():
+            break
+        try:
+            _ready(store, m, cancelled)
+            ready += m["n"]
+        except (OSError, Refused) as e:
+            skipped.append({"path": m["src"], "why": _reason(e)})
+        progress(stage="Checking each move", done=i + 1, total=len(moves), at=m["src"])
+    return {"ready": ready, "skipped": skipped}
 
 
 def apply(store: Store, progress: Progress = lambda **_: None,
-          cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """Carry out the approved plan. Duplicates go first, while their keepers are in place."""
+          cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
+    """Carry out the approved plan, or the parts of it that were approved."""
     root = store.root
-    moves = store.rows(ORDER)
+    moves = planned(store, parts)
     run, path = _new_run(store)
     journal = Journal(path)
     moved = moved_bytes = 0
     skipped: list[dict] = []
     manifest: list[list] = []
-    now_at: dict[str, str] = {}
+    went: list = []
     stopped = False
     try:
         journal.write(op="start", root=str(root), id=P.identity(root), moves=len(moves), at=time.time())
@@ -161,17 +224,10 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 break
             ok = False
             try:
-                src, dst = _full(root, m["src"]), _full(root, m["dst"])
-                _check_parents(root, m["src"])
-                if not _same(src, m["size"], m["mtime"]):
-                    raise Refused("it changed since the scan")
-                if m["job"] == "dupe":
-                    k = store.rows("SELECT size,mtime FROM files WHERE path=?", (m["keeper"],))
-                    keeper = _full(root, m["keeper"])
-                    if not k or not _same(keeper, k[0]["size"], k[0]["mtime"]) or not _identical(src, keeper):
-                        raise Refused("it is no longer identical to the copy that is kept")
+                src, dst = _ready(store, m, cancelled)
                 _check_parents(root, m["dst"], create=True)
-                journal.write(op="move", n=i, src=m["src"], dst=m["dst"], size=m["size"], mtime=m["mtime"])
+                journal.write(op="move", n=i, src=m["src"], dst=m["dst"], size=m["size"], mtime=m["mtime"],
+                              **({"whole": m["n"]} if m["whole"] else {}))
                 _rename(src, dst)
                 journal.done(i)
             except (OSError, Refused) as e:
@@ -180,19 +236,20 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 skipped.append({"path": m["src"], "why": why})
             else:
                 ok = True
-                moved += 1
+                moved += m["n"]
                 moved_bytes += m["size"]
-                now_at[m["src"]] = m["dst"]
-                if m["job"] == "dupe":
-                    manifest.append([m["dst"], m["src"], m["keeper"], m["size"]])
+                went.append(m)
             progress(stage="Moving files", done=i + 1, total=len(moves), at=m["src"], to=m["dst"], ok=ok, skipped=len(skipped))
+        now_at = {m["src"]: m["dst"] for m in went}
+        manifest = [[m["dst"], m["src"], now_at.get(m["keeper"], m["keeper"]), m["size"]] for m in went if m["job"] == "dupe"]
         if manifest:
-            _write_manifest(root, run, [[a, b, now_at.get(k, k), n] for a, b, k, n in manifest])
+            _write_manifest(root, run, manifest)
         journal.write(op="end", moved=moved, bytes=moved_bytes, skipped=len(skipped), stopped=stopped)
     finally:
         journal.close()
+    _write_log(root, run, [(m["src"], m["dst"], m["n"], bool(m["whole"]), m["why"]) for m in went])
     return {"run": run, "moved": moved, "bytes": moved_bytes, "skipped": skipped, "stopped": stopped,
-            "journal": str(path), "empty": _emptied(root, now_at)}
+            "journal": str(path), "empty": _emptied(root, now_at), "went": [(m["src"], m["dst"], bool(m["whole"])) for m in went]}
 
 
 def _emptied(root: Path, moved: dict[str, str]) -> list[str]:
@@ -218,6 +275,19 @@ def _write_manifest(root: Path, run: str, rows: list[list]) -> None:
         pass  # the journal holds the same facts
 
 
+def _write_log(root: Path, run: str, went: list[tuple], undoes: str | None = None) -> None:
+    """What went where, on the drive itself, for whoever looks for a file later. Always new files."""
+    if not went:
+        return
+    for name, text in where.log(root, run, went, undoes):
+        try:
+            _check_parents(root, f"{P.LOG}/{name}", create=True)
+            with open(_full(root, f"{P.LOG}/{name}"), "x", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except (OSError, Refused):
+            pass  # the guide is there already, or the drive is full: the journal holds the same facts
+
+
 def _pending(root: Path, log: list[dict]) -> list[dict]:
     """The moves of a run that are still in effect, last first.
 
@@ -229,8 +299,8 @@ def _pending(root: Path, log: list[dict]) -> list[dict]:
     for r in reversed(log):
         if r["op"] == "move":
             # A rename on a network drive can report a failure and yet have worked.
-            if r["n"] in skipped and (os.path.lexists(_full(root, r["src"])) or
-                                      not _same(_full(root, r["dst"]), r["size"], r["mtime"])):
+            if r["n"] in skipped and (os.path.lexists(_full(root, r["src"])) or not (
+                    os.path.isdir(_full(root, r["dst"])) if r.get("whole") else _same(_full(root, r["dst"]), r["size"], r["mtime"]))):
                 continue
             if os.path.lexists(_full(root, r["src"])) and not os.path.lexists(_full(root, r["dst"])):
                 continue
@@ -262,11 +332,12 @@ def runs(store: Store) -> list[dict]:
         if not log:
             continue
         end = next((r for r in log if r["op"] == "end"), None)
+        done = {r["n"] for r in log if r["op"] == "done"}
         out.append({"run": path.stem, "at": log[0]["at"], "finished": bool(end),
-                    "moved": sum(r["op"] == "done" for r in log),
-                    "bytes": sum(r["size"] for r in log if r["op"] == "move"),
+                    "moved": sum(r.get("whole", 1) for r in log if r["op"] == "move" and r["n"] in done),
+                    "bytes": sum(r["size"] for r in log if r["op"] == "move" and r["n"] in done),
                     "skipped": sum(r["op"] == "skip" for r in log),
-                    "undoable": len(_pending(store.root, log))})
+                    "undoable": sum(r.get("whole", 1) for r in _pending(store.root, log))})
     return out
 
 
@@ -277,9 +348,9 @@ def _find(store: Store, run: str | Path) -> Path:
     return path
 
 
-def to_undo(store: Store, run: str) -> list[tuple[str, str, int]]:
-    """The files an undo would put back: (where it is, where it was, size)."""
-    return [(r["dst"], r["src"], r["size"]) for r in _pending(store.root, read_journal(_find(store, run)))]
+def to_undo(store: Store, run: str | Path) -> list[tuple[str, str, int, int]]:
+    """What an undo would put back: (where it is, where it was, size, how many files)."""
+    return [(r["dst"], r["src"], r["size"], r.get("whole", 1)) for r in _pending(store.root, read_journal(_find(store, run)))]
 
 
 def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
@@ -291,9 +362,10 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
     path = _find(store, run)
     root = store.root
     todo = _pending(root, read_journal(path))
-    _, undo_path = _new_run(store, "-undo")
+    undo_run, undo_path = _new_run(store, "-undo")
     journal = Journal(undo_path)
     back = 0
+    went: list[tuple] = []
     skipped: list[dict] = []
     stopped = False
     try:
@@ -311,10 +383,12 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
                 if P.is_link(now):
                     raise Refused("a link now has its name")
                 _check_parents(root, r["src"], create=True)
-                journal.write(op="move", n=i, src=r["dst"], dst=r["src"], size=r["size"], mtime=r["mtime"])
+                journal.write(op="move", n=i, src=r["dst"], dst=r["src"], size=r["size"], mtime=r["mtime"],
+                              **({"whole": r["whole"]} if "whole" in r else {}))
                 _rename(now, was)
                 journal.done(i)
-                back += 1
+                back += r.get("whole", 1)
+                went.append((r["dst"], r["src"], r.get("whole", 1), "whole" in r, "put back"))
                 ok = True
             except (OSError, Refused) as e:
                 why = _reason(e)
@@ -324,4 +398,5 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
         journal.write(op="end", moved=back, skipped=len(skipped), stopped=stopped)
     finally:
         journal.close()
-    return {"run": path.stem, "moved": back, "skipped": skipped, "stopped": stopped}
+    _write_log(root, undo_run, went, undoes=path.stem)
+    return {"run": path.stem, "moved": back, "skipped": skipped, "stopped": stopped, "went": [(a, b, w) for a, b, _, w, _ in went]}

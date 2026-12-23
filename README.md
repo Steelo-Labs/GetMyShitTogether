@@ -6,7 +6,7 @@ Tidy a whole drive. Delete nothing.
 
 ![A move: folders on the left empty into folders on the right, then the map goes from a mess to tidy](docs/move.gif)
 
-Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. You read the plan, change what you like, and only then does anything move. One click puts everything back.
+Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. It also asks about things you may not need any more. You read the plan, change what you like, and only then does anything move. You can put everything back.
 
 It runs on your computer. There is no account, no upload and no dependency to install apart from Python.
 
@@ -43,6 +43,10 @@ python -m gmst ui demo
 
 ![The plan, folder by folder](docs/plan.png)
 
+**Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep or discard. Without an answer it stays.
+
+![Things you may not need, each with its reason and a choice: keep or discard](docs/clear.png)
+
 **Done.** What changed, before and after, and one button to put it all back.
 
 ![Before and after](docs/done.png)
@@ -51,6 +55,7 @@ python -m gmst ui demo
 
 - **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
 - **It never overwrites a file.** The operating system refuses the move if the name is taken.
+- **It moves nothing by accident.** You hold the button for a second, or type the number of files. That yes counts for the plan you read, not for a later one. Putting files back asks as well.
 - **It moves files only within one drive**, by renaming them. It never copies and deletes.
 - **It keeps one of everything.** Just before a duplicate moves, it is compared byte for byte with the one that is kept.
 - **You can put everything back**, even after a crash or when the drive has a new letter. Each move is written to a journal before it happens.
@@ -66,7 +71,7 @@ python -m gmst ui demo
 
 `Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
 
-Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. Both keep the path the file had. What you delete from there is up to you.
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you marked as discard goes to `_ToDelete`. All three keep the path the file had. What you delete from there is up to you.
 
 ## What it leaves alone
 
@@ -106,9 +111,23 @@ The tool only talks to a model on `127.0.0.1`. A model only ever picks from your
 gmst scan  E:\            what is there, and how much of it twice
 gmst leave E:\ "Dad"      leave a whole folder alone
 gmst plan  E:\ --full     where everything would go
-gmst apply E:\            move it, after you type yes
+gmst clear E:\            what you may not need: keep or discard
+gmst apply E:\ --dry-run  do every check, move nothing
+gmst apply E:\            move it, after you type the number of files
 gmst undo  E:\            put the last run back
 ```
+
+## Find it again
+
+Every run leaves a list on the drive, in `_Moved`: a summary, and one line for each file with its old and its new path. You can search it under **History**, or ask:
+
+```
+gmst where "tax 2023"                 part of a name
+gmst where "E:\old\path\file.pdf"    where that file is now
+gmst recent E:\                       the folders you worked in last
+```
+
+It follows a file through later moves and undos, and checks that it is there. Add `--json` for an AI agent. **History → The list for your agents** has a note to paste into its instructions, so that it finds what you were working on.
 
 ## Make it yours
 
@@ -131,4 +150,4 @@ New file formats and new kinds of model are each one small class or function. Se
 
 ## Status
 
-Version 0.1. Tested on Windows 11 and on Linux. macOS should work, but nobody has tried it yet. Apache 2.0.
+Young. Tested on Windows 11 and on Linux. macOS should work, but nobody has tried it yet. Apache 2.0.

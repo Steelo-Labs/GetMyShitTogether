@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import dupes, extract, flow, judge, mover, plan, recipe
+from . import clear, dupes, extract, flow, judge, mover, plan, recipe, where
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -40,6 +40,7 @@ class App:
         self.root: Path | None = None
         self.job: dict = {"state": "idle"}
         self.flow: flow.Flow | None = None
+        self.pairs: list | None = None  # the duplicates, kept from page to page until something changes
         self.trip: dict = {}  # what the last move or undo was, for the page to draw
         self.lock = threading.Lock()
         self.stop = threading.Event()
@@ -76,6 +77,7 @@ class App:
                 traceback.print_exc()
                 job.update(state="failed", error="Something broke inside the tool. The terminal shows the details.")
             finally:
+                self.pairs = None
                 if store:
                     store.close()
 
@@ -91,6 +93,11 @@ class App:
             s = self.store()
             out |= {"scan": s.get("scan"), "planned": s.get("plan") is not None and s.get("scan") is not None,
                     "canPlan": not P.is_system_drive_root(self.root)}
+            if out["scan"] and os.path.ismount(self.root):  # say what the map leaves out
+                try:
+                    out["uncounted"] = max(0, shutil.disk_usage(self.root).used - out["scan"]["bytes"])
+                except OSError:
+                    pass
             s.close()
         return out
 
@@ -145,13 +152,19 @@ class App:
 
     def get_dupes(self, q) -> dict:
         def work(s: Store):
-            every = dupes.groups(s)
+            every = self.pairs = self.pairs if self.pairs is not None else dupes.groups(s)
             stay = {r[0] for r in s.rows("SELECT path FROM overrides WHERE folder='stay'")}
             at = max(0, int(q.get("offset", 0)))
             return {"groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
                     "total": len(every), "copies": sum(len(g["extra"]) for g in every),
                     "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every)}
         return self._read(work)
+
+    def get_clear(self, q) -> dict:
+        return self._read(lambda s: clear.offers(s, min(5000, int(q.get("most", 60)))))
+
+    def get_where(self, q) -> dict:
+        return {"found": where.find(q.get("q", ""))}
 
     def get_plan(self, q) -> dict:
         return self._read(plan.summary)
@@ -163,7 +176,7 @@ class App:
                 where += " AND instr(lower(src), ?)>0"
                 args.append(q["find"].lower())
             n = s.rows(f"SELECT COUNT(*) FROM moves WHERE {where}", args)[0][0]
-            rows = s.rows(f"SELECT src,dst,job,conf,why,size,keeper FROM moves WHERE {where} "
+            rows = s.rows(f"SELECT src,dst,job,conf,why,size,keeper,n,whole FROM moves WHERE {where} "
                           "ORDER BY conf, src LIMIT 80 OFFSET ?", [*args, max(0, int(q.get("offset", 0)))])
             return {"moves": [dict(r) for r in rows], "total": n}
         return self._read(work)
@@ -284,7 +297,7 @@ class App:
         paths, folder = [str(p) for p in b.get("paths", [])][:5000], b.get("folder")
 
         def work(s: Store):
-            if folder not in (None, "stay") and folder not in {f["id"] for f in plan.current_recipe(s)["folders"]}:
+            if folder not in (None, "stay", "clear") and folder not in {f["id"] for f in plan.current_recipe(s)["folders"]}:
                 raise ValueError("There is no such folder in the recipe.")
             with s.db:
                 s.db.executemany("DELETE FROM overrides WHERE path=?", [(p,) for p in paths])
@@ -292,18 +305,38 @@ class App:
                     s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
         return self._edit(work)
 
+    def post_choose(self, b) -> dict:
+        """Keep or discard. Only a “discard”, or taking one back, changes the plan."""
+        paths, choice = [str(p) for p in b.get("paths", [])], b.get("choice")
+        if self.job["state"] == "running":
+            raise Busy
+
+        def work(s: Store) -> dict:
+            before = {r["path"] for r in clear.discarded(s)}
+            clear.choose(s, clear.of_group(s, str(b["group"]), choice) if "group" in b else paths, choice)
+            if before != {r["path"] for r in clear.discarded(s)}:
+                s.set("stale", True)
+            return {"ok": True, "stale": plan.is_stale(s)}
+        return self._read(work)
+
     def post_alone(self, b) -> dict:
         return self._edit(lambda s: plan.leave_alone(s, str(b.get("path", "")), b.get("on") is not False))
 
     def post_apply(self, b) -> dict:
         def work(s, progress, stop):
-            if s.get("plan") is None or plan.is_stale(s) or s.rows("SELECT COUNT(*) FROM moves")[0][0] != b.get("moves"):
+            now = s.get("plan")
+            if now is None or plan.is_stale(s) or not b.get("plan") or now.get("id") != b["plan"]:
                 raise ValueError("The plan changed since you read it. Look at it again first.")
-            self._set_out(flow.Flow((r["src"], r["dst"], r["size"]) for r in s.rows(mover.ORDER)),
-                          {"back": False, "tiles": plan.treemap(s)["tiles"], "facts": flow.facts(s)})
-            result = mover.apply(s, progress, stop)
+            parts = tuple(p for p in mover.PARTS if p in b.get("parts", ()))
+            moves = mover.planned(s, parts)
+            if not moves or sum(m["n"] for m in moves) != b.get("files"):
+                raise ValueError("That is not what the page showed. Look at the plan again first.")
+            every = {m["job"] for m in s.rows("SELECT DISTINCT job FROM moves")} <= set(parts)
+            self._set_out(flow.Flow((r["src"], r["dst"], r["size"], r["n"]) for r in moves),
+                          {"back": False, "tiles": plan.treemap(s)["tiles"] if every else None, "facts": flow.facts(s, parts)})
+            result = mover.apply(s, progress, stop, parts)
             self.trip["run"] = result["run"] if not result["stopped"] and not result["skipped"] else None
-            return self._landed(s, progress, result | {
+            return self._landed(s, progress, result, result | {
                 "skipped": result["skipped"][:300], "skippedCount": len(result["skipped"]),
                 "empty": result["empty"][:300], "emptyCount": len(result["empty"])})
         return self.run("apply", work)
@@ -311,11 +344,17 @@ class App:
     def post_undo(self, b) -> dict:
         def work(s, progress, stop):
             run = str(b.get("run", ""))
+            back = mover.to_undo(s, run)
+            if sum(f[3] for f in back) != b.get("files"):
+                raise ValueError("What can be put back changed since you looked. Look again first.")
             # Straight after a move that went to plan, the same map plays backwards.
             tiles = self.trip.get("tiles") if self.trip.get("run") == run and not self.trip["back"] else None
-            self._set_out(flow.Flow(mover.to_undo(s, run), back=True), {"back": True, "tiles": tiles, "facts": None})
+            self._set_out(flow.Flow(back, back=True), {"back": True, "tiles": tiles, "facts": None})
             result = mover.undo(s, run, progress, stop)
-            return self._landed(s, progress, result | {
+            clear_again = [b for _, b, _ in result["went"]]  # put back means: not to be thrown out after all
+            with s.db:
+                s.db.executemany("DELETE FROM choices WHERE path=?", [(p,) for p in clear_again])
+            return self._landed(s, progress, result, result | {
                 "skipped": result["skipped"][:300], "skippedCount": len(result["skipped"])})
         return self.run("undo", work)
 
@@ -323,14 +362,16 @@ class App:
         self.flow, self.trip = lanes, trip | {"lanes": lanes.lanes, "run": None}
         self.job["trip"] = True
 
-    def _landed(self, s: Store, progress, result: dict) -> dict:
+    def _landed(self, s: Store, progress, full: dict, result: dict) -> dict:
         """The files are in place, and the page may say so. Then the index is made to match the drive.
         If that fails the move still happened, so it must not be called a failure."""
+        result.pop("went")
         self.job["result"] = result
         s.set("plan", None)
         progress(stage="Checking the result")
         try:
-            scanner.scan(s)
+            scanner.follow(s, full["went"], [f["path"] for f in full["skipped"]])
+            plan.make(s)
         except Exception:
             traceback.print_exc()
             s.set("scan", None)
@@ -375,7 +416,10 @@ def handler(app: App, token: str, port: int):
             if not method:
                 return self._json(404, {"error": "There is no such call."})
             try:
-                self._json(200, method(arg))
+                answer = method(arg)
+                if prefix == "post":
+                    app.pairs = None
+                self._json(200, answer)
             except Busy:
                 self._json(409, {"error": "Wait for the current job to finish, or stop it."})
             except (ValueError, mover.Refused, OSError) as e:

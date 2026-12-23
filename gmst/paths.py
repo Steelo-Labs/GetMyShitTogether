@@ -14,6 +14,9 @@ WINDOWS = os.name == "nt"
 
 DUPES = "_Duplicates"
 REVIEW = "_Review"
+CLEAR = "_ToDelete"  # only what a person said may go. They delete it, never this tool
+ASIDE = (DUPES, REVIEW, CLEAR)
+LOG = "_Moved"       # the lists of what went where, for people and their agents
 
 # Folders that belong to the system or to an app. Never entered.
 SYSTEM_DIRS = {
@@ -80,7 +83,12 @@ def is_loose(path: str) -> bool:
     “Old laptop/Desktop” is: a desktop is a dumping ground wherever it is.
     “Rome 2019/New folder” is not: it is a part of Rome.
     """
-    folders = path.split("/")[:-1]
+    return _loose(path.rpartition("/")[0])
+
+
+@lru_cache(1 << 17)
+def _loose(folder: str) -> bool:
+    folders = folder.split("/") if folder else []
     return all(MESSY.match(f) for f in folders[_after_dump(folders):])
 
 
@@ -88,7 +96,12 @@ def named_folder(path: str) -> tuple[str, bool]:
     """For a file that is not loose: the folder a person named that holds it, and
     whether that folder lies where things pile up: in Downloads, in a phone's backup,
     or in one of the many names for the place where pictures, films or music go."""
-    folders = path.split("/")[:-1]
+    return _named(path.rpartition("/")[0])
+
+
+@lru_cache(1 << 17)
+def _named(folder: str) -> tuple[str, bool]:
+    folders = folder.split("/") if folder else []
     i = _after_dump(folders)
     while i < len(folders) - 1 and MESSY.match(folders[i]):  # “Downloads/Images/Rome”: Rome is the album
         i += 1
@@ -101,7 +114,8 @@ def is_media_place(folder: str) -> bool:
 
 def is_home_copy(path: str) -> bool:
     """In a copy of a whole computer, “Old Mac/Users/ann/…”: maybe someone else's, so it stays as it is."""
-    return "users" in path.lower().split("/")[:-2]
+    p = path.lower()
+    return "users/" in p and "users" in p.split("/")[:-2]
 
 
 def is_heap(folder: str) -> bool:
@@ -112,17 +126,33 @@ def is_dump(folder: str) -> bool:
     return bool(_DUMP.match(folder))
 
 
+def with_parents(paths) -> set[str]:
+    """The paths and every folder above them."""
+    out: set[str] = set()
+    for p in paths:
+        while p and p not in out:
+            out.add(p)
+            p = p.rpartition("/")[0]
+    return out
+
+
 def holds(folders) -> Callable[[str], bool]:
     """A test: is a path one of these folders, or something in one? “.” is everything."""
     known = {f.lower() for f in folders}
+    if not known or "." in known:
+        return lambda path: bool(known)
+
+    @lru_cache(1 << 16)  # a million files lie in far fewer folders
+    def within(folder: str) -> bool:
+        while folder:
+            if folder in known:
+                return True
+            folder = folder.rpartition("/")[0]
+        return False
 
     def test(path: str) -> bool:
         p = path.lower()
-        while p:
-            if p in known:
-                return True
-            p = p.rpartition("/")[0]
-        return "." in known
+        return p in known or within(p.rpartition("/")[0])
     return test
 
 
@@ -136,8 +166,11 @@ def identity(root: Path) -> str:
 
 
 def is_sorted(path: str) -> bool:
-    """Inside a _Duplicates or _Review folder, of this root or of an earlier, smaller one."""
-    return any(p.lower() in (DUPES.lower(), REVIEW.lower()) for p in path.split("/")[:-1])
+    """Inside a _Duplicates, _Review or _ToDelete folder, of this root or of an earlier, smaller one."""
+    return any(p.lower() in _ASIDE for p in path.split("/")[:-1])
+
+
+_ASIDE = {a.lower() for a in ASIDE}
 
 
 # Dumping grounds, even inside a folder with a name.
@@ -185,6 +218,31 @@ def attrs(st: os.stat_result) -> int:
     return getattr(st, "st_file_attributes", 0)
 
 
+def spins(root: Path) -> bool:
+    """Is it a hard disk, which reads slowly when it has to jump about? False when there is no telling."""
+    try:
+        if not WINDOWS:
+            dev = os.stat(root).st_dev
+            here = Path(f"/sys/dev/block/{os.major(dev)}:{os.minor(dev)}").resolve()
+            return any((d / "queue/rotational").is_file() and (d / "queue/rotational").read_text().strip() == "1" for d in (here, here.parent))
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                      ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        disk = k.CreateFileW("\\\\.\\" + root.drive, 0, 3, None, 3, 0, None)  # no access asked for: only a question about it
+        ask, out, got = (wintypes.DWORD * 3)(7, 0, 0), (wintypes.DWORD * 3)(), wintypes.DWORD()  # 7: does it have a seek penalty?
+        try:
+            return bool(k.DeviceIoControl(disk, 0x2D1400, ask, 12, out, 12, ctypes.byref(got), None)) and bool(out[2] & 0xFF)
+        finally:
+            k.CloseHandle(disk)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def is_link(path: str) -> bool:
     """A symlink, junction or any other reparse point: a door to somewhere else."""
     try:
@@ -216,7 +274,7 @@ def synced_dirs() -> tuple[str, ...]:
     return tuple(os.path.normcase(os.path.abspath(p)) for p in found)
 
 
-_SYNC_NAME = re.compile(r"^(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)\b", re.I)
+_SYNC_NAME = re.compile(r"^(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)(\b|temp|cache)", re.I)
 SYNC_MARKS = {".dropbox", ".dropbox.cache", ".nextcloudsync.log", ".owncloudsync.log", ".stfolder", ".sync"}
 
 
@@ -254,6 +312,8 @@ def clean_folder(path: str) -> str:
         parts.append(part[:80].rstrip(". "))
     if not parts:
         raise ValueError("That folder name is empty.")
+    if parts[0].lower() in _ASIDE | {LOG.lower()}:
+        raise ValueError(f"“{parts[0]}” is a folder of this tool. Choose another.")
     if parts[0].lower() in SYSTEM_DIRS:
         raise ValueError(f"“{parts[0]}” is a system folder name. Choose another.")
     return "/".join(parts[:6])

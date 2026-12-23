@@ -336,3 +336,35 @@ dialog .end { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wr
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ---- hold to move ---- */
+.holder-of { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.hold { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.hold span { position: relative; }
+.hold::before { content: ""; position: absolute; inset: 0; background: #ffffff8c; transform: scaleX(0); transform-origin: left; transition: transform .2s; }
+.hold.held::before { transform: scaleX(1); transition: transform var(--hold) linear; }
+dialog .ticks { display: grid; gap: 10px; margin: 0; }
+
+/* ---- clear out ---- */
+.offer { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 18px; }
+.offer > .row { align-items: flex-start; flex-wrap: nowrap; }
+.offer > .row p { max-width: 62ch; }
+.offer > .row > .row { flex: none; }
+.offer > button { justify-self: start; }
+.offers { gap: 0; }
+.plain.offers li { grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; padding: 8px 10px; border-radius: var(--r); }
+.offers li:nth-child(odd) { background: var(--well); }
+.offers .what { text-align: left; text-decoration: none; color: var(--ink); padding: 0; min-height: 0; display: grid; }
+.offers .what:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.offers .switch button { font-size: 14px; min-height: 32px; padding: 4px 14px; }
+.offers .switch button[data-choice=keep][aria-pressed=true] { background: var(--act); }
+.offers li[data-choice=keep] .what, .offers li[data-choice=keep] > .num { opacity: .55; }
+.verdict { position: sticky; bottom: 0; background: var(--sheet); border-top: 2px solid var(--ink); padding: 12px 0; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; min-height: 70px; }
+.seek { width: 100%; min-height: 46px; }
+.plain.found li { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.plain.found:empty { display: none; }
+@media (max-width: 700px) {
+  .offer > .row { flex-wrap: wrap; }
+  .plain.offers li { grid-template-columns: minmax(0, 1fr) auto; }
+  .plain.offers .switch { grid-column: 1 / -1; justify-self: start; }
+}

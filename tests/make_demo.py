@@ -6,6 +6,7 @@
 import os
 import random
 import sys
+import zipfile
 from pathlib import Path
 
 SUBJECTS = "invoice acme;bank statement;payslip;tenancy agreement;boarding pass;cv final;lecture notes;user manual;prescription;letter;notes;list;draft".split(";")
@@ -52,6 +53,26 @@ def make(root: Path, count: int = 1500, seed: int = 7) -> None:
     put("Projects/film/cut.prproj", 60)
     put("Projects/film/take1.mp4", 6000)
     put("Gran's recipes/soup.txt", 1)
+
+    # Things nobody needs any more, for “Clear out”.
+    def long_ago(path: str, kb: float, year: int = 2017) -> None:
+        put(path, kb)
+        when = (year - 1970) * 31_557_600
+        os.utime(root / path, (when, when))
+    for name, kb in (("node_modules/three/build.js", 9000), ("node_modules/lodash/all.js", 5000), ("package.json", 1), ("index.html", 2)):
+        long_ago(f"Projects/old website/{name}", kb, 2019)
+    for i, name in enumerate(("PrinterSetup_v3.exe", "chat-installer.msi", "photo-editor-setup.exe", "vpn-client.exe")):
+        long_ago(f"Downloads/{name}", 2500 + 900 * i, 2018 + i)
+    long_ago("Downloads/big film.mkv.crdownload", 7000, 2020)
+    long_ago("Old laptop/Cache/pages.bin", 3000)
+    long_ago("Old laptop/Cache/thumbs.bin", 1500)
+    long_ago("Space game/data.pak", 52_000)
+    long_ago("Space game/saves/slot1.sav", 40)
+    for f in ("font.otf", "readme.html"):
+        long_ago(f"Downloads/Nice font/{f}", 900)
+    with zipfile.ZipFile(root / "Downloads/Nice font.zip", "w") as z:
+        for f in ("font.otf", "readme.html"):
+            z.write(root / "Downloads/Nice font" / f, f)
 
 
 if __name__ == "__main__":

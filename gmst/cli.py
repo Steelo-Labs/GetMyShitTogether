@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
 
-from . import __version__, dupes, mover, plan, recipe
+from . import __version__, clear, dupes, mover, plan, recipe, where
 from . import scan as scanner
 from .store import Store
 
@@ -18,6 +19,37 @@ def size(n: float) -> str:
             return f"{n:.0f} {unit}" if unit == "B" or n >= 100 else f"{n:.1f} {unit}"
         n /= 1024
     return f"{n:.2f} TB"
+
+
+PARTS = {"copies": "dupe", "folders": "tidy", "unclear": "review", "discards": "clear"}
+
+
+def _sure(question: str, n: int) -> bool:
+    """Typing the number takes a person who read it. A key pressed by accident does not do it."""
+    try:
+        if not sys.stdin or not sys.stdin.isatty():
+            raise EOFError
+        answer = input(f"{question} Type {n} to go ahead: ")
+    except EOFError:  # Windows calls an empty input a terminal too
+        raise ValueError("Nobody is here to say yes, so nothing was moved. Run it in a terminal.") from None
+    if answer.strip().replace(",", "") == str(n):
+        return True
+    print("Nothing was moved.")
+    return False
+
+
+def _found(rows: list[dict], as_json: bool) -> int:
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+    for r in rows if not as_json else []:
+        gone = "" if r.get("exists", True) else "   (not there any more)"
+        n = f"{r['files']:,} files, " if (r.get("files") or 1) > 1 else ""
+        print(f"{r['path']}{gone}")
+        about = n + (f"last changed {r['changed'][:10]}" if r.get("changed") else "") + (f", was {r['was']}" if r.get("was") else "")
+        print(f"    {about.strip(' ,')}")
+    if not rows and not as_json:
+        print("Nothing found. It may be on a drive that was not scanned.")
+    return 0 if rows else 1
 
 
 class Line:
@@ -71,14 +103,26 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--model")
             s.add_argument("--full", action="store_true", help="print every move")
         if name == "apply":
-            s.add_argument("--yes", action="store_true", help="do not ask")
+            s.add_argument("--plan", metavar="ID", help="the id that gmst plan printed: a yes to that very plan, for when nobody is there to ask")
+            s.add_argument("--only", action="append", choices=list(PARTS), help="only this part of the plan; can be given more than once")
+            s.add_argument("--dry-run", action="store_true", help="do every check, move nothing")
     s = sub.add_parser("leave", help="leave whole folders alone; with no folder, list them")
     s.add_argument("path")
     s.add_argument("folder", nargs="*")
     s.add_argument("--forget", action="store_true", help="sort these folders again after all")
+    s = sub.add_parser("clear", help="what could go; “discard” puts it in the plan, for the folder _ToDelete")
+    s.add_argument("path")
+    s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
+    s.add_argument("item", nargs="*", help="as listed")
+    s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
+    s.add_argument("what", nargs="+", help="an old path, or part of a name")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("recent", help="the folders that were worked in last")
+    s.add_argument("path", nargs="?")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("undo", help="put the files of a run back")
     s.add_argument("path")
-    s.add_argument("run", nargs="?", help="default: the last run")
+    s.add_argument("run", nargs="?", help="default: the last run, after a question")
     s.add_argument("--journal", help="a journal file, for a drive that was sorted on another computer")
     a = ap.parse_args(argv)
 
@@ -94,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     line = Line()
     store = None
     try:
+        if a.cmd == "where":
+            return _found(where.find(" ".join(a.what)), a.json)
+        if a.cmd == "recent":
+            return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
         store = Store(scanner.check_root(a.path))
         if a.cmd == "scan":
             store.set("plan", None)
@@ -123,28 +171,41 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {f['n']:>7,}  {size(f['bytes']):>8}  {f['path']}")
             print(f"  {p['dupes']['n']:>7,}  {size(p['dupes']['bytes']):>8}  _Duplicates")
             print(f"  {p['review']['n']:>7,}  {size(p['review']['bytes']):>8}  _Review")
+            print(f"  {p['clear']['n']:>7,}  {size(p['clear']['bytes']):>8}  _ToDelete")
+            offers = clear.offers(store)
+            if left := sum(g["bytes"] for g in offers["groups"]) - offers["discard"]["bytes"] - offers["keep"]["bytes"]:
+                print(f"\nYou may not need another {size(left)}. To see it: gmst clear \"{a.path}\"")
             if a.full:
                 for m in store.rows("SELECT src,dst,why FROM moves ORDER BY dst"):
                     print(f"{m['src']}  →  {m['dst']}  ({m['why']})")
             if r["problem"]:
                 print(r["problem"], file=sys.stderr)
+            if r["moves"]:
+                print(f"\nPlan {r['id']}. Nothing has moved yet.")
         elif a.cmd == "apply":
             if store.get("plan") is None or plan.is_stale(store):
                 raise ValueError("There is no plan, or it is out of date because something changed. Run gmst plan first.")
-            n = store.rows("SELECT COUNT(*) FROM moves")[0][0]
+            parts = tuple(PARTS[x] for x in a.only) if a.only else mover.PARTS
+            n = sum(m["n"] for m in mover.planned(store, parts))
             if not n:
                 raise ValueError("There is no plan with moves in it. Make one with gmst plan.")
-            if not a.yes and input(f"Move {n:,} files in {store.root}? Type yes: ").strip().lower() != "yes":
-                print("Nothing was moved.")
+            if a.dry_run:
+                r = mover.rehearse(store, line, parts=parts)
+                line.end()
+                _report({"moved": r["ready"], "skipped": r["skipped"]}, "Nothing was moved. Ready to move")
                 return 0
-            r = mover.apply(store, line)
+            if a.plan and a.plan != store.get("plan").get("id"):
+                raise ValueError("That is the id of another plan. Run gmst plan and read it first.")
+            if not a.plan and not _sure(f"Move {n:,} files in {store.root}?", n):
+                return 0
+            r = mover.apply(store, line, parts=parts)
             line.end()
             store.set("plan", None)
             code = _report(r, "Moved")
             print(f"To put them back: gmst undo \"{a.path}\" {r['run']}\nJournal: {r['journal']}")
             if r["empty"]:
                 print(f"{len(r['empty']):,} folders are empty now. They were left in place.")
-            scanner.scan(store)
+            scanner.follow(store, r["went"], [f["path"] for f in r["skipped"]])
             return code
         elif a.cmd == "leave":
             for f in a.folder:
@@ -152,6 +213,17 @@ def main(argv: list[str] | None = None) -> int:
                 store.set("stale", True)
             print("\n".join(["Left alone:", *(f"  {'all of this folder' if f == '.' else f}" for f in plan.alone(store))]) if plan.alone(store)
                   else "No folder is on the list.")
+        elif a.cmd == "clear":
+            if a.choice:
+                clear.choose(store, a.item, None if a.choice == "forget" else a.choice)
+                store.set("stale", True)
+            o = clear.offers(store, 20)
+            for g in o["groups"]:
+                print(f"\n{g['title']}: {g['n']:,}, {size(g['bytes'])}\n{g['about']}")
+                for x in g["items"]:
+                    print(f"  {size(x['size']):>8}  {(x['choice'] or '?'):<8} {x['path']}  ({x['why']})")
+            print(f"\nDiscarded so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _ToDelete when you run gmst plan and gmst apply."
+                  if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
         elif a.cmd == "runs":
             for r in mover.runs(store):
                 print(f"{r['run']}  moved {r['moved']:,}  can be put back: {r['undoable']:,}"
@@ -160,9 +232,13 @@ def main(argv: list[str] | None = None) -> int:
             run = Path(a.journal) if a.journal else a.run or next((r["run"] for r in mover.runs(store) if r["undoable"]), None)
             if not run:
                 raise ValueError("There is nothing to put back.")
+            n = sum(f[3] for f in mover.to_undo(store, run))
+            if not a.run and not a.journal and not _sure(f"Put {n:,} files of the run {run} back?", n):
+                return 0
             r = mover.undo(store, run, line)
             line.end()
-            scanner.scan(store)
+            scanner.follow(store, r["went"], [f["path"] for f in r["skipped"]])
+            store.set("plan", None)
             return _report(r, "Put back")
     except (ValueError, mover.Refused, OSError) as e:
         line.end()

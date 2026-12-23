@@ -7,13 +7,14 @@ import hashlib
 import json
 import os
 import re
+import secrets
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import dupes, extract, hold, judge, recipe as recipes
+from . import clear, dupes, extract, hold, judge, recipe as recipes
 from . import paths as P
 from .hold import alone, leave_alone  # noqa: F401
-from .scan import Cancelled, Progress
+from .scan import Cancelled, Progress, add_up
 from .store import Store
 
 DEFAULTS = {
@@ -229,14 +230,20 @@ def make(store: Store, progress: Progress = lambda **_: None,
     native = P.native(store.root)
     keep_out = alone(store)
     out_of_it, stays = P.holds(keep_out), hold.held(store)
+    clear.look(store, lambda path, kind: out_of_it(path) or P.is_home_copy(path) or stays(path, kind) or path in overrides,
+               keep_out, progress, cancelled)
+    going = clear.discarded(store) + store.rows("SELECT f.path, f.size, 1 n, f.mtime newest, 0 whole FROM files f JOIN overrides o ON o.path=f.path "
+                                                "WHERE o.folder='clear' AND f.state='ok'")
+    going = [g for g in going if not out_of_it(g["path"])]
+    gone_soon = P.holds([g["path"] for g in going])
     every = [r for r in store.rows("SELECT path,name,ext,kind,size,mtime,text,year,state,full FROM files "
-                                   "WHERE state IN ('ok','beside') ORDER BY path") if not out_of_it(r["path"])]
+                                   "WHERE state IN ('ok','beside') ORDER BY path") if not out_of_it(r["path"]) and not gone_soon(r["path"])]
     rows = [r for r in every if r["state"] == "ok"]
     by_path = {r["path"]: r for r in every}
-    taken = {r[0].lower() for r in store.rows("SELECT path FROM files")}
+    taken = {r[0].lower() for r in store.rows("SELECT path FROM files UNION ALL SELECT path FROM units")}
     units = [r[0] for r in store.rows("SELECT path FROM units")] + keep_out
     unit_set = {u.lower() for u in units}
-    dirs = {"/".join(p.split("/")[:n]) for p in taken for n in range(1, p.count("/") + 1)}
+    dirs = P.with_parents(p.rpartition("/")[0] for p in taken)
     moves: dict[str, tuple] = {}
 
     def place(dst: str) -> str:
@@ -248,7 +255,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
         folder, name = "/".join(parts[:-1]), parts[-1]
         stem, ext = os.path.splitext(name)
         n = 1
-        while (new := f"{folder}/{stem}{f' ({n})' if n > 1 else ''}{ext}").lower() in taken:
+        while (new := f"{folder}/{stem}{f' ({n})' if n > 1 else ''}{ext}").lower() in taken or new.lower() in dirs:
             n += 1
         taken.add(new.lower())
         return new
@@ -259,7 +266,13 @@ def make(store: Store, progress: Progress = lambda **_: None,
 
     def send(path: str, dst: str, job: str, folder: str, conf: float, why: str, keeper: str | None = None):
         r = by_path[path]
-        moves[path] = (path, place(dst), job, folder, conf, why, r["size"], r["mtime"], keeper)
+        moves[path] = (path, place(dst), job, folder, conf, why, r["size"], r["mtime"], keeper, 1, 0)
+
+    # What the person said may go. A folder goes in one piece, if nothing in it changed since the scan.
+    for g in going:
+        if fits(f"{P.CLEAR}/{g['path']}"):
+            moves[g["path"]] = (g["path"], place(f"{P.CLEAR}/{g['path']}"), "clear", P.CLEAR, 1.0, "you said it may go", g["size"],
+                                store.get("at") if g["whole"] else g["newest"], None, g["n"], g["whole"])
 
     follows = _companions(every)
     company: dict[str, list[str]] = defaultdict(list)
@@ -272,7 +285,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
     gone = {r["full"] for r in store.rows("SELECT path,full FROM files WHERE state='sorted' AND full IS NOT NULL")
             if P.DUPES.lower() in r["path"].lower().split("/")}
     if opts["dupes"]:
-        keep_of = {p: g["keep"] for g in dupes.groups(store) for p in g["extra"] if overrides.get(p) != "stay"}
+        keep_of = {p: g["keep"] for g in dupes.groups(store, gone_soon) for p in g["extra"] if overrides.get(p) != "stay"}
         for path, keep in keep_of.items():
             lead = follows.get(path, path)
             if lead in keep_of and all(c in keep_of for c in company[lead]) and \
@@ -296,7 +309,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
                     *(r[0] for r in store.rows("SELECT path FROM files WHERE state IN ('pinned','cloud','sorted')"))]
     # Also a copy of someone's computer, and a song or photo that some program finds by path.
     fixed_places += [r["path"] for r in every if P.is_home_copy(r["path"]) or stays(r["path"], r["kind"])]
-    broken = {"/".join(p.split("/")[:n]) for p in fixed_places for n in range(1, p.count("/") + 2)}
+    broken = P.with_parents(fixed_places)
     for top in [t for t in named if t in broken]:
         named.pop(top)
     loose = [r for r in loose if r["path"] in overrides or not stays(r["path"], r["kind"]) and
@@ -413,8 +426,9 @@ def make(store: Store, progress: Progress = lambda **_: None,
 
     with store.db:
         store.db.execute("DELETE FROM moves")
-        store.db.executemany("INSERT INTO moves VALUES(?,?,?,?,?,?,?,?,?)", moves.values())
-    result = {"moves": len(moves), "unsure": unsure, "problem": problem, "alone": keep_out}
+        store.db.executemany("INSERT INTO moves(src,dst,job,folder,conf,why,size,mtime,keeper,n,whole) VALUES(?,?,?,?,?,?,?,?,?,?,?)", moves.values())
+    # The id names this very plan: a yes to it is no yes to another one with as many files.
+    result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": unsure, "problem": problem, "alone": keep_out}
     store.set("plan", result)
     store.set("stale", False)
     return result
@@ -424,8 +438,8 @@ def summary(store: Store) -> dict:
     """The plan folder by folder, for a person to read."""
     recipe = current_recipe(store)
     count = {r["folder"]: r for r in store.rows(
-        "SELECT folder, COUNT(*) n, SUM(size) bytes, SUM(conf<0.8) shaky FROM moves GROUP BY folder")}
-    total = store.rows("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM moves")[0]
+        "SELECT folder, SUM(n) n, SUM(size) bytes, SUM(conf<0.8) shaky FROM moves GROUP BY folder")}
+    total = store.rows("SELECT COALESCE(SUM(n),0) n, COALESCE(SUM(size),0) bytes FROM moves")[0]
     # From the scan, as the table has no rows for the files inside a project.
     files = (store.get("scan") or {}).get("files", total["n"])
 
@@ -434,10 +448,30 @@ def summary(store: Store) -> dict:
         return {"n": c["n"] if c else 0, "bytes": c["bytes"] if c else 0, "shaky": c["shaky"] if c else 0}
     return {"recipe": recipe["name"], "moves": total["n"], "bytes": total["bytes"], "files": files,
             "folders": [{**f, **row(f["id"])} for f in recipe["folders"]],
-            "dupes": row(P.DUPES), "review": row(P.REVIEW), "settings": settings(store),
+            "dupes": row(P.DUPES), "review": row(P.REVIEW), "clear": row(P.CLEAR), "id": (store.get("plan") or {}).get("id"), "settings": settings(store),
             "problem": (store.get("plan") or {}).get("problem"), "planned": store.get("plan") is not None,
             "stale": store.get("plan") is not None and is_stale(store), "alone": alone(store),
             "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0]}
+
+
+def destinations(store: Store) -> dict[str, tuple[str, str, str]]:
+    """{file: (new place, job, why)}, also for the files in a folder that goes in one piece."""
+    out = {}
+    for m in store.rows("SELECT src,dst,job,why,whole FROM moves"):
+        if m["whole"]:
+            for t in ("files", "units"):
+                out.update({r[0]: (m["dst"] + r[0][len(m["src"]):], m["job"], m["why"]) for r in store.rows(
+                    f"SELECT path FROM {t} WHERE path=? OR path>? AND path<?", (m["src"], m["src"] + "/", m["src"] + "0"))})
+        else:
+            out[m["src"]] = (m["dst"], m["job"], m["why"])
+    return out
+
+
+def _moving(store: Store):
+    """(path, kind, size) of every file that the plan moves, on its own or in a folder."""
+    yield from store.db.execute("SELECT f.path, f.kind, f.size FROM moves m JOIN files f ON f.path=m.src WHERE NOT m.whole")
+    for m in store.rows("SELECT src FROM moves WHERE whole"):
+        yield from store.db.execute("SELECT path,kind,size FROM files WHERE path>? AND path<?", (m["src"] + "/", m["src"] + "0"))
 
 
 def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = False, direct: bool = False) -> dict:
@@ -445,28 +479,56 @@ def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = 
     at = at.strip("/")
     prefix = at + "/" if at else ""
     n = size = 0
-    big: list[tuple] = []
     other: Counter = Counter()
 
     def place(path: str) -> str:
         parts = path.split("/")[:-1]
-        return parts[0] if parts and parts[0] in (P.DUPES, P.REVIEW) else "/".join(parts[:2])
+        return parts[0] if parts and parts[0] in P.ASIDE else "/".join(parts[:2])
     if kind == "project":
         rows = [r for r in store.rows("SELECT path,why,size,count FROM units ORDER BY size DESC")
                 if (r["path"] + "/").startswith(prefix)]
         return {"n": sum(r["count"] for r in rows), "bytes": sum(r["size"] for r in rows), "goes": [],
                 "files": [{"path": r["path"], "size": r["size"], "why": r["why"]} for r in rows[:6]]}
-    for r in store.db.execute("SELECT f.path, f.size, m.dst, m.job, m.why FROM files f LEFT JOIN moves m ON m.src=f.path "
-                              "WHERE ?='' OR f.kind=?", (kind, kind)):
-        new = r["dst"] or r["path"]
-        here, there = (new, r["path"]) if mode == "after" else (r["path"], new)
-        if not here.startswith(prefix) or (direct and "/" in here[len(prefix):]) or (kind and (r["job"] == "dupe") != dupe):
+    def here(path: str) -> bool:
+        return path.startswith(prefix) and not (direct and "/" in path[len(prefix):])
+
+    to = destinations(store)
+    big: list[tuple] = []
+    gone_n = gone_size = 0  # what the totals of the folders count here, but is counted on its own below
+    for path, k, bytes_ in _moving(store):
+        if kind and k != kind:
             continue
-        n += 1
-        size += r["size"]
-        other[place(there) if r["dst"] else None] += 1
-        if len(big) < 6 or r["size"] > big[-1][0]:
-            big = sorted([*big, (r["size"], here, r["why"])], key=lambda b: -b[0])[:6]
+        dst, job, why = to[path]
+        if here(path):
+            gone_n, gone_size = gone_n + 1, gone_size + bytes_
+        now, there = (dst, path) if mode == "after" else (path, dst)
+        if here(now) and not (kind and (job == "dupe") != dupe):
+            n, size = n + 1, size + bytes_
+            other[place(there)] += 1
+            big.append((bytes_, now, why))
+    if not (kind and dupe):  # and those that stay
+        where, args = "WHERE (?='' OR kind=?)", [kind, kind]
+        if direct:
+            t = store.rows(f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where} AND folder=?", [*args, at])[0]
+        elif prefix:
+            t = store.rows(f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where} AND (folder=? OR folder>? AND folder<?)",
+                           [*args, at, prefix, at + "0"])[0]
+        else:
+            t = store.rows(f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where}", args)[0]
+        stay = t[0] - gone_n
+        n, size = n + stay, size + t[1] - gone_size
+        if stay:
+            other[None] += stay
+            if prefix:
+                where, args = where + " AND path>? AND path<?", [*args, prefix, at + "0"]
+            found = 0
+            for path, bytes_ in store.db.execute(f"SELECT path,size FROM files {where} ORDER BY size DESC", args):
+                if path not in to and here(path):
+                    big.append((bytes_, path, None))
+                    found += 1
+                    if found == 6:
+                        break
+    big = sorted(big, key=lambda b: (-b[0], b[1]))[:6]
     return {"n": n, "bytes": size, "files": [{"path": p, "size": s, "why": w} for s, p, w in big],
             "goes": [{"place": p, "n": c} for p, c in other.most_common(4)]}
 
@@ -474,19 +536,22 @@ def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = 
 def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> dict:
     """Blocks for the map. At the top level each block knows its place both now and
     after the plan, so the page can move it from one to the other."""
-    after = {r["src"]: r["dst"] for r in store.rows("SELECT src,dst FROM moves")}
-    dupe = {r["src"] for r in store.rows("SELECT src FROM moves WHERE job='dupe'")}
+    to = destinations(store)
+    after = {src: d[0] for src, d in to.items()}
+    dupe = {src for src, d in to.items() if d[1] == "dupe"}
+    # A part of a project that goes, such as its node_modules, is a row of its own on the map.
+    parts = store.rows("SELECT m.src, m.dst, m.size, m.n, u.path unit FROM moves m JOIN units u ON m.src>u.path||'/' AND m.src<u.path||'0' WHERE m.whole")
     at = at.strip("/")
     prefix = at + "/" if at else ""
 
     def three(path: str) -> tuple[str, ...]:
-        parts = path.split("/")
-        return tuple(parts[i] if len(parts) > i + 1 else "" for i in range(3))
+        parts = path.split("/", 3)
+        return tuple(parts[:3]) if len(parts) > 3 else (*parts[:-1], "", "", "")[:3]
 
     cells: dict[tuple, list] = defaultdict(lambda: [0, 0])
 
-    def add(path: str, kind: str, size: int, n: int, folder: bool = False):
-        dst = after.get(path, path)
+    def add(path: str, kind: str, size: int, n: int, folder: bool = False, moved: bool = True):
+        dst = after.get(path, path) if moved else path
         here = dst if mode == "after" else path
         if not here.startswith(prefix):
             return
@@ -494,14 +559,31 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
             a = b = three(here[len(prefix):] + ("/." if folder else ""))
         else:
             a, b = (three(p + ("/." if folder else "")) for p in (path, dst))
-        cell = cells[(*a, *b, kind, path in dupe)]
+        cell = cells[(*a, *b, kind, moved and path in dupe)]
         cell[0] += size
         cell[1] += n
 
-    for r in store.db.execute("SELECT path,kind,size FROM files"):
-        add(r["path"], r["kind"], r["size"], 1)
+    # Every folder as it is, and then the files that move: out of the old cell, into the new one.
+    if not store.rows("SELECT 1 FROM totals LIMIT 1"):  # an index from before there were any
+        with store.db:
+            add_up(store)
+    inside = " WHERE folder=? OR folder>? AND folder<?" if at and mode == "now" else ""
+    for r in store.db.execute(f"SELECT folder,kind,size,n FROM totals{inside}", (at, at + "/", at + "0") if inside else ()):
+        here = three(f"{r['folder']}/."[len(prefix):] if r["folder"] else ".")  # like add(), for a million files at once
+        if not r["folder"].startswith(prefix) and r["folder"] != at:
+            continue
+        cell = cells[(*here, *here, r["kind"], False)]
+        cell[0] += r["size"]
+        cell[1] += r["n"]
+    for path, kind, size in _moving(store):
+        add(path, kind, -size, -1, moved=False)
+        add(path, kind, size, 1)
     for r in store.db.execute("SELECT path,size,count FROM units"):
-        add(r["path"], "project", r["size"], r["count"], folder=True)
+        out = [p for p in parts if p["unit"] == r["path"]]
+        add(r["path"], "project", max(0, r["size"] - sum(p["size"] for p in out)), max(0, r["count"] - sum(p["n"] for p in out)), folder=True)
+        for p in out:
+            after[p["src"]] = p["dst"]
+            add(p["src"], "project", p["size"], p["n"], folder=True)
     ranked = sorted(cells.items(), key=lambda c: -c[1][0])
     merged: dict[tuple, list] = defaultdict(lambda: [0, 0])
     for i, (k, (size, n)) in enumerate(ranked):

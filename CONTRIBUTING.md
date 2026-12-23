@@ -13,7 +13,7 @@ The page has no build step. Change a file in `gmst/ui` and reload.
 
 People run this on drives with no backup. A change must never make it possible to lose a file.
 
-- Only `mover.py` touches the user's drive. It creates folders, renames files, and adds a new list to `_Duplicates`.
+- Only `mover.py` touches the user's drive. It creates folders, renames files and whole folders, and adds new lists to `_Duplicates` and `_Moved`.
 - `tests/test_no_delete.py` fails on any call that deletes, overwrites or copies. If it stops your change, the change is wrong, not the test.
 - A bug fix in `mover.py`, `scan.py`, `dupes.py` or `plan.py` comes with a test that failed before it.
 - Tests use made-up files only. Never commit a list of someone's real files.
@@ -24,7 +24,9 @@ People run this on drives with no backup. A change must never make it possible t
 |---|---|
 | `paths.py` | What must be left alone, and which places count as loose |
 | `scan.py` | Lists the files |
-| `dupes.py` | Finds exact duplicates: size, then both ends, then the whole file |
+| `dupes.py` | Finds duplicates: size, then the beginning, then the content. The mover compares byte for byte |
+| `clear.py` | Asks about things that could go. Moves none without a “discard” |
+| `where.py` | The lists in `_Moved`, and the search for a file by its old place |
 | `extract.py` | Gets the first words out of a file |
 | `judge.py` | Picks a folder: rules first, then a local model |
 | `hold.py` | Folders left alone by request, songs in playlists, photos in a Lightroom catalogue |

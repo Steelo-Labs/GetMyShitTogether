@@ -159,7 +159,7 @@ def test_undo_works_after_the_drive_got_another_name(drive, tmp_path):
     store = Store(moved)
     assert [r["run"] for r in mover.runs(store)] == [run["run"]]
     assert mover.undo(store, run["run"])["moved"] == 1
-    assert {p.relative_to(moved).as_posix(): p.read_bytes() for p in moved.rglob("*") if p.is_file()} == before
+    assert {p.relative_to(moved).as_posix(): p.read_bytes() for p in moved.rglob("*") if p.is_file() and "_Moved" not in p.parts} == before
     store.close()
 
 

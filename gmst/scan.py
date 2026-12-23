@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from . import paths as P
@@ -23,9 +25,13 @@ KIND_OF = {"." + e: kind for kind, exts in KINDS.items() for e in exts.split()}
 # Left by file managers. A folder can move without them.
 JUNK = {"desktop.ini", "thumbs.db", "ehthumbs.db", ".ds_store", ".picasa.ini", ".nomedia"}
 
-# Folders that stay whole are only measured for the map, so that may not take long:
-# seconds for one folder, and for all of them.
-ONE, ALL = 2.0, 20.0
+# Folders that stay whole are only measured for the map, so all of that together may take this many seconds.
+ALL = 90.0
+
+# Folders inside a project that its own tools make again, and what has to lie beside them to be sure.
+REBUILT = {"node_modules": (), "bower_components": (), ".venv": (), "venv": (), ".tox": (), ".next": (), ".nuxt": (), ".parcel-cache": (),
+           ".turbo": (), ".dart_tool": (), ".gradle": (), "deriveddata": (), "pods": ("podfile",), "target": ("cargo.toml", "pom.xml"),
+           "build": ("pubspec.yaml", "build.gradle", "build.gradle.kts", "cmakelists.txt")}
 
 Progress = Callable[..., None]
 
@@ -88,6 +94,75 @@ def project_reason(name: str, dirs: list[str], files: list[str]) -> str | None:
     return None
 
 
+def _entries(folder: str) -> list[os.DirEntry]:
+    with os.scandir(folder) as it:
+        found = list(it)
+    for e in found if not P.WINDOWS else ():  # there the listing itself brings size and date; elsewhere that is a read each
+        try:
+            e.stat(follow_symlinks=False)
+        except OSError:
+            pass
+    return found
+
+
+class Ahead:
+    """Lists folders a little before their turn. A hard disk that knows the next thirty questions
+    answers them in the order they lie on the disk, instead of running back and forth."""
+
+    def __init__(self, pool: ThreadPoolExecutor, far: int = 32):
+        self.pool, self.far = pool, far
+        self.asked: dict[str, Future] = {}
+
+    def list(self, folder: str, next_up: Iterable[str] = ()) -> list[os.DirEntry]:
+        """The entries of a folder. next_up: the folders whose turn comes after it, the first ones first."""
+        mine = self.asked.pop(folder, None) or self.pool.submit(_entries, folder)
+        for f, _ in zip(next_up, range(self.far)):
+            if f not in self.asked:
+                self.asked[f] = self.pool.submit(_entries, f)
+        return mine.result()
+
+
+def _state(name: str, ext: str, saved_page: bool = False) -> str:
+    """May this file move? “beside” is what macOS keeps next to a file on a foreign disk."""
+    if name.startswith("._"):
+        return "beside"
+    return "pinned" if ext in P.PINNED_EXTS or not ext or name.lower() in P.PROJECT_FILES or saved_page else "ok"
+
+
+def add_up(store: Store) -> None:
+    store.db.execute("DELETE FROM totals")
+    store.db.execute("INSERT INTO totals SELECT substr(path, 1, max(0, length(path)-length(name)-1)), kind, SUM(size), COUNT(*) FROM files GROUP BY 1, 2")
+
+
+def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = ()) -> None:
+    """Make the index match the drive after a move, without reading the whole drive again.
+    went: (from, to, a whole folder?). stayed: files that did not move, as they may have changed."""
+    with store.db as db:
+        for src, dst, whole in went:
+            if not whole:
+                name = dst.rpartition("/")[2]
+                state = "sorted" if P.is_sorted(dst) else _state(name, os.path.splitext(name)[1].lower())
+                db.execute("UPDATE OR REPLACE files SET path=?, name=?, state=? WHERE path=?", (dst, name, state, src))
+                db.execute("UPDATE OR REPLACE judged SET path=? WHERE path=?", (dst, src))
+                continue
+            inside = db.execute("SELECT path,name,ext FROM files WHERE path>? AND path<?", (src + "/", src + "0")).fetchall()
+            db.executemany("UPDATE OR REPLACE files SET path=?, state=? WHERE path=?", [
+                (dst + r["path"][len(src):], "sorted" if P.is_sorted(dst + "/x") else _state(r["name"], r["ext"]), r["path"]) for r in inside])
+            for table in ("units", "spare"):
+                rows = db.execute(f"SELECT path FROM {table} WHERE path=? OR path>? AND path<?", (src, src + "/", src + "0")).fetchall()
+                db.executemany(f"UPDATE OR REPLACE {table} SET path=? WHERE path=?", [(dst + r[0][len(src):], r[0]) for r in rows])
+        for path in stayed:
+            try:
+                st = os.lstat(os.path.join(P.native(store.root), *path.split("/")))
+            except OSError:
+                db.execute("DELETE FROM files WHERE path=?", (path,))  # a row of the index: the file itself is gone
+                continue
+            db.execute("UPDATE files SET size=?, mtime=?, partial=NULL, full=NULL, text=NULL, year=NULL WHERE path=? AND (size<>? OR mtime<>?)",
+                       (st.st_size, st.st_mtime_ns, path, st.st_size, st.st_mtime_ns))
+        db.execute("DELETE FROM moves")
+        add_up(store)
+
+
 def _biggest(found: dict, most: int = 80) -> list[dict]:
     """The blocks of the map so far, in the shape the page draws."""
     out: dict[tuple[str, str], list[int]] = {}
@@ -101,11 +176,13 @@ def _biggest(found: dict, most: int = 80) -> list[dict]:
 def scan(store: Store, progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False) -> dict:
     root = store.root
-    gen = (store.get("gen") or 0) + 1
+    gen, began = (store.get("gen") or 0) + 1, time.time_ns()
     base = P.native(root)
     seen = seen_bytes = unreadable = 0
     batch: list[tuple] = []
     units: list[tuple] = []
+    spare: list[tuple] = []
+    catalogues: list[str] = []  # projects with a Lightroom catalogue, which finds its photos by path
     held: list[str] = []  # folders holding something that is skipped, so they cannot move whole
 
     def flush():
@@ -141,55 +218,88 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             raise Cancelled
         tell(where)
 
-    spent = 0.0
+    class Whole:
+        """A folder that stays whole, and what was counted in it so far. Nothing inside it is indexed."""
 
-    def measure(rel: str) -> tuple[int, int, bool]:
-        """Size of a folder that stays whole. Nothing inside it is indexed.
-        The last value says whether all of it was counted."""
-        nonlocal spent
-        start = time.monotonic()
-        until = start + min(ONE, ALL - spent)
-        size = count = 0
-        todo = [os.path.join(base, *rel.split("/"))]
-        while todo and time.monotonic() < until:
-            if cancelled():
-                raise Cancelled
-            tell(rel, size, count)
-            try:
-                with os.scandir(todo.pop()) as it:
-                    for e in it:
-                        try:
-                            if P.is_door(e):
-                                continue
-                            if e.is_dir(follow_symlinks=False):
-                                todo.append(e.path)
-                            else:
-                                size += e.stat(follow_symlinks=False).st_size
-                                count += 1
-                        except OSError:
+        def __init__(self, rel: str, why: str):
+            self.rel, self.why = rel, why
+            self.size = self.count = self.newest = 0
+            self.again: list[list] = []  # what its tools can make again: [path, size, files, last change]
+            self.todo = deque([(os.path.join(base, *rel.split("/")), rel, None)])
+
+        def measure(self, seconds: float) -> bool:
+            """Count on for a while. Is all of it counted now?"""
+            until = time.monotonic() + seconds
+            while self.todo:
+                if cancelled():
+                    raise Cancelled
+                full, here, part = self.todo.pop()
+                try:
+                    entries = ahead.list(full, (t[0] for t in reversed(self.todo)))
+                except OSError:
+                    continue
+                names = {e.name.lower() for e in entries} if part is None else ()
+                for e in entries:
+                    try:
+                        if P.is_door(e):
                             continue
-            except OSError:
-                continue
-        spent += time.monotonic() - start
-        return size, count, not todo
+                        if e.is_dir(follow_symlinks=False):
+                            beside = REBUILT.get(e.name.lower()) if part is None else None
+                            if beside is not None and (not beside or names & set(beside)):
+                                self.again.append([f"{here}/{e.name}", 0, 0, 0])
+                                self.todo.appendleft((e.path, "", self.again[-1]))  # the person's own files first
+                            elif part is None:
+                                self.todo.append((e.path, f"{here}/{e.name}", None))
+                            else:
+                                self.todo.appendleft((e.path, "", part))
+                        else:
+                            st = e.stat(follow_symlinks=False)
+                            self.size += st.st_size
+                            self.count += 1
+                            if part is None:
+                                self.newest = max(self.newest, st.st_mtime_ns)
+                            else:
+                                part[1:] = part[1] + st.st_size, part[2] + 1, max(part[3], st.st_mtime_ns)
+                    except OSError:
+                        continue
+                tell(self.rel, self.size, self.count)
+                if time.monotonic() > until:
+                    break
+            return not self.todo
+
+    whole: list[Whole] = []
 
     def keep_whole(rel: str, why: str):
-        nonlocal seen, seen_bytes
         tick(rel)
-        size, count, full = measure(rel)
-        why += "" if full else ", bigger than shown"
-        units.append((rel, why, size, count, gen))
-        seen, seen_bytes = seen + count, seen_bytes + size
-        note(rel, "project", size, count)
+        whole.append(Whole(rel, why))
 
-    stack = [""]
+    def measure_all():
+        """In rounds that get longer, so that a few giants do not use up the time of all the others."""
+        nonlocal seen, seen_bytes
+        end, left = time.monotonic() + ALL, []
+        whole.sort(key=lambda w: w.rel.count("/"))  # the ones a person sees first
+        for i in range(0, len(whole), 50):
+            batch, turn = whole[i:i + 50], .1
+            until = time.monotonic() + (end - time.monotonic()) / (1 if len(whole) <= 50 else 4)
+            while batch and time.monotonic() < until:
+                batch, turn = [w for w in batch if time.monotonic() > until or not w.measure(min(turn, until - time.monotonic()))], turn * 4
+            left += batch
+        short = {w.rel for w in left}
+        for w in whole:
+            why = w.why + ", bigger than shown" * (w.rel in short)
+            units.append((w.rel, why, w.size, w.count, gen, w.newest or None))
+            spare.extend((path, "rebuilt", size, n, when, gen) for path, size, n, when in w.again)
+            seen, seen_bytes = seen + w.count, seen_bytes + w.size
+            note(w.rel, "project", w.size, w.count)
+
+    stack = [("", base)]
+    pool = ThreadPoolExecutor(16, "list")
+    ahead = Ahead(pool)
     try:
         while stack:
-            rel = stack.pop()
-            here = os.path.join(base, *rel.split("/")) if rel else base
+            rel, here = stack.pop()
             try:
-                with os.scandir(here) as it:
-                    entries = list(it)
+                entries = ahead.list(here, (full for _, full in reversed(stack)))
             except OSError:
                 unreadable += 1
                 held.append(rel)
@@ -208,6 +318,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                     held.append(rel)
             why = rel and project_reason(rel.rsplit("/", 1)[-1], [d for d, _ in dirs], [f for f, _ in files])
             if why:
+                if any(f.lower().endswith(".lrcat") for f, _ in files):
+                    catalogues.append(rel)
                 keep_whole(rel, why)
                 continue
 
@@ -216,6 +328,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             already_sorted = P.is_sorted(rel + "/x")
             for name, st in dirs:
                 child = f"{rel}/{name}" if rel else name
+                if not rel and name.lower() == P.LOG.lower():  # this tool's own lists
+                    continue
                 if name.lower() in P.SYSTEM_DIRS or P.is_hidden(name, st):
                     held.append(rel)
                     continue
@@ -225,7 +339,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                     saved_pages.add(name[:-6].lower())
                     keep_whole(child, "saved web page")
                 else:
-                    stack.append(child)
+                    stack.append((child, os.path.join(here, name)))
             for name, st in files:
                 beside = name.startswith("._")  # what macOS keeps beside a file on a foreign disk
                 if P.is_hidden(name, st) and not beside:
@@ -234,9 +348,8 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                     continue
                 stem, ext = os.path.splitext(name)
                 ext = ext.lower()
-                state = ("sorted" if already_sorted else "beside" if beside else "cloud" if P.is_cloud_only(st)
-                         else "pinned" if ext in P.PINNED_EXTS or not ext or name.lower() in P.PROJECT_FILES
-                         or (ext in (".html", ".htm") and stem.lower() in saved_pages) else "ok")
+                state = ("sorted" if already_sorted else "cloud" if P.is_cloud_only(st) and not beside
+                         else _state(name, ext, ext in (".html", ".htm") and stem.lower() in saved_pages))
                 batch.append((f"{rel}/{name}" if rel else name, name, ext, KIND_OF.get(ext, "other"),
                               st.st_size, st.st_mtime_ns, state, gen))
                 seen += 1
@@ -245,18 +358,27 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             if len(batch) > 5000:
                 flush()
             tick(rel)
+        measure_all()
         flush()
-        store.db.executemany("INSERT OR REPLACE INTO units VALUES(?,?,?,?,?)", units)
+        store.db.executemany("INSERT OR REPLACE INTO units(path,why,size,count,gen,newest) VALUES(?,?,?,?,?,?)", units)
+        store.db.executemany("INSERT OR REPLACE INTO spare VALUES(?,?,?,?,?,?)", spare)
         # Rows of the index only: forget files that are no longer on the drive.
         store.db.execute("DELETE FROM files WHERE gen<>?", (gen,))
         store.db.execute("DELETE FROM units WHERE gen<>?", (gen,))
+        store.db.execute("DELETE FROM spare WHERE gen<>?", (gen,))
         store.db.execute("DELETE FROM moves")
+        add_up(store)
         store.db.commit()
     except BaseException:
         store.db.rollback()
         raise
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     result = {"files": seen, "bytes": seen_bytes, "unreadable": unreadable, "units": len(units)}
     store.set("gen", gen)
+    store.set("root", str(root))
+    store.set("catalogues", catalogues)
+    store.set("at", began)
     store.set("held", sorted(set(held)))
     store.set("scan", result)
     return result

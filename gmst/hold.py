@@ -173,9 +173,9 @@ def held(store: Store) -> Callable[[str, str], bool]:
     marks = ",".join("?" * len(P.PLAYLISTS))
     for r in store.rows(f"SELECT path FROM files WHERE state<>'sorted' AND ext IN ({marks})", sorted(P.PLAYLISTS)):
         songs |= _songs(store.root, r["path"])
-    # Projects are not indexed inside, so look there for a catalogue.
+    # Projects are not indexed inside, so the scan notes the ones with a catalogue.
     places = {r[0].rpartition("/")[0] for r in store.rows("SELECT path FROM files WHERE ext='.lrcat'")}
-    places |= {r[0] for r in store.rows("SELECT path FROM units WHERE why LIKE 'project%'")}
+    places |= set(store.get("catalogues") or [])
     for place in places:
         try:
             lists = _catalogue(os.path.join(str(store.root), *place.split("/")))

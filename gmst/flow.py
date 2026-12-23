@@ -12,11 +12,12 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 
 from . import paths as P
+from .plan import destinations
 from .scan import KIND_OF
 from .store import Store
 
 REST = "…"
-ASIDE = (P.DUPES, P.REVIEW)
+ASIDE = P.ASIDE
 
 
 def _names(paths: list[str], most: int, deep: int) -> dict[str, str]:
@@ -35,53 +36,55 @@ def _names(paths: list[str], most: int, deep: int) -> dict[str, str]:
 
 
 class Flow:
-    def __init__(self, files: Iterable[tuple[str, str, int]], back: bool = False):
-        """files: (from, to, size) in the order they will go."""
+    def __init__(self, files: Iterable[tuple], back: bool = False):
+        """files: (from, to, size, how many files it stands for) in the order they will go."""
         files = list(files)
-        left = _names([a for a, _, _ in files], 14 if back else 10, 2 if back else 1)
-        right = _names([b for _, b, _ in files], 10 if back else 14, 1 if back else 2)
+        left = _names([f[0] for f in files], 14 if back else 10, 2 if back else 1)
+        right = _names([f[1] for f in files], 10 if back else 14, 1 if back else 2)
         self.lanes: list[dict] = []
-        self.lane_of: dict[str, int] = {}
+        self.lane_of: dict[str, tuple[int, int]] = {}
         seen: dict[tuple, int] = {}
-        for src, dst, size in files:
+        for src, dst, size, n in files:
             a, b = left[src.rpartition("/")[0]], right[dst.rpartition("/")[0]]
             kind = KIND_OF.get(os.path.splitext(src)[1].lower(), "other")
             i = seen.setdefault((a, b, kind), len(self.lanes))
             if i == len(self.lanes):
                 self.lanes.append({"from": a, "to": b, "kind": kind, "n": 0, "bytes": 0, "files": []})
             lane = self.lanes[i]
-            lane["n"] += 1
+            lane["n"] += n
             lane["bytes"] += size
             if len(lane["files"]) < 6 or size > lane["files"][-1]["size"]:
                 lane["files"] = sorted([*lane["files"], {"src": src, "dst": dst, "size": size}], key=lambda f: -f["size"])[:6]
-            self.lane_of[src] = i
+            self.lane_of[src] = i, n
         self.done = [0] * len(self.lanes)
         self.stayed = [0] * len(self.lanes)
 
     def went(self, src: str, ok: bool) -> None:
-        i = self.lane_of.get(src)
-        if i is not None:
-            (self.done if ok else self.stayed)[i] += 1
+        if src in self.lane_of:
+            i, n = self.lane_of[src]
+            (self.done if ok else self.stayed)[i] += n
 
 
-def facts(store: Store) -> dict:
+def facts(store: Store, parts: tuple[str, ...]) -> dict:
     """What the plan changes, in numbers a person can feel. Read it before the move."""
-    after = {r["src"]: r for r in store.rows("SELECT src,dst,job FROM moves")}
+    after = {src: to for src, to in destinations(store).items() if to[1] in parts}
     now, then = Counter(), Counter()
     spread: dict[str, tuple[set, set]] = defaultdict(lambda: (set(), set()))
     for r in store.db.execute("SELECT path,kind FROM files"):
         m = after.get(r["path"])
-        a, b = (p.split("/")[0] if "/" in p else "" for p in (r["path"], m["dst"] if m else r["path"]))
+        a, b = (p.split("/")[0] if "/" in p else "" for p in (r["path"], m[0] if m else r["path"]))
         now[a] += 1
         then[b] += 1
-        if not m or m["job"] != "dupe":
+        if not m or m[1] not in ("dupe", "clear"):
             spread[r["kind"]][0].add(a)
             spread[r["kind"]][1].add(b)
     # Downloads or a Desktop that is clear again says more than an album folder that moved.
     fell = max((f for f in now if f not in ASIDE), key=lambda f: (now[f] - then[f] >= 10 and f.lower() in ("downloads", "desktop"), now[f] - then[f]),
                default=None)
-    jobs = Counter(r["job"] for r in after.values())
-    return {"dupes": jobs["dupe"], "review": jobs["review"], "filed": jobs["tidy"],
-            "dupeBytes": store.rows("SELECT COALESCE(SUM(size),0) FROM moves WHERE job='dupe'")[0][0],
+    jobs = {r["job"]: r for r in store.rows("SELECT job, SUM(n) n, SUM(size) bytes FROM moves GROUP BY job") if r["job"] in parts}
+    n = {j: jobs[j]["n"] if j in jobs else 0 for j in ("dupe", "review", "tidy", "clear")}
+    size = {j: jobs[j]["bytes"] if j in jobs else 0 for j in ("dupe", "clear")}
+    return {"dupes": n["dupe"], "review": n["review"], "filed": n["tidy"], "clear": n["clear"],
+            "dupeBytes": size["dupe"], "clearBytes": size["clear"],
             "emptied": {"folder": fell, "before": now[fell], "after": then[fell]} if fell is not None else None,
             "spread": {k: [len(a), len(b)] for k, (a, b) in spread.items()}}

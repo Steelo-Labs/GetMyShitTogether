@@ -37,7 +37,11 @@ def page(drive):
                 return j
             time.sleep(0.02)
         raise AssertionError("the job hangs")
-    call.job = job
+    def yes(**change):
+        """Carry out the plan as the page shows it."""
+        p = call("/api/plan")[1]
+        return job("apply", {"plan": p["id"], "files": p["moves"], "parts": ["dupe", "clear", "tidy", "review"]} | change)
+    call.job, call.yes = job, yes
     yield call
     srv.shutdown()
     srv.server_close()
@@ -55,15 +59,20 @@ def test_the_whole_journey(drive, page):
     assert p["moves"] == 3 and not p["stale"]
     # A change makes the plan stale, and a stale plan cannot be carried out.
     page("/api/override", {"paths": ["Downloads/song.mp3"], "folder": "stay"})
-    assert page.job("apply", {"moves": 3})["state"] == "failed"
+    every = {"parts": ["dupe", "clear", "tidy", "review"]}
+    assert page.job("apply", {"plan": p["id"], "files": 3} | every)["state"] == "failed"
     assert drive.files() == before
     page.job("replan")
-    assert page.job("apply", {"moves": 99})["state"] == "failed"
-    done = page.job("apply", {"moves": 2})
+    new = page("/api/plan")[1]["id"]
+    for wrong in ({}, {"files": 2}, {"plan": new}, {"plan": new, "files": 2}, {"plan": new, "files": 99} | every, {"plan": p["id"], "files": 2} | every):
+        assert page.job("apply", wrong)["state"] == "failed"
+    assert drive.files() == before
+    done = page.job("apply", {"plan": new, "files": 2} | every)
     assert done["result"]["moved"] == 2 and "Downloads/song.mp3" in drive.files()
     run = page("/api/runs")[1]["runs"][0]
     assert run["undoable"] == 2
-    assert page.job("undo", {"run": run["run"]})["result"]["moved"] == 2
+    assert page.job("undo", {"run": run["run"]})["state"] == "failed"  # how many were shown is part of the yes
+    assert page.job("undo", {"run": run["run"], "files": 2})["result"]["moved"] == 2
     assert {k: v for k, v in drive.files().items() if "manifest" not in k} == before
     assert page("/api/runs")[1]["runs"][0]["undoable"] == 0
 
