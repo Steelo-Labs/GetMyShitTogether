@@ -189,21 +189,21 @@ def test_pytests_own_word_counts_and_its_live_folders_stay(drive):
 
 def test_a_cache_in_a_plain_folder_is_not_offered_to_move(pc):
     """Many people keep their caches on another drive, where they look like any old folder."""
-    pc.env["npm_config_cache"] = str(pc.root / "dev/npm-cache")
-    pc.old("dev/npm-cache/_cacache/content/a.bin", OLD - 90 * 86400, BIG)
-    pc.old("dev/npm-cache/_cacache/stuck.part", OLD - 90 * 86400, b"x")
-    pc.old("dev/other-cache/a.bin", OLD - 90 * 86400, BIG)
+    pc.env["npm_config_cache"] = str(pc.root / "work/npm-cache")
+    pc.old("work/npm-cache/_cacache/content/a.bin", OLD - 90 * 86400, BIG)
+    pc.old("work/npm-cache/_cacache/stuck.part", OLD - 90 * 86400, b"x")
+    pc.old("work/other-cache/a.bin", OLD - 90 * 86400, BIG)
     pc.look()
-    assert offered(pc) == {"dev/other-cache": "leftover"}
+    assert offered(pc) == {"work/other-cache": "leftover"}
     assert set(look(pc)[0]) == {"npm"}
 
 
 def test_a_pile_with_a_known_cache_in_it_does_not_go_whole(pc, monkeypatch):
     monkeypatch.setattr(clear, "PILE", (1 << 20, 5000))
-    pc.old("dev/my-scratch/a.bin")
+    pc.old("work/my-scratch/a.bin")
     pc.look()
-    assert offered(pc) == {"dev/my-scratch": "pile"}
-    pc.env["PIP_CACHE_DIR"] = str(pc.root / "dev/my-scratch/pip")
-    pc.old("dev/my-scratch/pip/w.whl")
+    assert offered(pc) == {"work/my-scratch": "pile"}
+    pc.env["PIP_CACHE_DIR"] = str(pc.root / "work/my-scratch/pip")
+    pc.old("work/my-scratch/pip/w.whl")
     pc.look()
     assert offered(pc) == {}
