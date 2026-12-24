@@ -153,6 +153,12 @@ def _takes(st: os.stat_result) -> int:
     return st.st_size if st.st_size <= 600 else -(-st.st_size // 4096) * 4096
 
 
+def under(root: Path) -> list[str]:
+    """The same places as paths in the index. Clear out leaves them to this check: a program would miss a cache that moved."""
+    base = os.path.realpath(root).removeprefix("\\\\?\\")
+    return [os.path.relpath(real, base).replace(os.sep, "/") for _, real in _here(root)]
+
+
 def _weigh(folder: str, now: int, until: float, cancelled: Callable[[], bool]) -> tuple[int, int, int, bool]:
     """Bytes, files, last change, and was all of it counted? Links are not followed. A date in the future is no date."""
     size = n = newest = 0
@@ -205,6 +211,7 @@ def look(store: Store, progress: Progress = lambda **_: None, cancelled: Callabl
         parts += [(i, os.path.join(real, name)) for name in names[i]] if p.pick else [(i, real)]
     sums = [[0, 0, 0, True] for _ in found]
     files = 0
+    parts.sort(key=lambda part: bool(found[part[0]][0].pick))  # finished test folders can hold millions of files, so they go last
     with ThreadPoolExecutor(8) as pool:
         for k, ((i, _), (size, n, newest, whole)) in enumerate(zip(parts, pool.map(lambda part: _weigh(part[1], now, until, cancelled), parts))):
             s = sums[i]

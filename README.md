@@ -121,6 +121,7 @@ A paper goes to **a folder you already have** when the name of the file has the 
 - Code repositories, video edits, music sessions and other projects whose files refer to each other
 - Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud. That includes a Mac's Desktop and Documents when iCloud keeps them
 - Mac apps, photo libraries, and Pages, Keynote or Logic files that are really a folder. They stay where they are, even in Downloads
+- Hidden folders. The check for dev mess weighs a few known ones, and moves nothing
 - Links, hidden files, shortcuts, mailboxes, databases and disk images
 - Folders you named yourself, with two exceptions: one that lies in Downloads or on the Desktop, and an album of pictures, films or music. Those are planned as a whole or not at all. If one of its files is open in another program at that moment, that file stays behind and is listed
 - A copy of a whole computer (`Old Mac/Users/ann`), as it may be someone else's
@@ -154,7 +155,7 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 
 - It goes by [a list of known places](gmst/mess.py) and looks at nothing else in the hidden folders. It reads names, sizes and dates.
 - Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
-- It never clears them, and they are never in the plan. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
+- It never clears them, and Clear out does not offer to move them either. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
 - What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
 - A date in the future counts as no date.
 

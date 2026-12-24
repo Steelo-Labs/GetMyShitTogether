@@ -15,6 +15,7 @@ import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
+from . import mess
 from . import paths as P
 from .scan import Cancelled, Progress
 from .store import Store
@@ -95,11 +96,17 @@ def _weigh(folder: str, until: float) -> tuple[int, int, int, bool]:
     return size, n, newest, not todo
 
 
-def look(store: Store, off_limits: Callable[[str, str], bool], alone: list[str], progress: Progress = lambda **_: None,
+def look(store: Store, stays: Callable[[str, str], bool], alone: list[str], progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False) -> None:
-    """Fill the table of offers. off_limits(path, kind): must this stay for another reason?"""
+    """Fill the table of offers. stays(path, kind): must this stay for another reason?"""
     progress(stage="Looking for things you may not need")
     now = store.get("at") or time.time_ns()
+    known = mess.under(store.root)  # caches of developer programs have a check of their own
+    in_known = P.holds(known)
+
+    def off_limits(path: str, kind: str) -> bool:
+        return in_known(path) or stays(path, kind)
+
     # The last copy outside _Duplicates is never offered, and neither is what someone chose to keep.
     last = {r[0] for r in store.rows("SELECT full FROM files WHERE state='sorted' AND full IS NOT NULL")}
     offers: dict[str, tuple] = {}
@@ -136,6 +143,8 @@ def look(store: Store, off_limits: Callable[[str, str], bool], alone: list[str],
     for p in [*(store.get("held") or []), *alone, *(u["path"] for u in units)]:
         own["" if p == "." else p][3] += 1
     for p in [*alone, *(u["path"] for u in units if not u["why"].startswith(("project", "git", "saved")))]:  # synced, or asked for
+        own["" if p == "." else p][4] += 1
+    for p in known:  # and no folder around one goes in one piece
         own["" if p == "." else p][4] += 1
     for u in units:
         cell = own[u["path"]]
