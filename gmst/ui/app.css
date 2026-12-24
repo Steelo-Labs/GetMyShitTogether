@@ -230,6 +230,12 @@ details > summary { cursor: pointer; padding: 6px 0; font-weight: 600; width: fi
 .title input[type=text] { font: 700 21px/1.25 var(--label); padding: 4px 10px; margin-left: -11px; width: calc(100% + 11px); background: transparent; border-color: transparent; text-overflow: ellipsis; }
 .title input[type=text]:hover, .title input[type=text]:focus { background: var(--raised); border-color: var(--line); }
 .ticks { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 14px 0 20px; }
+.subs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.sub { display: inline-flex; gap: 8px; align-items: baseline; text-align: left; min-height: 34px; padding: 5px 11px; }
+.sub small { color: var(--ink-2); }
+.sub[aria-pressed=true] { background: var(--ink); color: var(--sheet); border-color: transparent; }
+.sub[aria-pressed=true] small { color: inherit; opacity: .75; }
+.naming { margin-bottom: 18px; }
 .moves { display: grid; }
 .move { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 150px; gap: 4px 20px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
 .move .from { color: var(--ink-2); }

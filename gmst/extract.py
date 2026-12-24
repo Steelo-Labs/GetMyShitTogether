@@ -131,17 +131,31 @@ def text(path: str, ext: str, size: int, ocr: bool = False) -> str:
 
 
 _NAME_DATE = re.compile(r"(?<!\d)((?:19[89]|20[0-9])\d)(?:(?=[-_. ]?(?:0[1-9]|1[0-2])[-_. ]?(?:0[1-9]|[12]\d|3[01])(?!\d))|(?!\d))")
-_EXIF_DATE = re.compile(rb"((?:19|20)\d\d):[01]\d:[0-3]\d [0-2]\d:[0-5]\d:[0-5]\d")
+_EXIF_DATE = re.compile(rb"((?:19|20)\d\d):([01]\d):([0-3]\d) ([0-2]\d):([0-5]\d):([0-5]\d)")
+
+
+def camera_time(path: str) -> int | None:
+    """When a camera says it took the picture: its own clock, in seconds since 1970."""
+    try:
+        with open(path, "rb") as f:
+            # A camera writes it up to three times. An editor changes one of them, to a later moment.
+            found = _EXIF_DATE.findall(f.read(128 * 1024))
+    except OSError:
+        return None
+    hits = []
+    for m in found:
+        try:
+            hits.append(dt.datetime(*map(int, m)))
+        except ValueError:  # the thirteenth month
+            continue
+    hits = [h for h in hits if h.year <= dt.date.today().year]
+    return int((min(hits) - dt.datetime(1970, 1, 1)).total_seconds()) if hits else None
 
 
 def camera_year(path: str) -> int | None:
     """The year a camera wrote into the picture, if it did."""
-    try:
-        with open(path, "rb") as f:
-            hit = _EXIF_DATE.search(f.read(128 * 1024))
-    except OSError:
-        return None
-    return int(hit[1]) if hit and int(hit[1]) <= dt.date.today().year else None
+    t = camera_time(path)
+    return None if t is None else (dt.datetime(1970, 1, 1) + dt.timedelta(seconds=t)).year
 
 
 def name_year(name: str) -> int | None:

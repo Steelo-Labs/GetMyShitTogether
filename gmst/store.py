@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS judged(
 CREATE TABLE IF NOT EXISTS moves(
   src TEXT PRIMARY KEY, dst TEXT, job TEXT,  -- dupe | tidy | review | clear
   folder TEXT, conf REAL, why TEXT, size INT, mtime INT, keeper TEXT);
+CREATE TABLE IF NOT EXISTS names(  -- what a group of files is called. by: you | flat (no folder of its own) | model
+  key TEXT PRIMARY KEY, name TEXT, by TEXT, sig TEXT);
 CREATE INDEX IF NOT EXISTS moves_folder ON moves(folder);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -45,6 +47,8 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 ADDED = [("units", "newest", "INT"),
          ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
          ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
+         ("files", "taken", "INT"),             # when a photo says it was taken, in seconds. 0: it does not say
+         ("moves", "grp", "TEXT"),              # the group it is in: the folder that has, before anyone names it
          ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
          ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece
 

@@ -156,7 +156,7 @@ def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = 
             except OSError:
                 db.execute("DELETE FROM files WHERE path=?", (path,))  # a row of the index: the file itself is gone
                 continue
-            db.execute("UPDATE files SET size=?, mtime=?, partial=NULL, full=NULL, text=NULL, year=NULL WHERE path=? AND (size<>? OR mtime<>?)",
+            db.execute("UPDATE files SET size=?, mtime=?, partial=NULL, full=NULL, text=NULL, year=NULL, taken=NULL WHERE path=? AND (size<>? OR mtime<>?)",
                        (st.st_size, st.st_mtime_ns, path, st.st_size, st.st_mtime_ns))
         db.execute("DELETE FROM moves")
         add_up(store)
@@ -188,7 +188,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
             "INSERT INTO files(path,name,ext,kind,size,mtime,state,gen,begins) VALUES(?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(path) DO UPDATE SET state=excluded.state, gen=excluded.gen, kind=excluded.kind, begins=COALESCE(excluded.begins, begins),"
             f" partial=CASE WHEN {same} THEN partial END, full=CASE WHEN {same} THEN full END,"
-            f" text=CASE WHEN {same} THEN text END, year=CASE WHEN {same} THEN year END,"
+            f" text=CASE WHEN {same} THEN text END, year=CASE WHEN {same} THEN year END, taken=CASE WHEN {same} THEN taken END,"
             " size=excluded.size, mtime=excluded.mtime", batch)
         batch.clear()
 

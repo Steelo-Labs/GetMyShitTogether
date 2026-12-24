@@ -16,7 +16,7 @@ const NOWHERE = "Not counted";
 const TABS = { map: "Map", dupes: "Duplicates", clear: "Clear out", plan: "Plan", history: "History" };
 /** Short names, for blocks with little room. */
 const SHORT = { ...KINDS, archive: "Archives", project: "Projects", other: "Other", system: "System", unknown: "Not counted" };
-const DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_ToDelete", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR];
+const OWN = "_own", DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_ToDelete", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR];
 
 const ui = { tab: "map", twins: "file", mode: "now", at: "", folder: null, find: "", state: null };
 
@@ -1143,7 +1143,7 @@ async function renderPlan() {
   if (!ui.state.canPlan) return frame(await instead("What do you want to sort?"));
   const p = await api("plan");
   const shown = p.folders.filter((f) => f.n || f.off || f.id === ui.folder);
-  const filled = [...shown.map((f) => f.id), p.dupes.n && DUPES, p.review.n && REVIEW, p.clear.n && CLEAR].filter(Boolean);
+  const filled = [...shown.map((f) => f.id), p.own.n && OWN, p.dupes.n && DUPES, p.review.n && REVIEW, p.clear.n && CLEAR].filter(Boolean);
   if (!filled.includes(ui.folder)) ui.folder = [...p.folders].sort((a, b) => b.n - a.n).find((f) => f.n)?.id ?? filled[0] ?? null;
   const saveRecipe = async (folders) => { await api("recipe", { name: p.recipe, folders }); await showStale(); };
   const right = h("div", { style: { minWidth: 0 } });
@@ -1169,6 +1169,7 @@ async function renderPlan() {
   for (const [top, list] of tops) {
     shelf.append(h("h3", {}, top), ...list.map((f) => slot(f.id, nice(f.path).base.split("/").slice(1).join(" / ") || "All of them", f, kindOf(f), f)));
   }
+  if (p.own.n) shelf.append(h("h3", {}, "Your own folders"), slot(OWN, "Folders you already have", p.own, "document"));
   if (p.dupes.n || p.review.n || p.clear.n) shelf.append(h("h3", {}, "For you to look at"));
   if (p.dupes.n) shelf.append(slot(DUPES, "Extra copies", p.dupes, "other"));
   if (p.review.n) shelf.append(slot(REVIEW, "Unclear files", p.review, "other"));
@@ -1201,8 +1202,28 @@ const kindOf = (f) => f.kinds[0] ?? (/exe|msi|dmg|zip/.test(f.exts) ? "archive" 
 async function showMoves(box, p, saveRecipe) {
   const f = p.folders.find((x) => x.id === ui.folder);
   const list = h("div", { className: "moves" }), more = h("button", { hidden: true }, "Show more"), found = h("span", { className: "muted num" });
+  const within = h("div", {});
+  let group = null;
+  /** The folders within this one. Pick one to see only its files, and to name it. */
+  const showGroups = (list) => {
+    if (!list.length) return within.replaceChildren();
+    const g = list.find((x) => x.key === group), all = list.reduce((a, x) => a + x.n, 0);
+    const chip = (key, name, count) => h("button", { "aria-pressed": String(key === group), className: "sub", onclick: act(async () => { group = key; await load(); }) }, h("span", { className: "path" }, name), h("small", { className: "num" }, n(count)));
+    const most = ui.allSubs === ui.folder || list.length < 15 ? list : [...new Set([...list.slice(0, 12), ...(g ? [g] : [])])];
+    const name = g && !g.own && h("input", { type: "text", maxLength: 48, value: g.by === "flat" ? "" : g.certain ? g.name.slice(g.plain.length).trim() : g.name, placeholder: g.certain ? "What was it?" : g.plain, "aria-label": `Name for ${g.plain}`, onkeydown: (e) => { if (e.key === "Enter") save.click(); } });
+    const tell = (body) => act(async () => { await api("group", { key: g.key, ...body() }); await showStale(); await load(); });
+    const save = g && h("button", { onclick: tell(() => ({ name: name.value })) }, "Save the name");
+    within.replaceChildren(h("h3", {}, g?.own || list[0].own ? "Which folder" : "Folders within it"),
+      h("div", { className: "subs" }, chip(null, "All", Math.max(all, f?.n ?? all)), most.map((x) => chip(x.key, x.own ? soft(x.folder) : x.name, x.n)),
+        most.length < list.length && h("button", { className: "quiet", onclick: () => { ui.allSubs = ui.folder; showGroups(list); } }, `${n(list.length - most.length)} more`)),
+      name && h("div", { className: "row naming" }, g.certain && h("b", {}, g.plain), name, save,
+        h("button", { className: "quiet", onclick: tell(() => ({ flat: g.by !== "flat" })) }, g.by === "flat" ? "Give it a folder after all" : "No folder of its own"),
+        g.by === "model" && h("small", { className: "muted" }, "The model on this computer suggested this name."),
+        g.by === "flat" && h("small", { className: "muted" }, "These files go straight into the folder above.")));
+  };
   const load = async (offset = 0) => {
-    const d = await api(`moves?${query({ folder: ui.folder, find: ui.find, offset })}`);
+    const d = await api(`moves?${query({ folder: ui.folder, find: ui.find, offset, group: group ?? "" })}`);
+    if (!offset) showGroups(d.groups);
     if (!offset) list.replaceChildren(h("div", { className: "move cols" }, h("span", {}, "Now"), h("span", {}, "After"), h("span", {}, "Change")));
     list.append(...d.moves.map((m) => moveRow(m, p)));
     more.hidden = list.children.length - 1 >= d.total;
@@ -1216,12 +1237,13 @@ async function showMoves(box, p, saveRecipe) {
         const before = f.path;
         try { f.path = e.target.value + nice(before).tail; await saveRecipe(p.folders); } catch (err) { f.path = before; e.target.value = nice(before).base; throw err; }
         await renderPlan();
-      }) }) : h("h2", {}, ui.folder)),
+      }) }) : h("h2", {}, ui.folder === OWN ? "Folders you already have" : ui.folder)),
       h("input", { type: "search", placeholder: "Find a file", "aria-label": "Find a file in this folder", value: ui.find, oninput: (e) => { ui.find = e.target.value; clearTimeout(timer); timer = setTimeout(act(() => load()), 250); } })),
     h("p", { className: "muted" },
       ui.folder === DUPES ? "Extra copies, with the path they had. Nothing here is lost: the copy that stays is named beside each one."
         : ui.folder === CLEAR ? "What you said may go. It waits here with the path it had, until you delete it yourself."
         : ui.folder === REVIEW ? "Loose files that nothing could place with confidence. They keep the path they had, so you can sort them by hand."
+        : ui.folder === OWN ? "Papers that belong in a folder you made yourself: it has the name of a client or subject, or files with the same case number."
           : `${f.about || "Files for this folder"}. The least certain are first.`),
     h("div", { className: "ticks" }, f && [
       h("label", { className: "tick" }, h("input", { type: "checkbox", checked: !f.off, onchange: act(async (e) => { f.off = !e.target.checked; await saveRecipe(p.folders); await renderPlan(); }) }), "Move files into this folder"),
@@ -1229,7 +1251,7 @@ async function showMoves(box, p, saveRecipe) {
         f.path = e.target.checked ? `${f.path}/{year}` : f.path.split("/").map((x) => x.replace("{year}", "").trim()).filter(Boolean).join("/");
         await saveRecipe(p.folders); await renderPlan();
       }) }), "A folder for each year")]),
-    list, found, h("div", { style: { marginTop: "14px" } }, more));
+    within, list, found, h("div", { style: { marginTop: "14px" } }, more));
   await load();
 }
 
@@ -1252,7 +1274,7 @@ function moveRow(m, p) {
 
 function confirmMove(p) {
   const list = [
-    ["tidy", p.moves - p.dupes.n - p.review.n - p.clear.n, (x) => `${files(x)} into ${p.folders.filter((f) => f.n).length} folders`],
+    ["tidy", p.moves - p.dupes.n - p.review.n - p.clear.n, (x) => `${files(x)} into ${p.folders.filter((f) => f.n).length} folders${p.own.n ? " and your own" : ""}`],
     ["dupe", p.dupes.n, (x) => `${n(x)} extra ${x === 1 ? "copy" : "copies"} into ${DUPES}`],
     ["clear", p.clear.n, (x) => `${files(x)} you discarded into ${CLEAR}`],
     ["review", p.review.n, (x) => `${n(x)} unclear ${x === 1 ? "file" : "files"} into ${REVIEW}`],
@@ -1305,6 +1327,7 @@ async function options(p) {
   return h("div", { className: "options" },
     h("div", { className: "row" }, h("label", { htmlFor: "recipe" }, "Recipe"), recipe),
     tick("scope", "Only sort loose files. Leave folders with a name where they are, also in Downloads", "loose", "all"),
+    tick("split", "Make folders within folders: days for photos, names for papers, and the folders you already have"),
     tick("dupes", `Gather extra copies in ${DUPES}`),
     tick("review", `Gather loose files nobody can place in ${REVIEW}`),
     tick("ocr", tools.reads.ocr ? "Read the text in scans and pictures. Slow: a few seconds each. Downloads its reading model the first time" : "Read the text in scans and pictures. Needs the Python version with its [ocr] extra: see the README", true, false, !tools.reads.ocr),

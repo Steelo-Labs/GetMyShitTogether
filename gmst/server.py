@@ -192,10 +192,13 @@ class App:
             if q.get("find"):
                 where += " AND instr(lower(src), ?)>0"
                 args.append(q["find"].lower())
+            if q.get("group"):
+                where += " AND grp=?"
+                args.append(q["group"])
             n = s.rows(f"SELECT COUNT(*) FROM moves WHERE {where}", args)[0][0]
             rows = s.rows(f"SELECT src,dst,job,conf,why,size,keeper,n,whole FROM moves WHERE {where} "
                           "ORDER BY conf, src LIMIT 80 OFFSET ?", [*args, max(0, int(q.get("offset", 0)))])
-            return {"moves": [dict(r) for r in rows], "total": n}
+            return {"moves": [dict(r) for r in rows], "total": n, "groups": plan.groups(s, q.get("folder", ""))}
         return self._read(work)
 
     def get_changed(self, q) -> dict:
@@ -281,6 +284,9 @@ class App:
         else:
             new = recipe.validate(b)
         return self._edit(lambda s: s.set("recipe", new))
+
+    def post_group(self, b) -> dict:
+        return self._edit(lambda s: plan.name_group(s, str(b.get("key", "")), str(b.get("name") or ""), b.get("flat") is True))
 
     def post_suggest(self, b) -> dict:
         def work(s, progress, stop):
