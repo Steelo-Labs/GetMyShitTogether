@@ -292,7 +292,7 @@ async function browse(from, open, title = "Choose a folder", label = "Open this 
 
 // ---- jobs ----
 
-const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos" };
+const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess" };
 
 async function watch() {
   shut?.();
@@ -1076,11 +1076,38 @@ function bigger(g, at) {
 
 // ---- clear out ----
 
+/** What developer programs left behind. Only shown: the person clears it, with the program's own command or by hand. */
+async function messPart() {
+  const { here, free, last: d } = await api("mess");
+  if (!here) return null;
+  const look = (label, cls) => h("button", { className: cls ?? "", onclick: act(async () => { await api("mess", {}); await watch(); }) }, label);
+  const room = free !== null && h("span", { className: "num" }, `${size(free)} is free on this drive.`);
+  if (!d) return h("section", { className: "mess" }, h("div", { className: "row between" }, h("div", { className: "grow" }, h("h2", {}, "Dev mess"),
+    h("p", { className: "muted" }, "Caches, old downloads and test folders that developer programs left in hidden places. It only looks in places it knows, and changes nothing. ", room)), look("Look for dev mess", "act")));
+  const much = (x) => `${x.whole ? "" : "at least "}${size(x.size)}`;
+  const row = (x) => h("li", {}, h("div", {}, h("b", {}, x.name), h("small", {}, x.why ?? x.about),
+    !x.why && [x.moved && h("small", {}, `Your settings now point to ${x.moved}, so this looks like an old copy.`),
+      x.folders > 0 && h("small", {}, `${n(x.folders)} ${x.folders === 1 ? "folder" : "folders"} in there with a name that begins with “garbage-”. Delete only ${x.folders === 1 ? "that one" : "those"}.`),
+      x.when && h("small", {}, `${x.when}.`)],
+    h("small", { className: "path" }, x.path), x.command && h("code", { className: "path" }, x.command)),
+  h("span", { className: "num" }, much(x)),
+  !x.why && h("div", { className: "row do" }, x.command && h("button", { "aria-label": `Copy the command for ${x.name}`, onclick: act(async () => { await copy(x.command); toast("Copied. Paste it in a terminal to clear this folder."); }) }, "Copy command"),
+    h("button", { "aria-label": `Copy the path of ${x.name}`, onclick: act(async () => { await copy(x.path); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy path")));
+  const all = d.groups.flatMap((g) => g.items), top = all.reduce((a, b) => (b.size > (a?.size ?? 0) ? b : a), null);
+  return h("section", { className: "mess" },
+    h("div", { className: "row between" }, h("div", { className: "grow" }, h("h2", {}, d.n ? `${all.every((x) => x.whole) ? "" : "At least "}${size(d.bytes)} of dev mess` : "No dev mess to clear"),
+      h("p", { className: "muted" }, d.n > 1 && top.size > d.bytes * .4 && `Short on time? “${top.name}” alone is ${much(top)}. `, room),
+      d.n > 0 && h("p", { className: "muted" }, "Nothing here is cleared for you. Run the command where there is one, or open the folder and delete what the line says. Then check again.")), look("Check again")),
+    d.groups.map((g) => h("div", { className: "kindof" }, h("h3", {}, g.title, h("span", { className: "num muted" }, ` ${size(g.bytes)}`)), h("p", { className: "muted" }, g.about), h("ul", { className: "plain messes" }, g.items.map(row)))),
+    d.left.length > 0 && h("details", {}, h("summary", {}, `Left out, and why (${n(d.left.length)})`), h("ul", { className: "plain messes" }, d.left.map(row))));
+}
+
 /** Things that could go. Every one is a question, and without an answer it stays. */
 async function renderClear() {
-  if (!ui.state.canPlan) return frame(await instead("Where do you want to clear out?"));
+  const mess = await messPart(), stack = (...kids) => frame(...kids.filter(Boolean));
+  if (!ui.state.canPlan) return stack(mess, await instead(mess ? "Clear out your own files" : "Where do you want to clear out?"));
   const d = await api("clear");
-  if (!d.groups.length) return frame(blank("Nothing to clear out", "No leftovers, no old installers and no big things you left years ago."));
+  if (!d.groups.length) return stack(mess, blank(mess ? "Nothing else to clear out" : "Nothing to clear out", "No leftovers, no old installers and no big things you left years ago."));
   const total = d.groups.reduce((a, g) => ({ n: a.n + g.n, bytes: a.bytes + g.bytes }), { n: 0, bytes: 0 });
   const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" }, "Add to the plan…");
   const say = (now, stale) => {
@@ -1115,7 +1142,7 @@ async function renderClear() {
   };
   frame(h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${size(total.bytes)} you may not need`),
     h("p", { className: "muted" }, `You decide, one by one. What you discard moves to ${CLEAR} when you carry out the plan. It is not deleted: that is for you to do, there, when you are sure.`))),
-  d.groups.map(group), h("div", { className: "verdict" }, said, go));
+  mess ?? "", d.groups.map(group), h("div", { className: "verdict" }, said, go));
   say(d, (await api("plan")).stale);
 }
 

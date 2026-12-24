@@ -1,0 +1,246 @@
+"""What programs for making software leave behind: caches, downloads and folders a test tool threw aside.
+
+These lie in hidden folders and app folders, which this tool never sorts and otherwise never looks into. So it
+goes by a short list of known places and looks at nothing else in there. It only weighs them. They are never in the
+plan: a cache in _ToDelete would free no space, and the program would miss it. Instead there is the program's own
+command to clean up, for the person to run, and the path.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+import sys
+import time
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import paths as P
+from .scan import Cancelled, Progress
+from .store import Store
+
+DAY = 86_400 * 10**9
+WORTH = 20 << 20  # smaller ones are not worth a question
+ALL = 240.0  # seconds for all places together
+
+# By how a thing comes back, the safest first: (id, title, what to know).
+GROUPS = [
+    ("done", "Finished with", "The programs were done with these. Nothing needs them back."),
+    ("again", "Comes back by itself", "Downloads that a program kept. It fetches them again when it needs them, so the next time is slower and needs the internet."),
+    ("fetch", "Comes back when you ask for it", "Something will not work until you install these again."),
+]
+
+
+@dataclass(frozen=True)
+class Place:
+    """A known place. A command is only ever shown for the very folder it cleans."""
+    id: str
+    name: str
+    group: str  # one of GROUPS, or "leave"
+    path: Path
+    about: str
+    command: str = ""  # {path} is that folder, or the one above it when up is set
+    up: bool = False
+    pick: str = ""  # only the folders in it with such a name
+    calm: int = 7  # days without a change before it counts as not in use
+    moved: str = ""  # where the program's settings point now, if that is elsewhere
+
+
+def world() -> tuple[Mapping[str, str], Path, str]:
+    """Whose places these are. The tests put another one here."""
+    return os.environ, Path.home(), sys.platform
+
+
+def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
+    win, mac = system == "win32", system == "darwin"
+    local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
+    roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
+    cache = local if win else home / "Library/Caches" if mac else Path(env.get("XDG_CACHE_HOME") or home / ".cache")
+    config = roaming if win else home / "Library/Application Support" if mac else Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    data = local if win else home / "Library" if mac else Path(env.get("XDG_DATA_HOME") or home / ".local/share")
+    out: list[Place] = []
+
+    def add(id: str, name: str, group: str, usual: Path, about: str, *, var: str = "", tail: str = "", command: str = "", only_in_use: bool = False, **more):
+        """usual: where it is when nobody changed that. var: the setting that puts it elsewhere. Both are looked at: after a move the old one stays behind.
+        only_in_use: the command has no way to name a folder, so it is only right for the place in use."""
+        told = env.get(var) or (env.get(var.upper()) if var else None)
+        now = Path(told) if told and os.path.isabs(told) else None
+        spots = {os.path.normcase(usual): (usual, now)}
+        if now:
+            spots[os.path.normcase(now)] = (now, None)
+        for spot, elsewhere in spots.values():
+            out.append(Place(id, name, group, spot / tail if tail else spot, about, "" if only_in_use and elsewhere else command, moved=str(elsewhere or ""), **more))
+
+    temps = {os.path.normcase(t): Path(t) for t in (env.get("TEMP"), env.get("TMP"), env.get("TMPDIR"), str(local / "Temp") if win else "/tmp") if t and os.path.isabs(t)}
+    for t in temps.values():
+        try:
+            tests = sorted(p for p in t.glob("pytest-of-*") if p.is_dir())
+        except OSError:
+            tests = []
+        for p in tests:
+            out.append(Place("pytest", "Old test folders", "done", p, "pytest was done with these. It named them “garbage” itself, and could not remove them.", pick=r"garbage-[0-9a-f-]{36}"))
+    if win:
+        add("dumps", "Crash reports", "done", local / "CrashDumps", "What Windows noted when a program crashed. Only of use to someone who is looking into that crash.")
+
+    for id, name in (("Code", "VS Code"), ("Code - Insiders", "VS Code Insiders"), ("Cursor", "Cursor"), ("VSCodium", "VSCodium"), ("Windsurf", "Windsurf")):
+        add(id, f"{name}: installers of extensions", "again", config / id / "CachedExtensionVSIXs", f"The extensions stay installed. Close {name} first.", calm=1)
+    add("gradle-tool", "Gradle: old build tools", "again", home / ".gradle", "Versions of Gradle itself, for Android and Java projects.", var="GRADLE_USER_HOME", tail="wrapper/dists")
+    add("gradle", "Gradle: downloads for projects", "again", home / ".gradle", "Libraries for Android and Java projects. Stop any build first.", var="GRADLE_USER_HOME", tail="caches")
+    add("npm", "npm: downloaded packages", "again", local / "npm-cache" if win else home / ".npm", "Your projects keep the packages they have.",
+        var="npm_config_cache", tail="_cacache", command='npm cache clean --force --cache "{path}"', up=True)
+    add("pnpm", "pnpm: packages for all projects", "again", data / "pnpm/store", "The command takes out only what no project uses, so it can free less than this.", command='pnpm store prune --store-dir "{path}"')
+    add("yarn", "Yarn: downloaded packages", "again", local / "Yarn/Cache" if win else cache / ("Yarn" if mac else "yarn"), "Your projects keep the packages they have.", var="YARN_CACHE_FOLDER")
+    add("bun", "Bun: downloaded packages", "again", home / ".bun/install/cache", "Your projects keep the packages they have.", var="BUN_INSTALL_CACHE_DIR")
+    add("pip", "pip: downloaded packages", "again", local / "pip/Cache" if win else cache / "pip", "What is installed stays installed.", var="PIP_CACHE_DIR", command='pip cache purge --cache-dir "{path}"')
+    add("uv", "uv: downloaded packages", "again", local / "uv/cache" if win else home / ".cache/uv", "What is installed stays installed. Files that a project shares with it free no space.",
+        var="UV_CACHE_DIR", command='uv cache clean --cache-dir "{path}"')
+    add("pub", "Dart and Flutter: downloaded packages", "fetch", local / "Pub/Cache" if win else home / ".pub-cache", "Run “flutter pub get” in each project afterwards. Tools you added with “pub global” have to be added again.",
+        var="PUB_CACHE", command="dart pub cache clean", only_in_use=True)
+    add("nuget", "NuGet: downloaded packages", "again", home / ".nuget/packages", "The next build fetches what it needs.", var="NUGET_PACKAGES")
+    add("cargo", "Rust: downloaded packages", "again", home / ".cargo", "The next build fetches what it needs.", var="CARGO_HOME", tail="registry")
+    add("electron", "Electron: downloads", "again", cache / "electron" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="electron_config_cache")
+    add("electron-builder", "Electron Builder: downloads", "again", cache / "electron-builder" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="ELECTRON_BUILDER_CACHE")
+    add("node-gyp", "node-gyp: files to build with", "again", cache / "node-gyp" / ("Cache" if win else ""), "The next build fetches what it needs.")
+    if mac:
+        add("xcode", "Xcode: what it built", "again", home / "Library/Developer/Xcode/DerivedData", "The next build makes it again, and takes longer. Close Xcode first.")
+        add("brew", "Homebrew: downloads", "again", cache / "Homebrew", "What is installed stays installed.", var="HOMEBREW_CACHE")
+    add("playwright", "Playwright: browsers for tests", "fetch", cache / "ms-playwright", "Run “npx playwright install” before the next test.",
+        var="PLAYWRIGHT_BROWSERS_PATH", command="npx playwright uninstall --all", only_in_use=True)
+    add("puppeteer", "Puppeteer: browsers for tests", "fetch", home / ".cache/puppeteer", "Run “npx puppeteer browsers install” before the next test.", var="PUPPETEER_CACHE_DIR")
+    add("cypress", "Cypress: the test program", "fetch", local / "Cypress/Cache" if win else cache / "Cypress", "Run “npx cypress install” before the next test.", var="CYPRESS_CACHE_FOLDER")
+
+    keep = "leave"
+    if win:
+        add("docker", "Docker", keep, local / "Docker/wsl", "Its disk can hold databases and other work that is nowhere else.")
+    elif mac:
+        add("docker", "Docker", keep, home / "Library/Containers/com.docker.docker/Data", "Its disk can hold databases and other work that is nowhere else.")
+    add("avd", "Android emulators", keep, home / ".android/avd", "A pretend phone keeps its apps and data in here.", var="ANDROID_AVD_HOME")
+    add("vbox", "Virtual machines", keep, home / "VirtualBox VMs", "A whole computer lies in each, with the work done on it.")
+    add("hf", "Hugging Face models", keep, home / ".cache/huggingface", "Models take long to fetch again, and some are withdrawn.", var="HF_HOME", tail="hub")
+    add("ollama", "Ollama models", keep, home / ".ollama/models", "Models take long to fetch again, and some are your own.", var="OLLAMA_MODELS")
+    add("lmstudio", "LM Studio models", keep, home / ".lmstudio/models", "Models take long to fetch again, and some are withdrawn.")
+    return out
+
+
+def _here(root: Path) -> list[tuple[Place, str]]:
+    """The places that exist inside the opened folder, by their real path. Each once."""
+    base, seen, out = os.path.normcase(os.path.realpath(root)).rstrip("\\/") + os.sep, set(), []
+    for p in places(*world()):
+        try:
+            if P.is_link(str(p.path)) or not p.path.is_dir():  # a link says nothing about what it leads to
+                continue
+            real = os.path.realpath(p.path).removeprefix("\\\\?\\")
+        except (OSError, ValueError):
+            continue
+        key = os.path.normcase(real)
+        if key.startswith(base) and key not in seen:
+            seen.add(key)
+            out.append((p, real))
+    return out
+
+
+def any_here(root: Path) -> bool:
+    return bool(_here(root))
+
+
+def _takes(st: os.stat_result) -> int:
+    """The space a file really takes. Windows keeps a very small one in its list of files, and gives any other whole blocks."""
+    if not P.WINDOWS:
+        return st.st_blocks * 512
+    return st.st_size if st.st_size <= 600 else -(-st.st_size // 4096) * 4096
+
+
+def _weigh(folder: str, now: int, until: float, cancelled: Callable[[], bool]) -> tuple[int, int, int, bool]:
+    """Bytes, files, last change, and was all of it counted? Links are not followed. A date in the future is no date."""
+    size = n = newest = 0
+    todo, whole = [P.native(folder)], True
+    while todo:
+        if time.monotonic() > until or cancelled():
+            return size, n, newest, False
+        try:
+            with os.scandir(todo.pop()) as it:
+                for e in it:
+                    try:
+                        if P.is_door(e):
+                            continue
+                        st = e.stat(follow_symlinks=False)
+                    except OSError:  # it may be cleaned up at this very moment
+                        whole = False
+                        continue
+                    if newest < st.st_mtime_ns <= now:
+                        newest = st.st_mtime_ns
+                    if e.is_dir(follow_symlinks=False):
+                        todo.append(e.path)
+                    else:
+                        size, n = size + _takes(st), n + 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            whole = False
+    return size, n, newest, whole
+
+
+def _command(p: Place, real: str) -> str:
+    """Only for a path that means the same in every shell."""
+    path = os.path.dirname(real) if p.up else real
+    return p.command.replace("{path}", path) if p.command and re.fullmatch(r"[\w .:\\/()+-]+", path) else ""
+
+
+def look(store: Store, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+    """Weigh every known place in the opened folder. Reads names, sizes and dates, and changes nothing."""
+    now, until = time.time_ns(), time.monotonic() + ALL
+    parts: list[tuple[int, str]] = []
+    found = _here(store.root)
+    names: dict[int, list[str]] = {}
+    for i, (p, real) in enumerate(found):
+        if p.pick:
+            try:
+                with os.scandir(real) as it:
+                    names[i] = sorted(e.name for e in it if re.fullmatch(p.pick, e.name) and not P.is_door(e) and e.is_dir(follow_symlinks=False))
+            except OSError:
+                names[i] = []
+        parts += [(i, os.path.join(real, name)) for name in names[i]] if p.pick else [(i, real)]
+    sums = [[0, 0, 0, True] for _ in found]
+    files = 0
+    with ThreadPoolExecutor(8) as pool:
+        for k, ((i, _), (size, n, newest, whole)) in enumerate(zip(parts, pool.map(lambda part: _weigh(part[1], now, until, cancelled), parts))):
+            s = sums[i]
+            s[0], s[1], s[2], s[3] = s[0] + size, s[1] + n, max(s[2], newest), s[3] and whole
+            files += n
+            progress(stage="Weighing known places", done=k + 1, total=len(parts), files=files, at=found[i][0].name)
+    if cancelled():
+        raise Cancelled
+
+    groups: dict[str, list[dict]] = {g: [] for g, *_ in GROUPS}
+    left = []
+    for i, (p, real) in enumerate(found):
+        size, n, newest, whole = sums[i]
+        if size < WORTH:
+            continue
+        item = {"id": p.id, "name": p.name, "path": real, "size": size, "n": n, "whole": whole, "about": p.about, "moved": p.moved, "folders": len(names.get(i, ()))}
+        why = ""
+        if p.group == "leave":
+            why = p.about
+        elif p.pick:  # the program's own word for it counts for more than a date
+            pass
+        elif not whole:
+            why = "Not all of it could be checked."
+        elif not newest:
+            why = "Its dates lie in the future, so there is no telling when it was last used."
+        elif now - newest < p.calm * DAY:
+            days = (dt.date.fromtimestamp(now / 1e9) - dt.date.fromtimestamp(newest / 1e9)).days
+            why = f"Something in it changed {'today' if days < 1 else 'yesterday' if days == 1 else f'{days} days ago'}, so it may still be needed."
+        if why:
+            left.append(item | {"why": why})
+            continue
+        when = f"Last changed {(d := dt.datetime.fromtimestamp(newest / 1e9)).day} {d:%B %Y}" if newest and not p.pick else ""
+        groups[p.group].append(item | {"when": when, "command": _command(p, real)})
+    for items in (*groups.values(), left):
+        items.sort(key=lambda x: (-x["size"], x["path"]))
+    out = {"at": now // 10**9, "groups": [{"id": g, "title": t, "about": a, "bytes": sum(x["size"] for x in groups[g]), "items": groups[g]} for g, t, a in GROUPS if groups[g]],
+           "left": left, "bytes": sum(x["size"] for g in groups.values() for x in g), "n": sum(map(len, groups.values()))}
+    store.set("mess", out)
+    return out

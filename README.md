@@ -61,6 +61,8 @@ python -m gmst ui demo
 
 **Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep or discard. Without an answer it stays.
 
+**Dev mess**, also under Clear out: caches, old downloads and test folders that developer programs leave in hidden places. See [below](#dev-mess).
+
 ![Things you may not need, each with its reason and a choice: keep or discard](docs/clear.png)
 
 **Done.** What changed, before and after, and one button to put it all back.
@@ -146,6 +148,16 @@ A chat model can also suggest folders that fit your files, and give a name to th
 
 The tool only talks to a model on `127.0.0.1`. A model picks from your list of folders and suggests names for groups of files. A name is made safe before it is used, and you see it before anything moves.
 
+## Dev mess
+
+Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with downloads and leftovers. This is the one thing the tool can also check on the drive that runs the computer. Press **Look for dev mess** under **Clear out**.
+
+- It goes by [a list of known places](gmst/mess.py) and looks at nothing else in the hidden folders. It reads names, sizes and dates.
+- Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
+- It never clears them, and they are never in the plan. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
+- What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
+- A date in the future counts as no date.
+
 ## Command line
 
 `pip` gives you the `gmst` command. Without Python, download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) or, for a Mac, [gmst-mac](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst-mac).
@@ -157,6 +169,7 @@ gmst leave E:\ "Dad"      leave a whole folder alone
 gmst plan  E:\ --full     where everything would go
 gmst alike E:\            photos that look the same but are not the same file
 gmst clear E:\            what you may not need: keep or discard
+gmst mess  C:\            what developer programs left behind, and how it comes back
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files
 gmst undo  E:\            put the last run back

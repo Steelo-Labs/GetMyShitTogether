@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, judge, mover, plan, preview, recipe, table, where
+from . import alike, clear, dupes, extract, flow, judge, mess, mover, plan, preview, recipe, table, where
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -179,6 +179,15 @@ class App:
 
     def get_clear(self, q) -> dict:
         return self._read(lambda s: clear.offers(s, min(5000, int(q.get("most", 60)))))
+
+    def get_mess(self, q) -> dict:
+        def work(s: Store):
+            try:
+                free = shutil.disk_usage(s.root).free
+            except OSError:
+                free = None
+            return {"here": mess.any_here(s.root), "free": free, "last": s.get("mess")}
+        return self._read(work)
 
     def get_where(self, q) -> dict:
         return {"found": where.find(q.get("q", ""))}
@@ -341,6 +350,10 @@ class App:
     def post_alike(self, b) -> dict:
         """Look for photos that look the same. Only when asked: every photo has to be read."""
         return self.run("alike", alike.find)
+
+    def post_mess(self, b) -> dict:
+        """Weigh what developer programs left behind. Changes nothing, not even the plan."""
+        return self.run("mess", mess.look)
 
     def post_pick(self, b) -> dict:
         keep = b.get("keep")

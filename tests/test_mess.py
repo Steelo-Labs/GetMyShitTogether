@@ -1,0 +1,186 @@
+"""What developer programs leave behind: found, weighed, explained, and never touched."""
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from gmst import clear, cli, mess, scan
+from gmst import paths as P
+from test_server import page  # noqa: F401
+
+NOW = int(time.time())
+OLD = NOW - 90 * 86400
+BIG = os.urandom(21 << 20)
+UUID = "0ab0b71a-540f-4bc3-9c5d-af7587aacb66"
+
+
+@pytest.fixture
+def pc(drive, monkeypatch):
+    """A Windows computer with its user folder on the made-up drive. pc.env holds its settings."""
+    drive.env = {"LOCALAPPDATA": str(drive.root / "me/AppData/Local"), "APPDATA": str(drive.root / "me/AppData/Roaming")}
+    monkeypatch.setattr(mess, "world", lambda: (drive.env, drive.root / "me", "win32"))
+
+    def put(path, when=OLD, data=BIG):
+        p = drive.put(path, data, when)
+        for d in p.parents:
+            if d == drive.root:
+                break
+            os.utime(d, (when, when))
+        return p
+    drive.old = put
+    return drive
+
+
+def look(pc):
+    r = mess.look(pc.store)
+    return {x["id"]: x for g in r["groups"] for x in g["items"]}, {x["id"]: x for x in r["left"]}, r
+
+
+TEMP = "me/AppData/Local/Temp/pytest-of-me"
+
+
+def test_it_finds_what_a_person_would_clear_by_hand(pc):
+    pc.old("me/AppData/Roaming/Code/CachedExtensionVSIXs/a.vsix")
+    pc.old("me/.gradle/wrapper/dists/gradle-8/x.zip")
+    pc.old("me/AppData/Local/electron/Cache/e.zip")
+    pc.old(f"{TEMP}/garbage-{UUID}/x/out.bin", NOW + 9 * 86400)  # a test that set its own clock
+    pc.old(f"{TEMP}/pytest-12/x/out.bin")  # a run that pytest still keeps
+    before = pc.files()
+    found, left, r = look(pc)
+    assert set(found) == {"Code", "gradle-tool", "electron", "pytest"} and not left
+    assert found["pytest"]["folders"] == 1 and found["pytest"]["n"] == 1 and found["pytest"]["path"].endswith("pytest-of-me")
+    assert [g["id"] for g in r["groups"]] == ["done", "again"]
+    assert r["bytes"] == sum(x["size"] for x in found.values()) >= 4 * len(BIG)
+    assert pc.files() == before
+
+
+def test_a_cache_in_use_is_left_out_with_the_reason(pc):
+    pc.old("me/AppData/Local/uv/cache/w.whl", NOW - 60)
+    pc.old("me/AppData/Local/pip/Cache/w.whl", NOW + 40 * 86400)
+    pc.old("me/AppData/Local/Docker/wsl/disk.vhdx")
+    found, left, _ = look(pc)
+    assert not found and set(left) == {"uv", "pip", "docker"}
+    assert "needed" in left["uv"]["why"] and "future" in left["pip"]["why"] and "databases" in left["docker"]["why"]
+    assert not any("command" in x for x in left.values())
+
+
+def test_a_command_never_cleans_another_folder_than_the_one_shown(pc):
+    """The caches moved to another folder, and the old ones stayed behind."""
+    pc.env |= {"npm_config_cache": str(pc.root / "new/npm"), "PUB_CACHE": str(pc.root / "new/pub"), "PLAYWRIGHT_BROWSERS_PATH": str(pc.root / "new/pw")}
+    for p in ("me/AppData/Local/npm-cache/_cacache/a", "new/npm/_cacache/a", "me/AppData/Local/Pub/Cache/a", "new/pub/a", "me/AppData/Local/ms-playwright/a", "new/pw/a"):
+        pc.old(p)
+    every = [x for g in mess.look(pc.store)["groups"] for x in g["items"]]
+    assert len(every) == 6
+    for x in every:
+        old = f"{os.sep}me{os.sep}" in x["path"]
+        assert bool(x["moved"]) == old
+        if x["id"] == "npm":
+            assert x["command"] == f'npm cache clean --force --cache "{os.path.dirname(x["path"])}"'
+        else:  # these commands cannot name a folder, so they are only for the one in use
+            assert bool(x["command"]) == (not old)
+
+
+def test_no_command_for_a_path_that_a_shell_could_read_differently():
+    p = mess.Place("a", "a", "again", Path("x"), "", command='clean "{path}"')
+    assert mess._command(p, "/home/zoë/my cache (1)") == 'clean "/home/zoë/my cache (1)"'
+    for bad in ('/a/$HOME', '/a/`x`', '/a/"; x "', "/a/%PATH%", "/a\nb", "/a/$(x)"):
+        assert mess._command(p, bad) == ""
+
+
+def test_only_places_in_the_opened_folder_and_no_links(pc, tmp_path):
+    pc.env["PIP_CACHE_DIR"] = str(tmp_path / "elsewhere")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere/w.whl").write_bytes(BIG)
+    try:
+        (pc.root / "me/AppData/Local/uv").mkdir(parents=True)
+        os.symlink(tmp_path / "elsewhere", pc.root / "me/AppData/Local/uv/cache", target_is_directory=True)
+    except OSError:
+        pytest.skip("no links here")
+    assert not mess.any_here(pc.root)
+    assert look(pc)[2]["n"] == 0
+
+
+def test_what_was_not_counted_to_the_end_is_said_so(pc, monkeypatch):
+    pc.old("me/AppData/Local/pip/Cache/w.whl")
+    pc.old(f"{TEMP}/garbage-{UUID}/out.bin")
+    real = mess._weigh
+    monkeypatch.setattr(mess, "_weigh", lambda *a: (*real(*a)[:3], False))
+    found, left, _ = look(pc)
+    assert set(found) == {"pytest"} and not found["pytest"]["whole"]
+    assert "could be checked" in left["pip"]["why"]
+
+
+def test_it_never_gets_into_the_plan(pc, monkeypatch):
+    monkeypatch.setattr(P, "SYSTEM_DIRS", P.SYSTEM_DIRS | {"appdata"})  # as it is outside the tests
+    pc.old("me/AppData/Local/pip/Cache/w.whl")
+    pc.old(f"{TEMP}/garbage-{UUID}/out.bin")
+    look(pc)
+    pc.look()
+    assert not pc.moves() and not pc.store.rows("SELECT 1 FROM offers") and not pc.store.rows("SELECT 1 FROM choices")
+
+
+def test_stop(pc):
+    pc.old("me/AppData/Local/pip/Cache/w.whl")
+    with pytest.raises(scan.Cancelled):
+        mess.look(pc.store, cancelled=lambda: True)
+    assert pc.store.get("mess") is None
+
+
+def test_the_page_and_the_command_line(pc, page, capsys):  # noqa: F811
+    pc.old("me/AppData/Local/pip/Cache/w.whl")
+    page("/api/open", {"path": str(pc.root)})
+    m = page("/api/mess")[1]
+    assert m["here"] and m["last"] is None and m["free"] > 0
+    assert page.job("mess")["state"] == "done"
+    assert page("/api/mess")[1]["last"]["groups"][0]["items"][0]["name"] == "pip: downloaded packages"
+    assert cli.main(["mess", str(pc.root)]) == 0
+    said = capsys.readouterr().out
+    assert "pip cache purge --cache-dir" in said and "Nothing was changed" in said
+
+
+@pytest.mark.parametrize("system", ["win32", "darwin", "linux"])
+def test_the_list_itself(system, tmp_path):
+    every = mess.places({}, tmp_path, system)
+    assert len(every) > 15 and {p.group for p in every} == {"done", "again", "fetch", "leave"} - ({"done"} if system != "win32" else set())
+    for p in every:
+        assert p.path.is_absolute() and p.about.endswith(".") and not (p.group == "leave" and p.command)
+        assert p.path != tmp_path / ".gradle" and p.path != tmp_path / ".cargo"  # settings and keys lie in there
+
+
+# ---- dates in the future, under Clear out ----
+
+def offered(drive):
+    return {i["path"]: g["id"] for g in clear.offers(drive.store)["groups"] for i in g["items"]}
+
+
+def test_a_date_in_the_future_does_not_hide_leftovers(drive):
+    drive.put("Stuff/cache/a.bin", b"x" * (2 << 20), OLD - 90 * 86400)
+    drive.put("Stuff/cache/b.bin", b"x", NOW + 30 * 86400)
+    drive.look()
+    assert offered(drive) == {"Stuff/cache": "leftover"}
+
+
+def test_no_usable_date_is_not_the_same_as_very_old(drive):
+    drive.put("Stuff/cache/a.bin", b"x" * (2 << 20), NOW + 30 * 86400)
+    drive.put("Ancient/a.xyz", b"x" * (51 << 20), NOW + 30 * 86400)
+    drive.look()
+    assert offered(drive) == {}
+
+
+def test_a_future_date_in_an_old_folder_is_a_reason_to_doubt(drive):
+    drive.put("Ancient/a.xyz", b"x" * (51 << 20), 1_300_000_000)
+    drive.look()
+    assert offered(drive) == {"Ancient": "old"}
+    drive.put("Ancient/b.xyz", b"x", NOW + 30 * 86400)
+    drive.look()
+    assert offered(drive) == {}
+
+
+def test_pytests_own_word_counts_and_its_live_folders_stay(drive):
+    drive.put(f"tests/pytest-of-me/garbage-{UUID}/letter.pdf", b"x", NOW)
+    drive.put("tests/pytest-of-me/pytest-3/letter.pdf", b"y", NOW)
+    drive.put(f"tests/mine/garbage-{UUID}/letter.pdf", b"z", NOW)
+    drive.look()
+    assert offered(drive) == {f"tests/pytest-of-me/garbage-{UUID}": "leftover"}

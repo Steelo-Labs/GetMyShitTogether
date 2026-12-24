@@ -40,6 +40,7 @@ LEFT = {".tmp": "Temporary file", ".temp": "Temporary file", ".crdownload": "Dow
         ".hdmp": "Crash report", ".etl": "System trace", ".chk": "Piece of a repaired disk",
         ".ipsw": "System update for an iPhone or iPad, fetched again when needed,"}
 _LEFT_DIR = re.compile(r"^(te?mp|temporary files?|cache|caches|\w+[-_ ]?cache|crash[-_ ]?(dumps?|reports?)|logs?|thumbnails?)$", re.I)
+_GARBAGE = re.compile(r"(^|/)pytest-of-[^/]+/garbage-[0-9a-f-]{36}$", re.I)  # pytest gives a folder this name when it is done with it
 _PILE = re.compile(r"(^|[-_ .])(te?mp|scratch|cache|quarantine)([-_ .]|$)", re.I)
 INSTALLERS = {".exe", ".msi", ".msix", ".appx", ".dmg", ".pkg", ".deb", ".rpm", ".appimage", ".apk", ".iso"}
 _INSTALL_DIR = re.compile(r"^(installers?|setups?|drivers?|software)$", re.I)
@@ -103,15 +104,22 @@ def look(store: Store, off_limits: Callable[[str, str], bool], alone: list[str],
     last = {r[0] for r in store.rows("SELECT full FROM files WHERE state='sorted' AND full IS NOT NULL")}
     offers: dict[str, tuple] = {}
     rows = []
-    # folder: bytes, files, last change, what makes it personal, what holds it, what age says nothing about
-    own: dict[str, list] = defaultdict(lambda: [0, 0, 0, 0, 0, 0])
+    # A clock that was wrong, or a test that set its own, leaves dates in the future. Those say nothing about when.
+    def dated(ns: int) -> int:
+        return ns if ns <= now + DAY else 0
+
+    # folder: bytes, files, last change, what makes it personal, what holds it, what age says nothing about, dates in the future
+    own: dict[str, list] = defaultdict(lambda: [0] * 7)
     for path, ext, kind, size, mtime, state, full in store.db.execute("SELECT path,ext,kind,size,mtime,state,full FROM files"):
         no = state not in ("ok", "pinned", "beside") or (full and full in last) or off_limits(path, kind)
         cell = own[path.rpartition("/")[0]]
         cell[0] += size
         cell[1] += 1
         if mtime > cell[2]:
-            cell[2] = mtime
+            if dated(mtime):
+                cell[2] = mtime
+            else:
+                cell[6] += 1
         if kind in PERSONAL and ext not in P.TECHNICAL:
             cell[3] += 1
         if no:
@@ -131,17 +139,18 @@ def look(store: Store, off_limits: Callable[[str, str], bool], alone: list[str],
         own["" if p == "." else p][4] += 1
     for u in units:
         cell = own[u["path"]]
-        cell[:3] = cell[0] + u["size"], cell[1] + u["count"], max(cell[2], u["newest"] or 0)
+        cell[:3] = cell[0] + u["size"], cell[1] + u["count"], max(cell[2], dated(u["newest"] or 0))
+        cell[6] += not dated(u["newest"] or 0)
     tree: dict[str, list] = {}
     for folder, cell in own.items():
         tree[folder] = cell[:]
         while folder and (folder := folder.rpartition("/")[0]) not in tree:
-            tree[folder] = own[folder][:] if folder in own else [0, 0, 0, 0, 0, 0]
+            tree[folder] = own[folder][:] if folder in own else [0] * 7
     for folder in sorted(tree, key=lambda f: -f.count("/") - (f != "")):
         if folder:
             up, here = tree[folder.rpartition("/")[0]], tree[folder]
             up[2] = max(up[2], here[2])
-            for i in (0, 1, 3, 4, 5):
+            for i in (0, 1, 3, 4, 5, 6):
                 up[i] += here[i]
 
     def offer(path: str, group: str, why: str, size: int, n: int, newest: int, whole: bool):
@@ -153,7 +162,7 @@ def look(store: Store, off_limits: Callable[[str, str], bool], alone: list[str],
     # 00, 01 … ff: how a phone's backup is kept, among others. No name in there says what a file is.
     hashed = {f for f, k in Counter(f.rpartition("/")[0] for f in tree if _HASHED.search(f)).items() if k >= MANY}
     for folder in sorted(tree, key=lambda f: f.count("/")):
-        size, n, newest, personal, held, still = tree[folder]
+        size, n, newest, personal, held, still, odd = tree[folder]
         parent, _, name = folder.rpartition("/")
         if parent in under:
             under.add(folder)
@@ -162,13 +171,17 @@ def look(store: Store, off_limits: Callable[[str, str], bool], alone: list[str],
             whole.add(folder)
         if not folder or held or not n:
             continue
-        if parent and _PILE.search(name) and (size >= PILE[0] or n >= PILE[1]) and now - newest > 30 * DAY:
+        if _GARBAGE.search(folder):
+            offer(folder, "leftover", "pytest was done with it, and named it “garbage” itself", size, n, newest, True)
+        elif not newest:  # no date to go by
+            continue
+        elif parent and _PILE.search(name) and (size >= PILE[0] or n >= PILE[1]) and now - newest > 30 * DAY:
             offer(folder, "pile", f"Last changed {_when(newest)}", size, n, newest, True)
         elif personal:
             continue
         elif _LEFT_DIR.match(name) and size >= MB and now - newest > 90 * DAY:
             offer(folder, "leftover", f"Only {'logs' if name.lower().startswith('log') else 'temporary files'}, last changed {_when(newest)}", size, n, newest, True)
-        elif not still and folder not in whole and not P.MESSY.match(name) and size >= 50 * MB and now - newest > 3 * YEAR:
+        elif not odd and not still and folder not in whole and not P.MESSY.match(name) and size >= 50 * MB and now - newest > 3 * YEAR:
             offer(folder, "old", f"Last changed {_when(newest)}", size, n, newest, True)
         else:
             continue
