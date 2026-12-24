@@ -143,7 +143,8 @@ def test_the_page_and_the_command_line(pc, page, capsys):  # noqa: F811
 @pytest.mark.parametrize("system", ["win32", "darwin", "linux"])
 def test_the_list_itself(system, tmp_path):
     every = mess.places({}, tmp_path, system)
-    assert len(every) > 15 and {p.group for p in every} == {"done", "again", "fetch", "leave"} - ({"done"} if system != "win32" else set())
+    assert len(every) > 15
+    assert {p.group for p in every} - {"done"} == {"again", "fetch", "leave"}  # “done” depends on what lies in the folder for temporary files
     for p in every:
         assert p.path.is_absolute() and p.about.endswith(".") and not (p.group == "leave" and p.command)
         assert p.path != tmp_path / ".gradle" and p.path != tmp_path / ".cargo"  # settings and keys lie in there
