@@ -207,3 +207,15 @@ def test_a_pile_with_a_known_cache_in_it_does_not_go_whole(pc, monkeypatch):
     pc.old("work/my-scratch/pip/w.whl")
     pc.look()
     assert offered(pc) == {}
+
+
+def test_opening_clear_out_does_not_list_a_temp_folder_that_cannot_matter(pc, tmp_path, monkeypatch):
+    """That folder can hold a hundred thousand things: listing it took half a second each time the page was opened."""
+    listed = []
+    monkeypatch.setattr(mess, "thrown", lambda t: listed.append(t) or [])
+    pc.env["TEMP"] = str(tmp_path / "temp of another drive")
+    assert not mess.any_here(pc.root)
+    assert all(pc.root in t.parents for t in listed)
+    listed.clear()
+    (pc.root / "me/.gradle/caches").mkdir(parents=True)
+    assert mess.any_here(pc.root) and not listed  # one is enough to show the section

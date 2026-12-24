@@ -13,7 +13,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +54,22 @@ def world() -> tuple[Mapping[str, str], Path, str]:
     return os.environ, Path.home(), sys.platform
 
 
+def temps(env: Mapping[str, str], home: Path, system: str) -> list[Path]:
+    """Where test tools leave their folders. It can hold many thousands of things, so nobody lists it without need."""
+    usual = str(Path(env.get("LOCALAPPDATA") or home / "AppData/Local") / "Temp") if system == "win32" else "/tmp"
+    return list({os.path.normcase(t): Path(t) for t in (env.get("TEMP"), env.get("TMP"), env.get("TMPDIR"), usual) if t and os.path.isabs(t)}.values())
+
+
+def thrown(temp: Path) -> list[Place]:
+    """What pytest threw aside in there."""
+    try:
+        with os.scandir(temp) as it:
+            tests = sorted(e.path for e in it if e.name.startswith("pytest-of-") and e.is_dir())
+    except OSError:
+        return []
+    return [Place("pytest", "Old test folders", "done", Path(p), "pytest was done with these. It named them “garbage” itself, and could not remove them.", pick=r"garbage-[0-9a-f-]{36}") for p in tests]
+
+
 def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     win, mac = system == "win32", system == "darwin"
     local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
@@ -74,14 +90,6 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
         for spot, elsewhere in spots.values():
             out.append(Place(id, name, group, spot / tail if tail else spot, about, "" if only_in_use and elsewhere else command, moved=str(elsewhere or ""), **more))
 
-    temps = {os.path.normcase(t): Path(t) for t in (env.get("TEMP"), env.get("TMP"), env.get("TMPDIR"), str(local / "Temp") if win else "/tmp") if t and os.path.isabs(t)}
-    for t in temps.values():
-        try:
-            tests = sorted(p for p in t.glob("pytest-of-*") if p.is_dir())
-        except OSError:
-            tests = []
-        for p in tests:
-            out.append(Place("pytest", "Old test folders", "done", p, "pytest was done with these. It named them “garbage” itself, and could not remove them.", pick=r"garbage-[0-9a-f-]{36}"))
     if win:
         add("dumps", "Crash reports", "done", local / "CrashDumps", "What Windows noted when a program crashed. Only of use to someone who is looking into that crash.")
 
@@ -125,25 +133,34 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     return out
 
 
-def _here(root: Path) -> list[tuple[Place, str]]:
-    """The places that exist inside the opened folder, by their real path. Each once."""
-    base, seen, out = os.path.normcase(os.path.realpath(root)).rstrip("\\/") + os.sep, set(), []
-    for p in places(*world()):
+def _here(root: Path) -> Iterator[tuple[Place, str]]:
+    """The places that exist inside the opened folder, by their real path. Each once. The slow part comes last, and only if it can matter."""
+    base, seen = os.path.normcase(os.path.realpath(root)).rstrip("\\/") + os.sep, set()
+
+    def inside(path: Path) -> str | None:
         try:
-            if P.is_link(str(p.path)) or not p.path.is_dir():  # a link says nothing about what it leads to
-                continue
-            real = os.path.realpath(p.path).removeprefix("\\\\?\\")
+            if P.is_link(str(path)) or not path.is_dir():  # a link says nothing about what it leads to
+                return None
+            real = os.path.realpath(path).removeprefix("\\\\?\\")
         except (OSError, ValueError):
-            continue
-        key = os.path.normcase(real)
-        if key.startswith(base) and key not in seen:
-            seen.add(key)
-            out.append((p, real))
-    return out
+            return None
+        return real if (os.path.normcase(real) + os.sep).startswith(base) else None
+
+    def every() -> Iterator[Place]:
+        yield from places(*world())
+        for t in temps(*world()):
+            real = os.path.normcase(os.path.realpath(t)).rstrip("\\/") + os.sep
+            if real.startswith(base) or base.startswith(real):  # the opened folder can also lie in there
+                yield from thrown(t)
+    for p in every():
+        real = inside(p.path)
+        if real and os.path.normcase(real) + os.sep != base and os.path.normcase(real) not in seen:
+            seen.add(os.path.normcase(real))
+            yield p, real
 
 
 def any_here(root: Path) -> bool:
-    return bool(_here(root))
+    return next(_here(root), None) is not None
 
 
 def _takes(st: os.stat_result) -> int:
@@ -199,7 +216,7 @@ def look(store: Store, progress: Progress = lambda **_: None, cancelled: Callabl
     """Weigh every known place in the opened folder. Reads names, sizes and dates, and changes nothing."""
     now, until = time.time_ns(), time.monotonic() + ALL
     parts: list[tuple[int, str]] = []
-    found = _here(store.root)
+    found = list(_here(store.root))
     names: dict[int, list[str]] = {}
     for i, (p, real) in enumerate(found):
         if p.pick:
