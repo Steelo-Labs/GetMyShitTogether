@@ -1205,7 +1205,8 @@ async function renderPlan() {
   frame(
     h("div", { className: "headline" }, h("div", {},
       h("h1", {}, p.moves ? `${files(p.moves)} to move` : "Everything is in its place"),
-      h("p", { className: "muted" }, p.moves ? `${n(p.files - p.moves)} stay where they are. Pick a folder to see what goes in it, and why.` : "The plan has nothing to move.")),
+      h("p", { className: "muted" }, p.moves ? `${n(p.files - p.moves)} stay where they are. Pick a folder to see what goes in it, and why.` : "The plan has nothing to move."),
+      p.taught > 0 && h("p", { className: "muted" }, `${files(p.taught)} ${p.taught === 1 ? "follows" : "follow"} what you chose before.`)),
     p.moves > 0 && h("button", { id: "go", className: "act", disabled: p.stale, onclick: () => confirmMove(p) }, `Move ${files(p.moves)}…`)),
     await staleBar(),
     p.problem && h("p", { className: "note bad" }, p.problem),
@@ -1355,6 +1356,7 @@ async function options(p) {
     h("div", { className: "row" }, h("label", { htmlFor: "recipe" }, "Recipe"), recipe),
     tick("scope", "Only sort loose files. Leave folders with a name where they are, also in Downloads", "loose", "all"),
     tick("split", "Make folders within folders: days for photos, names for papers, and the folders you already have"),
+    tick("learn", "Learn from the files I place by hand: others like them go to the same folder"),
     tick("dupes", `Gather extra copies in ${DUPES}`),
     tick("review", `Gather loose files nobody can place in ${REVIEW}`),
     tick("ocr", tools.reads.ocr ? "Read the text in scans and pictures. Slow: a few seconds each. Downloads its reading model the first time" : "Read the text in scans and pictures. Needs the Python version with its [ocr] extra: see the README", true, false, !tools.reads.ocr),
@@ -1422,6 +1424,7 @@ async function renderHistory() {
         h("td", { className: "r" }, r.undoable ? h("button", { onclick: () => confirmUndo(r) }, `Put ${files(r.undoable)} back…`) : h("span", { className: "muted" }, "All put back")))))))
       : blank("Nothing yet", "When you carry out a plan, it is listed here with a button to put everything back."),
     changed.length > 0 && h("details", {}, h("summary", {}, `Files you decided on yourself (${n(changed.length)})`),
+      h("p", { className: "muted" }, "New files like these go to the same folder. Forget one, and the tool forgets what it learned from it."),
       h("table", {}, h("tbody", {}, changed.map((c) => {
         const row = h("tr", {}, h("td", { className: "path" }, soft(c.path)), h("td", {}, c.folder === "stay" ? "Stays where it is" : c.folder),
           h("td", { className: "r" }, h("button", { className: "quiet", onclick: act(async () => { await api("override", { paths: [c.path], folder: null }); row.remove(); }) }, "Forget this")));

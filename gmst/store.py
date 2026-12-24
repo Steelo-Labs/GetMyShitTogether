@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS looks(  -- what a photo looks like, for as long as it
 CREATE TABLE IF NOT EXISTS alike(path TEXT PRIMARY KEY, grp INT, rank INT);  -- sets of photos that look the same
 CREATE TABLE IF NOT EXISTS keepers(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS overrides(path TEXT PRIMARY KEY, folder TEXT);
+CREATE TABLE IF NOT EXISTS lessons(  -- what a file looked like that a person put in another folder, for the next one like it
+  path TEXT PRIMARY KEY, folder TEXT, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS judged(
   path TEXT PRIMARY KEY, size INT, mtime INT, recipe TEXT, folder TEXT, conf REAL, why TEXT);
 CREATE TABLE IF NOT EXISTS moves(

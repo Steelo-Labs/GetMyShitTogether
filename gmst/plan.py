@@ -11,7 +11,7 @@ import secrets
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import clear, dupes, extract, group, hold, judge, recipe as recipes
+from . import clear, dupes, extract, group, hold, judge, learn, recipe as recipes
 from . import paths as P
 from .hold import alone, leave_alone  # noqa: F401
 from .scan import Cancelled, Progress, add_up
@@ -24,6 +24,7 @@ DEFAULTS = {
     "review": True,      # gather unplaceable loose files in _Review; else leave them
     "ocr": False,
     "split": True,       # folders within folders: days, clients, and the folders a person already has
+    "learn": True,       # a file that a person placed is an example for others like it
     "model_url": "", "model": "",
 }
 OWN = "_own"  # stands for all folders that the person made and the recipe does not know
@@ -508,6 +509,12 @@ def make(store: Store, progress: Progress = lambda **_: None,
             store.db.execute("UPDATE files SET text=? WHERE path=?", (texts[path], path))
         return texts.get(path, "")
 
+    known = group.vocabulary(recipe)
+    taught: dict[str, float] = {}
+    lessons = learn.note(store, {p: f for p, f in overrides.items() if f not in ("stay", "clear")}, by_path, read)
+    if opts["learn"]:
+        taught = learn.apply(lessons, [r for r in loose if r["path"] in judged], judged, lambda p: texts.get(p, ""), known, folders, _numbers)
+
     if known_refs := set(refs.values()):
         numbered = {f["id"] for f in recipe["folders"] if "/{ref}" in f["path"]}
         for r in papers:
@@ -568,7 +575,6 @@ def make(store: Store, progress: Progress = lambda **_: None,
 
     own = names = None
     if opts["split"]:
-        known = group.vocabulary(recipe)
         names = group.Names(known)
         for r in papers:
             names.add(r["path"], texts.get(r["path"], ""), judged[r["path"]].folder)
@@ -594,7 +600,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
         f = folders.get(v.folder) if v.conf >= judge.SURE else None
         if f and not by_hand and (f["off"] or at_home(f, path)):
             continue
-        if own and not by_hand and r["kind"] in ("document", "archive") and r["ext"] not in P.TECHNICAL and not own.of_recipe(path) and \
+        if own and not by_hand and taught.get(path, 0) < learn.NEAR and r["kind"] in ("document", "archive") and r["ext"] not in P.TECHNICAL and not own.of_recipe(path) and \
                 (mine := own.find(r["name"], texts.get(path, ""), f and f["id"], path in refs)):
             goes[mine[0]].append((path, OWN, mine[1], mine[2], ""))
             continue
@@ -654,7 +660,8 @@ def make(store: Store, progress: Progress = lambda **_: None,
         store.db.execute("DELETE FROM moves")
         store.db.executemany("INSERT INTO moves(src,dst,job,folder,conf,why,size,mtime,keeper,n,whole,grp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", moves.values())
     # The id names this very plan: a yes to it is no yes to another one with as many files.
-    result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": unsure, "problem": problem, "alone": keep_out}
+    result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": unsure, "problem": problem, "alone": keep_out,
+              "taught": sum(p in moves and moves[p][5].startswith(("like “", "has “")) for p in taught)}
     store.set("plan", result)
     store.set("stale", False)
     return result
@@ -675,7 +682,7 @@ def summary(store: Store) -> dict:
     return {"recipe": recipe["name"], "moves": total["n"], "bytes": total["bytes"], "files": files,
             "folders": [{**f, **row(f["id"])} for f in recipe["folders"]],
             "own": row(OWN), "dupes": row(P.DUPES), "review": row(P.REVIEW), "clear": row(P.CLEAR), "id": (store.get("plan") or {}).get("id"), "settings": settings(store),
-            "problem": (store.get("plan") or {}).get("problem"), "planned": store.get("plan") is not None,
+            "problem": (store.get("plan") or {}).get("problem"), "taught": (store.get("plan") or {}).get("taught", 0), "planned": store.get("plan") is not None,
             "stale": store.get("plan") is not None and is_stale(store), "alone": alone(store),
             "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0]}
 

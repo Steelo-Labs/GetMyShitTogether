@@ -55,7 +55,7 @@ python -m gmst ui demo
 
 ![Photos that look the same, side by side, with a choice for each](docs/similar.png)
 
-**The plan.** What moves, where to, and why. Rename a folder, switch it off, or place one file yourself.
+**The plan.** What moves, where to, and why. Rename a folder, switch it off, or place one file yourself. It learns from that: the next file like it goes to the same folder, and says why.
 
 ![The plan, folder by folder](docs/plan.png)
 
