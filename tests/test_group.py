@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from gmst import clear, group, mover, plan
+from gmst import group, mover, plan
 from gmst import paths as P
 from test_plan import model  # noqa: F401  (a stand-in for a local model server)
 
@@ -242,6 +242,26 @@ def test_a_model_names_groups_and_is_asked_once(drive, model):  # noqa: F811
     assert places(drive.look(**at)) == {"Media/Photos/2024/2024-07-12 Garden party"} and len(model.asked) == 1
     plan.name_group(drive.store, "Media/Photos/2024/2024-07-12", "Mine")
     assert places(drive.look(**at)) == {"Media/Photos/2024/2024-07-12 Mine"} and len(model.asked) == 1
+
+
+def test_a_case_is_called_after_its_parties(drive):
+    for i, w in enumerate(("claim form", "defence", "hearing")):
+        drive.put(f"Downloads/AB123456 Hollis v Pryce - {w}.txt", f"claimant, defendant; {i}")
+        drive.put(f"Downloads/Re_ CD778899 - ROOF DISPUTE ({i}).txt", f"claimant, defendant {i}")
+        drive.put(f"Downloads/EF445566 {w}.txt", f"claimant, defendant, {i}")
+    assert places(drive.look()) == {f"Documents/Legal/{x}" for x in ("AB123456 Hollis v Pryce", "CD778899 Roof Dispute", "EF445566")}
+    mover.apply(drive.store)
+    drive.put("Downloads/AB123456 judgment.txt", "x")
+    assert places(drive.look()) == {"Documents/Legal/AB123456 Hollis v Pryce"}
+
+
+@pytest.mark.parametrize("chance,name", [(.9, " Birthday"), (.4, "")])
+def test_a_model_that_only_decides_picks_a_subject(drive, model, monkeypatch, chance, name):  # noqa: F811
+    model.models = [{"id": "m", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["decisions"]}}]
+    monkeypatch.setattr(group, "thumb", lambda p: "data:image/jpeg;base64,AA")
+    photos(drive, "2024-07-12", 45)
+    model.decide = lambda b: {"answers": {"subject": {"choice": "Birthday", "probabilities": {"Birthday": chance, "unsure": 1 - chance}}}}
+    assert places(drive.look(model_url=f"http://127.0.0.1:{model.server_port}", model="m")) == {"Media/Photos/2024/2024-07-12" + name}
 
 
 @pytest.mark.parametrize("status,reply", [(500, ""), (200, "I would rather chat"), (200, '{"name": 7}'), (200, '{"name": "Photos"}')])

@@ -216,11 +216,11 @@ details > summary { cursor: pointer; padding: 6px 0; font-weight: 600; width: fi
 
 /* ---- plan ---- */
 .plan { display: grid; grid-template-columns: minmax(290px, 360px) minmax(0, 1fr); gap: 36px; align-items: start; }
-.shelf { display: grid; gap: 1px; }
+.shelf { display: grid; gap: 1px; position: sticky; top: 0; max-height: 100vh; overflow: auto; scrollbar-width: thin; }
 .shelf h3 { padding: 16px 10px 4px; color: var(--ink-2); }
 .shelf h3:first-child { padding-top: 0; }
 .slot { display: grid; grid-template-columns: 11px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; border: 0; background: none; padding: 6px 10px; width: 100%; }
-.slot:hover:not(:disabled) { background: var(--well); }
+.slot:hover:not(:disabled, [aria-current=true]) { background: var(--well); }
 .slot[aria-current=true] { background: var(--ink); color: var(--sheet); }
 .slot[aria-current=true] .muted { color: inherit; opacity: .75; }
 .slot b { font-weight: 600; }
@@ -231,10 +231,10 @@ details > summary { cursor: pointer; padding: 6px 0; font-weight: 600; width: fi
 .title input[type=text]:hover, .title input[type=text]:focus { background: var(--raised); border-color: var(--line); }
 .ticks { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 14px 0 20px; }
 .subs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
-.sub { display: inline-flex; gap: 8px; align-items: baseline; text-align: left; min-height: 34px; padding: 5px 11px; }
-.sub small { color: var(--ink-2); }
-.sub[aria-pressed=true] { background: var(--ink); color: var(--sheet); border-color: transparent; }
-.sub[aria-pressed=true] small { color: inherit; opacity: .75; }
+.fold { display: inline-flex; gap: 8px; align-items: baseline; text-align: left; min-height: 34px; padding: 5px 11px; }
+.fold small { color: var(--ink-2); }
+.fold[aria-pressed=true] { background: var(--ink); color: var(--sheet); border-color: transparent; }
+.fold[aria-pressed=true] small { color: inherit; opacity: .75; }
 .naming { margin-bottom: 18px; }
 .moves { display: grid; }
 .move { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 150px; gap: 4px 20px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: start; }
@@ -389,6 +389,7 @@ dialog .end { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wr
 }
 @media (max-width: 1000px) {
   .plan { grid-template-columns: minmax(0, 1fr); }
+  .shelf { position: static; max-height: none; }
 }
 @media (max-width: 640px) {
   .move { grid-template-columns: minmax(0, 1fr); }

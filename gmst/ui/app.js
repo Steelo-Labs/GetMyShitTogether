@@ -1154,7 +1154,7 @@ async function renderPlan() {
       ui.folder = id; ui.find = "";
       for (const s of shelf.querySelectorAll(".slot")) s.setAttribute("aria-current", String(s === row));
       await showMoves(right, p, saveRecipe);
-      if (right.offsetTop > shelf.offsetTop + 40) right.scrollIntoView({ block: "start" });
+      if (right.offsetTop > shelf.offsetTop + 40 || right.getBoundingClientRect().top < 0) right.scrollIntoView({ block: "start" });
     }) },
     h("i", { className: `key${id === DUPES ? " dupe" : ""}`, style: { backgroundColor: `var(--${kind})` } }),
     h("span", {}, h("b", {}, label), by && h("span", { className: "by muted" }, by)),
@@ -1208,18 +1208,18 @@ async function showMoves(box, p, saveRecipe) {
   const showGroups = (list) => {
     if (!list.length) return within.replaceChildren();
     const g = list.find((x) => x.key === group), all = list.reduce((a, x) => a + x.n, 0);
-    const chip = (key, name, count) => h("button", { "aria-pressed": String(key === group), className: "sub", onclick: act(async () => { group = key; await load(); }) }, h("span", { className: "path" }, name), h("small", { className: "num" }, n(count)));
+    const chip = (key, name, count) => h("button", { "aria-pressed": String(key === group), className: "fold", onclick: act(async () => { group = key; await load(); }) }, h("span", { className: "path" }, name), h("small", { className: "num" }, n(count)));
     const most = ui.allSubs === ui.folder || list.length < 15 ? list : [...new Set([...list.slice(0, 12), ...(g ? [g] : [])])];
     const name = g && !g.own && h("input", { type: "text", maxLength: 48, value: g.by === "flat" ? "" : g.certain ? g.name.slice(g.plain.length).trim() : g.name, placeholder: g.certain ? "What was it?" : g.plain, "aria-label": `Name for ${g.plain}`, onkeydown: (e) => { if (e.key === "Enter") save.click(); } });
-    const tell = (body) => act(async () => { await api("group", { key: g.key, ...body() }); await showStale(); await load(); });
+    const tell = (body) => act(async () => { await api("group", { key: g.key, ...body() }); await showStale(); await load(); toast("Saved. When you are done, press “Update the plan” at the top."); });
     const save = g && h("button", { onclick: tell(() => ({ name: name.value })) }, "Save the name");
     within.replaceChildren(h("h3", {}, g?.own || list[0].own ? "Which folder" : "Folders within it"),
       h("div", { className: "subs" }, chip(null, "All", Math.max(all, f?.n ?? all)), most.map((x) => chip(x.key, x.own ? soft(x.folder) : x.name, x.n)),
         most.length < list.length && h("button", { className: "quiet", onclick: () => { ui.allSubs = ui.folder; showGroups(list); } }, `${n(list.length - most.length)} more`)),
-      name && h("div", { className: "row naming" }, g.certain && h("b", {}, g.plain), name, save,
+      ...(!name ? [] : [h("div", { className: "row naming" }, g.certain && h("b", {}, g.plain), name, save,
         h("button", { className: "quiet", onclick: tell(() => ({ flat: g.by !== "flat" })) }, g.by === "flat" ? "Give it a folder after all" : "No folder of its own"),
         g.by === "model" && h("small", { className: "muted" }, "The model on this computer suggested this name."),
-        g.by === "flat" && h("small", { className: "muted" }, "These files go straight into the folder above.")));
+        g.by === "flat" && h("small", { className: "muted" }, "These files go straight into the folder above."))]));
   };
   const load = async (offset = 0) => {
     const d = await api(`moves?${query({ folder: ui.folder, find: ui.find, offset, group: group ?? "" })}`);

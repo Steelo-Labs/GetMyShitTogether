@@ -103,6 +103,16 @@ On a hard disk this can take an hour or more for a hundred thousand photos, so i
 
 Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you marked as discard goes to `_ToDelete`. All three keep the path the file had. What you delete from there is up to you.
 
+### Folders within folders
+
+A folder that would get too many files is split:
+
+- **Photos** by the days they were taken, such as `2024-07-12 to 14`, or else by month. The date comes from the camera or the name of the file. The day of a download is never shown as the day of a photo.
+- **Papers** by who they are from, when several share a name or a sender.
+- **Cases** by their number, also when it only stands in the text, and with the parties when the files agree on them: `AB123456 Hollis v Pryce`.
+
+A paper goes to **a folder you already have** when the name of the file has the name of that folder, or when its case number is on other files in there. If two folders fit, it goes to neither. Click a folder in the plan to rename the folders in it, or to keep its files together.
+
 ## What it leaves alone
 
 - System folders, installed programs and game libraries
@@ -132,9 +142,9 @@ Rules place most files by name, folder and content. A model on your computer can
 
 With llama.cpp, give it room for a whole page of text at once: `llama-server -m model.gguf -c 8192 -b 4096 -ub 4096`.
 
-A chat model can also suggest folders that fit your files. A decision model that can see gets pictures directly, so a photo of a receipt lands with the receipts.
+A chat model can also suggest folders that fit your files, and give a name to the photos of one day or to a case. A decision model that can see picks a subject for the photos of a day, such as “Birthday” or “Food”, or none if it is not sure. A decision model that can see gets pictures directly, so a photo of a receipt lands with the receipts.
 
-The tool only talks to a model on `127.0.0.1`. A model only ever picks from your list of folders.
+The tool only talks to a model on `127.0.0.1`. A model picks from your list of folders and suggests names for groups of files. A name is made safe before it is used, and you see it before anything moves.
 
 ## Command line
 

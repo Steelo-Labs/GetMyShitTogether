@@ -119,7 +119,7 @@ template templates report reports summary overview list plan plans details detai
 financial finance finances account accounts accounting bank banking payment payments paid due total monthly annual yearly weekly daily year month
 personal private confidential important urgent public general misc miscellaneous other others stuff various
 work home business company companies office client clients customer customers supplier suppliers project projects team meeting meetings
-legal law court case cases claim claims order orders agreement agreements contract contracts policy policies terms conditions
+legal law court case cases claim claims claimant defendant defence hearing judgment judgement exhibit witness respondent order orders agreement agreements contract contracts policy policies terms conditions
 request requests response reply application applications certificate certificates statement statements invoice invoices receipt receipts quote quotes
 proposal proposals presentation presentations deck brief briefs review reviews guide manual manuals instructions readme
 english french german spanish dutch uk us usa eu united kingdom ltd limited inc llc plc gmbh sarl sas bv group holdings
@@ -354,14 +354,39 @@ def label(name: str) -> str:
         return ""
 
 
+_SIDE = r"((?:(?:[A-Z][\w'’&.-]*|and|of|de|&)[ _]){0,3}[A-Z][\w'’&-]+)"
+_VERSUS = re.compile(_SIDE + r"[ _](?:v|vs|V|c)\.?[ _]" + _SIDE)
+
+
+def case_name(ref: str, names: list[str], texts: list[str]) -> str:
+    """What a case is called: “Hollis v Pryce”, or the words most of its files begin with. Empty when they do not agree."""
+    sides: Counter = Counter()
+    for name, text in zip(names, texts):
+        sides.update({f"{m[1]} v {m[2]}".replace("_", " ") for m in _VERSUS.finditer(f"{name.rpartition('.')[0]} | {text[:600]}".replace(ref, "|"))})
+    if sides:
+        best, n = min(sides.items(), key=lambda x: (-x[1], len(x[0]), x[0]))
+        if n >= 2 and len(best) <= 48:
+            return label(best)
+    stems: Counter = Counter()
+    for name in names:
+        stem = _REPLY.sub("", name.rpartition(".")[0])
+        stem = _CODE.sub(" ", stem.replace(ref, " ")[:80]).rstrip(" 0123456789_-.:()[]")
+        stem = re.sub(r"[_\s]+", " ", _TRAIL.sub("", stem)).strip(" -–—_.,:([")
+        if 4 <= len(stem) <= 40 and not re.search(r"\d", stem) and any(w not in DULL for w in _norm(stem).split()):
+            stems[stem.title() if stem.isupper() else stem] += 1
+    if stems and (top := stems.most_common(1)[0])[1] >= max(2, len(names) / 2):
+        return label(top[0])
+    return ""
+
+
 def thumb(path: str) -> str | None:
     """A small picture for a model on this computer to look at, or None. Needs Pillow."""
     import base64
     import io
     try:
         from .alike import open_picture
-        im, *_ = open_picture(path, 512)
-        im.thumbnail((512, 512))
+        im, *_ = open_picture(path, 384)
+        im.thumbnail((384, 384))
         out = io.BytesIO()
         im.save(out, "JPEG", quality=80)
         return f"data:image/jpeg;base64,{base64.b64encode(out.getvalue()).decode()}"

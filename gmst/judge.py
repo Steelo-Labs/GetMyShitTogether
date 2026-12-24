@@ -127,6 +127,7 @@ class LocalModel:
 
     BATCH = 8
     sees = False  # can look at pictures
+    sees_groups = False  # is shown a few when it names a group. A chat model places single files by their words
 
     def __init__(self, url: str, model: str, timeout: float = 180):
         self.url, self.model, self.timeout = check_local(url), model, timeout
@@ -145,6 +146,8 @@ class LocalModel:
                     why = ": " + str(json.loads(data)["error"]["message"])[:200].rstrip(".")
                 except (ValueError, KeyError, TypeError):
                     why = ""
+                if "batch size" in why:
+                    raise ModelError("The model server takes too little text at once. Start it with -b 4096 -ub 4096.")
                 raise ModelError(f"The model server answered {r.status}{why}.")
             return json.loads(data)
         except ModelError:
@@ -174,7 +177,7 @@ class DecisionModel(LocalModel):
 
     def __init__(self, url: str, model: str, sees: bool = False, timeout: float = 180):
         super().__init__(url, model, timeout)
-        self.sees = sees
+        self.sees = self.sees_groups = sees
 
     def judge(self, files: list[dict], recipe: dict) -> list[Verdict | None]:
         options = {f["id"]: f["about"] or f["path"] for f in recipe["folders"]}
@@ -201,10 +204,35 @@ class DecisionModel(LocalModel):
         return out
 
 
+    # What photos of a day are of. A model that decides picks one, as it cannot write.
+    SUBJECTS = {"Birthday": "a birthday: cake, candles, presents", "Wedding": "a wedding", "Party or concert": "a party, a club, a concert or a festival",
+                "Holiday": "a holiday or a trip: beach, sights, hotel, airport", "Family and friends": "people at home or together, without an occasion",
+                "Food": "meals and restaurants", "Pets": "a pet or other animals", "Nature": "landscape, plants, sky, a walk", "Sport": "sport or a match",
+                "Building work": "a house or room being built, repaired or damaged", "Things for sale": "objects shown one by one, as in an advert",
+                "Medical": "injuries, scans, medicine, a hospital", "Papers and letters": "photographed pages, letters, forms or receipts",
+                "Screens and designs": "computer or phone screens, app designs, charts", "Artwork": "posters, drawings, album covers, graphics"}
+
+    def title(self, when: str, files: list[dict], pictures: list[str]) -> str:
+        """The subject of a group of photos, or nothing. Without a look at them it would be a guess."""
+        if not self.sees or not pictures:
+            return ""
+        options = self.SUBJECTS | {"unsure": "None of these, or the pictures have different subjects"}
+        votes: dict[str, float] = defaultdict(float)
+        for picture in pictures:
+            answer = self._call("POST", "/v1/systemone", {
+                "model": self.model, "state": {"names": [f["name"] for f in files[:8]]}, "files": [picture],
+                "questions": {"subject": {"type": "choice", "criteria": options, "instructions": "What is this picture of?"}}})
+            try:
+                for name, chance in answer["answers"]["subject"]["probabilities"].items():
+                    votes[name] += float(chance) / len(pictures)
+            except (KeyError, TypeError, ValueError, AttributeError) as e:
+                raise ModelError("The model did not answer in the form asked for.") from e
+        best = max(votes, key=votes.get, default="")
+        return best if best in self.SUBJECTS and votes[best] >= .6 else ""
+
+
 class ChatModel(LocalModel):
     """Any language model, held to a fixed form of answer."""
-
-    looks = False  # can be shown pictures when it names a group. Placing single files goes by their words
 
     def title(self, when: str, files: list[dict], pictures: list[str]) -> str:
         """A short name for files that belong together. The caller makes it safe; an empty one means no idea."""
@@ -285,7 +313,7 @@ def connect(url: str, model: str) -> DecisionModel | ChatModel:
     if m.get("decides"):
         return DecisionModel(url, model, m["sees"])
     chat = ChatModel(url, model)
-    chat.looks = bool(m.get("sees"))
+    chat.sees_groups = bool(m.get("sees"))
     return chat
 
 

@@ -294,13 +294,16 @@ def certain(plain: str) -> bool:
 
 def groups(store: Store, folder: str) -> list[dict]:
     """The folders within one folder of the plan, the biggest first, for a person to rename or undo."""
-    given = {r["key"]: r["by"] for r in store.rows("SELECT key,by FROM names")}
+    given = {r["key"]: r for r in store.rows("SELECT key,name,by FROM names WHERE name<>'' OR by='flat'")}
     out = []
     for r in store.rows("SELECT grp, COUNT(*) n, MIN(dst) dst FROM moves WHERE folder=? AND grp IS NOT NULL GROUP BY grp ORDER BY 2 DESC, 1", (folder,)):
         plain = r["grp"].rpartition("/")[2]
-        by = given.get(r["grp"], "")
+        g = given.get(r["grp"])
+        by = g["by"] if g else ""
         there = r["dst"].rpartition("/")[0]
-        out.append({"key": r["grp"], "n": r["n"], "folder": there, "name": plain if by == "flat" else there.rpartition("/")[2],
+        # What a person just typed is shown at once, also while the plan still has the old name.
+        name = plain if by == "flat" else (f"{plain} {g['name']}" if certain(plain) else g["name"]) if by == "you" else there.rpartition("/")[2]
+        out.append({"key": r["grp"], "n": r["n"], "folder": there, "name": name,
                     "by": by, "plain": plain, "certain": certain(plain), "own": folder == OWN})
     return out
 
@@ -339,13 +342,13 @@ def _titles(store: Store, opts: dict, sets: dict, by_path: dict, texts: dict, ro
             continue  # it is there already, with the name it has
         elif ref and (old := [k for k in kids[up.lower()] if k == plain or k.startswith(plain + " ")]):
             out[key] = f"{up}/{min(old)}"
+        elif ref and (name := group.case_name(ref, [by_path[x[0]]["name"] for x in files], [texts.get(x[0], "") for x in files])):
+            out[key] = f"{up}/{plain} {name}"
         elif ref or group.spans(plain):
             ask.append((key, up, plain, sorted(x[0] for x in files)))
     if not ask or not opts["model_url"]:
         return out, None
     model = judge.connect(opts["model_url"], opts["model"])
-    if not isinstance(model, judge.ChatModel):
-        return out, None  # it decides, but does not write
     ask.sort(key=lambda a: (-len(a[3]), a[0]))
     for i, (key, up, plain, paths) in enumerate(ask[:60]):
         sig = hashlib.sha256(json.dumps([opts["model"], paths]).encode()).hexdigest()[:16]
@@ -358,7 +361,7 @@ def _titles(store: Store, opts: dict, sets: dict, by_path: dict, texts: dict, ro
             progress(stage="Asking the local model for names", done=i, total=min(60, len(ask)), at=key)
             step = max(1, len(paths) // 3)
             shown = [x for p in paths[::step][:3] if by_path[p]["kind"] == "photo" and (x := group.thumb(os.path.join(root, *p.split("/"))))] \
-                if model.looks else []
+                if model.sees_groups else []
             try:
                 name = group.label(model.title(plain, [{"name": p.rpartition("/")[2], "in": p.rpartition("/")[0], "text": texts.get(p, "")[:300]}
                                                        for p in paths[::max(1, len(paths) // 20)][:20]], shown))
