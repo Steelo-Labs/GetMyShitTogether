@@ -156,3 +156,22 @@ def test_windows_opens_a_film_only_after_a_click_and_never_an_odd_file(drive, mo
         with pytest.raises(ValueError):
             preview.picture(drive.store, f"Trips/{name}", 320, asked)
     assert seen == [("a.mp4", False), ("a.mp4", True)]
+
+
+def test_a_developers_own_folder_is_not_the_systems(monkeypatch):
+    monkeypatch.setattr(P, "WINDOWS", False)
+    monkeypatch.setattr(P, "is_posix_system", lambda p: p.as_posix() in ("/dev", "/etc"))
+    alone, old_disk = lambda: {"dev", "music"}, lambda: {"dev", "usr", "etc", "home"}
+    assert not P.is_system("dev", alone, "/home/me/dev") and not P.is_system("var", alone, "/home/me/work/var")
+    assert P.is_system("dev", alone, "/dev") and P.is_system("Dev", old_disk, "/media/old/Dev")
+    assert not P.is_system("home", old_disk, "/media/old/home")
+
+
+@pytest.mark.skipif(P.WINDOWS, reason="Windows has no such folders of its own")
+def test_files_in_dev_are_sorted_and_an_old_system_is_not(drive):
+    drive.put("dev/Downloads/invoice 2020.txt", "Invoice, amount due")
+    for name in ("dev", "usr", "etc"):
+        drive.put(f"Old disk/{name}/thing.txt", "x")
+    moves = drive.look()
+    assert "dev/Downloads/invoice 2020.txt" in moves and not any(m.startswith("Old disk") for m in moves)
+    assert P.clean_folder("dev/Notes") == "dev/Notes"

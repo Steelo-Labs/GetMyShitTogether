@@ -24,7 +24,9 @@ LOG = "_Moved"       # the lists of what went where, for people and their agents
 
 # Folders that belong to the system or to an app. Never entered.
 if not WINDOWS:
-    SYSTEM_DIRS = SYSTEM_DIRS | {"library", "applications", "system", "proc", "sys", "dev", "usr", "etc", "var"}
+    SYSTEM_DIRS = SYSTEM_DIRS | {"library", "applications", "system"}
+# These are the system's too, but only where the system has them. “~/dev” is where a developer keeps their work.
+UNIX_DIRS = {"proc", "sys", "dev", "usr", "etc", "var"}
 
 # A folder holding one of these is a project: its files refer to each other by
 # path, so moving any of them would break it. It stays whole, where it is.
@@ -262,6 +264,12 @@ def is_door(entry: os.DirEntry) -> bool:
 
 def is_cloud_only(st: os.stat_result) -> bool:
     return bool(attrs(st) & _CLOUD_ONLY) or bool(getattr(st, "st_flags", 0) & 0x40000000)  # macOS: dataless
+
+
+def is_system(name: str, beside: Callable[[], set[str]], path: str) -> bool:
+    """Is this folder the system's? beside: the names of all folders next to it. The disk of an old computer has “usr” and “etc” side by side."""
+    low = name.lower()
+    return low in SYSTEM_DIRS or not WINDOWS and low in UNIX_DIRS and (is_posix_system(Path(path)) or {"usr", "etc"} <= beside())
 
 
 def is_hidden(name: str, st: os.stat_result) -> bool:

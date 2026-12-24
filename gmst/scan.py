@@ -367,10 +367,11 @@ def scan(store: Store, progress: Progress = lambda **_: None,
                 child = f"{rel}/{name}" if rel else name
                 if not rel and name.lower() == P.LOG.lower():  # this tool's own lists
                     continue
-                if name.lower() in P.SYSTEM_DIRS or P.is_hidden(name, st):
+                ours_not = P.is_system(name, lambda: {d.lower() for d, _ in dirs}, os.path.join(here, name))
+                if ours_not or P.is_hidden(name, st):
                     held.append(rel)
                     if (P.WINDOWS or listed or st.st_dev in same) and not (sys.platform == "darwin" and child in ("System/Volumes", "Volumes")):
-                        closed.append(Whole(child, OURS_NOT[0] if name.lower() in P.SYSTEM_DIRS else OURS_NOT[1], {}))
+                        closed.append(Whole(child, OURS_NOT[0] if ours_not else OURS_NOT[1], {}))
                     continue
                 if not (P.WINDOWS or listed) and st.st_dev not in same:  # another drive, seen through a folder of this one
                     held.append(rel)
