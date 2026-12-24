@@ -354,15 +354,47 @@ def label(name: str) -> str:
         return ""
 
 
-_SIDE = r"((?:(?:[A-Z][\w'’&.-]*|and|of|de|&)[ _]){0,3}[A-Z][\w'’&-]+)"
-_VERSUS = re.compile(_SIDE + r"[ _](?:v|vs|V|c)\.?[ _]" + _SIDE)
+_SIDE = re.compile(r"[A-Z][\w'’&.-]{0,30}")
+_LINK = {"and", "of", "de", "&"}
+
+
+def _side(words: list[str]) -> list[str]:
+    """The name that begins here: capitals, with “and” or “of” between them. Four words at most."""
+    out: list[str] = []
+    for w in words[:4]:
+        bare = w.rstrip(",;:.")
+        if not (_SIDE.fullmatch(bare) or bare in _LINK and out):
+            break
+        out.append(bare)
+        if bare != w:
+            break
+    while out and out[-1] in _LINK:
+        out.pop()
+    return out
+
+
+def _versus(text: str) -> set[str]:
+    """“Hollis v Pryce”, wherever it stands in the text."""
+    words, found = text.replace("_", " ").split(), set()
+    for i, w in enumerate(words):
+        if w in ("v", "vs", "V", "c", "v.", "vs.", "c."):
+            left: list[str] = []
+            for x in reversed(words[max(0, i - 4):i]):
+                if not (_SIDE.fullmatch(x) or x in _LINK and left):
+                    break
+                left.insert(0, x)
+            while left and left[0] in _LINK:
+                left.pop(0)
+            if left and (right := _side(words[i + 1:i + 5])):
+                found.add(f"{' '.join(left)} v {' '.join(right)}")
+    return found
 
 
 def case_name(ref: str, names: list[str], texts: list[str]) -> str:
     """What a case is called: “Hollis v Pryce”, or the words most of its files begin with. Empty when they do not agree."""
     sides: Counter = Counter()
     for name, text in zip(names, texts):
-        sides.update({f"{m[1]} v {m[2]}".replace("_", " ") for m in _VERSUS.finditer(f"{name.rpartition('.')[0]} | {text[:600]}".replace(ref, "|"))})
+        sides.update(_versus(f"{name.rpartition('.')[0]} | {text[:600]}".replace(ref, "|")))
     if sides:
         best, n = min(sides.items(), key=lambda x: (-x[1], len(x[0]), x[0]))
         if n >= 2 and len(best) <= 48:

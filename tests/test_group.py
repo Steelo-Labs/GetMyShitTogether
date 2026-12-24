@@ -273,9 +273,10 @@ def test_a_failing_model_leaves_the_plain_name(drive, model, status, reply):  # 
 
 def test_long_odd_names_do_not_hold_up_the_plan():
     began = time.monotonic()
-    odd = ["x/" + s * 60 + ".png" for s in ("1 2-3.4_", "0", "A1_", "a.b", "() ", "Ab ")] * 9
+    odd = ["x/" + s * 60 + ".png" for s in ("1 2-3.4_", "0", "A1_", "a.b", "() ", "Ab ", "A_", "A v ", "Aa.-&")] * 9
     group.series(odd)
     for p in odd:
         group.named_time(p)
         group._terms(p[2:], p * 5, set())
+        group.case_name("AB123456", [p[2:]] * 3, [p * 9] * 3)
     assert time.monotonic() - began < 2
