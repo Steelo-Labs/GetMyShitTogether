@@ -475,7 +475,7 @@ function scanView() {
 async function moveView() {
   const trip = await api("trip"), back = trip.back, total = trip.lanes.reduce((a, l) => a + l.n, 0);
   const title = h("h1", { className: "num" }), at = h("p", { className: "at muted" }), stayed = h("span", { className: "muted num" });
-  const fill = h("i"), box = h("div", { className: "flow" }), stop = stopButton(), side = h("div", { className: "row" }, stop);
+  const fill = h("i"), box = h("div", { className: "flow" }), stop = stopButton(), side = h("div", { className: "row" }, h("small", { className: "muted" }, back ? "You can stop at any time and go on later" : "You can stop at any time. What has moved can be put back"), stop);
   const kinds = [...new Set(trip.lanes.map((l) => l.kind))];
   main.replaceChildren(h("section", { className: "sheet enter" },
     h("div", { className: "headline" }, h("div", { className: "grow" }, title, at), side),
@@ -1001,7 +1001,7 @@ async function renderAlike() {
   if (!d.photos) return frame(top, blank("No photos to compare", "Photos in projects, in synced folders and in folders you left alone are not looked at."));
   const search = (label, main) => h("button", { className: main ? "act" : "", onclick: act(async () => { await api("alike", { films: ui.films === true }); await watch(); }) }, label);
   const withFilms = d.films > 1 && d.newFilms > 0 && h("label", { className: "tick" }, h("input", { type: "checkbox", checked: ui.films === true, onchange: (e) => { ui.films = e.target.checked; } }),
-    h("span", {}, `Compare the films too (${n(d.films)}). Windows opens the ones that are as long as another one, to make a picture of each.`));
+    h("span", {}, `Look at the films too (${n(d.films)}). This takes longer, and it finds about half of the copies.`));
   const unread = d.unread > 0 && ` ${things(d.unread, "photo")} from an iPhone (HEIC) cannot be read here.`;
   if (!d.last) return frame(top, blank("Find photos that look the same",
     `A smaller copy, one that a chat app saved again, or several shots of one moment. Every photo has to be opened once: ${n(d.photos)} here, ${size(d.newBytes)}.${d.new > 5000 ? " On a hard disk that can take an hour or more. You can stop at any time and go on later." : ""}${unread || ""}`, h("div", { className: "stack" }, withFilms, search("Look at the photos", true))));
@@ -1149,7 +1149,7 @@ async function renderClear() {
     const more = h("button", { hidden: g.items.length >= g.n, onclick: act(async () => { const all = (await api("clear?most=5000")).groups.find((x) => x.id === g.id); list.replaceChildren(...all.items.map((x) => row(g, x))); more.hidden = true; }) }, `Show all ${n(g.n)}`);
     const all = (choice, label) => h("button", { onclick: act(async () => { await choose({ group: g.id }, choice); for (const el of list.children) el.set(choice); }) }, label);
     return h("section", { className: "offer" }, h("div", { className: "row between" }, h("div", {}, h("h2", {}, g.title, h("span", { className: "num muted" }, ` ${size(g.bytes)}`)), h("p", { className: "muted" }, g.about)),
-      h("div", { className: "row" }, all("keep", g.n > 1 ? `Keep all ${n(g.n)}` : "Keep it"), g.quick && all("discard", g.n > 1 ? `Set all ${n(g.n)} aside` : "Set it aside"))), list, more);
+      g.n > 1 && h("div", { className: "row" }, all("keep", `Keep all ${n(g.n)}`), g.quick && all("discard", `Set all ${n(g.n)} aside`))), list, more);
   };
   frame(h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${size(total.bytes)} you may not need`),
     h("p", { className: "muted" }, `You decide, one by one. What you set aside moves to the folder ${CLEAR} when you carry out the plan. The tool deletes nothing: that is for you to do, there, when you are sure.`))),

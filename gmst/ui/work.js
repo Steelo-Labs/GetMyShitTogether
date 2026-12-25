@@ -106,7 +106,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     const f = d.found, key = `helper|${x.names.join("/")}|${x.places.map((p) => keyOf(f, p[0])).join("|")}`.slice(0, 900), [first] = x.places;
     const why = () => `Make one helper of ${x.names.slice(0, 3).join(" / ")}: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`;
     return h("section", { className: "copyset code" },
-      h("header", {}, h("div", {}, h("h3", { className: "path" }, x.names.slice(0, 4).join(", ")), h("span", { className: "muted" }, `${many(x.places.length, "time")} in ${many(x.files, "file")}, ${many(x.again, "line")} too many`)), note(d, key, why)),
+      h("header", {}, h("div", {}, h("h3", { className: "path" }, x.names.slice(0, 4).join(", ")), h("span", { className: "muted" }, `${n(x.places.length)} copies in ${many(x.files, "file")}. One helper would save ${many(x.again, "line")}`)), note(d, key, why)),
       h("ol", { className: "places" }, x.places.slice(0, 12).map((p, i) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(`${nameOf(f, p[0])}:${p[2]}`)),
         h("small", { className: "muted" }, i === 0 ? (f.files[p[0]].role !== "test" && f.files[p[0]].used.code ? "Others already use this file, so this one could stay" : "Compared with this one") : p[4] >= .995 ? "The same, apart from names" : `${percent(p[4])} the same, apart from names`)),
         i > 0 && h("button", { onclick: act(() => beside(f, first[0], p[0], [[first[2], first[3]], [p[2], p[3]]])), "aria-label": `Compare with line ${p[2]} of ${leaf(f.files[p[0]].path)}` }, "Compare")))),
@@ -125,7 +125,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       })),
       takes.length > 0 && h("div", {}, h("small", { className: "muted" }, "Both test"), h("div", { className: "both" }, takes)),
       names.length > 0 && h("div", {}, h("small", { className: "muted" }, `${n(shared)} of ${many(of, "test")} (${percent(shared / of)}) ${shared === 1 ? "has" : "have"} the same name in both`), h("div", { className: "both" }, names)),
-      says.length > 0 && h("div", {}, h("small", { className: "muted" }, "Both speak of"), h("div", { className: "both" }, says)));
+      says.length > 0 && h("div", {}, h("small", { className: "muted" }, "Rare words in both"), h("div", { className: "both" }, says)));
   }
 
   /** What the person marked, ready to hand to a colleague or an agent. */
@@ -169,8 +169,8 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
           r.versions.map((v) => h("option", { value: v, selected: v === r.version }, v === "HEAD" ? "What is checked out here" : `What everyone has (${v})`))) : h("span"),
         h("button", { className: "quiet", "aria-label": `Take off the list: ${r.path}`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Take off the list")))),
       h("div", { className: "row" }, h("button", { onclick: act(() => browse("", act(async (path) => { await change({ add: path }); redraw(); }), "Choose a repository, or a folder with some in it", "Add this one")) }, d.repos.length ? "Add another…" : "Add a repository…")),
-      h("label", { className: "tick" }, h("input", { type: "checkbox", checked: d.products, onchange: act((e) => change({ products: e.target.checked })) }), h("span", {}, "Compare the product’s own code too, not only scripts, tools and tests. That takes longer.")),
-      h("div", { className: "row" }, h("button", { className: "act", disabled: !on.length, onclick: act(async () => { await api("work", {}); await watch(); }) }, on.length > 1 ? `Look through these ${n(on.length)}` : "Look through it"), again && h("button", { onclick: act(() => renderWork()) }, "Back")),
+      h("label", { className: "tick" }, h("input", { type: "checkbox", checked: d.products, onchange: act((e) => change({ products: e.target.checked })) }), h("span", {}, "Compare the app’s own code too, not only its scripts, tools and tests. That takes longer.")),
+      h("div", { className: "row" }, on.length > 0 && h("button", { className: "act", onclick: act(async () => { await api("work", {}); await watch(); }) }, on.length > 1 ? `Look through these ${n(on.length)}` : "Look through it"), again && h("button", { onclick: act(() => renderWork()) }, "Back")),
       h("p", { className: "muted" }, "It reads what was committed, and changes nothing. Nothing leaves this computer."));
   }
 

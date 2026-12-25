@@ -92,7 +92,7 @@ Every photo is opened once and turned into a tiny picture and a number. Photos w
 
 It also finds black and white versions and copies with their edges cut off. In a test with 60 real photos it found all of the black and white ones and all that were cut to a square or to 16:9, and about half of those that were cropped freely.
 
-Films are compared when you tick **Compare the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
+Films are compared when you tick **Look at the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
 
 A match is a question, not a proof: look before you choose.
 
