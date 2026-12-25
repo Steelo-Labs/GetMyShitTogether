@@ -201,3 +201,20 @@ def test_real_films_say_how_long_they_are(tmp_path, name, how):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=2:r=10", *how, str(f)], check=True)
     w, h, ms = films.measure(str(f))
     assert (w, h) == (320, 240) and abs(ms - 2000) < 120
+
+
+def test_a_broken_film_never_stops_the_search(tmp_path):
+    f, nest = tmp_path / "x.mp4", b""
+    for _ in range(3000):
+        nest = struct.pack(">I4s", 8 + len(nest), b"trak") + nest
+    whole, rnd = film(3), random.Random(4)
+    web = b"\x1a\x45\xdf\xa3\x80\x18\x53\x80\x67\xff\x16\x54\xae\x6b\x88\xae\x86\xe0\x84\xb0\x82\x01\x40"
+    bad = [nest, b"\x1a\x45\xdf\xa3", *(web[:n] for n in range(4, len(web))), *(whole[-n:] for n in range(1, 260, 7))]
+    for _ in range(300):
+        b = bytearray(rnd.choice((whole[-230:], web)))
+        b[rnd.randrange(len(b))] = rnd.randrange(256)
+        bad.append(bytes(b))
+    for b in bad:
+        f.write_bytes(b)
+        got = films.measure(str(f))
+        assert got is None or 0 < got[0] < 10**5 and 0 < got[1] < 10**5

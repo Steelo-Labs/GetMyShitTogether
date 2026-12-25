@@ -166,8 +166,8 @@ def _is_part(whole: str, part: str) -> bool:
     best, at = min((off(a, 12, rough), a) for a in near)
     step = .08
     while step > .004:
-        tries = [tuple(min(1, max(low, v + d * step)) for v, d, low in zip(at, move, (0, 0, .5)))
-                 for move in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (1, 1, 0), (-1, -1, 0), (1, -1, 0), (-1, 1, 0))]
+        tries = [tuple(min(1, max(low, v + d * step)) for v, d, low in zip(at, way, (0, 0, .5)))
+                 for way in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (1, 1, 0), (-1, -1, 0), (1, -1, 0), (-1, 1, 0))]
         side, mine = (12, rough) if step > .03 else (SIDE, grey)
         best = off(at, side, mine)
         better, where = min((off(t, side, mine), t) for t in tries)

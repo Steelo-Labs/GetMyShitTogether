@@ -20,12 +20,12 @@ def measure(path: str) -> tuple[int, int, int] | None:
             end = f.tell()
             f.seek(0)
             w, h, ms = _matroska(f, end) if head == b"\x1a\x45\xdf\xa3" else _mp4(f, end)
-    except (OSError, ValueError, struct.error, ZeroDivisionError, OverflowError):
+    except (OSError, ValueError, IndexError, struct.error, ZeroDivisionError, OverflowError):
         return None
-    return (w, h, ms) if w > 0 and h > 0 and 0 < ms < 10**9 else None
+    return (w, h, ms) if 0 < w < 10**5 and 0 < h < 10**5 and 0 < ms < 10**9 else None
 
 
-def _boxes(f: BinaryIO, at: int, end: int, left: list[int]) -> Iterator[tuple[bytes, int, int]]:
+def _boxes(f: BinaryIO, at: int, end: int, left: list[int], deep: int = 0) -> Iterator[tuple[bytes, int, int]]:
     while at + 8 <= end and left[0] > 0:
         left[0] -= 1
         f.seek(at)
@@ -36,8 +36,8 @@ def _boxes(f: BinaryIO, at: int, end: int, left: list[int]) -> Iterator[tuple[by
         stop = at + size if size else end
         if stop < body or stop > end:
             return
-        if name in _IN:
-            yield from _boxes(f, body, stop, left)
+        if name in _IN and deep < 2:  # a track lies in “moov”, and nothing deeper is needed
+            yield from _boxes(f, body, stop, left, deep + 1)
         else:
             yield name, body, stop
         at = stop
