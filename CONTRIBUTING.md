@@ -3,6 +3,7 @@
 ```
 pip install -e ".[dev]"
 python -m pytest
+ruff check
 python tests/make_demo.py demo      # a made-up messy drive; the folder must not exist yet
 python -m gmst ui demo
 ```
@@ -26,6 +27,10 @@ People run this on drives with no backup. A change must never make it possible t
 | `scan.py` | Lists the files |
 | `dupes.py` | Finds duplicates: size, then the beginning, then the content. The mover compares byte for byte |
 | `clear.py` | Asks about things that could go. Moves none without a “discard” |
+| `alike.py`, `films.py` | Finds photos and films that look the same |
+| `mess.py` | The known places where developer programs leave things |
+| `work.py`, `git.py` | Work mode. `git.py` may only ask git questions, and a test holds it to that |
+| `words.py`, `words.toml` | The words for things in eleven languages |
 | `where.py` | The lists in `_Moved`, and the search for a file by its old place |
 | `extract.py` | Gets the first words out of a file |
 | `judge.py` | Picks a folder: rules first, then a local model |
@@ -47,8 +52,14 @@ The index and the journals are in `%LOCALAPPDATA%\GetMyShitTogether` on Windows 
 ## Make the Windows download
 
 ```
-pip install pyinstaller ".[pdf]"
+pip install pyinstaller ".[app,pdf,photos]"
 pyinstaller --onefile --name gmst --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
+pyinstaller --onefile --noconsole --name GetMyShitTogether --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
 ```
 
-Not there yet: similar but not identical photos, a test run on macOS, and a download for macOS.
+## Make a release
+
+1. All tests pass on Windows, Linux and a Mac.
+2. The version in `pyproject.toml` and `gmst/__init__.py`, and what changed in `CHANGELOG.md`.
+3. Build the downloads, open each one, and close it again.
+4. Put a list of checksums next to them: `sha256sum GetMyShitTogether.exe gmst.exe GetMyShitTogether-mac.zip gmst-mac > SHA256SUMS`.

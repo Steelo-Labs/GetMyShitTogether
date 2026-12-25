@@ -1,0 +1,32 @@
+# Change log
+
+## 0.7.0, not released yet
+
+- **Work mode:** what was written twice in the scripts, tools and tests of your repositories. Files that share code, functions that could be one helper, and tests that seem to test the same thing.
+- **Folders within folders:** by year, by event, by name, and into the folders you already have. Cases are named after their parties.
+- **It learns:** a file you place yourself teaches the plan about others like it, on your other drives too.
+- **Eleven languages** for sorting by words.
+- **Similar photos:** finds black and white versions and copies with their edges cut off. Compares films too, if you ask.
+- **Dev mess:** a check for what developer programs leave in hidden places, grouped by how each thing comes back.
+- **An app** with a window of its own, and a scan that shows what it finds while it looks.
+- Fixed: the map adds up to the drive, and copies have a preview.
+
+## 0.5.0, 23 December 2026
+
+- Similar photos on the page, side by side.
+
+## 0.4.0, 23 December 2026
+
+- Scan a whole Windows drive the quick way, from its own list of files. Works properly on a Mac.
+
+## 0.3.0, 23 December 2026
+
+- Clear out, find a file by its old place, and much less waiting.
+
+## 0.2.0, 23 December 2026
+
+- Before and after maps, a plan in plain words, and a look of its own.
+
+## 0.1.0, 23 December 2026
+
+- The first one: tidy a whole drive, delete nothing.

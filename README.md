@@ -69,6 +69,8 @@ python -m gmst ui demo
 
 ![Before and after](docs/done.png)
 
+**Work.** The same look at your repositories: what was written more than once in all those scripts, tools and tests. See [below](#work-mode).
+
 ## What it promises
 
 - **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
@@ -88,7 +90,11 @@ A small helper gets that permission, not the tool. It opens the drive for readin
 
 Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found, and 95% of the brighter ones. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
 
-It does not recognise cropped copies or black and white versions, and it does not compare films. A match is a question, not a proof: look before you choose.
+It also finds black and white versions and copies with their edges cut off. In a test with 60 real photos it found all of the black and white ones and all that were cut to a square or to 16:9, and about half of those that were cropped freely.
+
+Films are compared when you tick **Compare the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
+
+A match is a question, not a proof: look before you choose.
 
 On a hard disk this can take an hour or more for a hundred thousand photos, so it only runs when you ask. It goes on where it stopped.
 
@@ -159,6 +165,20 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 - What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
 - A date in the future counts as no date.
 
+## Work mode
+
+For developers with too many scripts, tools and tests. Choose **Work** at the top, add your repositories, and it answers three questions:
+
+- **Same code.** Which files have a good part of their code in common, and how much? Like photos that look the same: side by side, with what they share in colour. Other names for variables, other texts, other comments and another layout do not hide a copy.
+- **Could be one helper.** Which function was written again in another file, even under another name?
+- **Same job?** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
+
+With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. What you mark as not needed goes on a list. Copy that list for yourself, a colleague or an agent.
+
+It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “Nothing names it” means that no file in that repository does. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
+
+It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
+
 ## Command line
 
 `pip` gives you the `gmst` command. Without Python, download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) or, for a Mac, [gmst-mac](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst-mac).
@@ -171,6 +191,7 @@ gmst plan  E:\ --full     where everything would go
 gmst alike E:\            photos that look the same but are not the same file
 gmst clear E:\            what you may not need: keep or discard
 gmst mess  C:\            what developer programs left behind, and how it comes back
+gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files
 gmst undo  E:\            put the last run back
@@ -187,6 +208,12 @@ gmst recent E:\                       the folders you worked in last
 ```
 
 It follows a file through later moves and undos, and checks that it is there. Add `--json` for an AI agent. **History → The list for your agents** has a note to paste into its instructions, so that it finds what you were working on.
+
+## What it learns
+
+Place a file yourself, or tell it that a file is wrong where it is, and the next file like it goes to the same folder. The plan says why. It uses what you taught it on one drive on your other drives too, as long as the plan has a folder of that name. **History** lists every lesson, and you can take each one back. All of it stays on your computer.
+
+It knows the words for things such as an invoice, a payslip or a boarding pass in eleven languages.
 
 ## Make it yours
 
@@ -209,4 +236,4 @@ New file formats and new kinds of model are each one small class or function. Se
 
 ## Status
 
-Young. Tested on Windows 11, Linux and macOS 26 on Apple silicon. Apache 2.0.
+Young. What changed is in the [change log](CHANGELOG.md), and [here](SECURITY.md) is how to report a security problem. Tested on Windows 11, Linux and macOS 26 on Apple silicon. Apache 2.0.

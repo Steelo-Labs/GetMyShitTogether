@@ -1,0 +1,25 @@
+# Security
+
+## Report a problem
+
+Please do not open a public issue for it. Use **Security → Report a vulnerability** on the page of this repository: only the people who maintain it can read that.
+
+Say what somebody could do with it, and how to see it happen. You get an answer within a week.
+
+The newest version gets the fix. Older ones do not.
+
+## What counts
+
+Above all, anything that makes the tool lose, overwrite or send away a file. Also:
+
+- a web page or another program that can use the local page without its secret
+- a file name, a file or a repository that makes the tool run something
+- a way to get a file moved out of the chosen drive, or without the yes of the person
+
+## How it is built
+
+- The page is served on `127.0.0.1` only, with a new secret for each start. The app window has no address at all.
+- It connects to nothing but a local model that you choose yourself, on `127.0.0.1`.
+- `tests/test_no_delete.py` reads the source and fails on any call that could delete, overwrite or start a program, apart from the few places it names.
+- Git is only asked questions, and the settings of a repository cannot make it start or fetch something.
+- The downloads are not signed yet.
