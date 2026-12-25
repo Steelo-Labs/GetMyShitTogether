@@ -266,7 +266,7 @@ async function start() {
         h("span", { className: "pull" }));
     })),
     h("div", { className: "row chips" }, h("button", { className: "pick", onclick: act(() => browse("", open)) }, "Choose a folder…"),
-      places.folders.map((f) => h("button", { onclick: () => open(f), "aria-label": f }, name(f)))),
+      places.folders.map((f) => h("button", { onclick: () => open(f), "aria-label": name(f) === f.split(/[\\/]/).pop() ? f : `${name(f)}: ${f}` }, name(f)))),
     !inApp && h("form", { className: "row", onsubmit: (e) => { e.preventDefault(); open(typed.value); } }, typed, h("button", { type: "submit" }, "Open")),
     places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives the quick way."), " Windows asks for your permission first, as the tool then reads the drive’s own list of files. It only reads.")),
     h("div", { className: "promise" },

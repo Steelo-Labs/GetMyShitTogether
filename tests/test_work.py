@@ -226,6 +226,33 @@ def test_the_settings_of_a_repository_start_nothing(repo, tmp_path):
     assert repo.look()["same"] and not mark.exists()
 
 
+def test_a_git_in_the_folder_itself_is_not_started(tmp_path, monkeypatch):
+    real = git.program()
+    trap = tmp_path / os.path.basename(real)
+    trap.write_bytes(b"trap")
+    trap.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    for path in (os.environ["PATH"], os.pathsep.join([".", "", str(tmp_path), os.environ["PATH"]])):
+        monkeypatch.setenv("PATH", path)
+        assert git.program() == real
+    monkeypatch.setenv("PATH", ".")
+    assert git.program() is None and not git.there()
+
+
+def test_a_missing_file_is_never_fetched(repo, tmp_path):
+    """A repository that left files at its origin, with an origin that is a command."""
+    repo.write({"scripts/a.py": COUNT})
+    mark = tmp_path / "ran"
+    blob = git.files(str(repo.root), "HEAD")[0][1]
+    for key, value in {"core.repositoryformatversion": "1", "extensions.partialClone": "origin", "remote.origin.promisor": "true", "remote.origin.url": f"ext::sh -c touch% {mark.as_posix()}",
+                       "protocol.allow": "always", "protocol.ext.allow": "always"}.items():
+        repo.git("config", key, value)
+    lost = repo.root / ".git/objects" / blob[:2] / blob[2:]
+    lost.chmod(0o644)
+    lost.unlink()
+    assert list(git.read(str(repo.root), [blob])) == [b""] and not mark.exists()
+
+
 def test_two_repositories_and_the_version_that_others_share(repo, tmp_path):
     repo.write({"scripts/a.py": COUNT})
     subprocess.run(["git", "clone", "-q", str(repo.root), str(tmp_path / "all" / "clone")], check=True, capture_output=True)

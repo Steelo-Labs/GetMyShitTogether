@@ -135,7 +135,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     return [h("div", { className: "row between" }, h("p", { className: "muted grow" }, "Only a list: nothing happened to these files. Copy it as a to-do list, for yourself or for whoever does the work."),
       h("button", { className: "act", onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy the list")),
     h("ul", { className: "places" }, rows.map((r) => {
-      const el = h("li", {}, h("span", { className: "path" }, soft(line(r))), h("button", { onclick: act(async () => { await pick(d, { [r[0]]: null }); el.remove(); }), "aria-label": `Take ${line(r).slice(0, 80)} off the list` }, "Take off"));
+      const el = h("li", {}, h("span", { className: "path" }, soft(line(r))), h("button", { onclick: act(async () => { await pick(d, { [r[0]]: null }); el.remove(); }), "aria-label": `Take off: ${line(r).slice(0, 80)}` }, "Take off"));
       return el;
     }))];
   }
@@ -157,7 +157,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
           h("span", { className: "path" }, h("b", {}, r.path.split(/[\\/]/).pop()), h("br"), h("small", { className: "muted" }, r.there ? soft(r.path) : "Not there any more"))),
         r.versions.length > 1 ? h("select", { "aria-label": `Which version of ${leaf(r.path.replaceAll("\\", "/"))}`, onchange: act((e) => change({ change: [{ path: r.path, version: e.target.value }] })) },
           r.versions.map((v) => h("option", { value: v, selected: v === r.version }, v === "HEAD" ? "What is checked out here" : `What everyone has (${v})`))) : h("span"),
-        h("button", { className: "quiet", "aria-label": `Take ${r.path} off`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Take off")))),
+        h("button", { className: "quiet", "aria-label": `Take off: ${r.path}`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Take off")))),
       h("div", { className: "row" }, h("button", { onclick: act(() => browse("", act(async (path) => { await change({ add: path }); redraw(); }), "Choose a repository, or a folder with some in it", "Add this one")) }, d.repos.length ? "Add another…" : "Add a repository…")),
       h("label", { className: "tick" }, h("input", { type: "checkbox", checked: d.products, onchange: act((e) => change({ products: e.target.checked })) }), h("span", {}, "Compare the product’s own code too, not only scripts, tools and tests. That takes longer.")),
       h("div", { className: "row" }, h("button", { className: "act", disabled: !on.length, onclick: act(async () => { await api("work", {}); await watch(); }) }, on.length > 1 ? `Look through these ${n(on.length)}` : "Look through it"), again && h("button", { onclick: act(() => renderWork()) }, "Back")),

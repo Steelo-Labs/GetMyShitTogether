@@ -7,7 +7,6 @@ is what was committed, so a file that is being edited does not matter, and nothi
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -20,17 +19,29 @@ CALM = ["--no-pager", "--no-optional-locks", "--no-replace-objects", "-c", "core
         "-c", "protocol.allow=never", "-c", "core.quotePath=false"]
 
 
+def program() -> str | None:
+    """Git, from the places where programs are installed. Never from the folder we happen to be in, where Windows would look first."""
+    name, here = "git.exe" if P.WINDOWS else "git", os.path.realpath(os.getcwd())
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        d = d.strip('"')
+        if os.path.isabs(d) and os.path.realpath(d) != here and os.path.isfile(p := os.path.join(d, name)) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
 def there() -> bool:
-    return bool(shutil.which("git"))
+    return bool(program())
 
 
 def _start(repo: str, ask: str, *rest: str, **how) -> subprocess.Popen:
     if ask not in ASKS:
         raise ValueError(f"git {ask} is not a question")
-    exe = shutil.which("git")
+    exe = program()
     if not exe:
         raise ValueError("This needs git, and it was not found on this computer.")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
+        "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C",
+        "GIT_ALLOW_PROTOCOL": "none"}  # a list of what may be used to fetch. The settings of a repository cannot add to it
     return subprocess.Popen([exe, *CALM, "-C", repo, ask, *rest], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
                             creationflags=0x08000000 if P.WINDOWS else 0, **how)  # no black window for each question
 
