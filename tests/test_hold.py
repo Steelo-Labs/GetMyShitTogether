@@ -303,6 +303,29 @@ def test_a_new_index_can_be_opened_by_several_at_once(tmp_path):
                 s.close()
 
 
+def test_two_sticks_on_one_place_are_not_one(tmp_path, monkeypatch):
+    """A Mac and Linux give a stick the number that the last one had, and the top folder has the same one on both."""
+    if P.WINDOWS:
+        assert P.identity(tmp_path) == P.identity(tmp_path) != ""
+        return
+    ids = iter(["AAAA", "BBBB", ""])
+    monkeypatch.setattr(P, "_disk_id", lambda *_: next(ids))
+    one, two, unknown = (P.identity(tmp_path) for _ in range(3))
+    assert one != two and one.startswith("AAAA:")
+    assert unknown == ""  # nobody can tell, so it is never taken for another one
+
+
+def test_a_disk_has_the_number_it_was_formatted_with(tmp_path):
+    if P.WINDOWS:
+        pytest.skip("its drives have one of their own")
+    st = os.stat(tmp_path)
+    P._disk_id.cache_clear()
+    disk = P._disk_id(os.path.realpath(tmp_path))
+    assert disk == "" or len(disk) >= 8 and str(st.st_dev) != disk
+    if sys.platform == "darwin":
+        assert len(disk) == 36, "a Mac knows this for every disk"
+
+
 FAR = "stranger.example"
 
 

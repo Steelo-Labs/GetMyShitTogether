@@ -15,7 +15,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   const keyOf = (d, i) => { const f = d.files[i]; return `${d.repos[f.repo].path}|${f.path}`; };
 
   const usedBy = (f) => { const u = f.used; return [u.ci && "CI", u.run && "the project's own commands", u.code && many(u.code, "other file"), u.test && f.role !== "test" && many(u.test, "test")].filter(Boolean); };
-  /** The one of a set to go on with: the one that is in use. Without one, the biggest. */
+  /** The one of a set to keep: the one that is in use. Without one, the biggest. */
   const base = (f, s) => {
     const uses = (i) => { const { ci = 0, run = 0, code = 0, test = 0 } = f.files[i.file].used; return (ci || run ? 1e6 : 0) + (code ? 1e3 : 0) + code + test / 1e3; };
     return s.items.reduce((best, i) => (uses(i) > uses(best) ? i : best), s.items[0]);
@@ -76,17 +76,20 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
         h("div", { className: same.has(from + i) ? "same" : parts ? "" : "rest", "data-n": from + i }, ...marked(`${me}|${from + i}`, line))));
       return h("div", { className: "pane" }, h("div", {}, h("b", { className: "path" }, soft(nameOf(d, side.file))), parts ? h("div", { className: "muted" }, `Lines ${from} to ${to}`) : h("div", { className: "muted" }, `${percent(side.share)} of it is in the other one too`)), code);
     };
-    const box = dialog(h("div", { className: "row between" }, h("h2", {}, "Side by side"), h("div", { className: "row" }, h("span", { className: "muted" }, h("i", { className: "lit" }), " in both", other.size > 0 && [" · ", h("mark", {}, "word"), " another word"]), h("button", { onclick: () => box.close() }, "Close"))),
+    const box = dialog(h("div", { className: "row between" }, h("h2", {}, "Side by side"), h("div", { className: "row" }, h("span", { className: "muted" }, h("i", { className: "lit" }), " in both", other.size > 0 && [" · ", h("mark", {}, "name"), " renamed"]), h("button", { onclick: () => box.close() }, "Close"))),
       h("div", { className: "panes" }, got.sides.map((s, i) => pane(s, parts?.[i], i))));
     box.classList.add("duo");
   }
+
+  /** Which of two goes on the left: always the one to keep. */
+  const order = (go, a, b) => (b === go.file ? [b, a] : [a, b]);
 
   /** What goes on the list for one set: a key, and a line that says what to do and names every file. */
   const keyed = (d, sort, files, name = "") => `${sort}|${name}|${files.map((i) => keyOf(d, i)).join("|")}`.slice(0, 900);
   const LINE = {
     same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), (() => {
       const keep = base(f, s), by = usedBy(f.files[keep.file]), rest = s.items.filter((i) => i !== keep), others = rest.filter((i) => usedBy(f.files[i.file]).length);
-      return `Go on with ${nameOf(f, keep.file)}: ${by.length ? `it is used by ${by.join(", ")}` : "nobody uses any of them, and it is the biggest"}. Add what you need from ${rest.map((i) => nameOf(f, i.file)).join(", ")}, then remove ${rest.length === 1 ? "that one" : "those"}.${others.length ? ` First change who uses ${others.map((i) => nameOf(f, i.file)).join(", ")}.` : ""}`;
+      return `Keep ${nameOf(f, keep.file)}: ${by.length ? `it is used by ${by.join(", ")}` : "nobody uses any of them, and it is the biggest"}. Add what you need from ${rest.map((i) => nameOf(f, i.file)).join(", ")}, then remove ${rest.length === 1 ? "that one" : "those"}.${others.length ? ` First change who uses ${others.map((i) => nameOf(f, i.file)).join(", ")}.` : ""}`;
     })()],
     helpers: (f, x) => [keyed(f, "helper", x.places.map((p) => p[0]), x.names.join("/")), `Make one helper of ${x.names.slice(0, 3).join(" / ")}: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`],
     alike: (f, p) => [keyed(f, "pair", p.items), `Check if these do the same job, and keep one: ${p.items.map((i) => nameOf(f, i)).join(" and ")}`],
@@ -128,13 +131,13 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     const f = d.found, first = s.items[0].file, other = s.items[1].file, go = base(f, s);
     const tiles = s.items.map((i) => {
       const file = f.files[i.file], best = i.file === first, mate = best ? other : first;
-      const look = h("button", { className: "look", "aria-label": `See ${leaf(file.path)} next to ${leaf(f.files[mate].path)}`, onclick: act(() => beside(f, first, best ? other : i.file)) });
+      const look = h("button", { className: "look", "aria-label": `See ${leaf(file.path)} next to ${leaf(f.files[mate].path)}`, onclick: act(() => beside(f, ...order(go, first, best ? other : i.file))) });
       look.show = () => sides(first, best ? other : i.file).then((g) => look.replaceChildren(shape(g.sides[best ? 0 : 1])), () => look.replaceChildren(h("span", { className: "muted" }, "Cannot be shown")));
       seen.observe(look);
-      return h("li", {}, look, h("div", {}, best ? h("b", {}, "The biggest") : h("span", {}, h("b", { className: "big num" }, percent(i.in)), " is in the biggest one")),
-        i === go && usedBy(file).length > 0 && s.items.some((x) => x !== go && !usedBy(f.files[x.file]).length) && h("small", { className: "go" }, "In use, so go on with this one"),
+      return h("li", {}, look, h("div", {}, best ? h("b", {}, "The biggest") : h("span", {}, h("b", { className: "big num" }, percent(i.in)), " of it is in the biggest one")),
+        i === go && usedBy(file).length > 0 && s.items.some((x) => x !== go && !usedBy(f.files[x.file]).length) && h("small", { className: "go" }, "In use, so keep this one"),
         h("small", { className: "path" }, soft(nameOf(f, i.file))), facts(file),
-        !best && h("button", { onclick: act(() => beside(f, first, i.file)), "aria-label": `Compare ${leaf(file.path)} with the biggest` }, "Compare"));
+        !best && h("button", { onclick: act(() => beside(f, ...order(go, first, i.file))), "aria-label": `Compare ${leaf(file.path)} with the biggest` }, "Compare"));
     });
     return h("section", { className: "copyset code" }, h("header", {}, h("span", {}, `${many(s.items.length, "file")}, ${many(s.again, "line")} written again`), note(d, "same", s, "this set")), h("ul", {}, tiles));
   }
@@ -166,7 +169,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   function shown(d, key) {
     const f = d.found, has = (tab) => f[tab].find((x) => LINE[tab](f, x)[0] === key);
     const s = has("same"), x = has("helpers"), p = has("alike");
-    if (s) return () => beside(f, s.items[0].file, s.items[1].file);
+    if (s) return () => beside(f, ...order(base(f, s), s.items[0].file, s.items[1].file));
     if (x) return () => beside(f, x.places[0][0], x.places[1][0], x.places.slice(0, 2).map((q) => [q[2], q[3]]));
     return p && (() => beside(f, ...p.items));
   }
@@ -224,7 +227,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       h("p", { className: "muted" }, "It reads what was committed, and changes nothing. Nothing leaves this computer."));
   }
 
-  const bar = () => h("div", { className: "row workbar" }, swap());
+  const bar = (...more) => h("div", { className: "row workbar" }, swap(), ...more);
 
   async function renderWork(choose = false) {
     const d = work.data = await api("work"), f = d.found;
@@ -273,9 +276,11 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       every.textContent = all.every(([key]) => key in d.picks) ? `Remove all ${n(all.length)} from my list` : `Put all ${n(all.length)} on my list`;
     };
     const head = h("h1"), lead = h("p", { className: "muted" }), c = f.counts, left = Object.entries(f.left).map(([why, x]) => `${n(x)} ${why}`).join(", ");
-    main.replaceChildren(bar(), tabs, h("section", { className: "sheet", role: "tabpanel" },
+    const names = f.repos.map((r) => r.name);
+    main.replaceChildren(bar(h("b", { className: "path", title: names.join(", ") }, names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${n(names.length - 2)} more` : names.join(", ")),
+      h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again"), h("button", { onclick: act(() => renderWork(true)) }, "Change repositories")), tabs, h("section", { className: "sheet", role: "tabpanel" },
       d.old && h("div", { className: "stale" }, "You changed which repositories to look at.", h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")),
-      h("div", { className: "headline" }, h("div", {}, head, lead), h("button", { onclick: act(() => renderWork(true)) }, "Change what to look at")), h("div", { className: "kinds" }, kinds, tools, every),
+      h("div", { className: "headline" }, h("div", {}, head, lead)), h("div", { className: "kinds" }, kinds, tools, every),
       body, h("div", {}, more),
       h("p", { className: "muted" }, `Compared: ${many(c.test ?? 0, "test file")}, ${many(c.tool ?? 0, "script or tool", "scripts and tools")}${c.product ? `, ${many(c.product, "file")} of the product` : ""} in ${f.repos.map((r) => r.name).join(", ")}, ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.${left ? ` Left out: ${left}.` : ""}`)));
     show();

@@ -19,8 +19,8 @@ const TABS = { map: "Map", dupes: "Duplicates", clear: "Clear out", plan: "Plan"
 const SHORT = { ...KINDS, archive: "Archives", project: "Projects", other: "Other", system: "System", unknown: "Not counted" };
 const OWN = "_own", DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_SetAside", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR, "_ToDelete"];  // the last one is what older versions made
 
-/** What those folders are called on the page. On the drive they have a dash in front, so they stand together. */
-const CALLED = { [DUPES]: "Extra copies", [REVIEW]: "Check later", [CLEAR]: "Set aside", _ToDelete: "Set aside before" };
+/** What those folders are called on the page: their own name, without the dash that keeps them together on the drive. */
+const CALLED = { [DUPES]: "Duplicates", [REVIEW]: "Review", [CLEAR]: "Set aside", _ToDelete: "Set aside before" };
 const called = (name) => CALLED[name] ?? name;
 
 const ui = { tab: "map", twins: "file", mode: "now", at: "", folder: null, find: "", state: null };
@@ -124,9 +124,9 @@ const act = (fn) => async (e) => {
 const query = (o) => new URLSearchParams(o).toString();
 
 /** Keep it, or set it aside? The same control for a copy, a photo, and what could go. Under it: what that means for this one. */
-function decide(name, pick) {
+function decide(name, pick, away = "Set aside") {
   const says = h("small", { className: "fate" });
-  const both = h("div", { className: "switch", role: "group", "aria-label": `${name}: keep or set aside` }, [["keep", "Keep"], ["aside", "Set aside"]].map(([id, label]) => {
+  const both = h("div", { className: "switch", role: "group", "aria-label": `${name}: keep or ${away.toLowerCase()}` }, [["keep", "Keep"], ["aside", away]].map(([id, label]) => {
     const b = h("button", { onclick: act(() => pick(id, b.getAttribute("aria-pressed") === "true")) }, label);
     b.dataset.choice = id;
     return b;
@@ -144,8 +144,8 @@ function decide(name, pick) {
 function help() {
   const own = [["1", "Map", "See what is in the drive, and which of it is there twice."], ["2", "Duplicates", "One copy of each file is kept. Change which one, if you like. Photos that only look the same are under “Similar photos”."],
     ["3", "Clear out", "Old installers, leftovers and folders you have not touched for years. You say what may go."], ["4", "Plan", "Every move, before it happens. Change what you do not like, then press “Move”."], ["5", "History", "Put everything back, or find where a file went."]];
-  const code = [["1", "Add", "Choose a repository, or a folder with some in it. Only what was committed is read."], ["2", "Same code", "Files that have a part in common. Press Compare to read both side by side."],
-    ["3", "Could be one helper", "A function that was written again in other files."], ["4", "Might do the same job", "Different code about the same thing. This is a guess."], ["5", "Your list", "Put there what you want to change, and copy it for whoever does the work."]];
+  const code = [["1", "Same code", "Files that have a part in common. Press Compare to read both side by side."],
+    ["2", "Could be one helper", "A function that was written again in other files."], ["3", "Might do the same job", "Different code about the same thing. This is a guess."], ["4", "Your list", "Put there what you want to change, and copy it for whoever does the work."]];
   const names = [[DUPES, "The same file as one that is kept, byte for byte."], [REVIEW, "Loose files that nothing could place with confidence."], [CLEAR, "Only what you set aside yourself."], [LOG, "A list of every move: where a file was, and where it is now."]];
   const asked = ui.work ? [["Does it change my code?", "No. It reads, and makes a list for you. Nothing in a repository is moved, changed or deleted."], ["What does the percentage mean?", "How much of one file is also in the other. Other names for variables and other texts do not count as a difference."],
     ["Which one do I keep?", "The page says who uses each file and when it last changed. Keep the one that others use, and check before you remove the other."]]
@@ -153,6 +153,7 @@ function help() {
       ["What does it leave alone?", "Projects and apps, system folders, folders that are synced with the cloud, and folders with a name you gave them. The drive that runs the computer is not sorted as a whole."], ["Does anything leave this computer?", "No. There is no account and no upload."]];
   const steps = ui.work ? code : own, key = (k, what) => h("li", {}, h("kbd", {}, k), h("span", {}, what));
   const d = dialog(h("div", { className: "row between" }, h("h2", {}, ui.work ? "How work mode works" : "How it works"), h("button", { onclick: () => d.close() }, "Close")),
+    ui.work && h("p", {}, "Add a repository, or a folder with some in it. Only what was committed is read. Then there are four tabs:"),
     h("ol", { className: "guide" }, steps.map(([, name, text]) => h("li", {}, h("b", {}, name), h("span", {}, text)))),
     !ui.work && h("div", {}, h("h3", {}, "The folders it makes on your drive"), h("dl", { className: "folders" }, names.map(([name, text]) => h("div", {}, h("dt", {}, CALLED[name] ?? "The list", h("code", {}, name)), h("dd", {}, text))))),
     h("div", {}, h("h3", {}, "Good to know"), asked.map(([q, a]) => h("details", {}, h("summary", {}, q), h("p", { className: "muted" }, a)))),
@@ -663,7 +664,7 @@ async function result(j) {
     }],
     f.dupes > 0 && [f.dupes, `extra ${f.dupes === 1 ? "copy" : "copies"}, ${size(f.dupeBytes)}`, (el) => card({ title: called(DUPES), line: `In the folder ${DUPES}: ${files(f.dupes)}, ${size(f.dupeBytes)}. One of each stayed in its place.`, from: el, list: inPlace(DUPES),
       note: "Look through them when you like. What you delete there is space you get back. A list in the folder names the copy that was kept.", actions: [copyPath(DUPES)] })],
-    f.review > 0 && [f.review, "to check later", (el) => card({ title: called(REVIEW), line: `In the folder ${REVIEW}: ${files(f.review)} that nothing could place with confidence.`, from: el, list: inPlace(REVIEW), note: "They kept the path they had, so you can sort them by hand.", actions: [copyPath(REVIEW)] })],
+    f.review > 0 && [f.review, "to review", (el) => card({ title: called(REVIEW), line: `In the folder ${REVIEW}: ${files(f.review)} that nothing could place with confidence.`, from: el, list: inPlace(REVIEW), note: "They kept the path they had, so you can sort them by hand.", actions: [copyPath(REVIEW)] })],
     f.clear > 0 && [f.clear, `set aside, ${size(f.clearBytes)}`, (el) => card({ title: called(CLEAR), line: `In the folder ${CLEAR}: ${files(f.clear)}, ${size(f.clearBytes)}. Only what you set aside.`, from: el, list: inPlace(CLEAR),
       note: "Still on the drive. Delete them there yourself when you are sure, and you have the space back.", actions: [copyPath(CLEAR)] })],
     [0, "deleted"],
@@ -1057,7 +1058,7 @@ async function renderDupes() {
   frame(h("div", {}, twinsSwitch()),
     h("div", { className: "headline" }, h("div", {},
       h("h1", {}, only ? `${n(d.also)} ${d.also === 1 ? "copy" : "copies"}, ${size(d.alsoBytes)}` : `${n(d.copies)} extra ${d.copies === 1 ? "copy" : "copies"}, ${size(d.waste)}`),
-      h("p", { className: "muted" }, `${!canPlan ? "This drive runs the computer, so here you can only look." : only ? "They are all in folders with a name, so they stay unless you set them aside." : `Exactly the same file, more than once, so one of each is enough and the choice is made for you. Change what you like. The others go to “${CALLED[DUPES]}”, the folder ${DUPES} on your drive, and you empty that yourself.${d.also ? ` ${n(d.also)} more ${d.also === 1 ? "copy stays, as it is in a folder" : "copies stay, as they are in folders"} with a name.` : ""}`}${scope}`)),
+      h("p", { className: "muted" }, `${!canPlan ? "This drive runs the computer, so here you can only look." : only ? "They are all in folders with a name, so they stay unless you move them out." : `Exactly the same file, more than once, so one of each is enough and the choice is made for you. Change what you like. The others go to the folder ${DUPES} on your drive and you empty that yourself.${d.also ? ` ${n(d.also)} more ${d.also === 1 ? "copy stays, as it is in a folder" : "copies stay, as they are in folders"} with a name.` : ""}`}${scope}`)),
     !canPlan && h("button", { className: "act", onclick: act(() => toPlan()) }, "Sort a part of it")),
     h("div", { className: "row between tools" }, rule ? h("label", { className: "row" }, h("span", {}, "Always keep the one in"), rule) : h("span"), seek),
     none, list, h("div", {}, more), canPlan && verdict(said, see, toTab("clear", "Next: Clear out", true)));
@@ -1090,7 +1091,7 @@ function copySet(g, changed) {
       if (to === "keep") next.add(p); else next.delete(p);
       if (!next.size) next.add(all.find((x) => x !== p));  // one always stays: then it is the next one
       return save(next);
-    }));
+    }, "Move out"));
     el.paint = () => canPlan && el.lastChild.set(kept.has(p) ? "keep" : "aside", !kept.has(p) ? `Goes to “${CALLED[DUPES]}”` : p === first ? "Stays: the one to keep" : g.also.includes(p) ? "Stays: a folder with a name" : "Stays too");
     return el;
   });
@@ -1171,13 +1172,13 @@ async function renderAlike() {
     const all = h("button", { className: "quiet", onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
     const paint = () => { tiles.forEach((t) => t.paint()); all.textContent = g.items.every((i) => i.choice === "keep") ? "Take that back" : g.items.length === 2 ? "Keep both" : `Keep all ${g.items.length}`; };
     paint();
-    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "Look the same, and one is cropped" : "Look the same", h("span", { className: "muted hint" }, g.items.length === 2 ? "Keep one, and the other is set aside" : "Keep one or more, and the others are set aside")), all), h("ul", {}, tiles));
+    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "Look the same, and one is cropped" : "Look the same", h("span", { className: "muted hint" }, g.items.length === 2 ? "If you keep one, the other is set aside" : "If you keep one, the others are set aside")), all), h("ul", {}, tiles));
   };
   const list = h("div", { className: "copies" }), more = h("button", {}, "Show more");
   const add = (page) => { list.append(...page.groups.map(shots)); more.hidden = list.children.length >= page.total; };
   more.onclick = act(async () => add(await api(`alike?offset=${list.children.length}`)));
   frame(top, h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${n(d.total)} ${d.total === 1 ? "set" : "sets"} of similar photos${d.last.films ? " and films" : ""}`),
-    h("p", { className: "muted" }, `They look the same but are not the same file, so nothing is chosen for you: look before you choose. What you set aside goes to “${CALLED[CLEAR]}”, the folder ${CLEAR} on your drive, when you carry out the plan. A set you did not decide on stays.${unread || ""}`))),
+    h("p", { className: "muted" }, `They look the same but are not the same file, so nothing is chosen for you: look before you choose. What you set aside goes to the folder ${CLEAR} on your drive when you carry out the plan. A set you did not decide on stays.${unread || ""}`))),
   again, list, h("div", {}, more), verdict(said, go, toTab("clear", "Next: Clear out", true)));
   add(d);
   say(now);
@@ -1269,7 +1270,7 @@ async function renderClear() {
       g.n > 1 && h("div", { className: "row" }, all("keep", `Keep all ${n(g.n)}`), g.quick && all("discard", `Set all ${n(g.n)} aside`))), list, more);
   };
   frame(h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${size(total.bytes)} you may not need`),
-    h("p", { className: "muted" }, `You decide. What you set aside goes to “${CALLED[CLEAR]}”, the folder ${CLEAR} on your drive, when you carry out the plan, and you empty that folder yourself. The tool deletes nothing.`))),
+    h("p", { className: "muted" }, `You decide. What you set aside goes to the folder ${CLEAR} on your drive when you carry out the plan, and you empty that folder yourself. The tool deletes nothing.`))),
   mess ?? "", d.groups.map(group), verdict(said, go, h("button", { className: "act", onclick: act(() => toPlan()) }, "Next: the plan")));
   say(d);
 }
@@ -1328,9 +1329,9 @@ async function renderPlan() {
   }
   if (p.own.n) shelf.append(h("h3", {}, "Your own folders"), slot(OWN, "Folders you already have", p.own, "document"));
   if (p.dupes.n || p.review.n || p.clear.n) shelf.append(h("h3", {}, "For you to look through later"));
-  if (p.dupes.n) shelf.append(slot(DUPES, "Extra copies", p.dupes, "other"));
+  if (p.dupes.n) shelf.append(slot(DUPES, called(DUPES), p.dupes, "other"));
   if (p.review.n) shelf.append(slot(REVIEW, called(REVIEW), p.review, "other"));
-  if (p.clear.n) shelf.append(slot(CLEAR, "Set aside", p.clear, "other"));
+  if (p.clear.n) shelf.append(slot(CLEAR, called(CLEAR), p.clear, "other"));
 
   frame(
     h("div", { className: "headline" }, h("div", {},
@@ -1408,7 +1409,7 @@ async function showMoves(box, p, saveRecipe) {
         try { f.path = e.target.value + nice(before).tail; await saveRecipe(p.folders); } catch (err) { f.path = before; e.target.value = nice(before).base; throw err; }
         await renderPlan();
       }) }) : h("h2", {}, ui.folder === OWN ? "Folders you already have" : called(ui.folder))),
-      f && h("button", { onclick: () => { const name = box.querySelector(".title input"); name.focus(); name.select(); } }, "Rename"),
+      f && h("button", { onclick: () => { const name = box.querySelector(".title input"); name.focus(); name.select(); } }, "Rename this folder"),
       h("input", { type: "search", placeholder: "Find a file", "aria-label": "Find a file in this folder", value: ui.find, oninput: (e) => { ui.find = e.target.value; clearTimeout(timer); timer = setTimeout(act(() => load()), 250); } })),
     h("p", { className: "muted" },
       ui.folder === DUPES ? `They go to the folder ${DUPES}, with the path they had. The copy that stays is named beside each one. Look through it later and empty it yourself: the tool never does.`

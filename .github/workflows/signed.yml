@@ -1,0 +1,36 @@
+name: signed
+# Looks at the Mac downloads of a release, also one that is not public yet: does a Mac trust them, and do they start?
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+permissions:
+  contents: write  # a release that is not public yet can only be read with this
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      GMST_HOME: ${{ runner.temp }}/home
+    steps:
+      - run: gh release download "$TAG" -D got
+      - working-directory: got
+        run: for f in *.sha256; do shasum -a 256 -c "$f"; done
+      - working-directory: got
+        run: |
+          ditto -x -k GetMyShitTogether-mac.zip .
+          codesign --verify --deep --strict --verbose=2 GetMyShitTogether.app
+          codesign --verify --strict --verbose=2 gmst-mac
+          codesign -dvv GetMyShitTogether.app
+          xcrun stapler validate GetMyShitTogether.app
+          spctl --assess --type execute --verbose=4 GetMyShitTogether.app
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" gmst-mac
+          chmod +x gmst-mac && ./gmst-mac --version
+          mkdir demo && echo hello > demo/a.txt && ./gmst-mac scan demo
+          GetMyShitTogether.app/Contents/MacOS/GetMyShitTogether & P=$!
+          sleep 15
+          kill -0 $P && kill $P

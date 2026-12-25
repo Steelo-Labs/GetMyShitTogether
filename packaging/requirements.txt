@@ -1,0 +1,27 @@
+# What goes into the downloads, each at one version, so a build tomorrow holds the same as one today.
+# Change a version here, look at what changed in it, and let the build check run.
+bottle==0.13.5
+pi-heif==1.4.0
+pillow==13.0.0
+proxy_tools==0.1.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+altgraph==0.17.5
+pypdf==7.4.2
+pywebview==6.2.1
+setuptools==84.2.1
+typing_extensions==4.16.0
+cffi==2.1.1; sys_platform == "win32"
+clr_loader==0.3.1; sys_platform == "win32"
+pefile==2024.8.26; sys_platform == "win32"
+pycparser==3.12; sys_platform == "win32"
+pythonnet==3.2.1; sys_platform == "win32"
+pywin32-ctypes==0.2.3; sys_platform == "win32"
+macholib==1.16.4; sys_platform == "darwin"
+packaging==26.4; sys_platform == "darwin"
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-Quartz==13.1; sys_platform == "darwin"
+pyobjc-framework-Security==13.1; sys_platform == "darwin"
+pyobjc-framework-UniformTypeIdentifiers==13.1; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1; sys_platform == "darwin"

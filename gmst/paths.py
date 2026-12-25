@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import platform
 import re
 import stat
 import string
 import sys
+import uuid
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -163,12 +165,54 @@ def holds(folders) -> Callable[[str], bool]:
 
 
 def identity(root: Path) -> str:
-    """The same folder on the same disk, whatever its drive letter or name is today."""
+    """The same folder on the same disk, whatever its drive letter or name is today. Empty when nobody can tell."""
     try:
         st = os.stat(native(root))
-    except OSError:
+        if WINDOWS:  # the number of a drive is its own there
+            return f"{st.st_dev}:{st.st_ino}"
+        # Elsewhere it is given out again: two sticks, one after the other, can have the same one.
+        fs = os.statvfs(root)
+        disk = _disk_id(os.path.realpath(root), st.st_dev, st.st_ino, st.st_ctime_ns, fs.f_blocks)
+    except (OSError, ValueError, AttributeError):
         return ""
-    return f"{st.st_dev}:{st.st_ino}"
+    return f"{disk}:{st.st_ino}" if disk else ""
+
+
+def _mac_disk_id(root: str) -> str:
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    # struct statfs: where the disk is mounted stands at 88. getattrlist answers only for that place.
+    about = ctypes.create_string_buffer(4096)
+    ask = libc.statfs if platform.machine() == "arm64" else libc["statfs$INODE64"]
+    if ask(os.fsencode(root), about):
+        return ""
+    top = about.raw[88:88 + 1024].split(b"\0")[0]
+    # struct attrlist: 5 groups, and of the volume only its UUID.
+    want = (ctypes.c_uint32 * 6)(5, 0, 0x80000000 | 0x00040000, 0, 0, 0)
+    told = ctypes.create_string_buffer(20)  # its length, then the UUID
+    if libc.getattrlist(top, want, told, ctypes.c_size_t(20), ctypes.c_uint32(0)):
+        return ""
+    known = uuid.UUID(bytes=told.raw[4:20])
+    return str(known).upper() if known.int else ""
+
+
+@lru_cache(256)
+def _disk_id(root: str, *_same_stick) -> str:
+    """The number that a disk was given when it was formatted (Mac and Linux)."""
+    if sys.platform == "darwin":
+        return _mac_disk_id(root)
+    source, most = "", -1
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split(" ")[4])
+            if len(at) >= most and (root + "/").startswith(at.rstrip("/") + "/"):  # of two on one place, the last one shows
+                source, most = right.split(" ")[1], len(at)
+    if not source.startswith("/dev/"):
+        return ""
+    disk = os.stat(source).st_rdev
+    known = "/dev/disk/by-uuid"
+    return next((u for u in os.listdir(known) if os.stat(f"{known}/{u}").st_rdev == disk), "")
 
 
 def is_sorted(path: str) -> bool:

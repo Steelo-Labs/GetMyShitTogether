@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[app,pdf,photos]" pyinstaller
+      - run: pip install -r packaging/requirements.txt && pip install --no-deps -e .
       - run: pyinstaller -y packaging/gmst.spec
       - name: It starts, scans a made-up drive and makes a plan
         shell: bash
@@ -34,6 +34,15 @@ jobs:
           G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
           "$G" scan "$RUNNER_TEMP/demo"
           "$G" plan "$RUNNER_TEMP/demo"
+      - name: The app with its own window opens and stays open
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home2
+        run: |
+          A=dist/GetMyShitTogether.app/Contents/MacOS/GetMyShitTogether; [ -f "$A" ] || A=dist/GetMyShitTogether.exe
+          "$A" & P=$!
+          sleep 15
+          kill -0 $P && ls "$GMST_HOME" && kill $P
       - if: runner.os == 'macOS'
         run: ditto -c -k --keepParent dist/GetMyShitTogether.app dist/GetMyShitTogether-mac.zip
       - uses: actions/upload-artifact@v4
