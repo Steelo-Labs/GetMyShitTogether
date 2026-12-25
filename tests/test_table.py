@@ -158,6 +158,31 @@ def test_a_folder_in_two_places_is_a_damaged_list(picture):
         folders(bad)
 
 
+@pytest.mark.parametrize("kind", [0x10, 0x30, 0x80])
+@pytest.mark.parametrize("long", [0, 1, 8])
+def test_a_part_of_no_length_does_not_go_on_forever(picture, kind, long):
+    bad, start = bytearray(picture), 4 * 4096
+    for at in range(start + 24 * 1024, start + 95 * 4096, 1024):
+        a = at + int.from_bytes(bad[at + 20:at + 22], "little")
+        while bad[at:at + 4] == b"FILE" and bad[a] not in (kind, 0xFF):
+            a += int.from_bytes(bad[a + 4:a + 8], "little")
+        if bad[a] == kind and bad[at:at + 4] == b"FILE":
+            bad[a + 4:a + 8] = long.to_bytes(4, "little")
+    folders(bad)
+
+
+def test_a_ring_of_folders_ends_also_from_within():
+    def row(ref, name):
+        return table.ROW.pack(ref, 0, 0, 0, 0x10, 0, 0, len(name.encode("utf-16-le"))) + name.encode("utf-16-le")
+    kids = {40: row(41, "in"), 41: row(42, "in"), 42: row(40, "in")}
+    t = table.Table("R", 40, kids, lambda folder: [])
+    todo, seen = ["R"], 0
+    while todo and seen < 50:
+        seen += 1
+        todo += [e.path for e in t.list(todo.pop())]
+    assert seen < 50 and t.weigh("R", "R", {}, lambda *a: None)[1] == 0
+
+
 def ask(monkeypatch, tmp_path, picture, token=None, drive="C:"):
     """The whole conversation, with a picture in place of the drive and a thread in place of the administrator."""
     monkeypatch.setattr(table, "open", lambda *a, **k: io.BytesIO(picture), raising=False)

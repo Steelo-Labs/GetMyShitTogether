@@ -250,12 +250,17 @@ def _leads(follows: dict[str, str], moves: dict[str, tuple]) -> list[tuple[str, 
     """(the file it belongs to, file) for what moves in the same part of the plan: these go together or not at all."""
     out = []
     for path in follows:
-        lead, seen = path, {path}
-        while (up := follows.get(lead)) and up not in seen:  # the edits of the film of a live photo
-            lead = up
-            seen.add(up)
-        if lead != path and path in moves and lead in moves and moves[path][2] == moves[lead][2]:
-            out.append((lead, path))
+        there = [up for up in _above(follows, path) if path in moves and up in moves and moves[up][2] == moves[path][2]]
+        if there:
+            out.append((there[-1], path))
+    return out
+
+
+def _above(follows: dict[str, str], path: str) -> list[str]:
+    """The file it belongs to, and the one that belongs to: the edits of the film of a live photo."""
+    out: list[str] = []
+    while (up := follows.get(out[-1] if out else path)) and up != path and up not in out:
+        out.append(up)
     return out
 
 
@@ -667,7 +672,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
                         send(path, dst, "tidy", fid, conf, why, grp=key)
                     break
 
-    for child, lead in follows.items():
+    for child, lead in sorted(follows.items(), key=lambda f: len(_above(follows, f[0]))):
         if lead in moves and child not in moves and moves[lead][2] != "dupe" and overrides.get(child) != "stay":
             _, dst, job, fid, conf, *_, grp = moves[lead]
             old, name = by_path[lead]["name"], by_path[child]["name"]

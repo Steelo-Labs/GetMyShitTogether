@@ -2,7 +2,8 @@
 
 ## 0.7.1, 25 December 2026
 
-- A photo and its edits, or a film and its subtitles, go together or stay together. Before, if one of them changed after the scan, the other could go without it.
+- A photo and its edits, or a film and its subtitles, go together or stay together. Before, if one of them changed after the scan or was open, the other could go without it.
+- On a Mac, what macOS keeps beside a file on a stick (`._name`) moves after that file, and never makes way for another one.
 - The quick scan of a damaged drive or stick stops, and the scan goes on the usual way. Before, it could use up the memory or never end.
 - The downloads hold the licence of every library in them.
 

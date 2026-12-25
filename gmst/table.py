@@ -203,7 +203,7 @@ class Drive:
         size = boot[64]
         self.size = size * self.cluster if size < 128 else 1 << (256 - size)
         start = _QUAD.unpack_from(boot, 48)[0]
-        if self.sector not in (512, 1024, 2048, 4096) or not self.sector <= self.size <= 65536:
+        if self.sector not in (512, 1024, 2048, 4096) or not self.cluster or not self.sector <= self.size <= 65536:
             raise Unreadable("an unusual NTFS drive")
         self.step = max(self.size, 4096)
         self.runs = [(start, -(-self.step // self.cluster))]
@@ -312,10 +312,12 @@ class Drive:
                 a, end = o + a, o + size - 24
                 while a <= end:
                     kind, long, apart, named = attr(buf, a)
+                    if kind > 0xC0 or long < 24:  # the end, or a damaged record
+                        break
                     if kind == 0x30:
                         c = a + short(buf, a + 20)[0]
                         n, space = buf[c + 64], buf[c + 65]
-                        if space != 2:  # 2: the short name for DOS
+                        if space != 2 and c + 66 + 2 * n <= a + long:  # 2: the short name for DOS
                             names.append((quad(buf, c)[0], bytes(buf[c + 66:c + 66 + 2 * n])))
                     elif kind == 0x10:
                         n, c = resident(buf, a + 16)
@@ -335,8 +337,6 @@ class Drive:
                             tag = _LONG.unpack_from(buf, a + short(buf, a + 20)[0])[0]
                     elif kind == 0x20:
                         parts = True
-                    elif kind > 0xC0 or not long:
-                        break
                     a += long
                 ref = base or turn << 48 | me
                 if state & 2 and not base:
@@ -467,6 +467,7 @@ class Table:
 
     def __init__(self, root: str, number: int, kids: dict[int, bytes], walk: Callable[[str], list], files: int = 0):
         self.kids, self.walk, self.files = kids, walk, files
+        self.top = number
         self.at = {root: (number, 0)}  # which file on the disk each folder is, and who may see it
         self.may: dict[int, bool] = {}
 
@@ -483,6 +484,8 @@ class Table:
             e = Entry()
             e.st_ino, e.st_size, changed, e.begins, e.st_file_attributes, e.st_reparse_tag, rights, n = ROW.unpack_from(rows, i)
             i += ROW.size + n
+            if e.st_ino == self.top:  # a folder inside itself: the list is damaged
+                return self.walk(folder)
             if e.st_reparse_tag not in (0, SYMLINK, JUNCTION) and e.st_reparse_tag & 0xFFFF0FFF != CLOUD:  # packed in some way: only Windows can tell what it is
                 return self.walk(folder)
             e.st_mtime_ns = (changed - _EPOCH) * 100
@@ -509,7 +512,7 @@ class Table:
             while i < len(rows):
                 ref, bytes_, changed, _, flags, tag, rights, n = unpack(rows, i)
                 i += base + n
-                if tag in (SYMLINK, JUNCTION):
+                if tag in (SYMLINK, JUNCTION) or ref == self.top:
                     continue
                 if not flags & 0x10:
                     size, count = size + bytes_, count + 1

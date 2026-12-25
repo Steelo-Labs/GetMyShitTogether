@@ -36,6 +36,8 @@ def _rename(src: str, dst: str) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     a, b = os.fsencode(src), os.fsencode(dst)
     if sys.platform == "darwin":
+        if os.path.lexists(_beside(dst)):  # on a stick without room for a Mac's extras, macOS would clear this one away
+            raise FileExistsError
         code = libc.renamex_np(a, b, 0x4)  # RENAME_EXCL
     elif hasattr(libc, "renameat2"):
         code = libc.renameat2(-100, a, -100, b, 1)  # RENAME_NOREPLACE
@@ -44,6 +46,26 @@ def _rename(src: str, dst: str) -> None:
     if code:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err), dst)
+
+
+def _beside(path: str) -> str:
+    """Where a Mac keeps the extras of a file, on a disk that has no room for them in the file itself."""
+    folder, name = os.path.split(path)
+    return os.path.join(folder, "._" + name)
+
+
+def _free(path: str) -> bool:
+    """Would Windows let this file move now? Only asks for the right to, and gives it back at once."""
+    if not P.WINDOWS:
+        return True  # an open file moves there like any other
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = ctypes.c_void_p
+    # 0x10000: the right that a rename needs. 7: others keep all of theirs. 3: only a file that is there. 0x02200000: a folder or a link as it is
+    h = k.CreateFileW(ctypes.c_wchar_p(path), 0x10000, 7, None, 3, 0x02200000, None)
+    if h in (None, ctypes.c_void_p(-1).value):
+        return False
+    k.CloseHandle(ctypes.c_void_p(h))
+    return True
 
 
 def _full(root: Path, rel: str) -> str:
@@ -139,9 +161,10 @@ def _new_run(store: Store, suffix: str = "") -> tuple[str, Path]:
     raise Refused("too many runs in one second")
 
 
-# Duplicates go first, while the copies they are compared with are still in place. A photo goes right before its edits.
+# Duplicates go first, while the copies they are compared with are still in place. A photo goes before its edits, and
+# what a Mac keeps beside a file (._name) after that file: on some sticks macOS takes it along by itself.
 ORDER = """SELECT m.* FROM moves m LEFT JOIN moves l ON l.src=m.lead WHERE instr(?, m.job)
-           ORDER BY m.job<>'dupe', m.job<>'clear', COALESCE(l.dst, m.dst), m.lead IS NOT NULL, m.dst"""
+           ORDER BY m.job<>'dupe', m.job<>'clear', m.dst LIKE '._%' OR instr(m.dst, '/._'), COALESCE(l.dst, m.dst), m.lead IS NOT NULL, m.dst"""
 PARTS = ("dupe", "clear", "tidy", "review")
 
 
@@ -182,6 +205,12 @@ def _count(store: Store, m) -> int | None:
     return n if n == m["n"] else None
 
 
+def _kept(store: Store, m) -> bool:
+    """Is the copy that is kept still the one that was scanned?"""
+    k = store.rows("SELECT size,mtime FROM files WHERE path=?", (m["keeper"],))
+    return bool(k) and _same(_full(store.root, m["keeper"]), k[0]["size"], k[0]["mtime"])
+
+
 def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tuple[str, str]:
     """Every check there is before a move. Changes nothing. Returns both full paths."""
     root = store.root
@@ -190,9 +219,7 @@ def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tu
     if not (_untouched(src, m["mtime"], cancelled, _count(store, m)) if m["whole"] else _same(src, m["size"], m["mtime"])):
         raise Refused("it changed since the scan")
     if m["job"] == "dupe":
-        k = store.rows("SELECT size,mtime FROM files WHERE path=?", (m["keeper"],))
-        keeper = _full(root, m["keeper"])
-        if not k or not _same(keeper, k[0]["size"], k[0]["mtime"]) or not _identical(src, keeper):
+        if not _kept(store, m) or not _identical(src, _full(root, m["keeper"])):
             raise Refused("it is not identical to the copy that is kept")
     _check_parents(root, m["dst"])
     if os.path.lexists(dst):
@@ -210,12 +237,17 @@ class _Together:
             if m["lead"]:
                 self.with_it.setdefault(m["lead"], []).append(m)
 
-    def check(self, root: Path, m) -> None:
+    def check(self, store: Store, m) -> None:
+        root = store.root
         if m["lead"] in self.stay:
             raise Refused("a file that belongs with it stays")
         for other in self.with_it.get(m["src"], ()):
             if not _same(_full(root, other["src"]), other["size"], other["mtime"]):
                 raise Refused("a file that belongs with it changed since the scan")
+            if other["job"] == "dupe" and not _kept(store, other):
+                raise Refused("the kept copy of a file that belongs with it changed since the scan")
+            if not _free(_full(root, other["src"])):
+                raise Refused("a file that belongs with it is open in another program")
             if os.path.lexists(_full(root, other["dst"])):
                 raise Refused("a file that belongs with it cannot go there: the name is taken")
 
@@ -236,7 +268,7 @@ def rehearse(store: Store, progress: Progress = lambda **_: None,
         if cancelled():
             break
         try:
-            together.check(store.root, m)
+            together.check(store, m)
             _ready(store, m, cancelled)
             ready += m["n"]
         except (OSError, Refused) as e:
@@ -268,7 +300,7 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 break
             ok = False
             try:
-                together.check(root, m)
+                together.check(store, m)
                 src, dst = _ready(store, m, cancelled)
                 _check_parents(root, m["dst"], create=True)
                 journal.write(op="move", n=i, src=m["src"], dst=m["dst"], size=m["size"], mtime=m["mtime"],
@@ -444,6 +476,7 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
     """
     store.check()
     path, todo = _find(store, run)
+    todo = sorted(todo, key=lambda r: r["src"].rpartition("/")[2].startswith("._"))  # after the file it is beside, as in ORDER
     root = store.root
     undo_run, undo_path = _new_run(store, "-undo")
     journal = Journal(undo_path)
