@@ -1,6 +1,6 @@
 # Change log
 
-## 0.7.0, not released yet
+## 0.7.0, 25 December 2026
 
 - **Work mode:** what was written twice in the scripts, tools and tests of your repositories. Files that share code, functions that could be one helper, and tests that seem to test the same thing.
 - **Folders within folders:** by year, by event, by name, and into the folders you already have. Cases are named after their parties.
