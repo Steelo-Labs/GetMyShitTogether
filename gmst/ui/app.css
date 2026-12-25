@@ -426,6 +426,9 @@ dialog .end { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wr
 .hold.held::before { transform: scaleX(1); transition: transform var(--hold) linear; }
 dialog .ticks { display: grid; gap: 10px; margin: 0; }
 
+.wrong { flex-basis: 100%; font-weight: 600; color: var(--shell-ink); border-left: 4px solid var(--pink); padding-left: 10px; }
+.wrong:empty { display: none; }
+
 /* ---- clear out ---- */
 .offer { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 18px; }
 .offer > .row { align-items: flex-start; flex-wrap: nowrap; }
@@ -436,6 +439,7 @@ dialog .ticks { display: grid; gap: 10px; margin: 0; }
 .plain.offers li { grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; padding: 8px 10px; border-radius: var(--r); }
 .offers li:nth-child(odd) { background: var(--well); }
 .offers .what { text-align: left; text-decoration: none; color: var(--ink); padding: 0; min-height: 0; display: grid; }
+.offers li:not([data-choice=""]) .open { display: none; }
 .offers .what:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .offers .switch button { font-size: 14px; min-height: 32px; padding: 4px 14px; }
 /* What developer programs left behind */

@@ -130,6 +130,15 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       says.length > 0 && h("div", {}, h("small", { className: "muted" }, "Rare words in both"), h("div", { className: "both" }, says)));
   }
 
+  /** From a line on the list back to what it is about, if the last look still found it. */
+  function shown(d, key) {
+    const f = d.found, has = (tab) => f[tab].find((x) => LINE[tab](f, x)[0] === key);
+    const s = has("same"), x = has("helpers"), p = has("alike");
+    if (s) return () => beside(f, s.items[0].file, s.items[1].file);
+    if (x) return () => beside(f, x.places[0][0], x.places[1][0], x.places.slice(0, 2).map((q) => [q[2], q[3]]));
+    return p && (() => beside(f, ...p.items));
+  }
+
   /** What the person marked, ready to hand to a colleague or an agent. */
   function list(d) {
     const rows = Object.entries(d.picks);
@@ -139,7 +148,8 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     return [h("div", { className: "row between" }, h("p", { className: "muted grow" }, "Only a list: nothing happened to these files. Copy it as a to-do list, for yourself or for whoever does the work."),
       h("button", { className: "act", onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy the list")),
     h("ul", { className: "places" }, rows.map((r) => {
-      const el = h("li", {}, h("span", { className: "path" }, soft(line(r))), h("button", { onclick: act(async () => { await pick(d, { [r[0]]: null }); el.remove(); }), "aria-label": `Take off the list: ${line(r).slice(0, 80)}` }, "Take off the list"));
+      const show = shown(d, r[0]);
+      const el = h("li", {}, h("span", { className: "path" }, soft(line(r))), h("div", { className: "row" }, show && h("button", { onclick: act(show), "aria-label": `Show side by side: ${line(r).slice(0, 80)}` }, "Show"), h("button", { onclick: act(async () => { await pick(d, { [r[0]]: null }); el.remove(); }), "aria-label": `Take off the list: ${line(r).slice(0, 80)}` }, "Take off the list")));
       return el;
     }))];
   }

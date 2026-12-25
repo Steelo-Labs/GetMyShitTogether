@@ -248,8 +248,8 @@ async function start() {
   document.body.classList.add("home");
   const places = await api("places");
   const typed = h("input", { type: "text", placeholder: "Or type a folder, such as D:\\Old laptop", "aria-label": "Folder to sort", className: "grow", spellcheck: false });
-  const quick = h("input", { type: "checkbox", checked: true });
-  const open = act((path) => openPlace(path, places.drives.some((d) => d.quick && d.path.toLowerCase() === path.toLowerCase()) && quick.checked));
+  const quick = h("input", { type: "checkbox", checked: true }), wrong = h("p", { className: "wrong", role: "alert" });
+  const go = (path) => openPlace(path, places.drives.some((d) => d.quick && d.path.toLowerCase() === path.toLowerCase()) && quick.checked), open = act(go);
   const name = (f) => (f === places.folders[0] ? "Your user folder" : f.split(/[\\/]/).pop());
   main.replaceChildren(h("section", { className: "start" },
     h("div", { className: "hero" }, h("div", {}, swap(),
@@ -267,8 +267,13 @@ async function start() {
     })),
     h("div", { className: "row chips" }, h("button", { className: "pick", onclick: act(() => browse("", open)) }, "Choose a folder…"),
       places.folders.map((f) => h("button", { onclick: () => open(f), "aria-label": name(f) === f.split(/[\\/]/).pop() ? f : `${name(f)}: ${f}` }, name(f)))),
-    !inApp && h("form", { className: "row", onsubmit: (e) => { e.preventDefault(); open(typed.value); } }, typed, h("button", { type: "submit" }, "Open")),
-    places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives the quick way."), " Windows then asks “Do you want to allow this app to make changes?”, as only an administrator may read the drive’s own list of files. The tool only reads it.")),
+    !inApp && h("form", { className: "row", onsubmit: act(async (e) => {
+      e.preventDefault();
+      wrong.textContent = "";
+      // Said right under the field, and it stays there until the next try.
+      try { await go(typed.value.trim()); } catch (err) { wrong.textContent = `${err.message} Check the spelling, or press “Choose a folder…”.`; typed.focus(); }
+    }) }, typed, h("button", { type: "submit" }, "Open"), wrong),
+    places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives faster."), " Windows asks for your permission first, because only an administrator may read the drive’s own list of files. The tool only reads that list.")),
     h("div", { className: "promise" },
       h("p", {}, h("b", {}, "Nothing is deleted"), "Extra copies go to one folder for you to review."),
       h("p", {}, h("b", {}, "Nothing moves until you say so"), "And every move can be put back."),
@@ -1144,7 +1149,7 @@ async function renderClear() {
       return b;
     }));
     const el = h("li", {}, h("button", { className: "quiet what", onclick: (e) => card({ title: x.path, line: `${x.whole ? `A folder with ${files(x.n)}` : "One file"}, ${size(x.size)}. ${x.why}.`, from: e.currentTarget, note: g.about, actions: [copyPath(x.path)] }) },
-      h("b", { className: "path" }, soft(leaf(x.path))), h("small", { className: "muted path" }, soft(folderOf(x.path))), h("small", {}, x.why, x.whole && `, ${files(x.n)}`)), h("span", { className: "num" }, size(x.size)), pick);
+      h("b", { className: "path" }, soft(leaf(x.path))), h("small", { className: "muted path" }, soft(folderOf(x.path))), h("small", {}, x.why, x.whole && `, ${files(x.n)}`), h("small", { className: "open muted" }, "No answer yet, so it stays")), h("span", { className: "num" }, size(x.size)), pick);
     el.set = set;
     set(x.choice);
     return el;
