@@ -205,6 +205,7 @@ def test_films_are_compared_only_when_asked_and_only_those_of_one_length_are_ope
     if not P.WINDOWS:  # as if it were Windows, but with the paths of this system
         monkeypatch.setattr(P, "native", lambda path: os.path.abspath(str(path)))
         monkeypatch.setattr(P, "WINDOWS", True)
+        drive.store.disk = P.identity(drive.root)  # Windows writes down which disk it is in another way
     monkeypatch.setattr(preview, "explorer", shows)
     drive.put("Downloads/party.mp4", film(61.2))
     drive.put("Downloads/party small.mp4", film(61.1, 640, 360, late=True))
