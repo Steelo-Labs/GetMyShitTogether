@@ -388,7 +388,9 @@ def _match(store: Store, paths: set[str], progress: Progress, cancelled: Callabl
         for _, i in sorted(tries)[:TRIES]:
             if cancelled():
                 raise Cancelled
-            if i not in cut and is_part(*(os.path.join(root, *rows[x]["path"].split("/")) for x in (i, j))):
+            # The first of a set may be the one that was made brighter, so two others of it are tried as well.
+            wholes = [m["path"] for m in of.get(rows[i]["path"], [rows[i]])[:3]]
+            if i not in cut and any(is_part(*(os.path.join(root, *p.split("/")) for p in (whole, rows[j]["path"]))) for whole in wholes):
                 cut.add(j)
                 home = of.get(rows[i]["path"])
                 if home is None:

@@ -72,7 +72,7 @@ button.quiet:hover:not(:disabled) { color: var(--ink); border-color: transparent
 input[type=text], input[type=search], select { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r);
   padding: 7px 10px; min-height: 38px; min-width: 0; max-width: 100%; }
 input[type=checkbox], input[type=radio] { accent-color: var(--act); width: 17px; height: 17px; margin: 0; flex: none; }
-label.tick { display: flex; gap: 10px; align-items: flex-start; }
+label.tick { display: flex; gap: 10px; align-items: flex-start; text-align: start; }
 label.tick input { margin-top: 3px; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .grow { flex: 1 1 0; min-width: 0; }

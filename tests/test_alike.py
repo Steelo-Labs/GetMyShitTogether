@@ -180,6 +180,17 @@ def test_a_much_brighter_or_darker_copy_is_found_and_another_photo_is_not(drive,
     assert {i["path"] for i in g["items"]} == {"Pictures/a.jpg", "Pictures/b.jpg"}
 
 
+def test_a_crop_is_found_when_the_first_of_the_set_is_a_brighter_copy(drive):
+    from PIL import ImageEnhance
+    whole = scene(1)
+    w, h = whole.size
+    drive.put("Pictures/a.jpg", jpeg(whole))
+    drive.put("Pictures/bright.jpg", jpeg(ImageEnhance.Brightness(whole).enhance(1.3), 97))  # the biggest file, so it comes first
+    drive.put("Pictures/cut.jpg", jpeg(whole.crop((w // 8, 0, w - w // 8, h))))
+    [g] = search(drive)
+    assert g["items"][0]["path"] == "Pictures/bright.jpg" and {i["path"] for i in g["items"]} == {"Pictures/a.jpg", "Pictures/bright.jpg", "Pictures/cut.jpg"}
+
+
 def test_a_black_picture_is_no_print_of_everything():
     ramp, black = bytes(range(256)) * 4, bytes(1024)
     assert alike._printed(ramp, black)[0] == 0 and alike._printed(black, ramp)[0] > 50

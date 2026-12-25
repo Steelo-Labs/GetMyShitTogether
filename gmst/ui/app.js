@@ -1044,7 +1044,7 @@ async function renderAlike() {
         el.dataset.choice = i.choice ?? "";
         use.textContent = i.choice === "keep" ? "Kept" : "Keep this";
         use.setAttribute("aria-pressed", String(i.choice === "keep"));
-        use.setAttribute("aria-label", `Keep ${leaf(i.path)}`);
+        use.setAttribute("aria-label", `${use.textContent}: ${leaf(i.path)}`);
         fate.textContent = i.choice === "discard" ? `Goes to ${CLEAR}` : "";
       };
       return el;
