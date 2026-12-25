@@ -93,7 +93,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       const look = h("button", { className: "look", "aria-label": `See ${leaf(file.path)} next to ${leaf(f.files[mate].path)}`, onclick: act(() => beside(f, first, best ? other : i.file)) });
       look.show = () => sides(first, best ? other : i.file).then((g) => look.replaceChildren(shape(g.sides[best ? 0 : 1])), () => look.replaceChildren(h("span", { className: "muted" }, "Cannot be shown")));
       seen.observe(look);
-      const mark = note(d, key, () => (best ? `shares its code with ${nameOf(f, other)}` : `${percent(i.in)} of it is in ${nameOf(f, first)}`), (on) => { if (el) el.dataset.choice = on ? "go" : ""; });
+      const mark = note(d, key, () => (best ? `Merge it with ${nameOf(f, other)}, or keep one: ${percent(s.items[1].in)} of that one is in it` : `Merge it into ${nameOf(f, first)}, or take one away: ${percent(i.in)} of it is in there`), (on) => { if (el) el.dataset.choice = on ? "go" : ""; });
       el = h("li", { "data-choice": key in d.picks ? "go" : "" }, look, h("div", {}, best ? h("b", {}, "The biggest") : h("span", {}, h("b", { className: "big num" }, percent(i.in)), " is in the biggest one")),
         h("small", { className: "path" }, soft(nameOf(f, i.file))), facts(file), h("div", { className: "row" }, mark));
       return el;
@@ -120,7 +120,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     const tests = f.files[a].role === "test", takes = about("→"), names = about("="), says = about(""), [shared, of] = p.named;
     return h("section", { className: "copyset code" }, h("header", {}, h("span", {}, tests ? "Do these test the same thing?" : "Do these do the same job?"), h("button", { onclick: act(() => beside(f, a, b)) }, "Compare")),
       h("ul", {}, p.items.map((i) => {
-        const go = note(d, keyOf(f, i), () => `may do the same job as ${nameOf(f, i === a ? b : a)}`);
+        const go = note(d, keyOf(f, i), () => `Check if ${nameOf(f, i === a ? b : a)} does the same job, and keep one`);
         return h("li", { style: { gridTemplateRows: "auto 1fr auto" } }, h("b", { className: "path" }, soft(nameOf(f, i))), facts(f.files[i]), h("div", {}, go));
       })),
       takes.length > 0 && h("div", {}, h("small", { className: "muted" }, "Both test"), h("div", { className: "both" }, takes)),

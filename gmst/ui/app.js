@@ -728,7 +728,7 @@ async function renderMap() {
   const draw = () => drawMap(box, data.tiles, { mode: ui.mode, at: ui.at, into, click: true, route: plan.planned && !ui.at, planned: plan.planned });
   say();
   frame(
-    h("div", { className: "headline" }, h("div", {}, h("h1", {}, plan.moves && canPlan ? `${files(plan.moves)} ${plan.moves === 1 ? "has" : "have"} a better place` : files(s.files)), about),
+    h("div", { className: "headline" }, h("div", {}, h("h1", {}, plan.moves && canPlan ? `${n(plan.moves)} of ${files(s.files)} ${plan.moves === 1 ? "has" : "have"} a better place` : files(s.files)), about),
       h("div", { className: "row" }, canPlan && maybe > 50e6 && !ui.at && h("button", { onclick: act(async () => { ui.tab = "clear"; await render(); }) }, `${size(maybe)} you may not need`), canPlan ? modes : null,
         !canPlan && h("button", { className: "act", onclick: act(async () => { ui.tab = "plan"; await render(); }) }, "Sort a part of it"),
         canPlan && plan.moves > 0 && h("button", { className: "act", onclick: act(async () => { ui.tab = "plan"; await render(); }) }, "Read the plan"))),
