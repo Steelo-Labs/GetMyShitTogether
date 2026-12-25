@@ -12,6 +12,8 @@ The helper runs this file on its own, so there is nothing here from the rest of 
 
 from __future__ import annotations
 
+import heapq
+import json
 import os
 import secrets
 import socket
@@ -32,8 +34,110 @@ SYMLINK, JUNCTION, CLOUD = 0xA000000C, 0xA0000003, 0x9000001A  # the last one in
 COMMAND = "read-drive-index"
 
 
+# ---- what the rest of the tool uses too, as the helper runs alone ----
+
+KINDS = {
+    "photo": "jpg jpeg png gif webp heic heif tif tiff bmp raw cr2 cr3 nef arw dng orf rw2 raf svg psd ai xcf avif "
+             "fig sketch xd eps afdesign afphoto afpub cdr procreate kra",
+    "video": "mp4 mov mkv avi wmv m4v webm mpg mpeg 3gp mts m2ts flv",
+    "audio": "mp3 wav flac aac m4a ogg opus wma aiff aif mid midi amr 3ga awb",
+    "document": "pdf doc docx odt rtf txt md pages xls xlsx ods csv tsv numbers ppt pptx odp key epub mobi azw3 "
+                "azw kfx fb2 lit cbz cbr "
+                "html htm eml msg ics vcf json xml yaml yml log",
+    "archive": "zip rar 7z tar gz bz2 xz tgz iso dmg exe msi msix apk pkg deb rpm appimage jar",
+}
+KIND_OF = {"." + e: kind for kind, exts in KINDS.items() for e in exts.split()}
+
+SYSTEM_DIRS = {
+    "windows", "windows.old", "program files", "program files (x86)", "programdata",
+    "$recycle.bin", "system volume information", "recovery", "perflogs", "appdata",
+    "application data", "local settings", "msocache", "windowsapps", "wpsystem", "xboxgames",
+    "steamlibrary", "steamapps", "epic games", "gog games", "my games", "saved games",
+    "windowspowershell", "powershell", "outlook files", "lost+found", "node_modules",
+    "__pycache__", "site-packages",
+}
+
+# A folder with one of these in it is a project. For the first map only: the scan knows many more signs.
+MARKS = {".git", ".hg", ".svn", "node_modules"}
+
+
+DEEP = 3  # how many folders down the map can look into a project or the system
+
+
 class Unreadable(Exception):
     """This drive cannot be read this way. The usual way still works."""
+
+
+# ---- a map of what was found so far ----
+
+def blocks(found: dict[tuple[str, str, str], list[int]], most: int = 150) -> list[dict]:
+    """The biggest blocks so far, in the shape the page draws. found: (folder, folder in it, kind): bytes, files."""
+    big = heapq.nlargest(most, found.items(), key=lambda f: f[1][0])
+    tops, shown, rest = {k[0] for k, _ in big}, {k for k, _ in big}, {}
+    for key, (size, n) in found.items():
+        if key not in shown:
+            cell = rest.setdefault(key[0] if key[0] in tops else "…", [0, 0])
+            cell[0] += size
+            cell[1] += n
+    return [{"now": [top, second, ""], "kind": kind, "dupe": False, "bytes": size, "n": n} for (top, second, kind), (size, n) in big if size] + \
+        [{"now": [top, "…", ""], "kind": "other", "dupe": False, "bytes": size, "n": n} for top, (size, n) in rest.items() if size]
+
+
+class Sketch:
+    """The map while the table is still being read. A file only names the folder it is in, and that folder may
+    come much later, so files wait here until their folders are known. A sketch: the scan itself decides."""
+
+    def __init__(self):
+        self.place: dict[int, tuple[str, str, str] | None] = {}  # folder: (top folder, folder in it, “project”, “system” or nothing)
+        self.later: dict[int, list] = {}  # folders that wait for the one above them
+        self.sums: dict[tuple[int, str], list[int]] = {}  # files that wait for theirs
+        self.found: dict[tuple[str, str, str], list[int]] = {}
+        self.bytes = self.files = 0
+
+    def folder(self, ref: int, above: int, name: bytes, flags: int) -> None:
+        todo = [(ref, above, name, flags)]
+        while todo:
+            ref, above, name, flags = todo.pop()
+            up = ("", "", "") if above & _NUMBER == 5 else self.place.get(above, 0)
+            if up == 0:
+                self.later.setdefault(above, []).append((ref, above, name, flags))
+                continue
+            self.place[ref] = self._in(up, above, name.decode("utf-16-le", "replace") if up and not (up[2] and up[1]) else "", flags)
+            todo += self.later.pop(ref, ())
+
+    def file(self, folder: int, kind: str, size: int) -> None:
+        cell = self.sums.setdefault((folder, kind), [0, 0])
+        cell[0] += size
+        cell[1] += 1
+
+    def _in(self, up, above: int, name: str, flags: int):
+        if up is None or up[1] and up[2]:
+            return up
+        low = name.lower()
+        if low in MARKS and up[0] and not up[2]:
+            up = self.place[above] = (up[0], up[1], "project")
+        what = up[2] or ("system" if low in SYSTEM_DIRS or low[0] in ".$" or flags & 6 else "")  # 6: hidden, or the system's
+        return (name, "", what) if not up[0] else (up[0], name, what) if not up[1] else (up[0], up[1], what)
+
+    def blocks(self) -> list[dict]:
+        wait = {}
+        for (folder, kind), (size, n) in self.sums.items():
+            at = ("", "", "") if folder & _NUMBER == 5 else self.place.get(folder, 0)
+            if at == 0:
+                wait[folder, kind] = [size, n]
+            elif at:
+                cell = self.found.setdefault((at[0], at[1], at[2] or kind), [0, 0])
+                cell[0] += size
+                cell[1] += n
+                self.bytes += size
+                self.files += n
+        self.sums = wait
+        unplaced: dict[tuple[str, str, str], list[int]] = {}
+        for (_, kind), (size, n) in wait.items():  # their folder was not read yet
+            cell = unplaced.setdefault(("…", "", kind), [0, 0])
+            cell[0] += size
+            cell[1] += n
+        return blocks(self.found | unplaced)
 
 
 # ---- reading the table ----
@@ -168,10 +272,11 @@ class Drive:
                 ahead = pool.submit(self._read, *places[i + 1]) if i + 1 < len(places) else None
                 yield buf
 
-    def pieces(self, tell: Callable[[int, int], None] = lambda done, total: None):
+    def pieces(self, tell: Callable[[int, int], None] = lambda done, total: None, sketch: Sketch | None = None):
         """For every folder what lies in it, bit by bit: one ROW and a name for each file and folder."""
         split: dict[int, dict] = {}  # what is known so far of files whose record did not fit in one
         size, number, left, done = self.size, 0, b"", 0
+        sums, kind_of = sketch.sums if sketch else None, {ext.encode("utf-16-le"): kind for ext, kind in KIND_OF.items()}
         record, attr, resident, quad, short, pack = _RECORD.unpack_from, _ATTR.unpack_from, _HELD.unpack_from, _QUAD.unpack_from, _SHORT.unpack_from, ROW.pack
         for buf in self._chunks():
             kids: dict[int, list[bytes]] = {}
@@ -234,15 +339,34 @@ class Drive:
                         kids[parent].append(row)
                     else:
                         kids[parent] = [row]
+                    if sums is None or tag in (SYMLINK, JUNCTION):
+                        continue
+                    if flags & 0x10:
+                        sketch.folder(ref, parent, name, flags)
+                        continue
+                    key = parent, kind_of.get(name[name.rfind(b".\0"):].lower(), "other")  # as in Sketch.file, but without a call for each of millions
+                    cell = sums.get(key)
+                    if cell:
+                        cell[0] += bytes_
+                        cell[1] += 1
+                    else:
+                        sums[key] = [bytes_, 1]
             yield {folder: b"".join(rows) for folder, rows in kids.items()}
             tell(done, self.total)
+            sums = sketch.sums if sketch else None  # telling may have sorted them into the map
         kids = {}
         for ref, s in split.items():
             if s["first"]:
                 changed, flags, rights = s["first"]
                 for parent, name in s["names"]:
                     kids.setdefault(parent, []).append(pack(ref, s["size"], changed, s["start"], flags, s["tag"], rights, len(name)) + name)
+                    if sketch and s["tag"] not in (SYMLINK, JUNCTION):
+                        if flags & 0x10:
+                            sketch.folder(ref, parent, name, flags)
+                        else:
+                            sketch.file(parent, kind_of.get(name[name.rfind(b".\0"):].lower(), "other"), s["size"])
         yield {folder: b"".join(rows) for folder, rows in kids.items()}
+        tell(self.total, self.total)  # with those in more than one record: folders with many files, big files in many pieces
 
 
 # ---- the helper ----
@@ -263,7 +387,16 @@ def _tell(s: socket.socket, drive: str, token: str) -> int:
         if len(drive) != 2 or not drive[0].isalpha() or drive[1] != ":":
             raise Unreadable("not a drive")
         with open("\\\\.\\" + drive, "rb", buffering=0) as f:
-            for kids in Drive(f).pieces(lambda done, total: s.sendall(b"P" + struct.pack("<QQ", done, total))):
+            sketch, drawn = Sketch(), [0.0]
+
+            def tell(done: int, total: int) -> None:
+                s.sendall(b"P" + struct.pack("<QQ", done, total))
+                if time.monotonic() > drawn[0] or done >= total:
+                    began = time.monotonic()
+                    text = json.dumps({"found": sketch.blocks(), "files": sketch.files, "bytes": sketch.bytes}).encode()
+                    s.sendall(b"M" + _LONG.pack(len(text)) + text)
+                    drawn[0] = time.monotonic() + max(.6, 10 * (time.monotonic() - began))  # drawing must not slow the reading down
+            for kids in Drive(f).pieces(tell, sketch):
                 rows = b"".join(HEAD.pack(folder, len(r)) + r for folder, r in kids.items())
                 s.sendall(b"F" + _LONG.pack(len(rows)) + rows)
     except (Unreadable, OSError, struct.error, IndexError) as e:
@@ -304,15 +437,15 @@ class Entry:
     def is_dir(self, follow_symlinks: bool = True) -> bool:
         return bool(self.st_file_attributes & 0x10)
 
-    def stat(self, follow_symlinks: bool = True) -> "Entry":
+    def stat(self, follow_symlinks: bool = True) -> Entry:
         return self
 
 
 class Table:
     """Lists the folders of a drive from memory. Whatever it cannot be sure of, it looks up on the drive."""
 
-    def __init__(self, root: str, number: int, kids: dict[int, bytes], walk: Callable[[str], list]):
-        self.kids, self.walk = kids, walk
+    def __init__(self, root: str, number: int, kids: dict[int, bytes], walk: Callable[[str], list], files: int = 0):
+        self.kids, self.walk, self.files = kids, walk, files
         self.at = {root: (number, 0)}  # which file on the disk each folder is, and who may see it
         self.may: dict[int, bool] = {}
 
@@ -339,35 +472,42 @@ class Table:
             out.append(e)
         return out
 
-    def weigh(self, folder: str, rel: str, rebuilt: dict[str, tuple], tick: Callable[[int, int], None]) -> tuple[int, int, int, list]:
-        """All that is in a folder: bytes, files, last change, and the same for each part that its tools can make again."""
+    def weigh(self, folder: str, rel: str, rebuilt: dict[str, tuple], tick: Callable[[int, int], None],
+              rooms: dict[str, list[int]] | None = None) -> tuple[int, int, int, list]:
+        """All that is in a folder: bytes, files, last change, and the same for each part that its tools can make again.
+        rooms gets the bytes and files of each folder in it, DEEP folders down; what is deeper counts for the last of them."""
+        rooms = {} if rooms is None else rooms
         total, again = [0, 0, 0], []
-        todo = [(self.at[folder][0], self.at[folder][1], folder, rel, None)] if folder in self.at else []
+        todo = [(self.at[folder][0], self.at[folder][1], folder, rel, None, rel, 0)] if folder in self.at else []
         unpack, base, kids, looked = ROW.unpack_from, ROW.size, self.kids, 0
         while todo:
-            number, rights, full, here, part = todo.pop()
-            if part is None and not self._may(rights, full):
-                continue
+            number, rights, full, here, part, room, deep = todo.pop()
+            if (part is None or deep < DEEP) and not self._may(rights, full):
+                part, deep = part or ["", 0, 0, 0], DEEP  # closed to this person: only how big it is, and no name of what is in it
             rows, i, size, count, newest = kids.get(number, b""), 0, 0, 0, 0
             while i < len(rows):
                 ref, bytes_, changed, _, flags, tag, rights, n = unpack(rows, i)
                 i += base + n
-                if tag == SYMLINK or tag == JUNCTION:
+                if tag in (SYMLINK, JUNCTION):
                     continue
                 if not flags & 0x10:
                     size, count = size + bytes_, count + 1
-                    if changed > newest:
-                        newest = changed
+                    newest = max(newest, changed)
                 elif part is not None:
-                    todo.append((ref, rights, "", "", part))
+                    name = rows[i - n:i].decode("utf-16-le", "replace") if deep < DEEP else ""
+                    todo.append((ref, rights, os.path.join(full, name) if name else "", "", part, f"{room}/{name}" if name else room, deep + 1))
                 else:
                     name = rows[i - n:i].decode("utf-16-le", "replace")
                     beside, mine = rebuilt.get(name.lower()), None
                     if beside is not None and (not beside or self._names(rows) & set(beside)):
                         mine = [f"{here}/{name}", 0, 0, 0]
                         again.append(mine)
-                    todo.append((ref, rights, os.path.join(full, name), f"{here}/{name}", mine))
+                    todo.append((ref, rights, os.path.join(full, name), f"{here}/{name}", mine,
+                                 f"{room}/{name}" if deep < DEEP else room, deep + 1))
             total[0], total[1] = total[0] + size, total[1] + count
+            if count:
+                cell = rooms.setdefault(room, [0, 0])
+                cell[0], cell[1] = cell[0] + size, cell[1] + count
             if part is None:
                 total[2] = max(total[2], newest)
             else:
@@ -457,6 +597,7 @@ def read(root, native: str, walk: Callable[[str], list], progress: Callable[...,
                 line.close()
                 line = None
         kids: dict[int, bytes] = {}
+        files = 0
         with line, line.makefile("rb", 1 << 20) as f:
             line.settimeout(120)
             try:
@@ -466,13 +607,17 @@ def read(root, native: str, walk: Callable[[str], list], progress: Callable[...,
                     if what == b"P":
                         done, total = struct.unpack("<QQ", _take(f, 16))
                         progress(stage="Reading the drive's own list", done=done, total=total)
+                    elif what == b"M":
+                        so_far = json.loads(_take(f, _LONG.unpack(_take(f, 4))[0]))
+                        files = so_far["files"]
+                        progress(stage="Reading the drive's own list", done=done, total=total, **so_far)
                     elif what == b"F":
                         gather(kids, _take(f, _LONG.unpack(_take(f, 4))[0]))
                     else:
                         return None
             except OSError:
                 return None
-    return Table(native, os.stat(native).st_ino, kids, walk)
+    return Table(native, os.stat(native).st_ino, kids, walk, files)
 
 
 def _take(f, n: int) -> bytes:

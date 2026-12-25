@@ -4,33 +4,32 @@ from __future__ import annotations
 
 import hashlib
 import os
+import platform
 import re
 import stat
 import string
 import sys
+import uuid
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
+
+from .table import SYSTEM_DIRS
 
 WINDOWS = os.name == "nt"
 
 DUPES = "_Duplicates"
 REVIEW = "_Review"
-CLEAR = "_ToDelete"  # only what a person said may go. They delete it, never this tool
-ASIDE = (DUPES, REVIEW, CLEAR)
+CLEAR = "_SetAside"  # only what a person said may go. They delete it, never this tool
+CLEAR_BEFORE = "_ToDelete"  # its name up to 0.5. What an older version put there stays there, and is never sorted again
+ASIDE = (DUPES, REVIEW, CLEAR, CLEAR_BEFORE)
 LOG = "_Moved"       # the lists of what went where, for people and their agents
 
 # Folders that belong to the system or to an app. Never entered.
-SYSTEM_DIRS = {
-    "windows", "windows.old", "program files", "program files (x86)", "programdata",
-    "$recycle.bin", "system volume information", "recovery", "perflogs", "appdata",
-    "application data", "local settings", "msocache", "windowsapps", "wpsystem", "xboxgames",
-    "steamlibrary", "steamapps", "epic games", "gog games", "my games", "saved games",
-    "windowspowershell", "powershell", "outlook files", "lost+found", "node_modules",
-    "__pycache__", "site-packages",
-}
 if not WINDOWS:
-    SYSTEM_DIRS |= {"library", "applications", "system", "proc", "sys", "dev", "usr", "etc", "var"}
+    SYSTEM_DIRS = SYSTEM_DIRS | {"library", "applications", "system"}
+# These are the system's too, but only where the system has them. “~/dev” is where a developer keeps their work.
+UNIX_DIRS = {"proc", "sys", "dev", "usr", "etc", "var"}
 
 # A folder holding one of these is a project: its files refer to each other by
 # path, so moving any of them would break it. It stays whole, where it is.
@@ -166,16 +165,58 @@ def holds(folders) -> Callable[[str], bool]:
 
 
 def identity(root: Path) -> str:
-    """The same folder on the same disk, whatever its drive letter or name is today."""
+    """The same folder on the same disk, whatever its drive letter or name is today. Empty when nobody can tell."""
     try:
         st = os.stat(native(root))
-    except OSError:
+        if WINDOWS:  # the number of a drive is its own there
+            return f"{st.st_dev}:{st.st_ino}"
+        # Elsewhere it is given out again: two sticks, one after the other, can have the same one.
+        fs = os.statvfs(root)
+        disk = _disk_id(os.path.realpath(root), st.st_dev, st.st_ino, st.st_ctime_ns, fs.f_blocks)
+    except (OSError, ValueError, AttributeError):
         return ""
-    return f"{st.st_dev}:{st.st_ino}"
+    return f"{disk}:{st.st_ino}" if disk else ""
+
+
+def _mac_disk_id(root: str) -> str:
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    # struct statfs: where the disk is mounted stands at 88. getattrlist answers only for that place.
+    about = ctypes.create_string_buffer(4096)
+    ask = libc.statfs if platform.machine() == "arm64" else libc["statfs$INODE64"]
+    if ask(os.fsencode(root), about):
+        return ""
+    top = about.raw[88:88 + 1024].split(b"\0")[0]
+    # struct attrlist: 5 groups, and of the volume only its UUID.
+    want = (ctypes.c_uint32 * 6)(5, 0, 0x80000000 | 0x00040000, 0, 0, 0)
+    told = ctypes.create_string_buffer(20)  # its length, then the UUID
+    if libc.getattrlist(top, want, told, ctypes.c_size_t(20), ctypes.c_uint32(0)):
+        return ""
+    known = uuid.UUID(bytes=told.raw[4:20])
+    return str(known).upper() if known.int else ""
+
+
+@lru_cache(256)
+def _disk_id(root: str, *_same_stick) -> str:
+    """The number that a disk was given when it was formatted (Mac and Linux)."""
+    if sys.platform == "darwin":
+        return _mac_disk_id(root)
+    source, most = "", -1
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
+        for line in f:
+            left, _, right = line.partition(" - ")
+            at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split(" ")[4])
+            if len(at) >= most and (root + "/").startswith(at.rstrip("/") + "/"):  # of two on one place, the last one shows
+                source, most = right.split(" ")[1], len(at)
+    if not source.startswith("/dev/"):
+        return ""
+    disk = os.stat(source).st_rdev
+    known = "/dev/disk/by-uuid"
+    return next((u for u in os.listdir(known) if os.stat(f"{known}/{u}").st_rdev == disk), "")
 
 
 def is_sorted(path: str) -> bool:
-    """Inside a _Duplicates, _Review or _ToDelete folder, of this root or of an earlier, smaller one."""
+    """Inside a _Duplicates, _Review or _SetAside folder, of this root or of an earlier, smaller one."""
     return any(p.lower() in _ASIDE for p in path.split("/")[:-1])
 
 
@@ -207,12 +248,38 @@ def home() -> Path:
     return base
 
 
-def workspace(root: Path) -> Path:
+def another(one: str, two: str) -> bool:
+    """Whether two answers of identity() are surely about two places. Not when one of them is unknown."""
+    if not WINDOWS:  # a folder on a stick can get a new number there each time, but the disk keeps its own
+        one, two = one.rpartition(":")[0], two.rpartition(":")[0]
+        if one.isdigit() or two.isdigit():  # written down by 0.5, which only knew a number that is given out again
+            return False
+    return bool(one and two) and one != two
+
+
+def workspace(root: Path, me: str = "") -> Path:
+    """The folder for the index and the runs of this root. me: its identity. A second stick that comes under the
+    letter of the first one gets a folder of its own: nothing that was said about the one is true of the other."""
     key = os.path.normcase(str(root))
     label = re.sub(r"[^A-Za-z0-9]+", "-", str(root)).strip("-")[:40] or "root"
     d = home() / f"{label}-{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:8]}"
+    if another(_whose(d), me):
+        d = d.with_name(f"{d.name}-{hashlib.sha256((me if WINDOWS else me.rpartition(':')[0]).encode()).hexdigest()[:8]}")
     (d / "runs").mkdir(parents=True, exist_ok=True)
+    if me and not _whose(d):
+        try:
+            with open(d / "whose", "x", encoding="ascii") as f:
+                f.write(me)
+        except OSError:
+            pass  # another window just did
     return d
+
+
+def _whose(d: Path) -> str:
+    try:
+        return (d / "whose").read_text("ascii").strip()
+    except (OSError, ValueError):
+        return ""
 
 
 def native(path: str | Path) -> str:
@@ -261,6 +328,42 @@ def is_link(path: str) -> bool:
     return stat.S_ISLNK(st.st_mode) or bool(attrs(st) & _REPARSE)
 
 
+def is_away(path: str) -> bool:
+    """A path on another computer. Windows signs in there by itself as soon as a program touches it."""
+    p = path.replace("\\", "/")
+    if p.startswith(("//?/", "//./", "/??/")):  # past the usual names there are many ways to the network: only a drive is known to be here
+        return not re.match(r"([a-z]:|volume\{[0-9a-f-]+\})(/|$)", p[4:], re.I)
+    return p.startswith("//")
+
+
+def leads_away(path: str, known: str = "") -> bool:
+    """Whether opening this path would take us to another computer, by itself or through a link on the way. Finds out
+    without going there: it asks one step at a time, and only what each step is. known: a folder that is open already."""
+    known = os.path.abspath(known) if known else ""
+    path = os.path.abspath(path)
+    for _ in range(50):
+        inside = known and os.path.normcase(path + os.sep).startswith(os.path.normcase(known.rstrip(os.sep) + os.sep))
+        if is_away(path) and not inside:
+            return True
+        here = known if inside else os.path.splitdrive(path)[0] + os.sep
+        steps = [s for s in path[len(here):].split(os.sep) if s]
+        for i, step in enumerate(steps):
+            here = os.path.join(here, step)
+            try:
+                if not is_link(here):
+                    continue
+                to = os.readlink(here)
+            except (OSError, ValueError):
+                continue  # another kind of door, such as a file in the cloud
+            if is_away(to):
+                return True
+            path = os.path.abspath(os.path.join(os.path.dirname(here), to.removeprefix("\\\\?\\") if ":" in to else to, *steps[i + 1:]))
+            break
+        else:
+            return False
+    return True
+
+
 def is_door(entry: os.DirEntry) -> bool:
     """The same, for an entry of a folder listing. Only Windows has junctions."""
     return entry.is_symlink() or (WINDOWS and entry.is_junction())
@@ -268,6 +371,12 @@ def is_door(entry: os.DirEntry) -> bool:
 
 def is_cloud_only(st: os.stat_result) -> bool:
     return bool(attrs(st) & _CLOUD_ONLY) or bool(getattr(st, "st_flags", 0) & 0x40000000)  # macOS: dataless
+
+
+def is_system(name: str, beside: Callable[[], set[str]], path: str) -> bool:
+    """Is this folder the system's? beside: the names of all folders next to it. The disk of an old computer has “usr” and “etc” side by side."""
+    low = name.lower()
+    return low in SYSTEM_DIRS or not WINDOWS and low in UNIX_DIRS and (is_posix_system(Path(path)) or {"usr", "etc"} <= beside())
 
 
 def is_hidden(name: str, st: os.stat_result) -> bool:
@@ -353,3 +462,9 @@ def clean_folder(path: str) -> str:
     if parts[0].lower() in SYSTEM_DIRS:
         raise ValueError(f"“{parts[0]}” is a system folder name. Choose another.")
     return "/".join(parts[:6])
+
+
+def three(path: str) -> tuple[str, ...]:
+    """The first three folders a file is in: its place on the map."""
+    parts = path.split("/", 3)
+    return tuple(parts[:3]) if len(parts) > 3 else (*parts[:-1], "", "", "")[:3]

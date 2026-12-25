@@ -14,6 +14,7 @@ from gmst import scan, table
 from gmst.scan import _entries
 
 HERE = Path(__file__).parent
+maps = []  # those the last reading showed on the way
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +54,28 @@ def test_it_finds_what_the_drive_has(picture):
     assert got["big.bin"].begins and picture[got["big.bin"].begins * 4096:][:4096] == b"b" * 4096
 
 
+def test_the_early_map_misses_nothing_that_the_drive_has(picture):
+    """Also what is kept in several records: a file in very many pieces, a folder with very many files."""
+    want = {}
+    paths = json.loads((HERE / "small.json").read_text("utf-8"))
+    for path, (size, _, _) in paths.items():
+        if size >= 0 and path != "door":
+            top, _, below = path.rpartition("/")[0].partition("/")
+            cell = want.setdefault((top, below.partition("/")[0]), [0, 0])
+            cell[0] += size
+            cell[1] += 1
+    seen, sketch = [], table.Sketch()
+    for _ in table.Drive(io.BytesIO(picture)).pieces(lambda done, total: seen.append(sketch.blocks()), sketch):
+        pass
+    got = {}
+    for b in seen[-1]:
+        cell = got.setdefault(tuple(b["now"][:2]), [0, 0])
+        cell[0] += b["bytes"]
+        cell[1] += b["n"]
+    assert got == {k: v for k, v in want.items() if v[0]}
+    assert not any(size for size, _ in sketch.sums.values())  # only empty files of the drive itself have no folder
+
+
 def test_a_damaged_record_is_left_out(picture):
     bad = bytearray(picture)
     at = next(i for i in range(4 * 4096, len(bad), 1024) if bad[i:i + 4] == b"FILE" and "named.txt".encode("utf-16-le") in bad[i:i + 1024])
@@ -78,14 +101,15 @@ def ask(monkeypatch, tmp_path, picture, token=None, drive="C:"):
 
     class Root:
         drive = "C:"
-    stages = []
-    t = table.read(Root, str(tmp_path), lambda folder: [], lambda **k: stages.append(k["stage"]), start=start)
+    stages, maps[:] = [], []
+    t = table.read(Root, str(tmp_path), lambda folder: [], lambda **k: stages.append(k["stage"]) or maps.extend([k["found"]] if "found" in k else []), start=start)
     return t, stages
 
 
 def test_the_helper_hands_everything_over(monkeypatch, tmp_path, picture):
     t, stages = ask(monkeypatch, tmp_path, picture)
     assert sum(len(r) for r in t.kids.values()) > 10000 and stages[-1].startswith("Reading")
+    assert maps[-1] and t.files > 10 and sum(b["n"] for b in maps[-1]) == t.files  # the map was there while it was read
 
 
 def test_without_a_yes_or_a_drive_there_is_no_table(monkeypatch, tmp_path, picture):
@@ -136,7 +160,8 @@ def test_a_scan_is_the_same_either_way(drive, monkeypatch):
     drive.put("Pages/p.html", "h")
     drive.put("Pages/p_files/q.css", "q")
     drive.put(".secret/c.txt", "c")
-    drive.put("_ToDelete/d.txt", "d")
+    drive.put("_SetAside/d.txt", "d")
+    drive.put("_ToDelete/e.txt", "e")
 
     def all_of():
         return [[tuple(r) for r in drive.store.rows(q)] for q in (

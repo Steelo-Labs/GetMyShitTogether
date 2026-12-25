@@ -1,4 +1,4 @@
-"""The command line. With no command it opens the page."""
+"""The command line. With no command it opens the app."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, mover, plan, recipe, table, where
+from . import __version__, alike, clear, dupes, mess, mover, plan, recipe, table, where, work
+from . import git as repo
 from . import scan as scanner
 from .store import Store
 
@@ -52,6 +53,39 @@ def _found(rows: list[dict], as_json: bool) -> int:
     return 0 if rows else 1
 
 
+def _code(a, line) -> int:
+    repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
+    if not repos:
+        raise ValueError("There is no git repository in there.")
+    work.find(repos, a.product, line)
+    line.end()
+    r = work.load("found")
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+        return 0
+    many = len(repos) > 1
+
+    def name(i: int) -> str:
+        f = r["files"][i]
+        return (r["repos"][f["repo"]]["name"] + ": " if many else "") + f["path"]
+    print(f"{r['counts'].get('test', 0):,} tests and {r['counts'].get('tool', 0):,} scripts and tools" + (f", and {r['counts'].get('product', 0):,} files of the product" if a.product else "") + ".")
+    print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets")
+    for s in r["same"][:20]:
+        print(f"\n  {name(s['items'][0]['file'])}")
+        for i in s["items"][1:6]:
+            print(f"    {i['in']:>4.0%} of {name(i['file'])} is in it")
+    print(f"\nFUNCTIONS WRITTEN MORE THAN ONCE: {len(r['helpers']):,}")
+    for h in r["helpers"][:20]:
+        print(f"\n  {' / '.join(h['names'][:3])}, {len(h['places'])} times, {h['again']:,} lines too many")
+        for p in h["places"][:5]:
+            print(f"    {name(p[0])}:{p[2]}")
+    print(f"\nMAY BE ABOUT THE SAME THING: {len(r['alike']):,} pairs")
+    for p in r["alike"][:20]:
+        print(f"\n  {name(p['items'][0])}\n  {name(p['items'][1])}\n    both: {', '.join(w.lstrip('→“=') for w in p['both'])}")
+    print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
+    return 0
+
+
 class Line:
     """One line of progress, rewritten in place."""
 
@@ -62,7 +96,7 @@ class Line:
     def __call__(self, stage: str = "", done=None, total=None, files=None, **_) -> None:
         if self.on and time.time() - self.last > 0.1:
             self.last = time.time()
-            what = f"{files:,} files" if files else f"{100 * (done or 0) // total}%" if total else ""
+            what = f"{100 * (done or 0) // total}%" if total else f"{files:,} files" if files else ""
             print(f"\r{stage} {what}".ljust(60), end="", file=sys.stderr, flush=True)
 
     def end(self) -> None:
@@ -88,8 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="gmst", description="Tidy a whole drive. Delete nothing.")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
-    s = sub.add_parser("ui", help="open the page (this is the default)")
+    s = sub.add_parser("ui", help="open the app (this is the default)")
     s.add_argument("path", nargs="?")
+    s.add_argument("--browser", action="store_true", help="in your browser instead of a window of its own")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     for name, text in (("scan", "list the files, find duplicates and show what is there"),
@@ -114,12 +149,21 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path")
     s.add_argument("folder", nargs="*")
     s.add_argument("--forget", action="store_true", help="sort these folders again after all")
-    s = sub.add_parser("clear", help="what could go; “discard” puts it in the plan, for the folder _ToDelete")
+    s = sub.add_parser("clear", help="what could go; “discard” puts it in the plan, for the folder _SetAside")
     s.add_argument("path")
     s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
     s.add_argument("item", nargs="*", help="as listed")
-    s = sub.add_parser("alike", help="find photos that look the same, such as a smaller copy; moves nothing")
+    s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
     s.add_argument("path")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("alike", help="find photos that look the same, such as a smaller or a cropped copy; moves nothing")
+    s.add_argument("path")
+    s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("code", help="work mode: what was written twice in the scripts, tools and tests of your repositories; changes nothing")
+    s.add_argument("path", nargs="+", help="a repository, or a folder with some in it")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
@@ -134,8 +178,14 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd in (None, "ui"):
+        from . import window
         from .server import serve
         try:
+            if not getattr(a, "browser", False) and not getattr(a, "no_browser", False) and window.can():
+                window.run(getattr(a, "path", None))
+                return 0
+            if sys.stdout is None and window.missing():  # the app without a terminal: a page in a browser could not be closed
+                return 1
             serve(getattr(a, "path", None), getattr(a, "port", 0), not getattr(a, "no_browser", False))
         except scanner.RootRefused as e:
             print(e, file=sys.stderr)
@@ -149,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
             return _found(where.find(" ".join(a.what)), a.json)
         if a.cmd == "recent":
             return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
+        if a.cmd == "code":
+            return _code(a, line)
         store = Store(scanner.check_root(a.path))
         if a.cmd == "scan":
             store.set("plan", None)
@@ -182,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {f['n']:>7,}  {size(f['bytes']):>8}  {f['path']}")
             print(f"  {p['dupes']['n']:>7,}  {size(p['dupes']['bytes']):>8}  _Duplicates")
             print(f"  {p['review']['n']:>7,}  {size(p['review']['bytes']):>8}  _Review")
-            print(f"  {p['clear']['n']:>7,}  {size(p['clear']['bytes']):>8}  _ToDelete")
+            print(f"  {p['clear']['n']:>7,}  {size(p['clear']['bytes']):>8}  _SetAside")
             offers = clear.offers(store)
             if left := sum(g["bytes"] for g in offers["groups"]) - offers["discard"]["bytes"] - offers["keep"]["bytes"]:
                 print(f"\nYou may not need another {size(left)}. To see it: gmst clear \"{a.path}\"")
@@ -233,19 +285,39 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"\n{g['title']}: {g['n']:,}, {size(g['bytes'])}\n{g['about']}")
                 for x in g["items"]:
                     print(f"  {size(x['size']):>8}  {(x['choice'] or '?'):<8} {x['path']}  ({x['why']})")
-            print(f"\nDiscarded so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _ToDelete when you run gmst plan and gmst apply."
+            print(f"\nSet aside so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _SetAside when you run gmst plan and gmst apply."
                   if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
+        elif a.cmd == "mess":
+            r = mess.look(store, line)
+            line.end()
+            if a.json:
+                print(json.dumps(r, ensure_ascii=False, indent=1))
+                return 0
+            for g in r["groups"]:
+                print(f"\n{g['title']}: {size(g['bytes'])}\n{g['about']}")
+                for x in g["items"]:
+                    print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}")
+                    if x["folders"]:
+                        print(f"      {x['folders']:,} folders in there whose name begins with “garbage-”. Leave the others.")
+                    for note in (x["about"], x["when"], x["moved"] and f"Your settings point to {x['moved']} now.", x["command"] and f"To clear it: {x['command']}"):
+                        if note:
+                            print(f"      {note}")
+            if r["left"]:
+                print("\nLeft out:")
+                for x in r["left"]:
+                    print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}\n      {x['why']}")
+            print(f"\n{size(r['bytes'])} of known developer leftovers. Nothing was changed: clearing them is up to you." if r["n"] else "\nNothing to suggest.")
         elif a.cmd == "alike":
             if not store.get("scan"):
                 raise ValueError(f"Scan first: gmst scan \"{a.path}\"")
-            r = alike.find(store, line)
+            r = alike.find(store, line, films=a.films)
             line.end()
             sets = alike.groups(store)
             if a.json:
                 print(json.dumps(sets, ensure_ascii=False, indent=1))
                 return 0
             for g in sets[:50]:
-                print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} photos")
+                print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} {'films' if g['film'] else 'photos'}")
                 for i in g["items"]:
                     print(f"  {i['w']:>5} × {i['h']:<5} {size(i['size']):>8}  {i['path']}")
             if len(sets) > 50:

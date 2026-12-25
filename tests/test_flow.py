@@ -20,7 +20,7 @@ def test_hundreds_of_folders_still_make_a_short_list():
     assert len({x["from"] for x in f.lanes}) == 10 and sum(x["n"] for x in f.lanes) == 300
 
 
-def test_a_file_that_stays_does_not_arrive(drive, page):  # noqa: F811
+def test_a_file_that_stays_does_not_arrive(drive, page):
     drive.put("Downloads/IMG_20200101_1.jpg", b"1" * 300)
     drive.put("Downloads/IMG_20200102_2.jpg", b"2" * 300)
     before = drive.files()
@@ -38,7 +38,7 @@ def test_a_file_that_stays_does_not_arrive(drive, page):  # noqa: F811
     assert set(drive.files()) == set(before)
 
 
-def test_a_move_is_not_called_a_failure_when_the_check_after_it_breaks(drive, page, monkeypatch):  # noqa: F811
+def test_a_move_is_not_called_a_failure_when_the_check_after_it_breaks(drive, page, monkeypatch):
     drive.put("Downloads/IMG_20200101_1.jpg", b"1" * 300)
     page("/api/open", {"path": str(drive.root)})
     page.job("scan")

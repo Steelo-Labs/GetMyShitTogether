@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from .paths import workspace
+from .paths import another, identity, workspace
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(
@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS totals(  -- the files directly in each folder, so tha
 CREATE TABLE IF NOT EXISTS units(path TEXT PRIMARY KEY, why TEXT, size INT, count INT, gen INT);
 CREATE TABLE IF NOT EXISTS spare(  -- folders that a program can make again, or that hold only leftovers
   path TEXT PRIMARY KEY, why TEXT, size INT, count INT, newest INT, gen INT);
+CREATE TABLE IF NOT EXISTS closed(  -- what is never sorted nor indexed: the system, programs and hidden things. Only their size, for the map
+  path TEXT PRIMARY KEY, why TEXT, size INT, count INT, gen INT);
+CREATE TABLE IF NOT EXISTS inside(  -- the folders in a whole or a closed folder, for the map. Each without the folders that have a row themselves
+  path TEXT PRIMARY KEY, unit TEXT, size INT, n INT, gen INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS choices(path TEXT PRIMARY KEY, choice TEXT);  -- discard | keep
 CREATE TABLE IF NOT EXISTS offers(  -- what could go: only a question, until there is a choice
   path TEXT PRIMARY KEY, grp TEXT, why TEXT, size INT, n INT, newest INT, whole INT);
@@ -27,11 +31,28 @@ CREATE TABLE IF NOT EXISTS looks(  -- what a photo looks like, for as long as it
 CREATE TABLE IF NOT EXISTS alike(path TEXT PRIMARY KEY, grp INT, rank INT);  -- sets of photos that look the same
 CREATE TABLE IF NOT EXISTS keepers(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS overrides(path TEXT PRIMARY KEY, folder TEXT);
+CREATE TABLE IF NOT EXISTS spent(path TEXT PRIMARY KEY, folder TEXT);  -- folders chosen for files that have moved: only their lesson counts
+-- An answer was about one file. Another one that comes in its place is not that file.
+DROP TRIGGER IF EXISTS other_file;
+DROP TRIGGER IF EXISTS no_file;
+CREATE TRIGGER IF NOT EXISTS file_changed AFTER UPDATE OF size, mtime ON files
+  WHEN old.size IS NOT new.size OR old.mtime IS NOT new.mtime
+  BEGIN DELETE FROM overrides WHERE path=old.path AND folder='clear'; DELETE FROM keepers WHERE path=old.path; END;
+CREATE TRIGGER IF NOT EXISTS file_moved AFTER UPDATE OF path ON files WHEN old.path<>new.path
+  BEGIN INSERT OR REPLACE INTO spent SELECT path, folder FROM overrides WHERE path=old.path AND folder NOT IN ('stay', 'clear');
+        DELETE FROM overrides WHERE path=old.path; DELETE FROM keepers WHERE path=old.path; END;
+CREATE TRIGGER IF NOT EXISTS file_gone AFTER DELETE ON files
+  BEGIN INSERT OR REPLACE INTO spent SELECT path, folder FROM overrides WHERE path=old.path AND folder NOT IN ('stay', 'clear');
+        DELETE FROM overrides WHERE path=old.path; DELETE FROM keepers WHERE path=old.path; END;
+CREATE TABLE IF NOT EXISTS lessons(  -- what a file looked like that a person put in another folder, for the next one like it
+  path TEXT PRIMARY KEY, folder TEXT, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS judged(
   path TEXT PRIMARY KEY, size INT, mtime INT, recipe TEXT, folder TEXT, conf REAL, why TEXT);
 CREATE TABLE IF NOT EXISTS moves(
   src TEXT PRIMARY KEY, dst TEXT, job TEXT,  -- dupe | tidy | review | clear
   folder TEXT, conf REAL, why TEXT, size INT, mtime INT, keeper TEXT);
+CREATE TABLE IF NOT EXISTS names(  -- what a group of files is called. by: you | flat (no folder of its own) | model
+  key TEXT PRIMARY KEY, name TEXT, by TEXT, sig TEXT);
 CREATE INDEX IF NOT EXISTS moves_folder ON moves(folder);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -39,8 +60,14 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
 # Added later. An index made before that gets the column when it is opened.
 ADDED = [("units", "newest", "INT"),
+         ("choices", "sig", "TEXT"),            # what it was like when the person said so
          ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
          ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
+         ("files", "taken", "INT"),             # when a photo says it was taken, in seconds. 0: it does not say
+         ("looks", "crops", "BLOB"),            # the hashes of parts of a photo, to find a cropped copy
+         ("looks", "ms", "INT"),                # how long a film is. Only films have it
+         ("alike", "how", "TEXT"),              # crop: a part of the first one of its set
+         ("moves", "grp", "TEXT"),              # the group it is in: the folder that has, before anyone names it
          ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
          ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece
 
@@ -55,7 +82,8 @@ class Store:
 
     def _open(self, root: Path) -> None:
         self.root = root
-        self.dir = workspace(root)
+        self.disk = identity(root)
+        self.dir = workspace(root, self.disk)
         self.db = sqlite3.connect(self.dir / "index.sqlite", check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;" + SCHEMA)
@@ -86,6 +114,11 @@ class Store:
 
     def rows(self, sql: str, args=()) -> list[sqlite3.Row]:
         return self.db.execute(sql, args).fetchall()
+
+    def check(self) -> None:
+        """Is this still the disk that was open? A stick can be swapped for another one while a page is open."""
+        if another(self.disk, identity(self.root)):
+            raise ValueError("Another drive has this name now. Open it again, so that it is looked at first.")
 
     def close(self) -> None:
         self.db.close()

@@ -1,13 +1,17 @@
 """Photos that look the same: found, asked about, and never decided by the tool."""
 
 import io
+import os
 import random
+import shutil
+import struct
+import subprocess
 
 import pytest
-
-from gmst import alike, mover, plan
-from gmst import paths as P
 from test_server import page  # noqa: F401
+
+from gmst import alike, films, mover, plan, preview
+from gmst import paths as P
 
 Image = pytest.importorskip("PIL.Image")
 from PIL import ImageDraw, ImageEnhance  # noqa: E402
@@ -67,7 +71,7 @@ def test_only_the_ones_a_person_let_go_move_and_they_come_back(drive):
         alike.choose(drive.store, both[:1], both[:1])
     alike.choose(drive.store, both, both[:1])
     plan.make(drive.store)
-    assert {k: v for k, v in drive.moves().items() if v.startswith(P.CLEAR)} == {"Downloads/small.jpg": "_ToDelete/Downloads/small.jpg"}
+    assert {k: v for k, v in drive.moves().items() if v.startswith(P.CLEAR)} == {"Downloads/small.jpg": "_SetAside/Downloads/small.jpg"}
     alike.choose(drive.store, both, None)
     plan.make(drive.store)
     assert not [d for d in drive.moves().values() if d.startswith(P.CLEAR)]
@@ -118,11 +122,11 @@ def test_a_file_that_only_pretends_to_be_a_photo_is_not_opened(tmp_path, monkeyp
     with Image.open(fake) as im:
         assert im.format == "EPS"  # so without the limit it would be opened
     with pytest.raises(OSError):
-        alike._open(str(fake), 128)
+        alike.open_picture(str(fake), 128)
     assert alike.look(str(fake)) is None
 
 
-def test_the_page_shows_photos_of_a_set_and_no_others(drive, page):
+def test_the_page_shows_photos_that_are_in_the_index_and_no_others(drive, page):
     drive.put("Trips/a.jpg", jpeg(scene(1)))
     drive.put("Downloads/small.jpg", jpeg(scene(1).resize((450, 337))))
     drive.put("Downloads/other.jpg", jpeg(scene(2)))
@@ -134,9 +138,113 @@ def test_the_page_shows_photos_of_a_set_and_no_others(drive, page):
     group = [i["path"] for i in d["groups"][0]["items"]]
     assert d["total"] == 1 and group == ["Trips/a.jpg", "Downloads/small.jpg"]
     assert page("/api/picture?path=Trips/a.jpg")[1]["src"].startswith("data:image/jpeg;base64,")
-    for bad in ("Downloads/other.jpg", "../x.jpg", "C:/x.jpg"):
+    for bad in ("Downloads/gone.jpg", "../x.jpg", "C:/x.jpg"):
         assert page(f"/api/picture?path={bad}")[0] == 400
     assert page("/api/pick", {"group": group, "keep": []})[0] == 400
     assert page("/api/pick", {"group": group, "keep": group[:1]})[0] == 200
     d = page("/api/alike")[1]
     assert d["discard"]["n"] == 1 and d["open"] == 0 and page("/api/plan")[1]["stale"]
+
+
+def test_a_cropped_and_a_black_and_white_copy_are_found_and_a_crop_of_a_crop_is_in_the_same_set(drive):
+    for n in (1, 2):
+        im = scene(n)
+        drive.put(f"Trips/Rome/{n}.jpg", jpeg(im))
+        drive.put(f"Downloads/square {n}.jpg", jpeg(im.crop((112, 0, 787, 675)), 82))
+        drive.put(f"Downloads/grey {n}.jpg", jpeg(im.convert("L"), 82))
+        drive.put(f"Downloads/part {n}.jpg", jpeg(im.crop((112, 0, 787, 675)).crop((67, 67, 608, 608)), 82))
+    for i in range(3, 23):
+        drive.put(f"Downloads/{i}.jpg", jpeg(scene(i)))
+    sets = search(drive)
+    assert sorted(sorted(i["path"] for i in g["items"]) for g in sets) == [
+        [f"Downloads/grey {n}.jpg", f"Downloads/part {n}.jpg", f"Downloads/square {n}.jpg", f"Trips/Rome/{n}.jpg"] for n in (1, 2)]
+    assert {i["path"][10:-6] for g in sets for i in g["items"] if i["crop"]} == {"square", "part"}
+
+
+def film(seconds: float, w=1280, h=720, late=False) -> bytes:
+    """The first lines of an MP4: how long it is and how big. There is no picture in it."""
+    box = lambda name, body: struct.pack(">I4s", 8 + len(body), name) + body  # noqa: E731
+    head = bytes([1, 0, 0, 0]) + struct.pack(">QQIQ", 0, 0, 1000, int(seconds * 1000)) if late else bytes(4) + struct.pack(">IIII", 0, 0, 1000, int(seconds * 1000))
+    track = bytes(4) + bytes(36) + struct.pack(">9i", 65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30) + struct.pack(">II", w << 16, h << 16)
+    return box(b"ftyp", b"isom") + box(b"mdat", random.Random(seconds + w).randbytes(30000)) + box(b"moov", box(b"mvhd", head + bytes(80)) + box(b"trak", box(b"tkhd", track)))
+
+
+@pytest.mark.parametrize("much", [.7, 1.3])
+def test_a_much_brighter_or_darker_copy_is_found_and_another_photo_is_not(drive, much):
+    from PIL import ImageEnhance
+    drive.put("Pictures/a.jpg", jpeg(scene(1)))
+    drive.put("Pictures/b.jpg", jpeg(ImageEnhance.Brightness(scene(1)).enhance(much)))
+    for other in range(2, 9):
+        drive.put(f"Pictures/other {other}.jpg", jpeg(ImageEnhance.Brightness(scene(other)).enhance(much)))
+    [g] = search(drive)
+    assert {i["path"] for i in g["items"]} == {"Pictures/a.jpg", "Pictures/b.jpg"}
+
+
+def test_a_crop_is_found_when_the_first_of_the_set_is_a_brighter_copy(drive):
+    from PIL import ImageEnhance
+    whole = scene(1)
+    w, h = whole.size
+    drive.put("Pictures/a.jpg", jpeg(whole))
+    drive.put("Pictures/bright.jpg", jpeg(ImageEnhance.Brightness(whole).enhance(1.3), 97))  # the biggest file, so it comes first
+    drive.put("Pictures/cut.jpg", jpeg(whole.crop((w // 8, 0, w - w // 8, h))))
+    [g] = search(drive)
+    assert g["items"][0]["path"] == "Pictures/bright.jpg" and {i["path"] for i in g["items"]} == {"Pictures/a.jpg", "Pictures/bright.jpg", "Pictures/cut.jpg"}
+
+
+def test_a_black_picture_is_no_print_of_everything():
+    ramp, black = bytes(range(256)) * 4, bytes(1024)
+    assert alike._printed(ramp, black)[0] == 0 and alike._printed(black, ramp)[0] > 50
+
+
+def test_films_are_compared_only_when_asked_and_only_those_of_one_length_are_opened(drive, monkeypatch):
+    opened = []
+
+    def shows(path, side, asked):
+        opened.append(os.path.basename(path))
+        return scene(1 if "party" in path else 9, 256)
+    if not P.WINDOWS:  # as if it were Windows, but with the paths of this system
+        monkeypatch.setattr(P, "native", lambda path: os.path.abspath(str(path)))
+        monkeypatch.setattr(P, "WINDOWS", True)
+        drive.store.disk = P.identity(drive.root)  # Windows writes down which disk it is in another way
+    monkeypatch.setattr(preview, "explorer", shows)
+    drive.put("Downloads/party.mp4", film(61.2))
+    drive.put("Downloads/party small.mp4", film(61.1, 640, 360, late=True))
+    drive.put("Downloads/other.mp4", film(61.15))     # as long, but another film
+    drive.put("Downloads/party long.mp4", film(95))   # nothing is as long as this one
+    drive.put("Downloads/broken.mp4", b"\0\0\0\x18ftypisom" + b"\xff" * 40000)
+    drive.look()
+    assert alike.waiting(drive.store)["newFilms"] == 5
+    assert alike.find(drive.store)["films"] == 0 and not opened
+    alike.find(drive.store, films=True)
+    assert sorted(opened) == ["other.mp4", "party small.mp4", "party.mp4"]
+    [g] = alike.groups(drive.store)
+    assert g["film"] and [i["path"] for i in g["items"]] == ["Downloads/party.mp4", "Downloads/party small.mp4"]
+    alike.find(drive.store, films=True)
+    assert len(opened) == 3 and alike.waiting(drive.store)["newFilms"] == 0
+
+
+@pytest.mark.parametrize("name, how", [("a.mp4", []), ("a.webm", []), ("up.mov", ["-metadata:s:v:0", "rotate=0"])])
+def test_real_films_say_how_long_they_are(tmp_path, name, how):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg to make a film")
+    f = tmp_path / name
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=2:r=10", *how, str(f)], check=True)
+    w, h, ms = films.measure(str(f))
+    assert (w, h) == (320, 240) and abs(ms - 2000) < 120
+
+
+def test_a_broken_film_never_stops_the_search(tmp_path):
+    f, nest = tmp_path / "x.mp4", b""
+    for _ in range(3000):
+        nest = struct.pack(">I4s", 8 + len(nest), b"trak") + nest
+    whole, rnd = film(3), random.Random(4)
+    web = b"\x1a\x45\xdf\xa3\x80\x18\x53\x80\x67\xff\x16\x54\xae\x6b\x88\xae\x86\xe0\x84\xb0\x82\x01\x40"
+    bad = [nest, b"\x1a\x45\xdf\xa3", *(web[:n] for n in range(4, len(web))), *(whole[-n:] for n in range(1, 260, 7))]
+    for _ in range(300):
+        b = bytearray(rnd.choice((whole[-230:], web)))
+        b[rnd.randrange(len(b))] = rnd.randrange(256)
+        bad.append(bytes(b))
+    for b in bad:
+        f.write_bytes(b)
+        got = films.measure(str(f))
+        assert got is None or 0 < got[0] < 10**5 and 0 < got[1] < 10**5

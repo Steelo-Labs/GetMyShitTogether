@@ -1,4 +1,5 @@
-"""The local page. Listens on this machine only, and only answers its own page.
+"""What the page can ask for, and the page in a browser for those who want that (gmst ui --browser).
+Listens on this machine only, and only answers its own page.
 
 Any website open in the browser can send requests to 127.0.0.1. So every call
 needs the token that is in the page's address, and a Host header that is ours.
@@ -19,7 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, judge, mover, plan, recipe, table, where
+from . import alike, clear, dupes, extract, flow, judge, learn, mess, mover, plan, preview, recipe, table, where, work
+from . import git as repo
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -43,13 +45,15 @@ class App:
         self.trip: dict = {}  # what the last move or undo was, for the page to draw
         self.lock = threading.Lock()
         self.stop = threading.Event()
+        self.closing = False  # the window waits for the last file
 
     def store(self) -> Store:
         if not self.root:
             raise ValueError("Choose a drive or a folder first.")
         return Store(self.root)
 
-    def run(self, name: str, work) -> dict:
+    def run(self, name: str, work, own: bool = True) -> dict:
+        """own: a job for the drive that is open. Work mode has no drive."""
         with self.lock:
             if self.job["state"] == "running":
                 raise Busy
@@ -65,16 +69,16 @@ class App:
         def body():
             store = None
             try:
-                store = self.store()
+                store = self.store() if own else None
                 job["result"] = work(store, progress, self.stop.is_set)
                 job["state"] = "done"
             except scanner.Cancelled:
                 job["state"] = "cancelled"
             except (ValueError, mover.Refused, OSError) as e:
                 job.update(state="failed", error=str(e))
-            except Exception:
+            except Exception as e:
                 traceback.print_exc()
-                job.update(state="failed", error="Something broke inside the tool. The terminal shows the details.")
+                job.update(state="failed", error=broke(e))
             finally:
                 self.pairs = None
                 if store:
@@ -93,6 +97,8 @@ class App:
             out |= {"scan": s.get("scan"), "planned": s.get("plan") is not None and s.get("scan") is not None,
                     "canPlan": not P.is_system_drive_root(self.root)}
             if out["scan"] and os.path.ismount(self.root):  # say what the map leaves out
+                out["canQuick"] = table.can(self.root) and len(self.root.parts) == 1
+                out["old"] = "closed" not in out["scan"]  # that version left out what it does not sort, and said so only in passing
                 try:
                     out["uncounted"] = max(0, shutil.disk_usage(self.root).used - out["scan"]["bytes"])
                 except OSError:
@@ -153,10 +159,15 @@ class App:
         def work(s: Store):
             every = self.pairs = self.pairs if self.pairs is not None else dupes.groups(s)
             stay = {r[0] for r in s.rows("SELECT path FROM overrides WHERE folder='stay'")}
-            at = max(0, int(q.get("offset", 0)))
-            return {"groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
-                    "total": len(every), "copies": sum(len(g["extra"]) for g in every),
-                    "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every)}
+            at, whole = max(0, int(q.get("offset", 0))), every
+            if find := q.get("find", "").lower():
+                every = [g for g in every if any(find in p.lower() for p in (g["keep"], *g["extra"], *g["also"]))]
+            gone = [g["size"] for g in whole for p in g["extra"] if p not in stay]
+            return {"places": dupes.places(whole) if not at else [], "all": len(whole), "aside": {"n": len(gone), "bytes": sum(gone)},
+                    "groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
+                    "total": len(every), "copies": sum(len(g["extra"]) for g in whole),
+                    "waste": sum(g["waste"] for g in whole), "also": sum(len(g["also"]) for g in whole),
+                    "alsoBytes": sum(g["size"] * len(g["also"]) for g in whole), "looked": s.rows("SELECT COUNT(*) FROM files WHERE state='ok'")[0][0]}
         return self._read(work)
 
     def get_alike(self, q) -> dict:
@@ -169,11 +180,67 @@ class App:
                     "groups": every[at:at + 30], **({} if at else alike.waiting(s))}
         return self._read(work)
 
+    # ---- work mode: only looks, at repositories the person added ----
+
+    def get_work(self, q) -> dict:
+        found, there = work.load("found"), {r["path"] for r in work.load("repos", [])}
+        repos = [r | {"there": os.path.isdir(r["path"])} for r in work.load("repos", [])]
+        return {"git": repo.there(), "repos": repos, "found": found, "picks": work.load("picks", {}), "products": bool(work.load("products", False)),
+                "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["path"] in there}}
+
+    def get_sides(self, q) -> dict:
+        return work.sides(int(q.get("a", -1)), int(q.get("b", -1)))
+
+    def post_repos(self, b) -> dict:
+        """Add the repositories in a folder, or change which ones to look at."""
+        known = work.load("repos", [])
+        if b.get("add"):
+            every = work.repositories(folder := str(scanner.real(b["add"])))
+            new = [p for p in every if p not in {r["path"] for r in known}]
+            if not every:
+                raise ValueError(f"There is no git repository in {folder}, or right inside it. Choose the folder that holds the code: it has a hidden folder “.git” in it.")
+            known += [{"path": p, "versions": v, "version": v[0], "on": True} for p in new if (v := repo.versions(p))]
+        for r in known:
+            change = next((c for c in b.get("change", []) if c.get("path") == r["path"]), {})
+            r["on"] = bool(change.get("on", r["on"]))
+            if change.get("version") in r["versions"]:
+                r["version"] = change["version"]
+        gone = {str(p) for p in b.get("forget", [])}
+        work.save("repos", [r for r in known if r["path"] not in gone])
+        if "products" in b:
+            work.save("products", b["products"] is True)
+        return self.get_work({})
+
+    def post_work(self, b) -> dict:
+        repos = [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]
+        products = bool(work.load("products", False))
+        return self.run("work", lambda _, progress, stop: work.find(repos, products, progress, stop), own=False)
+
+    def post_workpick(self, b) -> dict:
+        """The list of what to look into. It is only a list: nothing happens to the files."""
+        picks = work.load("picks", {})
+        for key, why in b.get("set", {}).items():
+            if why is None:
+                picks.pop(str(key), None)
+            else:
+                picks[str(key)] = str(why)[:1000]
+        work.save("picks", picks)
+        return {"picks": picks}
+
     def get_picture(self, q) -> dict:
-        return self._read(lambda s: {"src": alike.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))))})
+        return self._read(lambda s: {"src": preview.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))), q.get("asked") == "1")})
 
     def get_clear(self, q) -> dict:
         return self._read(lambda s: clear.offers(s, min(5000, int(q.get("most", 60)))))
+
+    def get_mess(self, q) -> dict:
+        def work(s: Store):
+            try:
+                free = shutil.disk_usage(s.root).free
+            except OSError:
+                free = None
+            return {"here": mess.any_here(s.root), "free": free, "last": s.get("mess")}
+        return self._read(work)
 
     def get_where(self, q) -> dict:
         return {"found": where.find(q.get("q", ""))}
@@ -183,19 +250,18 @@ class App:
 
     def get_moves(self, q) -> dict:
         def work(s: Store):
-            where, args = "folder=?", [q.get("folder", "")]
-            if q.get("find"):
-                where += " AND instr(lower(src), ?)>0"
-                args.append(q["find"].lower())
+            where, args = _shown(q)
             n = s.rows(f"SELECT COUNT(*) FROM moves WHERE {where}", args)[0][0]
             rows = s.rows(f"SELECT src,dst,job,conf,why,size,keeper,n,whole FROM moves WHERE {where} "
                           "ORDER BY conf, src LIMIT 80 OFFSET ?", [*args, max(0, int(q.get("offset", 0)))])
-            return {"moves": [dict(r) for r in rows], "total": n}
+            return {"moves": [dict(r) for r in rows], "total": n, "groups": plan.groups(s, q.get("folder", ""))}
         return self._read(work)
 
     def get_changed(self, q) -> dict:
-        return self._read(lambda s: {"files": [dict(r) for r in s.rows(
-            "SELECT path,folder FROM overrides ORDER BY path LIMIT 500")]})
+        """What the person decided here, and what the other drives remember."""
+        return self._read(lambda s: {
+            "files": [dict(r) for r in s.rows("SELECT path,folder FROM overrides UNION SELECT path,folder FROM spent WHERE path NOT IN (SELECT path FROM overrides) ORDER BY path LIMIT 500")],
+            "elsewhere": [{k: x[k] for k in ("root", "path", "drive", "place")} for x in learn.elsewhere(s)[:500]]})
 
     def get_runs(self, q) -> dict:
         return self._read(lambda s: {"runs": mover.runs(s)})
@@ -232,8 +298,16 @@ class App:
             if isinstance(b.get("quick"), bool):
                 s.set("quick", b["quick"])
             result = scanner.scan(s, progress, stop, quick=bool(s.get("quick")))
+            if not P.is_system_drive_root(s.root):  # a first plan now, as looking for copies can take long. It is made again after that
+                progress(stage="Making a first plan", step=1)
+                plan.make(s, progress, stop)
+                s.set("stale", True)
+                progress(stage="Looking for copies", step=2, draft=plan.draft(s))
+            else:
+                progress(stage="Looking for copies", step=2)
             dupes.find(s, progress, stop)
             if not P.is_system_drive_root(s.root):
+                progress(stage="Finishing the plan", step=3)
                 plan.make(s, progress, stop)
             return result
         out = self.run("scan", work)
@@ -269,6 +343,9 @@ class App:
             new = recipe.validate(b)
         return self._edit(lambda s: s.set("recipe", new))
 
+    def post_group(self, b) -> dict:
+        return self._edit(lambda s: plan.name_group(s, str(b.get("key", "")), str(b.get("name") or ""), b.get("flat") is True))
+
     def post_suggest(self, b) -> dict:
         def work(s, progress, stop):
             opts = plan.settings(s)
@@ -299,29 +376,57 @@ class App:
         return self.run("suggest", work)
 
     def post_keep(self, b) -> dict:
-        path, group = str(b.get("path", "")), [str(p) for p in b.get("group", [])]
+        """Which copies of one set are kept. The others are set aside. At least one is always kept."""
+        group, keep = [str(p) for p in b.get("group", [])], [str(p) for p in b.get("keep", [])]
+        if not keep or not set(keep) <= set(group):
+            raise ValueError("One copy always stays. Choose which one.")
+        return self._edit(lambda s: dupes.keep(s, group, keep))
 
-        def work(s: Store):
-            with s.db:
-                s.db.executemany("DELETE FROM keepers WHERE path=?", [(p,) for p in group])
-                s.db.execute("INSERT OR REPLACE INTO keepers VALUES(?)", (path,))
-        return self._edit(work)
+    def post_keepin(self, b) -> dict:
+        """Of every set with a copy in this folder, keep that one. Says how it was, so that it can be taken back."""
+        before = []
+        out = self._edit(lambda s: before.append(dupes.keep_in(s, str(b.get("folder", "")))))
+        return out | {"before": before[0]}
+
+    def post_keepers(self, b) -> dict:
+        return self._edit(lambda s: dupes.restore(s, b.get("before") or {}))
 
     def post_override(self, b) -> dict:
-        paths, folder = [str(p) for p in b.get("paths", [])][:5000], b.get("folder")
+        paths, folder, every, before = [str(p) for p in b.get("paths", [])][:5000], b.get("folder"), b.get("every"), []
 
         def work(s: Store):
+            if isinstance(b.get("restore"), list):  # take back what was done to many at once
+                with s.db:
+                    s.db.executemany("DELETE FROM overrides WHERE path=?", [(str(p),) for p, _ in b["restore"]])
+                    s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(str(p), str(f)) for p, f in b["restore"] if f])
+                return learn.taken_back(s, [str(p) for p, _ in b["restore"]])
+            if isinstance(every, dict):  # all that the page shows, also what is further down
+                where, args = _shown(every)
+                paths.extend(r[0] for r in s.rows(f"SELECT src FROM moves WHERE {where} AND job IN ('tidy','review')", args))
+                had = dict(s.rows("SELECT path,folder FROM overrides"))
+                before.extend([p, had.get(p)] for p in paths)
             if folder not in (None, "stay", "clear") and folder not in {f["id"] for f in plan.current_recipe(s)["folders"]}:
                 raise ValueError("There is no such folder in the recipe.")
             with s.db:
                 s.db.executemany("DELETE FROM overrides WHERE path=?", [(p,) for p in paths])
+                s.db.executemany("DELETE FROM spent WHERE path=?", [(p,) for p in paths])
                 if folder:
                     s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
-        return self._edit(work)
+            learn.taken_back(s, paths)
+        return self._edit(work) | {"before": before}
+
+    def post_forget(self, b) -> dict:
+        """Learn nothing more from a file on another drive."""
+        return self._edit(lambda s: learn.forget(str(b.get("root", "")), str(b.get("path", ""))))
 
     def post_alike(self, b) -> dict:
-        """Look for photos that look the same. Only when asked: every photo has to be read."""
-        return self.run("alike", alike.find)
+        """Look for photos that look the same. Only when asked: every photo has to be read. Films only when that is asked too."""
+        films = b.get("films") is True
+        return self.run("alike", lambda *a: alike.find(*a, films=films))
+
+    def post_mess(self, b) -> dict:
+        """Weigh what developer programs left behind. Changes nothing, not even the plan."""
+        return self.run("mess", mess.look)
 
     def post_pick(self, b) -> dict:
         keep = b.get("keep")
@@ -335,10 +440,17 @@ class App:
 
         def work(s: Store) -> dict:
             before = {r["path"] for r in clear.discarded(s)}
-            clear.choose(s, clear.of_group(s, str(b["group"]), choice) if "group" in b else paths, choice)
+            if isinstance(b.get("restore"), dict):
+                for c in ("keep", "discard", None):
+                    clear.choose(s, [str(p) for p, was in b["restore"].items() if was == c], c)
+                s.set("stale", True)
+                return {"ok": True, "stale": True}
+            many = clear.of_group(s, str(b["group"]), choice) if "group" in b else []
+            had = dict(s.rows("SELECT path,choice FROM choices"))
+            clear.choose(s, many or paths, choice)
             if before != {r["path"] for r in clear.discarded(s)}:
                 s.set("stale", True)
-            return {"ok": True, "stale": plan.is_stale(s)}
+            return {"ok": True, "stale": plan.is_stale(s), "before": {p: had.get(p) for p in many}}
         return self._read(work)
 
     def post_alone(self, b) -> dict:
@@ -402,6 +514,41 @@ class App:
         return {"ok": True}
 
 
+def _shown(q: dict) -> tuple[str, list]:
+    """The moves that the plan page shows: of one folder, with this in their name, in this folder within it."""
+    where, args = "folder=?", [str(q.get("folder", ""))]
+    if q.get("find"):
+        where += " AND instr(lower(src), ?)>0"
+        args.append(str(q["find"]).lower())
+    if q.get("group"):
+        where += " AND grp=?"
+        args.append(str(q["group"]))
+    return where, args
+
+
+def answer(app: App, prefix: str, name: str, arg: dict) -> tuple[int, dict]:
+    """One call of the page, through the window or through the local address."""
+    method = getattr(app, f"{prefix}_{name}", None)
+    if not method:
+        return 404, {"error": "There is no such call."}
+    try:
+        out = method(arg)
+        if prefix == "post":
+            app.pairs = None
+        return 200, out
+    except Busy:
+        return 409, {"error": "Wait for the current job to finish, or stop it."}
+    except (ValueError, mover.Refused, OSError) as e:
+        return 400, {"error": str(e), "instead": getattr(e, "instead", "")}
+    except Exception as e:
+        traceback.print_exc()
+        return 500, {"error": broke(e)}
+
+
+def broke(e: Exception) -> str:
+    return f"Something broke inside the tool ({type(e).__name__}: {str(e)[:200]}). Nothing was lost. Please tell us on GitHub."
+
+
 def handler(app: App, token: str, port: int):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -432,21 +579,7 @@ def handler(app: App, token: str, port: int):
         def _api(self, prefix: str, name: str, arg):
             if not hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode()):
                 return self._json(403, {"error": "Open the page from the link in the terminal."})
-            method = getattr(app, f"{prefix}_{name}", None)
-            if not method:
-                return self._json(404, {"error": "There is no such call."})
-            try:
-                answer = method(arg)
-                if prefix == "post":
-                    app.pairs = None
-                self._json(200, answer)
-            except Busy:
-                self._json(409, {"error": "Wait for the current job to finish, or stop it."})
-            except (ValueError, mover.Refused, OSError) as e:
-                self._json(400, {"error": str(e)})
-            except Exception:
-                traceback.print_exc()
-                self._json(500, {"error": "Something broke inside the tool. The terminal shows the details."})
+            self._json(*answer(app, prefix, name, arg))
 
         def do_GET(self):
             if self.headers.get("Host") not in hosts:

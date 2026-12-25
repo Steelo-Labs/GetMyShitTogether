@@ -21,10 +21,10 @@ def validate(raw: dict) -> dict:
     folders, ids = [], set()
     for f in raw.get("folder") or raw.get("folders") or []:
         fid = re.sub(r"[^a-z0-9-]+", "-", str(f.get("id") or f.get("path") or "").lower()).strip("-")[:40]
-        if not fid or fid in ids or fid == "stay":
-            raise ValueError(f"Two folders share the id “{fid}”, or it has none.")
+        if not fid or fid in ids or fid in ("stay", "clear"):
+            raise ValueError(f"The id “{fid}” is taken or empty. Give this folder another one.")
         path = str(f.get("path", ""))
-        clean = clean_folder(path.replace("{year}", "YEAR")).replace("YEAR", "{year}")
+        clean = clean_folder(path)
         if clean.split("/")[0].lower() in (DUPES.lower(), REVIEW.lower()) or clean.startswith("{year}"):
             raise ValueError(f"“{clean}” cannot be the start of a folder. Choose another name.")
         ids.add(fid)

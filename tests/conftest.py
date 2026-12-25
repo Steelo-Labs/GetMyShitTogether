@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import dupes, plan, scan
+from gmst import dupes, mess, plan, scan
 from gmst import paths as P
 from gmst.store import Store
 
@@ -14,6 +14,7 @@ def own_home(tmp_path, monkeypatch):
     for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
         monkeypatch.delenv(k, raising=False)
     P.synced_dirs.cache_clear()
+    monkeypatch.setattr(mess, "world", lambda: ({}, tmp_path / "nobody", "win32"))  # never the real caches of whoever runs this
     # On Windows pytest works inside AppData, which the tool rightly refuses.
     monkeypatch.setattr(P, "SYSTEM_DIRS", P.SYSTEM_DIRS - {"appdata"})
     # On a Mac it works inside /private, which belongs to the system as well.

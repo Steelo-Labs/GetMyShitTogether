@@ -250,6 +250,18 @@ def test_bad_recipe_folders_are_refused(path):
         recipe.validate({"folder": [{"id": "a", "path": path}]})
 
 
+@pytest.mark.parametrize("fid", ["stay", "clear", "Clear", ""])
+def test_a_recipe_folder_cannot_have_the_id_of_an_answer(fid):
+    """“clear” as a folder would send its files to what a person set aside."""
+    with pytest.raises(ValueError):
+        recipe.validate({"folder": [{"id": fid, "path": "" if not fid else "Clear"}]})
+
+
+def test_the_year_goes_only_where_a_recipe_says_so():
+    folders = recipe.validate({"folder": [{"id": "a", "path": "YEARBOOK/{year}"}]})["folders"]
+    assert folders[0]["path"] == "YEARBOOK/{year}"
+
+
 @pytest.mark.parametrize("url", ["http://example.com", "http://192.168.1.4:8080", "https://127.0.0.1", "http://127.0.0.1.evil.com"])
 def test_a_model_elsewhere_is_refused(url):
     with pytest.raises(judge.ModelError):

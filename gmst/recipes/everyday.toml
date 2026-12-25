@@ -49,7 +49,7 @@ id = "identity"
 path = "Documents/Personal/Identity and travel"
 about = "Passports, visas, licences, tickets, bookings and boarding passes"
 kinds = ["document", "photo"]
-words = ["passport", "visa", "driving licence", "driver license", "boarding pass", "itinerary", "booking", "flight", "flight booking", "hotel booking", "hotel", "airbnb", "e-ticket", "train ticket", "birth certificate", "passeport"]
+words = ["passport", "visa", "driving licence", "driver license", "boarding pass", "itinerary", "booking", "booking confirmation", "travel itinerary", "flight", "flight booking", "hotel booking", "hotel", "airbnb", "e-ticket", "train ticket", "birth certificate", "passeport"]
 
 [[folder]]
 id = "home"
@@ -89,7 +89,7 @@ exts = [".ppt", ".pptx", ".key", ".odp"]
 id = "spreadsheets"
 path = "Documents/Work/Spreadsheets"
 about = "Spreadsheets and tables that fit nowhere more specific"
-exts = [".xls", ".xlsx", ".ods", ".csv", ".numbers"]
+exts = [".xls", ".xlsx", ".ods", ".csv", ".tsv", ".numbers"]
 
 [[folder]]
 id = "study"

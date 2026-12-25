@@ -32,7 +32,7 @@ Later runs count: a file can move twice, or go back. This command follows all of
 
 Without the command, search the `.tsv` files for the old path or the name. Start with the newest.
 
-`{P.DUPES}` has extra copies, `{P.REVIEW}` has files that nothing could place, `{P.CLEAR}` has what the owner said may go. **Do not delete anything there without asking the owner.**
+`{P.DUPES}` has extra copies, `{P.REVIEW}` has files that nothing could place, `{P.CLEAR}` has what the owner said may go (older versions called it `{P.CLEAR_BEFORE}`). **Do not delete anything there without asking the owner.**
 """
 
 
@@ -137,7 +137,7 @@ def find(asked: str, most: int = 20) -> list[dict]:
         full = os.path.abspath(asked)
         q, out = _key(full), []
         for t in things:
-            for i, p in enumerate(t["places"][:-1]):
+            for p in t["places"][:-1]:
                 rest = full[len(p.rstrip("\\/")):] if _key(p) == q or t["whole"] and q.startswith(_key(p) + "/") else None
                 if rest is not None:
                     out.append(_seen(t["places"][-1] + rest) | {"was": full, "files": 1})

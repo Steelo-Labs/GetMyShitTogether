@@ -1,0 +1,41 @@
+# Change log
+
+## 0.7.0, 25 December 2026
+
+- **Work mode:** what was written twice in the scripts, tools and tests of your repositories. Files that share code, functions that could be one helper, and tests that seem to test the same thing.
+- **Folders within folders:** by year, by event, by name, and into the folders you already have. Cases are named after their parties.
+- **It learns:** a file you place yourself teaches the plan about others like it, on your other drives too.
+- **Eleven languages** for sorting by words.
+- **Similar photos:** finds black and white versions and copies with their edges cut off. Finds far more of the copies that were made much brighter or darker. Compares films too, if you ask.
+- **Dev mess:** a check for what developer programs leave in hidden places, grouped by how each thing comes back.
+- **An app** with a window of its own, and a scan that shows what it finds while it looks.
+- **What you set aside** now goes to `_SetAside`. It was `_ToDelete`, an odd name in a tool that deletes nothing. A `_ToDelete` folder that you already have stays as it is.
+- **Easier to follow:** one choice everywhere, Keep or Set aside, and it says what happens if you do not choose. A search and a sort order where lists are long, many files changed at once, Undo after a change, one name for each folder it makes, on the page and on the drive, a help page, and keys for every tab.
+- **Safer with things from others:** a repository, a playlist or a photo catalogue that points to another computer is not followed there, as Windows would sign in by itself.
+- Your answers under Similar photos and Clear out go into the plan by themselves when you open it.
+- Your answers are about that one file. Another file that gets the same name and place later is asked about again.
+- On a Mac and on Linux, a drive is known by the number it was formatted with, so two sticks are never taken for one.
+- Two sticks that get the same drive letter each have their own index, plan and history. If you swap them while the page is open, nothing moves.
+- Undo leaves a file alone that a later run put in the same place.
+- A folder that you set aside keeps its name free, so undo can always put it back. It stays if there are more files in it than you were shown.
+- Fixed: the map adds up to the drive, and copies have a preview.
+
+## 0.5.0, 23 December 2026
+
+- Similar photos on the page, side by side.
+
+## 0.4.0, 23 December 2026
+
+- Scan a whole Windows drive the quick way, from its own list of files. Works properly on a Mac.
+
+## 0.3.0, 23 December 2026
+
+- Clear out, find a file by its old place, and much less waiting.
+
+## 0.2.0, 23 December 2026
+
+- Before and after maps, a plan in plain words, and a look of its own.
+
+## 0.1.0, 23 December 2026
+
+- The first one: tidy a whole drive, delete nothing.
