@@ -146,6 +146,21 @@ def test_many_files_can_be_changed_at_once_and_that_can_be_taken_back(drive, pag
     assert len(drive.moves()) == 91 and drive.moves()["Downloads/song 1.mp3"].startswith("_SetAside/")
 
 
+def test_what_a_moved_file_taught_can_still_be_forgotten(drive, page):
+    drive.put("Downloads/scan.pdf", "1")
+    page("/api/open", {"path": str(drive.root)})
+    page.job("scan")
+    page("/api/override", {"paths": ["Downloads/scan.pdf"], "folder": "health"})
+    page.job("replan")
+    assert page.yes()["state"] == "done"
+    assert page("/api/changed")[1]["files"] == [{"path": "Downloads/scan.pdf", "folder": "health"}]
+    page.job("replan")
+    assert len(drive.store.rows("SELECT 1 FROM lessons")) == 1
+    page("/api/override", {"paths": ["Downloads/scan.pdf"], "folder": None})
+    page.job("replan")
+    assert page("/api/changed")[1]["files"] == [] == drive.store.rows("SELECT 1 FROM lessons")
+
+
 def test_a_folder_that_is_not_there_gets_a_way_out(drive, page):
     code, said = page("/api/open", {"path": str(drive.root / "gone" / "deeper")})
     assert code == 400 and said["instead"] == str(drive.root)

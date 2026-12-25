@@ -15,8 +15,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag }}
-      GMST_HOME: ${{ runner.temp }}/home
     steps:
+      - run: echo "GMST_HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
       - run: gh release download "$TAG" -D got
       - working-directory: got
         run: for f in *.sha256; do shasum -a 256 -c "$f"; done

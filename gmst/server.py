@@ -260,7 +260,7 @@ class App:
     def get_changed(self, q) -> dict:
         """What the person decided here, and what the other drives remember."""
         return self._read(lambda s: {
-            "files": [dict(r) for r in s.rows("SELECT path,folder FROM overrides ORDER BY path LIMIT 500")],
+            "files": [dict(r) for r in s.rows("SELECT path,folder FROM overrides UNION SELECT path,folder FROM spent WHERE path NOT IN (SELECT path FROM overrides) ORDER BY path LIMIT 500")],
             "elsewhere": [{k: x[k] for k in ("root", "path", "drive", "place")} for x in learn.elsewhere(s)[:500]]})
 
     def get_runs(self, q) -> dict:
@@ -409,6 +409,7 @@ class App:
                 raise ValueError("There is no such folder in the recipe.")
             with s.db:
                 s.db.executemany("DELETE FROM overrides WHERE path=?", [(p,) for p in paths])
+                s.db.executemany("DELETE FROM spent WHERE path=?", [(p,) for p in paths])
                 if folder:
                     s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
             learn.taken_back(s, paths)

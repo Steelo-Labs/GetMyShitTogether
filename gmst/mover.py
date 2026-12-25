@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import paths as P
 from . import where
-from .scan import Ahead, Progress
+from .scan import JUNK, Ahead, Progress
 from .store import Store
 
 
@@ -149,11 +149,11 @@ def planned(store: Store, parts=PARTS) -> list:
     return store.rows(ORDER, (" ".join(p for p in PARTS if p in parts),))
 
 
-def _untouched(folder: str, since: int, cancelled: Callable[[], bool]) -> bool:
-    """Did nothing in this folder change after that moment? It is the folder the person was shown."""
+def _untouched(folder: str, since: int, cancelled: Callable[[], bool], shown: int | None = None) -> bool:
+    """Did nothing in this folder change after that moment? shown: how many files the person was told are in it."""
     if not os.path.isdir(folder) or P.is_link(folder) or os.lstat(folder).st_mtime_ns > since:  # its own date: something came in or went out
         return False
-    todo = [folder]
+    todo, files = [folder], 0
     with ThreadPoolExecutor(16) as pool:
         ahead = Ahead(pool)
         while todo:
@@ -163,9 +163,22 @@ def _untouched(folder: str, since: int, cancelled: Callable[[], bool]) -> bool:
             for e in ahead.list(todo.pop(), reversed(todo)):
                 if e.stat(follow_symlinks=False).st_mtime_ns > since:
                     return False
-                if e.is_dir(follow_symlinks=False) and not P.is_door(e):
+                if P.is_door(e):
+                    continue
+                if e.is_dir(follow_symlinks=False):
                     todo.append(e.path)
-    return True
+                elif e.name.lower() not in JUNK:
+                    files += 1  # a stick does not always write down when something came in
+    return shown is None or files <= shown
+
+
+def _count(store: Store, m) -> int | None:
+    """The number of files that must be in a whole folder, if the scan could count every one."""
+    here = m["src"]
+    if any(h == here or h.startswith(here + "/") for h in store.get("held") or []):  # something in it was skipped
+        return None
+    n = store.rows("SELECT COUNT(*) FROM files WHERE path>? AND path<?", (here + "/", here + "0"))[0][0]
+    return n if n == m["n"] else None
 
 
 def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tuple[str, str]:
@@ -173,7 +186,7 @@ def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tu
     root = store.root
     src, dst = _full(root, m["src"]), _full(root, m["dst"])
     _check_parents(root, m["src"])
-    if not (_untouched(src, m["mtime"], cancelled) if m["whole"] else _same(src, m["size"], m["mtime"])):
+    if not (_untouched(src, m["mtime"], cancelled, _count(store, m)) if m["whole"] else _same(src, m["size"], m["mtime"])):
         raise Refused("it changed since the scan")
     if m["job"] == "dupe":
         k = store.rows("SELECT size,mtime FROM files WHERE path=?", (m["keeper"],))
@@ -189,6 +202,7 @@ def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tu
 def rehearse(store: Store, progress: Progress = lambda **_: None,
              cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
     """The whole plan with every check, but without a single move, folder or list."""
+    store.check()
     ready = 0
     skipped: list[dict] = []
     moves = planned(store, parts)
@@ -208,6 +222,7 @@ def apply(store: Store, progress: Progress = lambda **_: None,
           cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
     """Carry out the approved plan, or the parts of it that were approved."""
     root = store.root
+    store.check()
     moves = planned(store, parts)
     run, path = _new_run(store)
     journal = Journal(path)
@@ -309,27 +324,58 @@ def _pending(root: Path, log: list[dict]) -> list[dict]:
 
 
 def _journals(store: Store) -> list[Path]:
-    """The runs of this root, also those made when it had another drive letter or name."""
-    out = list((store.dir / "runs").glob("*.jsonl"))
+    """The runs of this root and what was put back, oldest first. Also those made when it had another drive letter or
+    name, but none of another disk that had this one."""
+    out = []
     me = P.identity(store.root)
     for path in P.home().glob("*/runs/*.jsonl"):
-        if path.parent.parent == store.dir:
-            continue
         with open(path, encoding="utf-8", errors="replace") as f:
             try:
                 first = json.loads(f.readline())
             except ValueError:
                 continue
-        if me and first.get("id") == me and first.get("root") != str(store.root):
-            out.append(path)
-    return sorted((p for p in out if not p.stem.endswith("-undo")), key=lambda p: p.stem, reverse=True)
+        its = str(first.get("id") or "")
+        if not P.another(its, me) if path.parent.parent == store.dir else me and its == me:
+            out.append((first.get("at") or 0, path.stem, path))
+    return [path for _, _, path in sorted(out)]
+
+
+def _low(path: str) -> str:
+    return path.lower() if P.WINDOWS or sys.platform == "darwin" else path
+
+
+def _in_place(logs: list[list[dict]]) -> set[tuple[int, int]]:
+    """Of every move in these runs, oldest first: is what it moved still where it put it, as far as the later runs know?
+    Another file can lie there since. Returns (which run, which move)."""
+    at: dict[str, list[tuple[int, int]]] = {}
+    for i, log in enumerate(logs):
+        skipped = {r["n"] for r in log if r["op"] == "skip"}
+        moves = [r for r in log if r["op"] == "move"]
+        folders = {_low(r["src"]): _low(r["dst"]) for r in moves if r.get("whole") and r["n"] not in skipped}
+        went: dict[str, list[tuple[int, int]]] = {}
+        for path in list(at) if folders else ():
+            above = path
+            while above and above not in folders:
+                above = above.rpartition("/")[0]
+            if above and above != path:  # it went along in a folder
+                went[folders[above] + path[len(above):]] = at.pop(path)
+        at |= went
+        for r in moves:
+            if r["n"] in skipped:  # a network drive can report a failure and yet have done it: _pending looks at the file
+                at.setdefault(_low(r["dst"]), []).append((i, r["n"]))
+                continue
+            at[_low(r["dst"])] = [*at.pop(_low(r["src"]), []), (i, r["n"])]  # what lay there before is gone
+    dst = {(i, r["n"]): _low(r["dst"]) for i, log in enumerate(logs) for r in log if r["op"] == "move"}
+    return {m for path, ms in at.items() for m in ms if dst[m] == path}
 
 
 def runs(store: Store) -> list[dict]:
     out = []
-    for path in _journals(store):
-        log = read_journal(path)
-        if not log:
+    paths = _journals(store)
+    logs = [read_journal(p) for p in paths]
+    there = _in_place(logs)
+    for i, (path, log) in reversed(list(enumerate(zip(paths, logs)))):
+        if not log or path.stem.endswith("-undo"):
             continue
         end = next((r for r in log if r["op"] == "end"), None)
         done = {r["n"] for r in log if r["op"] == "done"}
@@ -337,20 +383,26 @@ def runs(store: Store) -> list[dict]:
                     "moved": sum(r.get("whole", 1) for r in log if r["op"] == "move" and r["n"] in done),
                     "bytes": sum(r["size"] for r in log if r["op"] == "move" and r["n"] in done),
                     "skipped": sum(r["op"] == "skip" for r in log),
-                    "undoable": sum(r.get("whole", 1) for r in _pending(store.root, log))})
+                    "undoable": sum(r.get("whole", 1) for r in _pending(store.root, log) if (i, r["n"]) in there)})
     return out
 
 
-def _find(store: Store, run: str | Path) -> Path:
-    path = run if isinstance(run, Path) else next((p for p in _journals(store) if p.stem == run), None)
+def _find(store: Store, run: str | Path) -> tuple[Path, list[dict]]:
+    """The journal of a run, and its moves that an undo looks at. “other”: a later run put another file in that place, or took this one on."""
+    paths = _journals(store)
+    path = run if isinstance(run, Path) else next((p for p in reversed(paths) if p.stem == run and not run.endswith("-undo")), None)
     if not path or not path.is_file():
         raise Refused("there is no such run")
-    return path
+    log = read_journal(path)
+    began = log[0].get("at") or 0 if log else 0
+    logs = [log, *(x for p in paths if p.resolve() != path.resolve() and (x := read_journal(p)) and (x[0].get("at") or 0) >= began)]
+    there = _in_place(logs)
+    return path, [r | {"other": (0, r["n"]) not in there} for r in _pending(store.root, log)]
 
 
 def to_undo(store: Store, run: str | Path) -> list[tuple[str, str, int, int]]:
     """What an undo would put back: (where it is, where it was, size, how many files)."""
-    return [(r["dst"], r["src"], r["size"], r.get("whole", 1)) for r in _pending(store.root, read_journal(_find(store, run)))]
+    return [(r["dst"], r["src"], r["size"], r.get("whole", 1)) for r in _find(store, run)[1] if not r["other"]]
 
 
 def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
@@ -359,9 +411,9 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
 
     run: a name from runs(), or the Path of a journal from another computer.
     """
-    path = _find(store, run)
+    store.check()
+    path, todo = _find(store, run)
     root = store.root
-    todo = _pending(root, read_journal(path))
     undo_run, undo_path = _new_run(store, "-undo")
     journal = Journal(undo_path)
     back = 0
@@ -378,7 +430,7 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
             try:
                 now, was = _full(root, r["dst"]), _full(root, r["src"])
                 _check_parents(root, r["dst"])
-                if not os.path.lexists(now):
+                if r["other"] or not os.path.lexists(now):
                     raise Refused("it is no longer where it was put")
                 if P.is_link(now):
                     raise Refused("a link now has its name")

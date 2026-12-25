@@ -181,6 +181,7 @@ def scan(store: Store, progress: Progress = lambda **_: None,
          cancelled: Callable[[], bool] = lambda: False, quick: bool = False) -> dict:
     """quick: read the drive's own list of files, if Windows and the person allow it. The rules are the same either way."""
     root = store.root
+    store.check()
     listed = table.read(root, P.native(root), _entries, progress, cancelled) if quick and table.can(root) else None
     if cancelled():
         raise Cancelled

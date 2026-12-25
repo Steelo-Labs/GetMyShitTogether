@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from .paths import workspace
+from .paths import another, identity, workspace
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(
@@ -31,12 +31,19 @@ CREATE TABLE IF NOT EXISTS looks(  -- what a photo looks like, for as long as it
 CREATE TABLE IF NOT EXISTS alike(path TEXT PRIMARY KEY, grp INT, rank INT);  -- sets of photos that look the same
 CREATE TABLE IF NOT EXISTS keepers(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS overrides(path TEXT PRIMARY KEY, folder TEXT);
--- “Set aside” was said about one file. Another one that comes in its place is not that file.
-CREATE TRIGGER IF NOT EXISTS other_file AFTER UPDATE OF path, size, mtime ON files
-  WHEN old.path<>new.path OR old.size IS NOT new.size OR old.mtime IS NOT new.mtime
-  BEGIN DELETE FROM overrides WHERE path=old.path AND folder='clear'; END;
-CREATE TRIGGER IF NOT EXISTS no_file AFTER DELETE ON files
-  BEGIN DELETE FROM overrides WHERE path=old.path AND folder='clear'; END;
+CREATE TABLE IF NOT EXISTS spent(path TEXT PRIMARY KEY, folder TEXT);  -- folders chosen for files that have moved: only their lesson counts
+-- An answer was about one file. Another one that comes in its place is not that file.
+DROP TRIGGER IF EXISTS other_file;
+DROP TRIGGER IF EXISTS no_file;
+CREATE TRIGGER IF NOT EXISTS file_changed AFTER UPDATE OF size, mtime ON files
+  WHEN old.size IS NOT new.size OR old.mtime IS NOT new.mtime
+  BEGIN DELETE FROM overrides WHERE path=old.path AND folder='clear'; DELETE FROM keepers WHERE path=old.path; END;
+CREATE TRIGGER IF NOT EXISTS file_moved AFTER UPDATE OF path ON files WHEN old.path<>new.path
+  BEGIN INSERT OR REPLACE INTO spent SELECT path, folder FROM overrides WHERE path=old.path AND folder NOT IN ('stay', 'clear');
+        DELETE FROM overrides WHERE path=old.path; DELETE FROM keepers WHERE path=old.path; END;
+CREATE TRIGGER IF NOT EXISTS file_gone AFTER DELETE ON files
+  BEGIN INSERT OR REPLACE INTO spent SELECT path, folder FROM overrides WHERE path=old.path AND folder NOT IN ('stay', 'clear');
+        DELETE FROM overrides WHERE path=old.path; DELETE FROM keepers WHERE path=old.path; END;
 CREATE TABLE IF NOT EXISTS lessons(  -- what a file looked like that a person put in another folder, for the next one like it
   path TEXT PRIMARY KEY, folder TEXT, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS judged(
@@ -75,7 +82,8 @@ class Store:
 
     def _open(self, root: Path) -> None:
         self.root = root
-        self.dir = workspace(root)
+        self.disk = identity(root)
+        self.dir = workspace(root, self.disk)
         self.db = sqlite3.connect(self.dir / "index.sqlite", check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;" + SCHEMA)
@@ -106,6 +114,11 @@ class Store:
 
     def rows(self, sql: str, args=()) -> list[sqlite3.Row]:
         return self.db.execute(sql, args).fetchall()
+
+    def check(self) -> None:
+        """Is this still the disk that was open? A stick can be swapped for another one while a page is open."""
+        if another(self.disk, identity(self.root)):
+            raise ValueError("Another drive has this name now. Open it again, so that it is looked at first.")
 
     def close(self) -> None:
         self.db.close()

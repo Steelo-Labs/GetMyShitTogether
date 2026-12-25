@@ -339,7 +339,8 @@ def no_calls(monkeypatch):
         monkeypatch.setattr(os, name, lambda *a, real=real_, **k: pytest.fail(f"asked for {a}") if a and FAR in str(a[0]) else real(*a, **k))
 
 
-@pytest.mark.parametrize("line", [rf"\\{FAR}\share\a.mp3", f"//{FAR}/share/a.mp3", rf"\\?\UNC\{FAR}\share\a.mp3"], ids=range(3))
+@pytest.mark.parametrize("line", [rf"\\{FAR}\share\a.mp3", f"//{FAR}/share/a.mp3", rf"\\?\UNC\{FAR}\share\a.mp3",
+                                  rf"\\?\GLOBALROOT\Device\Mup\{FAR}\share\a.mp3", rf"\\.\UNC\{FAR}\share\a.mp3"], ids=range(5))
 def test_a_playlist_never_takes_us_to_another_computer(drive, monkeypatch, line):
     drive.put("Music/list.m3u", line + "\n")
     drive.put("Music/Album/a.mp3", "1")

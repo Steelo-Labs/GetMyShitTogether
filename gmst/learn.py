@@ -108,9 +108,10 @@ def taken_back(store: Store, paths: list[str]) -> None:
 
 def note(store: Store, chosen: dict[str, str], by_path: dict, read: Callable[[str], str], folders: dict[str, dict], share: bool = True) -> list[dict]:
     """Write down what the chosen files look like, as after the move nothing leads back to them. Returns all lessons of this drive."""
+    said = dict(store.rows("SELECT path,folder FROM spent")) | chosen
     with store.db as db:
         for path, folder in store.rows("SELECT path,folder FROM lessons"):
-            if chosen.get(path) != folder:
+            if said.get(path) != folder:
                 db.execute("DELETE FROM lessons WHERE path=?", (path,))  # a row of the index: the choice was taken back
         for path, folder in chosen.items():
             r = by_path.get(path)

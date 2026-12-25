@@ -438,6 +438,8 @@ def make(store: Store, progress: Progress = lambda **_: None,
         moves[path] = (path, place(dst), job, folder, conf, why, r["size"], r["mtime"], keeper, 1, 0, grp)
 
     # What the person said may go. A folder goes in one piece, if nothing in it changed since the scan.
+    # Nothing new gets its name, or an undo could not put it back.
+    unit_set |= {g["path"].lower() for g in going if g["whole"]}
     for g in going:
         if fits(f"{P.CLEAR}/{g['path']}"):
             moves[g["path"]] = (g["path"], place(f"{P.CLEAR}/{g['path']}"), "clear", P.CLEAR, 1.0, "you said it may go", g["size"],

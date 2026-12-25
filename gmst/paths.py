@@ -248,12 +248,38 @@ def home() -> Path:
     return base
 
 
-def workspace(root: Path) -> Path:
+def another(one: str, two: str) -> bool:
+    """Whether two answers of identity() are surely about two places. Not when one of them is unknown."""
+    if not WINDOWS:  # a folder on a stick can get a new number there each time, but the disk keeps its own
+        one, two = one.rpartition(":")[0], two.rpartition(":")[0]
+        if one.isdigit() or two.isdigit():  # written down by 0.5, which only knew a number that is given out again
+            return False
+    return bool(one and two) and one != two
+
+
+def workspace(root: Path, me: str = "") -> Path:
+    """The folder for the index and the runs of this root. me: its identity. A second stick that comes under the
+    letter of the first one gets a folder of its own: nothing that was said about the one is true of the other."""
     key = os.path.normcase(str(root))
     label = re.sub(r"[^A-Za-z0-9]+", "-", str(root)).strip("-")[:40] or "root"
     d = home() / f"{label}-{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:8]}"
+    if another(_whose(d), me):
+        d = d.with_name(f"{d.name}-{hashlib.sha256((me if WINDOWS else me.rpartition(':')[0]).encode()).hexdigest()[:8]}")
     (d / "runs").mkdir(parents=True, exist_ok=True)
+    if me and not _whose(d):
+        try:
+            with open(d / "whose", "x", encoding="ascii") as f:
+                f.write(me)
+        except OSError:
+            pass  # another window just did
     return d
+
+
+def _whose(d: Path) -> str:
+    try:
+        return (d / "whose").read_text("ascii").strip()
+    except (OSError, ValueError):
+        return ""
 
 
 def native(path: str | Path) -> str:
@@ -305,7 +331,9 @@ def is_link(path: str) -> bool:
 def is_away(path: str) -> bool:
     """A path on another computer. Windows signs in there by itself as soon as a program touches it."""
     p = path.replace("\\", "/")
-    return p[4:].upper().startswith("UNC/") if p.startswith(("//?/", "/??/")) else p.startswith("//")
+    if p.startswith(("//?/", "//./", "/??/")):  # past the usual names there are many ways to the network: only a drive is known to be here
+        return not re.match(r"([a-z]:|volume\{[0-9a-f-]+\})(/|$)", p[4:], re.I)
+    return p.startswith("//")
 
 
 def leads_away(path: str, known: str = "") -> bool:

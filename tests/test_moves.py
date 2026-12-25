@@ -5,9 +5,12 @@ import os
 import subprocess
 
 import pytest
+from conftest import Drive
 
-from gmst import dupes, mover, plan, scan
+from gmst import clear, dupes, mover, plan, scan
 from gmst import paths as P
+from gmst import store as store_file
+from gmst.store import Store
 
 windows = pytest.mark.skipif(not P.WINDOWS, reason="Windows only")
 
@@ -342,3 +345,152 @@ def test_a_rule_for_all_copies_never_lets_go_of_one_chosen_by_hand(drive):
     assert one("x.png")["keep"] == "Desktop/x.png" and drive.moves()["Downloads/x.png"].startswith("_Dup")
     dupes.restore(drive.store, before)
     assert one("x.png")["keep"] == "Downloads/x.png"
+
+
+OLD = 1_400_000_000
+
+
+def go(drive):
+    r = mover.apply(drive.store)
+    scan.follow(drive.store, r["went"], [s["path"] for s in r["skipped"]])
+    return r["run"]
+
+
+@pytest.fixture
+def sticks(tmp_path, monkeypatch):
+    """Two sticks that get the same drive letter, one after the other."""
+    now = {"in": "stick-a:5"}
+    for where in (P, store_file):
+        monkeypatch.setattr(where, "identity", lambda root: now["in"])
+    drive = Drive(tmp_path / "E")
+
+    def swap():
+        os.rename(drive.root, tmp_path / now["in"][:7])
+        drive.root.mkdir()
+        now["in"] = "stick-b:5"
+    yield drive, swap
+    drive.store.close()
+
+
+def test_a_run_of_another_stick_is_not_undone_on_this_one(sticks, tmp_path):
+    drive, swap = sticks
+    drive.put("DCIM/IMG_20190504_101010.jpg", "of stick a")
+    drive.look()
+    run = go(drive)
+    old, there = drive.store, os.listdir(tmp_path / "home")
+    old.close()
+    swap()
+    drive.put("Media/Photos/2019/IMG_20190504_101010.jpg", "of stick b")
+    before = drive.files()
+    drive.store = Store(drive.root)
+    assert mover.runs(drive.store) == [] and drive.store.rows("SELECT 1 FROM files") == []
+    with pytest.raises(mover.Refused):
+        mover.undo(drive.store, run)
+    assert drive.files() == before and len(os.listdir(tmp_path / "home")) == len(there) + 1
+    assert P.workspace(drive.root, "stick-a:5") == old.dir and P.workspace(drive.root, "stick-b:5") == drive.store.dir
+
+
+def test_a_stick_swapped_while_the_page_is_open_is_left_alone(sticks):
+    drive, swap = sticks
+    drive.put("Downloads/invoice.pdf", "1")
+    drive.look()
+    drive.store.db.execute("PRAGMA wal_checkpoint")
+    swap()
+    drive.put("Downloads/invoice.pdf", "1")  # the same name, size and date
+    for act in (mover.apply, mover.rehearse, scan.scan, lambda s: mover.undo(s, "x")):
+        with pytest.raises(ValueError, match="Another drive"):
+            act(drive.store)
+    assert list(drive.files()) == ["Downloads/invoice.pdf"]
+
+
+def test_what_is_surely_another_place(monkeypatch):
+    monkeypatch.setattr(P, "WINDOWS", False)
+    assert P.another("AB-12:5", "CD-34:5") and not P.another("AB-12:5", "AB-12:9")
+    assert not P.another("", "AB-12:5") and not P.another("2049:5", "AB-12:5")  # unknown, and how 0.5 wrote it
+    monkeypatch.setattr(P, "WINDOWS", True)
+    assert P.another("77:5", "78:5") and P.another("77:5", "77:6") and not P.another("77:5", "77:5")
+
+
+def test_undo_leaves_a_file_that_a_later_run_put_in_the_same_place(drive):
+    drive.put("DCIM/IMG_20190504_101010.jpg", "first")
+    drive.look()
+    first = go(drive)
+    place = "Media/Photos/2019/IMG_20190504_101010.jpg"
+    os.remove(drive.root / place)  # by the person
+    drive.put("Downloads/IMG_20190504_101010.jpg", "second")
+    drive.look()
+    second = go(drive)
+    assert drive.files() == {place: b"second"}
+    assert {r["run"]: r["undoable"] for r in mover.runs(drive.store)} == {first: 0, second: 1}
+    assert mover.to_undo(drive.store, first) == []
+    r = mover.undo(drive.store, first)
+    assert r["moved"] == 0 and [s["why"] for s in r["skipped"]] == ["it is no longer where it was put"]
+    assert mover.undo(drive.store, second)["moved"] == 1 and list(drive.files()) == ["Downloads/IMG_20190504_101010.jpg"]
+
+
+def test_runs_that_follow_each_other_can_all_be_undone():
+    def run(*moves):
+        return [{"op": "move", "n": n, "src": a, "dst": b, **({"whole": 2} if whole else {})} for n, (a, b, whole) in enumerate(moves)]
+    first, on = run(("a/x", "b/x", 0), ("a/y", "b/y", 0)), run(("b", "c", 1))
+    assert mover._in_place([first]) == {(0, 0), (0, 1)}
+    assert mover._in_place([first, on]) == {(1, 0)}  # they went on in a folder
+    assert mover._in_place([first, on, run(("c", "b", 1))]) == {(0, 0), (0, 1), (2, 0)}  # and came back
+    assert mover._in_place([run(("a", "b", 1), ("b2", "a", 1)), run(("b", "t", 1)), run(("a", "b", 1))]) == {(1, 0), (2, 0)}
+    skipped = [*on, {"op": "skip", "n": 0}]
+    assert mover._in_place([first, skipped]) >= {(0, 0), (0, 1)}
+
+
+def test_the_name_of_a_folder_that_goes_whole_is_not_used_again(drive):
+    drive.put("Software/old.iso", b"z" * (60 << 20), OLD)
+    drive.put("Downloads/setup_new.exe", "new")
+    before = drive.files()
+    drive.look()
+    clear.choose(drive.store, [r[0] for r in drive.store.rows("SELECT path FROM offers WHERE whole")], "discard")
+    plan.make(drive.store)
+    moves = drive.moves()
+    assert moves["Software"] == "_SetAside/Software" and "Downloads/setup_new.exe" in moves
+    assert mover.undo(drive.store, go(drive))["skipped"] == [] and drive.files() == before
+
+
+@pytest.mark.parametrize("junk", [False, True])
+def test_a_folder_with_more_files_than_shown_stays(drive, junk):
+    folder = drive.put("Software/old.iso", b"z" * (60 << 20), OLD).parent
+    drive.look()
+    clear.choose(drive.store, [r[0] for r in drive.store.rows("SELECT path FROM offers WHERE whole")], "discard")
+    plan.make(drive.store)
+    drive.put("Software/Thumbs.db" if junk else "Software/thesis.doc", "came in later", OLD)
+    os.utime(folder, (OLD, OLD))  # a stick does not always change the date of the folder
+    assert mover.apply(drive.store)["moved"] == int(junk)
+
+
+def test_an_answer_does_not_pass_to_the_next_file_in_that_place(drive):
+    drive.put("Downloads/logo.png", "one" * 99)
+    drive.put("Desktop/logo.png", "one" * 99)
+    drive.put("Downloads/scan.pdf", "a" * 50)
+    drive.look()
+    dupes.keep(drive.store, ["Downloads/logo.png", "Desktop/logo.png"], ["Downloads/logo.png"])
+    with drive.store.db as db:
+        db.execute("INSERT INTO overrides VALUES('Downloads/scan.pdf','health')")
+    plan.make(drive.store)
+    go(drive)
+    said = [tuple(r) for r in drive.store.rows("SELECT path,folder FROM lessons")]
+    assert drive.store.rows("SELECT * FROM keepers") == [] == drive.store.rows("SELECT * FROM overrides")
+    assert [tuple(r) for r in drive.store.rows("SELECT * FROM spent")] == [("Downloads/scan.pdf", "health")]
+    drive.put("Downloads/scan.pdf", "b" * 70)
+    drive.put("Downloads/logo.png", "two" * 150)
+    for client in ("Acme", "Beta"):
+        drive.put(f"Clients/{client}/logo.png", "two" * 150)
+    moves = drive.look()
+    assert moves["Downloads/logo.png"].startswith(P.DUPES) and not any(m.startswith("Clients/") for m in moves)
+    assert not drive.store.rows("SELECT 1 FROM moves WHERE src='Downloads/scan.pdf' AND conf=1")
+    assert said == [tuple(r) for r in drive.store.rows("SELECT path,folder FROM lessons")] != []  # what it taught stays
+
+
+def test_a_file_that_changed_is_asked_about_again(drive):
+    drive.put("Downloads/a.png", "one" * 99)
+    drive.put("Desktop/a.png", "one" * 99)
+    drive.look()
+    dupes.keep(drive.store, ["Downloads/a.png", "Desktop/a.png"], ["Downloads/a.png"])
+    drive.put("Downloads/a.png", "other" * 99)
+    scan.scan(drive.store)
+    assert drive.store.rows("SELECT * FROM keepers") == []
