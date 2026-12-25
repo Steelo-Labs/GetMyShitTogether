@@ -30,7 +30,7 @@ jobs:
           spctl --assess --type execute --verbose=4 GetMyShitTogether.app
           xattr -w com.apple.quarantine "0081;00000000;Safari;" gmst-mac
           chmod +x gmst-mac && ./gmst-mac --version
-          mkdir demo && echo hello > demo/a.txt && ./gmst-mac scan demo
+          mkdir "$RUNNER_TEMP/demo" && echo hello > "$RUNNER_TEMP/demo/a.txt" && ./gmst-mac scan "$RUNNER_TEMP/demo"  # not beside the app: that is left alone
           GetMyShitTogether.app/Contents/MacOS/GetMyShitTogether & P=$!
           sleep 15
           kill -0 $P && kill $P

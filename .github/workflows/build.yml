@@ -32,6 +32,7 @@ jobs:
         run: |
           python tests/make_demo.py "$RUNNER_TEMP/demo"
           G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          [ "$("$G" --version 2>&1 | wc -l)" -eq 1 ]  # nothing but the version: no warnings from the packing
           "$G" scan "$RUNNER_TEMP/demo"
           "$G" plan "$RUNNER_TEMP/demo"
       - name: The app with its own window opens and stays open
