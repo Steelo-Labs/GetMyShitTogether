@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from gmst import dupes, mover, plan, scan
+from gmst import dupes, hold, mover, plan, scan
 from gmst import paths as P
 from gmst.cli import main
 from gmst.store import Store
@@ -301,3 +301,46 @@ def test_a_new_index_can_be_opened_by_several_at_once(tmp_path):
         with ThreadPoolExecutor(6) as pool:
             for s in pool.map(lambda _: Store(root), range(6)):
                 s.close()
+
+
+FAR = "stranger.example"
+
+
+def no_calls(monkeypatch):
+    """Fails as soon as anything asks for something on the other computer."""
+    for name in ("lexists", "isdir", "isfile", "exists", "realpath"):
+        real = getattr(os.path, name)
+        monkeypatch.setattr(os.path, name, lambda p, *a, real=real, **k: pytest.fail(f"asked for {p}") if FAR in str(p) else real(p, *a, **k))
+    for name in ("stat", "lstat", "listdir", "scandir"):
+        real_ = getattr(os, name)
+        monkeypatch.setattr(os, name, lambda *a, real=real_, **k: pytest.fail(f"asked for {a}") if a and FAR in str(a[0]) else real(*a, **k))
+
+
+@pytest.mark.parametrize("line", [rf"\\{FAR}\share\a.mp3", f"//{FAR}/share/a.mp3", rf"\\?\UNC\{FAR}\share\a.mp3"], ids=range(3))
+def test_a_playlist_never_takes_us_to_another_computer(drive, monkeypatch, line):
+    drive.put("Music/list.m3u", line + "\n")
+    drive.put("Music/Album/a.mp3", "1")
+    db = sqlite3.connect(drive.put("Lightroom/c.lrcat"))
+    db.execute("CREATE TABLE AgLibraryRootFolder(absolutePath)")
+    db.execute("INSERT INTO AgLibraryRootFolder VALUES(?)", (f"//{FAR}/photos/",))
+    db.commit()
+    db.close()
+    scan.scan(drive.store)
+    no_calls(monkeypatch)
+    stays = hold.held(drive.store)
+    assert stays("Music/Album/a.mp3", "audio")  # the songs are somewhere else, so nobody can say which ones it means
+
+
+def test_a_link_on_the_way_to_another_computer_is_seen_and_not_followed(tmp_path, monkeypatch):
+    (tmp_path / "real/deeper").mkdir(parents=True)
+    try:
+        os.symlink(tmp_path / "real", tmp_path / "near", target_is_directory=True)
+        os.symlink(f"//{FAR}/share", tmp_path / "real/far", target_is_directory=True)
+        os.symlink(tmp_path / "round", tmp_path / "round", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not make links")
+    no_calls(monkeypatch)
+    assert P.leads_away(str(tmp_path / "near/far/x")) and P.leads_away(str(tmp_path / "round/x")) and P.leads_away(f"//{FAR}/share")
+    assert not P.leads_away(str(tmp_path / "near/deeper")) and not P.leads_away(str(tmp_path / "nothing/here"))
+    monkeypatch.setattr(P, "is_link", lambda p: False)
+    assert not P.leads_away(f"//{FAR}/share/Music", f"//{FAR}/share")  # the folder that the person opened

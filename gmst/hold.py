@@ -131,6 +131,7 @@ def _songs(root: Path, playlist: str) -> set[str]:
     except UnicodeDecodeError:
         text = data.decode("cp1252", "replace")
     found, lost, away, bare = set(), False, False, True
+    far: dict[str, bool] = {}  # folder → is it on another computer? A list may name any place, and to ask there is to sign in there
     for line in map(str.strip, text.splitlines()):
         if playlist.lower().endswith(".pls"):
             line = line.partition("=")[2] if line.lower().startswith("file") else ""
@@ -138,7 +139,12 @@ def _songs(root: Path, playlist: str) -> set[str]:
             continue
         bare = bare and not re.search(r"[\\/]", line)
         song = os.path.normpath(os.path.join(here, line.replace("\\", "/")))
-        if not os.path.lexists(P.native(song)):
+        folder_of = os.path.dirname(song)
+        if folder_of not in far:
+            far[folder_of] = P.leads_away(folder_of, str(root))
+        if far[folder_of]:
+            away = True
+        elif not os.path.lexists(P.native(song)):
             lost = lost or bool(re.search(r"[\\/]", line))
             away = away or bool(re.match(r"[A-Za-z]:", line)) and line[0].lower() != str(root)[0].lower()
         elif rel := _from(str(root), os.path.dirname(song)):
@@ -155,7 +161,7 @@ def _catalogue(folder: str) -> list[str | None]:
     """The folders whose photos a Lightroom catalogue lists. None for one that does not say."""
     found = []
     for name in os.listdir(folder):
-        if name.lower().endswith(".lrcat"):
+        if name.lower().endswith(".lrcat") and not P.is_link(os.path.join(folder, name)):
             db = sqlite3.connect(Path(folder, name).absolute().as_uri() + "?mode=ro&immutable=1", uri=True)
             try:
                 found += [r[0] for r in db.execute("SELECT absolutePath FROM AgLibraryRootFolder")]
@@ -184,7 +190,7 @@ def held(store: Store) -> Callable[[str, str], bool]:
         for folder in lists:
             if folder and (rel := _from(str(store.root), folder)):
                 photos.add(rel)
-            elif not folder or not os.path.isdir(folder):  # unreadable, or from when the drive had another letter
+            elif not folder or P.leads_away(folder, str(store.root)) or not os.path.isdir(folder):  # unreadable, or from when the drive had another letter
                 photos.add(_place(place))
     in_songs, in_photos = P.holds(songs), P.holds(photos)
     lists = tuple(P.PLAYLISTS)

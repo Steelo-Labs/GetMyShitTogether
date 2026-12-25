@@ -439,5 +439,5 @@ def choose(store: Store, group: list[str], keep: list[str] | None) -> None:
         store.db.executemany("DELETE FROM overrides WHERE path=? AND folder='clear'", [(p,) for p in group])
         store.db.executemany("DELETE FROM choices WHERE path=?", [(p,) for p in group])
         if keep is not None:
-            store.db.executemany("INSERT INTO choices VALUES(?,'keep')", [(p,) for p in set(group) & set(keep)])
+            store.db.executemany("INSERT INTO choices(path,choice) VALUES(?,'keep')", [(p,) for p in set(group) & set(keep)])
             store.db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'clear')", [(p,) for p in set(group) - set(keep)])

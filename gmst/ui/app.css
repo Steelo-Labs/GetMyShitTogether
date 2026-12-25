@@ -536,3 +536,8 @@ kbd { font: 600 13px/1.6 var(--body); background: var(--well-2); border-radius: 
 }
 @media (max-width: 480px) { .switch button { padding-inline: 7px; font-size: 13.5px; white-space: nowrap; } .code header, .row.between:has(> .act) { flex-wrap: wrap; } .row.between > p.grow { flex-basis: 100%; } }
 .wrong:empty { display: none; }
+.blank .stack { display: grid; gap: 18px; justify-items: start; margin-top: 18px; }
+.source mark, .duo mark { background: color-mix(in srgb, var(--document) 38%, transparent); color: inherit; border-radius: 3px; padding: 0 2px; margin: 0 -2px; }
+.duo .row mark { margin: 0; color: var(--ink); }
+.code li .go { color: var(--act); font-weight: 600; }
+.code li > button:not(.look) { justify-self: start; align-self: start; margin-top: 8px; }

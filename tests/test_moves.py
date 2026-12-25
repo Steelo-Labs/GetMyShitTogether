@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from gmst import dupes, mover, scan
+from gmst import dupes, mover, plan, scan
 from gmst import paths as P
 
 windows = pytest.mark.skipif(not P.WINDOWS, reason="Windows only")
@@ -321,3 +321,24 @@ def test_a_second_scan_reuses_hashes_and_sees_changes(drive, monkeypatch):
     drive.put("Downloads/b.png", b"y" * 500, when=1_700_000_000)
     drive.look()
     assert dupes.groups(drive.store) == []
+
+
+def test_a_rule_for_all_copies_never_lets_go_of_one_chosen_by_hand(drive):
+    for f in ("Clients/Acme", "Downloads", "Desktop"):
+        drive.put(f"{f}/logo.png", b"logo" * 99)
+    drive.put("Downloads/x.png", b"x" * 500)
+    drive.put("Desktop/x.png", b"x" * 500)
+    drive.look()
+    one = lambda name: next(g for g in dupes.groups(drive.store) if g["keep"].endswith(name))  # noqa: E731
+    dupes.keep(drive.store, ["Clients/Acme/logo.png", "Downloads/logo.png", "Desktop/logo.png"], ["Desktop/logo.png"])
+    dupes.keep_in(drive.store, "Downloads")
+    assert one("logo.png")["keep"] == "Downloads/logo.png"
+    plan.make(drive.store)
+    assert not {"Clients/Acme/logo.png", "Desktop/logo.png", "Downloads/logo.png"} & {s for s, d in drive.moves().items() if d.startswith("_Dup")}
+    # what a rule chose is not a choice by hand: the next rule takes it over
+    assert one("x.png")["keep"] == "Downloads/x.png"
+    before = dupes.keep_in(drive.store, "Desktop")
+    plan.make(drive.store)
+    assert one("x.png")["keep"] == "Desktop/x.png" and drive.moves()["Downloads/x.png"].startswith("_Dup")
+    dupes.restore(drive.store, before)
+    assert one("x.png")["keep"] == "Downloads/x.png"

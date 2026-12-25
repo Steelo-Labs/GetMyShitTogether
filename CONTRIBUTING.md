@@ -40,6 +40,7 @@ People run this on drives with no backup. A change must never make it possible t
 | `mover.py` | Carries out the moves, keeps the journal, undoes |
 | `server.py`, `ui/` | The local page |
 | `recipes/` | Folder plans to share |
+| `packaging/` | Makes the downloads: `pyinstaller packaging/gmst.spec` |
 
 The index and the journals are in `%LOCALAPPDATA%\GetMyShitTogether` on Windows and `~/.local/share/gmst` elsewhere. The list of folders to leave alone is there too. Set `GMST_HOME` to use another folder.
 

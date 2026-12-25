@@ -241,6 +241,11 @@ def look(store: Store, stays: Callable[[str, str], bool], alone: list[str], prog
     with store.db:
         store.db.execute("DELETE FROM offers")
         store.db.executemany("INSERT INTO offers VALUES(?,?,?,?,?,?,?)", offers.values())
+        # What changed since the answer is asked about again.
+        store.db.execute(f"DELETE FROM choices WHERE choice='discard' AND EXISTS(SELECT 1 FROM offers o WHERE o.path=choices.path AND choices.sig IS NOT {_SIG})")
+
+
+_SIG = "(o.size||':'||o.n||':'||o.newest)"
 
 
 def discarded(store: Store) -> list:
@@ -267,7 +272,7 @@ def choose(store: Store, paths: list[str], choice: str | None) -> None:
     with store.db:
         store.db.executemany("DELETE FROM choices WHERE path=?", [(p,) for p in paths])
         if choice:
-            store.db.executemany("INSERT INTO choices VALUES(?,?)", [(p, choice) for p in paths])
+            store.db.executemany(f"INSERT INTO choices(path,choice,sig) SELECT o.path, ?, {_SIG} FROM offers o WHERE o.path=?", [(choice, p) for p in dict.fromkeys(paths)])
 
 
 def forget(store: Store, paths: list[str]) -> None:

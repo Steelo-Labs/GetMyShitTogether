@@ -212,13 +212,18 @@ def groups(store: Store, without: Callable[[str], bool] = lambda path: False, co
     return out
 
 
+def _keep(db, group: list[str], keep: list[str]) -> None:
+    db.executemany("DELETE FROM keepers WHERE path=?", [(p,) for p in group])
+    db.execute("INSERT OR REPLACE INTO keepers VALUES(?)", (keep[0],))
+    db.executemany("DELETE FROM overrides WHERE path=? AND folder='stay'", [(p,) for p in set(group) - set(keep)])
+    db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'stay')", [(p,) for p in keep[1:]])
+
+
 def keep(store: Store, group: list[str], keep: list[str]) -> None:
     """The first of keep is the one that is kept. The others of keep stay too, and what is left of the set is set aside."""
     with store.db as db:
-        db.executemany("DELETE FROM keepers WHERE path=?", [(p,) for p in group])
-        db.execute("INSERT OR REPLACE INTO keepers VALUES(?)", (keep[0],))
-        db.executemany("DELETE FROM overrides WHERE path=? AND folder='stay'", [(p,) for p in set(group) - set(keep)])
-        db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'stay')", [(p,) for p in keep[1:]])
+        _keep(db, group, keep)
+    store.set("by_rule", sorted(set(store.get("by_rule") or []) - set(group)))  # from now on it was chosen by hand
 
 
 def places(sets: list[dict]) -> list[dict]:
@@ -231,14 +236,22 @@ def places(sets: list[dict]) -> list[dict]:
 
 
 def keep_in(store: Store, folder: str) -> dict:
-    was = {"keepers": [r[0] for r in store.rows("SELECT path FROM keepers")], "stay": [r[0] for r in store.rows("SELECT path FROM overrides WHERE folder='stay'")], "sets": 0}
-    stay = set(was["stay"])
-    for g in groups(store):
-        every = [g["keep"], *g["extra"], *g["also"]]
-        if here := [p for p in every if p.startswith(folder + "/")]:
-            # A copy that the person or a named folder holds on to is not let go because of this.
-            keep(store, every, [here[0], *(p for p in every if p != here[0] and (p in g["also"] or p in stay))])
-            was["sets"] += 1
+    """Keep the copy in this folder, in every set that has one there. A copy that the person chose by hand, or that is in a
+    folder with a name, is not let go because of this: it stays as well."""
+    rule = set(store.get("by_rule") or [])  # chosen by an earlier rule, not by hand
+    was = {"keepers": [r[0] for r in store.rows("SELECT path FROM keepers")], "stay": [r[0] for r in store.rows("SELECT path FROM overrides WHERE folder='stay'")],
+           "rule": sorted(rule), "sets": 0}
+    hold = set(was["stay"]) | set(was["keepers"]) - rule
+    sets = groups(store)
+    with store.db as db:
+        for g in sets:
+            every = [g["keep"], *g["extra"], *g["also"]]
+            if here := [p for p in every if p.startswith(folder + "/")]:
+                first = next((p for p in here if p in hold), here[0])
+                _keep(db, every, [first, *(p for p in every if p != first and (p in g["also"] or p in hold or not P.is_loose(p)))])
+                rule = rule - set(every) | ({first} - hold)
+                was["sets"] += 1
+    store.set("by_rule", sorted(rule))
     return was
 
 
@@ -250,3 +263,4 @@ def restore(store: Store, was: dict) -> None:
         db.executemany("INSERT OR REPLACE INTO keepers VALUES(?)", [(str(p),) for p in was.get("keepers", [])])
         db.executemany("DELETE FROM overrides WHERE path=? AND folder='stay'", [(p,) for p in now - old])
         db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'stay')", [(p,) for p in old - now])
+    store.set("by_rule", [str(p) for p in was.get("rule", [])])

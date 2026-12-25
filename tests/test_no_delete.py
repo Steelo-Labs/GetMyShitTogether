@@ -9,7 +9,8 @@ from gmst import git
 
 SOURCE = Path(__file__).parent.parent / "gmst"
 DELETES = {"remove", "unlink", "rmdir", "removedirs", "rmtree", "truncate", "replace_file", "DeleteFileW",
-           "RemoveDirectoryW", "MoveFileExW", "SHFileOperationW", "send2trash", "copyfile", "copytree", "copy2"}
+           "RemoveDirectoryW", "MoveFileExW", "SHFileOperationW", "send2trash", "copyfile", "copytree", "copy2", "copyfileobj", "copymode", "extractall", "ftruncate",
+           "O_TRUNC", "O_WRONLY", "O_RDWR", "O_APPEND"}
 CHANGES = {"rename", "renames", "move", "mkdir", "makedirs", "symlink", "link", "write_text", "write_bytes",
            "touch", "chmod", "utime", "renameat2", "renamex_np", "system", "popen", "Popen", "startfile",
            "ShellExecuteExW", "ShellExecuteW", "CreateProcessW", "WinExec", "WriteFile"}
@@ -18,6 +19,7 @@ ALLOWED = {("mover.py", "rename"), ("mover.py", "mkdir"), ("mover.py", "renameat
            ("paths.py", "mkdir"),  # the tool's own folder
            ("table.py", "ShellExecuteExW"),  # starts the helper that reads the list of a drive
            ("git.py", "Popen")}  # asks git a question, see the test at the end
+OPENS = {("alike.py", "Image"), ("extract.py", "z"), ("server.py", "webbrowser")}  # a picture, a page in a zip file, the browser: all take something else than a mode
 STARTS = {"git.py"}  # the one file that may bring in subprocess
 
 
@@ -32,6 +34,8 @@ def offences(code: str, file: str) -> list[str]:
         if isinstance(node, ast.Attribute) and name == "replace" and isinstance(node.value, ast.Name) \
                 and node.value.id == "os":
             out.append(f"{file}:{node.lineno} os.replace")
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "shutil" and name != "disk_usage":
+            out.append(f"{file}:{node.lineno} shutil.{name}")
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
             if "send2trash" in names or "subprocess" in names and file not in STARTS or (DELETES | {"rename", "replace"}) & set(names):
@@ -39,11 +43,15 @@ def offences(code: str, file: str) -> list[str]:
         if isinstance(node, ast.Call) and name is None:
             fn = node.func
             called = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else ""
-            if called == "open":
-                mode = [a.value for a in node.args[1:2] if isinstance(a, ast.Constant)] + \
-                       [k.value.value for k in node.keywords if k.arg == "mode" and isinstance(k.value, ast.Constant)]
-                if any(isinstance(m, str) and set(m) & set("wa+") for m in mode):
-                    out.append(f"{file}:{node.lineno} open for writing over a file")
+            owner = fn.value.id if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) else None
+            if called == "open" and (file, owner) not in OPENS:
+                given = node.args[0 if isinstance(fn, ast.Attribute) else 1:][:1] + [k.value for k in node.keywords if k.arg == "mode"]
+                if any(not isinstance(m, ast.Constant) or isinstance(m.value, str) and set(m.value) & set("wa+") for m in given):
+                    out.append(f"{file}:{node.lineno} open for writing over a file, or nobody knows how")
+            if called == "replace" and isinstance(fn, ast.Attribute) and len(node.args) == 1 and not node.keywords:
+                out.append(f"{file}:{node.lineno} a file put over another one")  # of a text it takes two
+            if called in ("getattr", "vars") and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in ("os", "shutil", "subprocess"):
+                out.append(f"{file}:{node.lineno} a call by a name that is made up")
     return out
 
 
@@ -56,7 +64,8 @@ def test_source_has_no_way_to_delete():
 @pytest.mark.parametrize("bad", [
     "import os\nos.remove('x')", "p.unlink()", "import shutil\nshutil.rmtree('x')", "import os\nos.replace('a','b')",
     "import shutil\nshutil.move('a','b')", "open('x','w')", "open('x', mode='a')", "from os import remove",
-    "import subprocess", "p.rename('b')",
+    "import subprocess", "p.rename('b')", "p.open('w')", "p.open(mode='r+')", "open(p, how)", "p.replace(q)", "import shutil\nshutil.copy('a','b')",
+    "import os\nos.open(p, os.O_TRUNC | os.O_WRONLY)", "z.extractall(d)", "import os\ngetattr(os, 'rem' + 'ove')(p)",
 ])
 def test_the_check_itself_catches(bad):
     assert offences(bad, "other.py")

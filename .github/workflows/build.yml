@@ -1,0 +1,45 @@
+name: build
+# The downloads, made on GitHub's own computers. Signing happens afterwards, with keys that are not here.
+on:
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/build.yml", "pyproject.toml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[app,pdf,photos]" pyinstaller
+      - run: pyinstaller -y packaging/gmst.spec
+      - name: It starts, scans a made-up drive and makes a plan
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home
+          PYTHONUTF8: "1"
+        run: |
+          python tests/make_demo.py "$RUNNER_TEMP/demo"
+          G=$(ls dist/gmst.exe dist/gmst-mac 2>/dev/null | head -1)
+          "$G" scan "$RUNNER_TEMP/demo" && "$G" plan "$RUNNER_TEMP/demo" | tail -5
+      - if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent dist/GetMyShitTogether.app dist/GetMyShitTogether-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/gmst-mac
+            dist/*.zip
+          if-no-files-found: error

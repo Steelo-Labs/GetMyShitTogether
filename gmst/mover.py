@@ -151,7 +151,7 @@ def planned(store: Store, parts=PARTS) -> list:
 
 def _untouched(folder: str, since: int, cancelled: Callable[[], bool]) -> bool:
     """Did nothing in this folder change after that moment? It is the folder the person was shown."""
-    if not os.path.isdir(folder) or P.is_link(folder):
+    if not os.path.isdir(folder) or P.is_link(folder) or os.lstat(folder).st_mtime_ns > since:  # its own date: something came in or went out
         return False
     todo = [folder]
     with ThreadPoolExecutor(16) as pool:

@@ -267,14 +267,28 @@ AWAY = "//stranger.example/share"
     (".git/commondir", AWAY),
     (".git/objects/info/alternates", AWAY),
     (".git/objects/info/alternates", '"\\057/stranger.example/share"'),
-], ids=range(10))
+    (".git/config", "[core]\n\tworktree =\r" + AWAY + "\n"),
+    (".git/config", '[core]\n\tworktree = "\\\\??\\\\UNC\\\\stranger.example\\\\share"\n'),
+    (".git/config", "[diff]\n\torderFile = :(optional)" + AWAY + "\n"),
+    (".git/config", '[core]\n\tworktree = /"/stranger.example/share"\n'),
+    (".git/config", "\ufeff[include]\n\tpath = more\n"),
+    (".git/config", '[a "]"] [ include ]\n\tpath = more\n'),
+    (".git/config", "[core]\n\tworktree = x\\\nurl = " + AWAY + "\n"),
+    (".git/config", "[core] worktree = " + AWAY + " ; url\n"),
+    (".git/config", "[url]\n\tx = 1\n[mailmap] file = " + AWAY + "\n"),
+    ("scripts/.git/x", ""),  # an empty one inside, which git passes over
+], ids=range(20))
 def test_a_repository_that_leads_to_another_computer_is_never_opened(repo, monkeypatch, where, text):
     """Windows would sign in there with the name of the person, so git is not even started."""
     repo.write({"scripts/a.py": COUNT})
+    for k, v in {"remote.origin.url": "https://git.example/a.git", "branch.main.remote": "origin", "core.editor": "C:\\Tools\\e.exe"}.items():
+        repo.git("config", k, v)
     assert not git._points_away(str(repo.root)) and not git._points_away(str(repo.root / "scripts"))
     at = repo.root / where
     at.parent.mkdir(parents=True, exist_ok=True)
-    at.write_text(text, "utf-8")
+    at.write_text(text, "utf-8", newline="")
+    if not text:
+        (repo.root / ".git/config").write_text("[core]\n\tworktree = " + AWAY)
     assert git._points_away(str(repo.root)) and git._points_away(str(repo.root / "scripts"))
     monkeypatch.setattr(git.subprocess, "Popen", lambda *a, **k: pytest.fail("git was started"))
     monkeypatch.setattr(git, "refused", lambda r: "left alone" if git._points_away(r) else None)

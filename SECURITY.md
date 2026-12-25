@@ -20,6 +20,6 @@ Above all, anything that makes the tool lose, overwrite or send away a file. Als
 
 - The page is served on `127.0.0.1` only, with a new secret for each start. The app window has no address at all.
 - It connects to nothing but a local model that you choose yourself, on `127.0.0.1`.
-- `tests/test_no_delete.py` reads the source and fails on any call that could delete, overwrite or start a program, apart from the few places it names.
+- `tests/test_no_delete.py` reads the source and fails on the calls that delete, overwrite, copy or start a program, apart from the few places it names. It is a net for mistakes, not a proof.
 - Git is only asked questions, and the settings of a repository cannot make it start or fetch something.
 - The downloads are not signed yet.

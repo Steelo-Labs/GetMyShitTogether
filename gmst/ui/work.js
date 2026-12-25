@@ -14,9 +14,15 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   const nameOf = (d, i) => { const f = d.files[i]; return (d.repos.length > 1 ? `${d.repos[f.repo].name}: ` : "") + f.path; };
   const keyOf = (d, i) => { const f = d.files[i]; return `${d.repos[f.repo].path}|${f.path}`; };
 
+  const usedBy = (f) => { const u = f.used; return [u.ci && "CI", u.run && "the project's own commands", u.code && many(u.code, "other file"), u.test && f.role !== "test" && many(u.test, "test")].filter(Boolean); };
+  /** The one of a set to go on with: the one that is in use. Without one, the biggest. */
+  const base = (f, s) => {
+    const uses = (i) => { const { ci = 0, run = 0, code = 0, test = 0 } = f.files[i.file].used; return (ci || run ? 1e6 : 0) + (code ? 1e3 : 0) + code + test / 1e3; };
+    return s.items.reduce((best, i) => (uses(i) > uses(best) ? i : best), s.items[0]);
+  };
   /** Who uses it, and is it still alive? That is what a person needs to choose. */
   function facts(f) {
-    const u = f.used, by = [u.ci && "CI", u.run && "the project's own commands", u.code && many(u.code, "other file"), u.test && f.role !== "test" && many(u.test, "test")].filter(Boolean);
+    const u = f.used, by = usedBy(f);
     const only = u.docs ? `Only mentioned in ${many(u.docs, "document")}` : u.data ? "Only mentioned in a list" : "No other file mentions it";
     const years = (Date.now() / 1000 - f.last) / 86400, ago = !f.last ? "" : years < 1 ? "today" : years < 60 ? `${many(Math.round(years), "day")} ago` : years < 730 ? `${Math.round(years / 30)} months ago` : `${Math.round(years / 365)} years ago`;
     return h("div", { className: "facts" },
@@ -54,21 +60,34 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   /** Both files next to each other. part: [first line, last line] of each, to show only one function. */
   async function beside(d, a, b, parts) {
     const got = await sides(a, b);
-    const pane = (side, part) => {
+    // The words that are not the same, for lines that are the same apart from those.
+    const [mine, yours] = got.sides.map((s, i) => s.same.filter((x) => !parts?.[i] || x >= parts[i][0] && x <= parts[i][1])), other = new Map();
+    const cut = (t) => t.split(/([\p{L}\p{N}_$]+|"[^"]*"|'[^']*')/u);
+    if (mine.length === yours.length) mine.forEach((x, k) => {
+      const l = cut(got.sides[0].text[x - 1] ?? ""), r = cut(got.sides[1].text[yours[k] - 1] ?? "");
+      if (l.length !== r.length || l.some((w, j) => j % 2 === 0 && w.trim() !== r[j].trim())) return;
+      const at = new Set(l.map((w, j) => (j % 2 && w !== r[j] ? j : -1)).filter((j) => j >= 0));
+      if (at.size) { other.set(`0|${x}`, at); other.set(`1|${yours[k]}`, at); }
+    });
+    const marked = (key, line) => { const at = other.get(key); return at ? cut(line).map((w, j) => (at.has(j) ? h("mark", {}, w) : w)) : [line || " "]; };
+    const pane = (side, part, me) => {
       const same = new Set(side.same), [from, to] = part ?? [1, side.text.length];
       const code = h("div", { className: "source", tabIndex: 0, role: "region", "aria-label": nameOf(d, side.file) }, side.text.slice(from - 1, to).map((line, i) =>
-        h("div", { className: same.has(from + i) ? "same" : parts ? "" : "rest", "data-n": from + i }, line || " ")));
+        h("div", { className: same.has(from + i) ? "same" : parts ? "" : "rest", "data-n": from + i }, ...marked(`${me}|${from + i}`, line))));
       return h("div", { className: "pane" }, h("div", {}, h("b", { className: "path" }, soft(nameOf(d, side.file))), parts ? h("div", { className: "muted" }, `Lines ${from} to ${to}`) : h("div", { className: "muted" }, `${percent(side.share)} of it is in the other one too`)), code);
     };
-    const box = dialog(h("div", { className: "row between" }, h("h2", {}, "Side by side"), h("div", { className: "row" }, h("span", { className: "muted" }, h("i", { className: "lit" }), " in both"), h("button", { onclick: () => box.close() }, "Close"))),
-      h("div", { className: "panes" }, got.sides.map((s, i) => pane(s, parts?.[i]))));
+    const box = dialog(h("div", { className: "row between" }, h("h2", {}, "Side by side"), h("div", { className: "row" }, h("span", { className: "muted" }, h("i", { className: "lit" }), " in both", other.size > 0 && [" · ", h("mark", {}, "word"), " another word"]), h("button", { onclick: () => box.close() }, "Close"))),
+      h("div", { className: "panes" }, got.sides.map((s, i) => pane(s, parts?.[i], i))));
     box.classList.add("duo");
   }
 
   /** What goes on the list for one set: a key, and a line that says what to do and names every file. */
   const keyed = (d, sort, files, name = "") => `${sort}|${name}|${files.map((i) => keyOf(d, i)).join("|")}`.slice(0, 900);
   const LINE = {
-    same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), `Start from ${nameOf(f, s.items[0].file)}, the biggest. Move what is only in the others into it, then remove them. It has ${s.items.slice(1).map((i) => `${percent(i.in)} of ${nameOf(f, i.file)}`).join(", ")}`],
+    same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), (() => {
+      const keep = base(f, s), by = usedBy(f.files[keep.file]), rest = s.items.filter((i) => i !== keep), others = rest.filter((i) => usedBy(f.files[i.file]).length);
+      return `Go on with ${nameOf(f, keep.file)}: ${by.length ? `it is used by ${by.join(", ")}` : "nobody uses any of them, and it is the biggest"}. Add what you need from ${rest.map((i) => nameOf(f, i.file)).join(", ")}, then remove ${rest.length === 1 ? "that one" : "those"}.${others.length ? ` First change who uses ${others.map((i) => nameOf(f, i.file)).join(", ")}.` : ""}`;
+    })()],
     helpers: (f, x) => [keyed(f, "helper", x.places.map((p) => p[0]), x.names.join("/")), `Make one helper of ${x.names.slice(0, 3).join(" / ")}: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`],
     alike: (f, p) => [keyed(f, "pair", p.items), `Check if these do the same job, and keep one: ${p.items.map((i) => nameOf(f, i)).join(" and ")}`],
   };
@@ -106,14 +125,16 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
 
   /** Files that share code, side by side like photos that look the same. */
   function sameSet(d, s) {
-    const f = d.found, first = s.items[0].file, other = s.items[1].file;
+    const f = d.found, first = s.items[0].file, other = s.items[1].file, go = base(f, s);
     const tiles = s.items.map((i) => {
       const file = f.files[i.file], best = i.file === first, mate = best ? other : first;
       const look = h("button", { className: "look", "aria-label": `See ${leaf(file.path)} next to ${leaf(f.files[mate].path)}`, onclick: act(() => beside(f, first, best ? other : i.file)) });
       look.show = () => sides(first, best ? other : i.file).then((g) => look.replaceChildren(shape(g.sides[best ? 0 : 1])), () => look.replaceChildren(h("span", { className: "muted" }, "Cannot be shown")));
       seen.observe(look);
       return h("li", {}, look, h("div", {}, best ? h("b", {}, "The biggest") : h("span", {}, h("b", { className: "big num" }, percent(i.in)), " is in the biggest one")),
-        h("small", { className: "path" }, soft(nameOf(f, i.file))), facts(file));
+        i === go && usedBy(file).length > 0 && s.items.some((x) => x !== go && !usedBy(f.files[x.file]).length) && h("small", { className: "go" }, "In use, so go on with this one"),
+        h("small", { className: "path" }, soft(nameOf(f, i.file))), facts(file),
+        !best && h("button", { onclick: act(() => beside(f, first, i.file)), "aria-label": `Compare ${leaf(file.path)} with the biggest` }, "Compare"));
     });
     return h("section", { className: "copyset code" }, h("header", {}, h("span", {}, `${many(s.items.length, "file")}, ${many(s.again, "line")} written again`), note(d, "same", s, "this set")), h("ul", {}, tiles));
   }
@@ -166,7 +187,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   }
 
   const LEAD = {
-    same: "Files that have a good part of their code in common. In colour is what the other one has too. Other names for variables and other texts do not count as a difference.",
+    same: "Files that have a good part of their code in common. In colour is what the other one has too: press Compare to read it. Other names for variables and other texts do not count as a difference.",
     helpers: "Functions that were written again in another file. One of them could serve all.",
     alike: "Their code differs, but they test the same file or use the same unusual words. That is a guess, so look before you decide.",
     list: "",
@@ -193,7 +214,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
           h("span", { className: "path" }, h("b", {}, r.path.split(/[\\/]/).pop()), h("br"), h("small", { className: "muted" }, r.there ? soft(r.path) : "Not there any more"))),
         r.versions.length > 1 ? h("select", { "aria-label": `Which version of ${leaf(r.path.replaceAll("\\", "/"))}`, onchange: act((e) => change({ change: [{ path: r.path, version: e.target.value }] })) },
           r.versions.map((v) => h("option", { value: v, selected: v === r.version }, v === "HEAD" ? "What is checked out here" : `What everyone has (${v})`))) : h("span"),
-        h("button", { className: "quiet", "aria-label": `Remove from the list: ${r.path}`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Remove from the list")))),
+        h("button", { className: "quiet", "aria-label": `Remove the repository ${r.path} from this page`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Remove")))),
       h("div", { className: "row" }, h("button", { className: d.repos.length ? "" : "act", onclick: act(() => browse("", act(async (path) => {
         wrong.replaceChildren();
         try { await change({ add: path }); redraw(); } catch (err) { wrong.replaceChildren(err.message); }  // said here, and it stays

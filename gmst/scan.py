@@ -62,14 +62,14 @@ def real(path: str) -> Path:
 
 def check_root(path: str) -> Path:
     root = real(path)
-    if P.is_synced(str(root)) or any((d / m).exists() for d in (root, *root.parents) for m in P.SYNC_MARKS):
+    if P.is_synced(str(root)) or any(os.path.lexists(d / m) for d in (root, *root.parents) for m in P.SYNC_MARKS):
         raise RootRefused(f"{root} is synced with the cloud. A move there is a move on every device, "
                           "so this version leaves it alone.")
     for part in root.parts[1:]:
         if (part.lower() in P.SYSTEM_DIRS and P.WINDOWS) or P.is_posix_system(root):
             raise RootRefused(f"{root} belongs to the system or to an app, so it is left alone.")
     for folder in (root, *root.parents):
-        if (folder / ".git").exists():
+        if os.path.lexists(folder / ".git"):
             raise RootRefused(f"{folder} is a code project. Its files depend on where they are, "
                               "so choose a folder outside it.")
     for folder in (root, *root.parents):
@@ -171,6 +171,8 @@ def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = 
                 continue
             db.execute("UPDATE files SET size=?, mtime=?, partial=NULL, full=NULL, text=NULL, year=NULL, taken=NULL WHERE path=? AND (size<>? OR mtime<>?)",
                        (st.st_size, st.st_mtime_ns, path, st.st_size, st.st_mtime_ns))
+        # An answer was about the file that moved, not about the next one that gets its old place.
+        db.executemany("DELETE FROM choices WHERE path=?", [(src,) for src, _, _ in went])
         db.execute("DELETE FROM moves")
         add_up(store)
 

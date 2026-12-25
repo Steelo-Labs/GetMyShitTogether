@@ -1,8 +1,10 @@
 """What could go: only a question, until a person says so."""
 
 import os
+import time
 import zipfile
 
+import pytest
 from test_server import page  # noqa: F401
 
 from gmst import clear, mover, plan, scan
@@ -267,3 +269,46 @@ def test_an_old_phone_backup_is_never_offered(drive, monkeypatch):
     drive.put("Older phone/77ab/99aa", "x" * (60 << 10), OLD)
     drive.look()
     assert not offers(drive)
+
+
+def test_an_answer_is_about_that_file_and_not_the_next_one_in_its_place(drive):
+    drive.put("DCIM/IMG_0001.jpg", "old" * 200)
+    drive.look()
+    with drive.store.db as db:
+        db.execute("INSERT INTO overrides VALUES('DCIM/IMG_0001.jpg','clear')")
+    plan.make(drive.store)
+    done = mover.apply(drive.store)
+    scan.follow(drive.store, done["went"])
+    assert "_SetAside/DCIM/IMG_0001.jpg" in drive.files()
+    drive.put("DCIM/IMG_0001.jpg", "another photo" * 200)
+    assert not drive.look().get("DCIM/IMG_0001.jpg", "").startswith("_SetAside")
+    # and one that was put over it before anything moved
+    with drive.store.db as db:
+        db.execute("INSERT INTO overrides VALUES('DCIM/IMG_0001.jpg','clear')")
+    assert drive.look()["DCIM/IMG_0001.jpg"].startswith("_SetAside")
+    drive.put("DCIM/IMG_0001.jpg", "a third photo" * 300)
+    assert not drive.look().get("DCIM/IMG_0001.jpg", "").startswith("_SetAside")
+
+
+@pytest.mark.parametrize("moved", [True, False])
+def test_what_changed_since_the_answer_is_asked_about_again(drive, moved):
+    drive.put("Downloads/setup.exe", BIG, OLD)
+    drive.look()
+    clear.choose(drive.store, ["Downloads/setup.exe"], "discard")
+    plan.make(drive.store)
+    assert drive.moves()["Downloads/setup.exe"].startswith("_SetAside")
+    if moved:
+        scan.follow(drive.store, mover.apply(drive.store)["went"])
+    drive.put("Downloads/setup.exe", b"y" * (len(BIG) + (0 if moved else 9)), OLD)
+    assert not drive.look().get("Downloads/setup.exe", "").startswith("_SetAside")
+    assert [i["choice"] for g in clear.offers(drive.store)["groups"] for i in g["items"]] == [None]
+
+
+def test_an_old_file_put_in_a_folder_after_the_answer_keeps_it_there(drive):
+    folder = drive.put("Work/scratch-old/a.bin", "1" * 100).parent
+    drive.look()
+    at = drive.store.get("at")
+    assert mover._untouched(str(folder), at, lambda: False)
+    time.sleep(.05)
+    drive.put("Work/scratch-old/precious.doc", "the only copy", when=1_500_000_000)
+    assert not mover._untouched(str(folder), at, lambda: False)

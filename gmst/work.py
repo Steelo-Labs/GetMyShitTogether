@@ -487,7 +487,7 @@ def repositories(folder: str) -> list[str]:
         own, inner = None, []
     try:
         with os.scandir(folder) as it:
-            inner = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e) and os.path.isdir(os.path.join(e.path, ".git")) and not git.refused(e.path))
+            inner = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e) and os.path.lexists(g := os.path.join(e.path, ".git")) and not git.refused(e.path) and os.path.isdir(g))
     except OSError:
         pass
     # A folder can be a repository and hold others. Then each of them is one.
@@ -611,10 +611,10 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
         # The one to keep: in a file that others already take from, and that is not a test.
         places = sorted(([x[0], x[1], x[2], x[3], round(s, 3)] for x, s in g),
                         key=lambda p: (files[p[0]]["role"] == "test", -sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test")), -p[4], files[p[0]]["path"]))
-        # Of the copies of one whole file only one counts here.
+        # Of the copies of one whole file only one counts here: the others are under “Same code”.
         long = list({family_of.get(p[0], -p[0] - 1): p[3] - p[2] + 1 for p in places}.values())
         called = Counter(p[1] for p in places)
-        out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(long) - max(long)})
+        out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(p[3] - p[2] + 1 for p in places) - max(long)})
     # Three lines in forty places are worth less than one long function in two.
     out.sort(key=lambda h: (-h["again"] * min(1, h["again"] / max(1, h["files"] - 1) / 12), h["name"]))
     return out[:600], len(out)

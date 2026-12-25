@@ -31,6 +31,12 @@ CREATE TABLE IF NOT EXISTS looks(  -- what a photo looks like, for as long as it
 CREATE TABLE IF NOT EXISTS alike(path TEXT PRIMARY KEY, grp INT, rank INT);  -- sets of photos that look the same
 CREATE TABLE IF NOT EXISTS keepers(path TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS overrides(path TEXT PRIMARY KEY, folder TEXT);
+-- “Set aside” was said about one file. Another one that comes in its place is not that file.
+CREATE TRIGGER IF NOT EXISTS other_file AFTER UPDATE OF path, size, mtime ON files
+  WHEN old.path<>new.path OR old.size IS NOT new.size OR old.mtime IS NOT new.mtime
+  BEGIN DELETE FROM overrides WHERE path=old.path AND folder='clear'; END;
+CREATE TRIGGER IF NOT EXISTS no_file AFTER DELETE ON files
+  BEGIN DELETE FROM overrides WHERE path=old.path AND folder='clear'; END;
 CREATE TABLE IF NOT EXISTS lessons(  -- what a file looked like that a person put in another folder, for the next one like it
   path TEXT PRIMARY KEY, folder TEXT, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS judged(
@@ -47,6 +53,7 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
 # Added later. An index made before that gets the column when it is opened.
 ADDED = [("units", "newest", "INT"),
+         ("choices", "sig", "TEXT"),            # what it was like when the person said so
          ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
          ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
          ("files", "taken", "INT"),             # when a photo says it was taken, in seconds. 0: it does not say

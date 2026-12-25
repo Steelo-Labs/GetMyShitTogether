@@ -11,8 +11,9 @@
 - **An app** with a window of its own, and a scan that shows what it finds while it looks.
 - **What you set aside** now goes to `_SetAside`. It was `_ToDelete`, an odd name in a tool that deletes nothing. A `_ToDelete` folder that you already have stays as it is.
 - **Easier to follow:** one choice everywhere, Keep or Set aside, and it says what happens if you do not choose. A search and a sort order where lists are long, many files changed at once, Undo after a change, plain names for the folders it makes, a help page, and keys for every tab.
-- **Safer with code from others:** a repository whose settings point to another computer is not opened, so that Windows does not sign in there.
+- **Safer with things from others:** a repository, a playlist or a photo catalogue that points to another computer is not followed there, as Windows would sign in by itself.
 - Your answers under Similar photos and Clear out go into the plan by themselves when you open it.
+- What you set aside is about that one file. Another file that gets the same name and place later is asked about again.
 - Fixed: the map adds up to the drive, and copies have a preview.
 
 ## 0.5.0, 23 December 2026

@@ -34,58 +34,80 @@ def there() -> bool:
     return bool(program())
 
 
-def _away(path: str) -> bool:
-    """A path on another computer. Windows signs in there by itself as soon as a program opens it."""
-    return path.strip().replace('"', "").replace("\\", "/").startswith("//")
+def _says_away(text: str, settings: bool = False) -> bool:
+    """Whether a path to another computer is written anywhere in this text, however it is written.
+
+    Two slashes next to each other are one, except in an address such as https://. Git's own rules for quotes, comments and
+    line ends are not followed here: whatever they are, the two slashes are there. So a doubled slash that means nothing counts too.
+    settings: there a backslash is written twice, and a line can go on after one."""
+    if settings:
+        text = re.sub(r"\\\r?\n", "", text).replace('"', "").replace("\\\\", "/")
+    plain = text.replace("\\", "/")
+    return bool(re.search(r"(?<![a-z0-9]:)//|/\?\?/", plain, re.I))
+
+
+def _setting_away(text: str) -> bool:
+    if re.search(r"\[\s*include", text, re.I):
+        return True  # it brings in another file
+    lines, rest = text.split("\n"), []
+    for i, line in enumerate(lines):
+        # Where to fetch from may be anywhere, and nothing here fetches. Only when the line is nothing but that.
+        if not (re.fullmatch(r"[ \t]*(push)?url[ \t]*=[^\r\n]*\r?", line, re.I) and not (i and lines[i - 1].rstrip("\r").endswith("\\"))):
+            rest.append(line)
+    return _says_away("\n".join(rest), settings=True)
 
 
 def _points_away(folder: str) -> bool:
     """Whether something in this repository sends git to another computer. Read here, as git would already have gone there.
 
     What cannot be followed with certainty counts as pointing away: a setting that brings in another file, a file that is too long, too many steps."""
-    git = next((g for d in (folder, *map(str, Path(folder).parents)) if os.path.lexists(g := os.path.join(d, ".git"))), folder)
-    todo, seen = [("git", git)], set()
+    if P.leads_away(folder):
+        return True
+    # Every one on the way up: git passes over one that is empty or broken, and goes on to the next.
+    todo = [("git", g) for d in (folder, *map(str, Path(os.path.abspath(folder)).parents)) if os.path.lexists(g := os.path.join(d, ".git"))]
+    seen = set()
     while todo:
         kind, path = todo.pop()
-        if _away(path):
-            return True
         path = os.path.abspath(path)
         if (kind, path) in seen:
             continue
         seen.add((kind, path))
-        if len(seen) > 100:
+        if len(seen) > 100 or P.leads_away(path):
             return True
         if kind == "git" and os.path.isdir(path):
             todo += [("config", os.path.join(path, "config")), ("config", os.path.join(path, "config.worktree")),
                      ("git", os.path.join(path, "commondir")), ("store", os.path.join(path, "objects/info/alternates"))]
+            for sub in ("", "info", "logs", "refs", "refs/heads", "refs/remotes", "objects", "objects/info", "objects/pack"):
+                if not P.is_link(at := os.path.join(path, sub)) and os.path.isdir(at):
+                    with os.scandir(at) as it:
+                        if any(P.is_door(e) and P.leads_away(e.path) for e in it):
+                            return True
             continue
         try:
-            with open(path, encoding="utf-8", errors="replace") as f:
-                text = f.read(1 << 20)
+            with open(path, "rb") as f:
+                text = f.read(1 << 20).decode("latin-1")  # each byte a sign of its own, so nothing is lost
         except OSError:
             continue
         if len(text) == 1 << 20:
             return True
-        here = os.path.dirname(path)
         if kind == "config":
-            if re.search(r"^\s*\[\s*include", text, re.I | re.M) or "include" in text.lower() and re.search(r"\]\s*\[\s*include", text, re.I):
+            if _setting_away(text):
                 return True
-            for line in re.sub(r"\\\r?\n", "", text).splitlines():
-                name, *values = line.split("=")
-                if not name.strip().lower().endswith("url") and any(map(_away, values)):  # a url is where to fetch from, and nothing here fetches
-                    return True
             continue
-        for line in filter(None, map(str.strip, text.splitlines())):
-            line = line.removeprefix("gitdir:").strip()
-            if _away(line) or line.startswith('"'):  # the last is written in a code of its own
+        if _says_away(text):
+            return True
+        here = os.path.dirname(path)
+        for line in filter(None, map(str.strip, os.fsdecode(text.encode("latin-1")).split("\n"))):
+            if line.startswith('"'):  # written in a code of its own
                 return True
+            line = line.removeprefix("gitdir:").strip()
             todo.append(("git", os.path.join(here, line)) if kind == "git" else ("store", os.path.join(here, "..", line, "info/alternates")))
     return False
 
 
 def refused(repo: str) -> str | None:
     """Why git is not started on this repository, if it is not. On Windows a path to another computer hands over the name and password hash of the person."""
-    if P.WINDOWS and not _away(repo) and _points_away(repo):
+    if P.WINDOWS and not P.is_away(repo) and _points_away(repo):
         return f"{repo} has settings that lead git to another computer or another file, so it is left alone."
     return None
 

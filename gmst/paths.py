@@ -258,6 +258,40 @@ def is_link(path: str) -> bool:
     return stat.S_ISLNK(st.st_mode) or bool(attrs(st) & _REPARSE)
 
 
+def is_away(path: str) -> bool:
+    """A path on another computer. Windows signs in there by itself as soon as a program touches it."""
+    p = path.replace("\\", "/")
+    return p[4:].upper().startswith("UNC/") if p.startswith(("//?/", "/??/")) else p.startswith("//")
+
+
+def leads_away(path: str, known: str = "") -> bool:
+    """Whether opening this path would take us to another computer, by itself or through a link on the way. Finds out
+    without going there: it asks one step at a time, and only what each step is. known: a folder that is open already."""
+    known = os.path.abspath(known) if known else ""
+    path = os.path.abspath(path)
+    for _ in range(50):
+        inside = known and os.path.normcase(path + os.sep).startswith(os.path.normcase(known.rstrip(os.sep) + os.sep))
+        if is_away(path) and not inside:
+            return True
+        here = known if inside else os.path.splitdrive(path)[0] + os.sep
+        steps = [s for s in path[len(here):].split(os.sep) if s]
+        for i, step in enumerate(steps):
+            here = os.path.join(here, step)
+            try:
+                if not is_link(here):
+                    continue
+                to = os.readlink(here)
+            except (OSError, ValueError):
+                continue  # another kind of door, such as a file in the cloud
+            if is_away(to):
+                return True
+            path = os.path.abspath(os.path.join(os.path.dirname(here), to.removeprefix("\\\\?\\") if ":" in to else to, *steps[i + 1:]))
+            break
+        else:
+            return False
+    return True
+
+
 def is_door(entry: os.DirEntry) -> bool:
     """The same, for an entry of a folder listing. Only Windows has junctions."""
     return entry.is_symlink() or (WINDOWS and entry.is_junction())

@@ -213,7 +213,7 @@ gmst where "E:\old\path\file.pdf"    where that file is now
 gmst recent E:\                       the folders you worked in last
 ```
 
-It follows a file through later moves and undos, and checks that it is there. Add `--json` for an AI agent. **History → The list for your agents** has a note to paste into its instructions, so that it finds what you were working on.
+It follows a file through later moves and undos, and checks that it is there. Add `--json` for an AI agent. **History → How to find a file later** has a note to paste into its instructions, so that it finds what you were working on.
 
 ## What it learns
 
