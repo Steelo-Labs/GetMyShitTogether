@@ -31,8 +31,9 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           python tests/make_demo.py "$RUNNER_TEMP/demo"
-          G=$(ls dist/gmst.exe dist/gmst-mac 2>/dev/null | head -1)
-          "$G" scan "$RUNNER_TEMP/demo" && "$G" plan "$RUNNER_TEMP/demo" | tail -5
+          G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          "$G" scan "$RUNNER_TEMP/demo"
+          "$G" plan "$RUNNER_TEMP/demo"
       - if: runner.os == 'macOS'
         run: ditto -c -k --keepParent dist/GetMyShitTogether.app dist/GetMyShitTogether-mac.zip
       - uses: actions/upload-artifact@v4

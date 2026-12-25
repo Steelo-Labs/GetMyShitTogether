@@ -783,7 +783,7 @@ async function renderMap() {
         (s.units ? `${n(s.units)} ${s.units === 1 ? "project stays" : "projects and apps stay"} whole.` : "") +
         (s.closedBytes > 1e6 ? ` ${size(s.closedBytes)} is system or hidden, never touched.` : "") +
         (rest ? ` ${size(rest)} was not counted: click that block to see why.` : "") +
-        (s.unreadable ? ` ${n(s.unreadable)} places could not be read.` : "");
+        (s.unreadable ? ` ${n(s.unreadable)} places could not be read.` : "") + " Point at a block for its name.";
   };
   const flip = act(async (mode) => {
     if (mode === ui.mode) return;
@@ -823,7 +823,7 @@ async function renderMap() {
         ? h("div", { className: "row" }, h("span", { className: "muted" }, ui.at.toLowerCase() === kept.toLowerCase() ? "Left alone. Nothing in here moves." : `Left alone, with all of ${kept}.`),
           h("button", { onclick: act(() => leave(kept, false)) }, "Sort it after all"))
         : h("button", { onclick: act(() => leave(ui.at)) }, "Leave this folder alone"))),
-    h("div", { className: "legend" }, h("b", {}, "Point at a block for its name."), kinds.map((k) => h("span", {}, h("i", { className: "key", style: { background: `var(--${k})` } }), KINDS[k])),
+    h("div", { className: "legend" }, kinds.map((k) => h("span", {}, h("i", { className: "key", style: { background: `var(--${k})` } }), KINDS[k])),
       data.tiles.some((t) => t.dupe) && h("span", {}, h("i", { className: "key dupe", style: { backgroundColor: "var(--other)" } }), "Stripes: extra copies")),
     box,
     h("p", { className: "muted" }, "The bigger the block, the more room it takes. Click a block to see what is in it, or a name to go into that folder."),
