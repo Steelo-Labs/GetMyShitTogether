@@ -16,12 +16,12 @@ import http.client
 import ipaddress
 import json
 import re
-import unicodedata
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import lru_cache
 from urllib.parse import urlsplit
+
+from . import words
 
 SURE = 0.6  # below this, a person decides
 
@@ -33,71 +33,88 @@ class Verdict:
     why: str
 
 
-RULES = 4  # raise it when the rules change, so that remembered answers are dropped
+RULES = 5  # raise it when the rules or the words change, so that remembered answers are dropped
+_SLIDES = {".ppt", ".pptx", ".key", ".odp"}  # whatever they are about
 _HEAD = 200  # a title or a subject line says more than a word further on
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_norm = words.norm
 
 
-@lru_cache(4096)
-def _word(word: str) -> re.Pattern:
-    return re.compile(rf"(?<!\w){re.escape(_norm(word))}s?(?!\w)")
-
-
-@lru_cache(4096)
-def _norm(s: str) -> str:
-    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
-    return re.sub(r"[_\-.()\[\]+]+", " ", s.lower().replace("’", "'"))
-
-
-def _hits(hay: str, folders: list[dict]) -> list[tuple[int, str, int]]:
-    """(folder, word, where) for each word found. A word inside a longer one does not
+def _hits(hay: str, index: words.Index, able: set[int]) -> list[tuple[int, str, int, int]]:
+    """(folder, word, how much it says, where) for each word found. A word inside a longer one does not
     count: the “statement” in “witness statement” says nothing about a bank."""
-    found = [(m.start(), m.end(), i, w) for i, f in enumerate(folders) for w in f["words"]
-             for m in _word(w).finditer(hay)] if hay else []
-    return [(i, w, a) for a, b, i, w in found
-            if not any(a2 <= a and b <= b2 and b2 - a2 > b - a for a2, b2, *_ in found)]
+    found = [h for h in index.find(hay) if h[0] in able] if hay else []
+    return [(i, w, how, a) for i, w, how, a, b in found
+            if not any(a2 <= a and b <= b2 and b2 - a2 > b - a for *_, a2, b2 in found)]
 
 
-def rules(path: str, ext: str, kind: str, text: str, recipe: dict) -> Verdict:
+def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Verdict:
+    """text is None when nobody looked in the file yet."""
     *dirs, name = path.split("/")
+    folders = recipe["folders"]
+    index = words.index(folders)
     fallback: Verdict | None = None
-    able = []
-    for f in recipe["folders"]:
-        if ext in f["exts"]:
-            fallback = fallback or Verdict(f["id"], 0.9, f"placed by its type: {ext}")
+    able = {words.NOWHERE} if kind == "document" else set()
+    for i, f in enumerate(folders):
+        if ext in index.exts[i]:
+            fallback = fallback or Verdict(f["id"], 0.9 if ext != ".csv" or text is not None else 0.8, f"placed by its type: {ext}")
         # The name of a zip file often says what is in it.
         if f["kinds"] and kind not in f["kinds"] and not (kind == "archive" and "document" in f["kinds"]):
             continue
-        if f["words"]:
-            able.append(f)
+        if index.worded[i]:
+            if f["words"] or f["kinds"] or kind in ("document", "archive"):  # books and slides are papers, whatever a photo is called
+                able.add(i)
         elif f["kinds"] and not fallback:
             fallback = Verdict(f["id"], 0.8 if kind != "document" else 0.4, f"placed by its type: {kind}")
 
-    points: dict[tuple[int, str], tuple[int, str]] = {}
+    if fallback and kind == "archive" and any(ext in e for e in index.exts):  # “python-3.12.exe” is a program, not a paper about one
+        return fallback
+    points: dict[tuple[int, str], tuple[float, str]] = {}
+    vague = True  # is every word in the name one that can mean something else?
     for hay, worth, label in ((f"{_norm(name)} / {_norm(_CAMEL.sub(' ', name))}", 3, "its name"),
                               (_norm(" / ".join(dirs)), 2, "its folder"),
-                              ("" if kind == "archive" else _norm(text), 1, "its text")):
-        for i, w, at in _hits(hay, able):
-            now = worth if worth > 1 or at >= _HEAD else 3 if " " in w else 2  # “booking confirmation” on top is a title
-            if points.get((i, w), (0,))[0] < now:
+                              ("" if kind == "archive" or not text else _norm(text), 1, "its text")):
+        for i, w, how, at in _hits(hay, index, able):
+            if worth > 1:
+                now = 5 if worth == 3 and how == words.SURE else worth - (how == words.VAGUE) / 2
+                vague = vague and (worth < 3 or how == words.VAGUE)
+            elif how == words.SURE:
+                now = 4 if at < _HEAD else 3
+            else:
+                now = 1 if at >= _HEAD or how == words.VAGUE and " " not in w else 3 if " " in w else 2  # “booking confirmation” on top is a title
+            old, _ = points.get((i, w), (0, ""))
+            if old < now:
                 points[i, w] = now, label
-    score: dict[int, int] = defaultdict(int)
-    best: dict[int, tuple[int, str]] = {}
+            elif worth == 1 and old == 2.5:
+                points[i, w] = 3.5, points[i, w][1]  # the text says it as well
+    if text and kind == "document":
+        for i, shape in index.shapes:
+            if shape.search(text[:1500]):
+                points[i, "\0shape"] = 4, "its text"
+    score: dict[int, float] = defaultdict(int)
+    best: dict[int, tuple[float, str]] = {}
     for (i, w), (worth, label) in points.items():
         score[i] += worth
         if worth > best.get(i, (0,))[0]:
-            best[i] = worth, f"“{w}” in {label}"
+            best[i] = worth, f"“{w.strip('*')}” in {label}" if w[0] != "\0" else f"the form of its text"
+    against = score.pop(words.NOWHERE, 0)
     if score:
         first, *others = sorted(score, key=lambda i: (-score[i], i))
         top, where = score[first], best[first][1]
-        if where.endswith("its text"):  # words in passing: it takes a few of them
+        if where.endswith("its text"):  # words in passing: it takes a few of them, or one that is certain
             conf = 0.8 if top >= 6 else 0.65 if top >= 3 else 0.45
         else:
-            conf = 0.95 if top >= 5 else 0.85 if top >= 3 else 0.65
-        if others and top - score[others[0]] < (2 if where.endswith("its text") else 1):
+            conf = 0.95 if top >= 5 else 0.85 if top >= 2.5 else 0.65
+            if vague and text is None:
+                conf = min(conf, 0.8)  # a look inside may tell
+        if others and top - score[others[0]] < (2 if best[first][0] < 4 and where.endswith("its text") else 1):
             conf -= 0.15
+        if against >= top:
+            conf = 0.3
+        if fallback and (ext in _SLIDES and top < 5 or ext == ".csv" and best[first][0] < 4 and where.endswith("its text")):
+            return fallback
         if not fallback or conf >= SURE:
-            return Verdict(able[first]["id"], conf, where)
+            return Verdict(folders[first]["id"], conf, where)
     return fallback or Verdict(None, 0.0, "nothing says what this is")
 
 

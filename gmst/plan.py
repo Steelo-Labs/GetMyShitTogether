@@ -25,6 +25,7 @@ DEFAULTS = {
     "ocr": False,
     "split": True,       # folders within folders: days, clients, and the folders a person already has
     "learn": True,       # a file that a person placed is an example for others like it
+    "share": True,       # also on the other drives that this person opens
     "model_url": "", "model": "",
 }
 OWN = "_own"  # stands for all folders that the person made and the recipe does not know
@@ -43,8 +44,15 @@ def current_recipe(store: Store) -> dict:
 
 
 def is_stale(store: Store) -> bool:
-    """Was something changed since the plan was made? Also from another root, for folders to leave alone."""
-    return bool(store.get("stale")) or (store.get("plan") or {}).get("alone", []) != alone(store)
+    """Was something changed since the plan was made? Also from another root: a folder to leave alone, or a new lesson."""
+    plan = store.get("plan") or {}
+    return bool(store.get("stale")) or plan.get("alone", []) != alone(store) or "elsewhere" in plan and plan["elsewhere"] != _elsewhere(store)
+
+
+def _elsewhere(store: Store) -> str:
+    """What the other drives have to teach, if this one listens."""
+    opts = settings(store)
+    return learn.state(store) if opts["learn"] and opts["share"] else ""
 
 
 def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Progress,
@@ -83,7 +91,7 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
         if c and (c["size"], c["mtime"]) == (r["size"], r["mtime"]):
             out[r["path"]] = judge.Verdict(c["folder"], c["conf"], c["why"])
             continue
-        v = judge.rules(r["path"], r["ext"], r["kind"], "", recipe)
+        v = judge.rules(r["path"], r["ext"], r["kind"], None, recipe)
         # A camera photo carries a date and needs no OCR; a scan or a screenshot does not.
         full = os.path.join(root, *r["path"].split("/"))
         picture = r["ext"] in extract.OCR_EXTS and v.conf < 0.85 and (opts["ocr"] or (model and model.sees))
@@ -91,7 +99,7 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
             picture = False
         if picture and model and model.sees:
             hard.append((r["path"], ""))
-        elif v.conf < 0.85 and (r["ext"] in extract.READERS or picture):
+        elif r["ext"] in extract.QUICK or v.conf < 0.85 and (r["ext"] in extract.READERS or picture):
             text = r["text"]
             if text is None or (opts["ocr"] and not text):
                 if cancelled():
@@ -511,9 +519,9 @@ def make(store: Store, progress: Progress = lambda **_: None,
 
     known = group.vocabulary(recipe)
     taught: dict[str, float] = {}
-    lessons = learn.note(store, {p: f for p, f in overrides.items() if f not in ("stay", "clear")}, by_path, read)
+    lessons = learn.note(store, {p: f for p, f in overrides.items() if f not in ("stay", "clear")}, by_path, read, folders, opts["learn"] and opts["share"])
     if opts["learn"]:
-        taught = learn.apply(lessons, [r for r in loose if r["path"] in judged], judged, lambda p: texts.get(p, ""), known, folders, _numbers)
+        taught = learn.apply(store, lessons, opts["share"], [r for r in loose if r["path"] in judged], judged, lambda p: texts.get(p, ""), known, folders, _numbers)
 
     if known_refs := set(refs.values()):
         numbered = {f["id"] for f in recipe["folders"] if "/{ref}" in f["path"]}
@@ -660,7 +668,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
         store.db.execute("DELETE FROM moves")
         store.db.executemany("INSERT INTO moves(src,dst,job,folder,conf,why,size,mtime,keeper,n,whole,grp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", moves.values())
     # The id names this very plan: a yes to it is no yes to another one with as many files.
-    result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": unsure, "problem": problem, "alone": keep_out,
+    result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": unsure, "problem": problem, "alone": keep_out, "elsewhere": _elsewhere(store),
               "taught": sum(p in moves and moves[p][5].startswith(("like “", "has “")) for p in taught)}
     store.set("plan", result)
     store.set("stale", False)

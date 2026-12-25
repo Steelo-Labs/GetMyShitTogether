@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, judge, mess, mover, plan, preview, recipe, table, where
+from . import alike, clear, dupes, extract, flow, judge, learn, mess, mover, plan, preview, recipe, table, where
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -211,8 +211,10 @@ class App:
         return self._read(work)
 
     def get_changed(self, q) -> dict:
-        return self._read(lambda s: {"files": [dict(r) for r in s.rows(
-            "SELECT path,folder FROM overrides ORDER BY path LIMIT 500")]})
+        """What the person decided here, and what the other drives remember."""
+        return self._read(lambda s: {
+            "files": [dict(r) for r in s.rows("SELECT path,folder FROM overrides ORDER BY path LIMIT 500")],
+            "elsewhere": [{k: x[k] for k in ("root", "path", "drive", "place")} for x in learn.elsewhere(s)[:500]]})
 
     def get_runs(self, q) -> dict:
         return self._read(lambda s: {"runs": mover.runs(s)})
@@ -345,7 +347,12 @@ class App:
                 s.db.executemany("DELETE FROM overrides WHERE path=?", [(p,) for p in paths])
                 if folder:
                     s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
+            learn.taken_back(s, paths)
         return self._edit(work)
+
+    def post_forget(self, b) -> dict:
+        """Learn nothing more from a file on another drive."""
+        return self._edit(lambda s: learn.forget(str(b.get("root", "")), str(b.get("path", ""))))
 
     def post_alike(self, b) -> dict:
         """Look for photos that look the same. Only when asked: every photo has to be read."""

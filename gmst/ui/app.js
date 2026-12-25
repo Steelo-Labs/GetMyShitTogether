@@ -1340,9 +1340,11 @@ function logCard(from) {
 
 async function options(p) {
   const tools = await api("tools"), s = p.settings;
-  const set = (change) => act(async () => { Object.assign(s, change()); await api("settings", s); await showStale(); });
+  const set = (change) => act(async () => { Object.assign(s, change()); await api("settings", s); if (share) share.disabled = !s.learn; await showStale(); });
+  let share = null;
   const tick = (key, label, on = true, off = false, disabled = false) => {
     const box = h("input", { type: "checkbox", checked: s[key] === on, disabled, onchange: () => set(() => ({ [key]: box.checked ? on : off }))() });
+    if (key === "share") share = box;
     return h("label", { className: "tick" }, box, h("span", {}, label));
   };
   const models = tools.servers.flatMap((x) => x.models.map((m) => ({ url: x.url, model: m.id, decides: m.decides, label: `${m.id.split(/[\\/]/).pop()} (${x.name}${m.sees ? ", sees pictures" : ""})` })));
@@ -1357,6 +1359,7 @@ async function options(p) {
     tick("scope", "Only sort loose files. Leave folders with a name where they are, also in Downloads", "loose", "all"),
     tick("split", "Make folders within folders: days for photos, names for papers, and the folders you already have"),
     tick("learn", "Learn from the files I place by hand: others like them go to the same folder"),
+    tick("share", "Share what I teach it between my drives. It stays on this computer", true, false, !s.learn),
     tick("dupes", `Gather extra copies in ${DUPES}`),
     tick("review", `Gather loose files nobody can place in ${REVIEW}`),
     tick("ocr", tools.reads.ocr ? "Read the text in scans and pictures. Slow: a few seconds each. Downloads its reading model the first time" : "Read the text in scans and pictures. Needs the Python version with its [ocr] extra: see the README", true, false, !tools.reads.ocr),
@@ -1402,7 +1405,7 @@ async function ideas(list) {
 // ---- history ----
 
 async function renderHistory() {
-  const [{ runs }, { files: changed }] = await Promise.all([api("runs"), api("changed")]);
+  const [{ runs }, { files: changed, elsewhere }] = await Promise.all([api("runs"), api("changed")]);
   const found = h("ul", { className: "plain found", role: "status" });
   let timer, last = 0;
   const look = act(async (q) => {
@@ -1428,6 +1431,13 @@ async function renderHistory() {
       h("table", {}, h("tbody", {}, changed.map((c) => {
         const row = h("tr", {}, h("td", { className: "path" }, soft(c.path)), h("td", {}, c.folder === "stay" ? "Stays where it is" : c.folder),
           h("td", { className: "r" }, h("button", { className: "quiet", onclick: act(async () => { await api("override", { paths: [c.path], folder: null }); row.remove(); }) }, "Forget this")));
+        return row;
+      })))),
+    elsewhere.length > 0 && h("details", {}, h("summary", {}, `What it learned on your other drives (${n(elsewhere.length)})`),
+      h("p", { className: "muted" }, "New files like these go to the same folder here too, unless you teach it something else on this drive."),
+      h("table", {}, h("tbody", {}, elsewhere.map((c) => {
+        const row = h("tr", {}, h("td", { className: "path" }, soft(c.path), h("div", { className: "muted" }, `on ${c.drive}`)), h("td", {}, c.place),
+          h("td", { className: "r" }, h("button", { className: "quiet", "aria-label": `Forget what ${leaf(c.path)} taught`, onclick: act(async () => { await api("forget", { root: c.root, path: c.path }); row.remove(); }) }, "Forget this")));
         return row;
       })))));
 }

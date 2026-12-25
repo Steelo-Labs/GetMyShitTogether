@@ -2,7 +2,8 @@
 
 import pytest
 
-from gmst import dupes, mover, plan, scan
+from gmst import dupes, learn, mover, plan, recipe, scan
+from gmst import paths as P
 
 
 def choose(drive, path, folder):
@@ -117,3 +118,107 @@ def test_a_folder_with_a_name_is_not_moved_by_a_lesson(drive):
     choose(drive, "Downloads/Korvane Bescheid 1.pdf", "health")
     plan.make(drive.store)
     assert not any(p.startswith("Clients") for p in drive.moves())
+
+
+# ---- between drives ----
+
+@pytest.fixture
+def two(drive, tmp_path):
+    from conftest import Drive
+    other = Drive(tmp_path / "other")
+    yield drive, other
+    other.store.close()
+
+
+def teach(drive, name="Downloads/Korvane Bescheid 1.pdf", folder="health"):
+    drive.put(name, name)
+    drive.look()
+    choose(drive, name, folder)
+    plan.make(drive.store)
+
+
+NEW = "Downloads/Korvane Bescheid 2.pdf"
+
+
+def test_another_drive_knows_it_too_and_says_from_where(two):
+    a, b = two
+    b.put(NEW)
+    assert b.look()[NEW].startswith("_Review")
+    teach(a)
+    assert plan.is_stale(b.store)
+    plan.make(b.store)
+    assert not plan.is_stale(b.store)
+    assert b.moves()[NEW].startswith("Documents/Personal/Health")
+    assert why(b, NEW)["why"] == f"like “Korvane Bescheid 1.pdf”, which you put here on {a.root}"
+    b.store.set("settings", {"share": False})
+    plan.make(b.store)
+    assert b.moves()[NEW].startswith("_Review")
+
+
+def test_what_was_chosen_here_comes_first(two):
+    a, b = two
+    teach(a)
+    b.put(NEW)
+    teach(b, "Downloads/Korvane Bescheid 7.pdf", "legal")
+    assert b.moves()[NEW].startswith("Documents/Legal")
+    assert a.root and not b.store.rows("SELECT 1 FROM lessons WHERE folder='health'")
+    plan.make(a.store)  # and neither wipes what the other learned
+    assert {x["folder"] for x in learn.elsewhere(a.store)} == {"legal"} and {x["folder"] for x in learn.elsewhere(b.store)} == {"health"}
+
+
+def test_taken_back_on_one_drive_is_forgotten_on_all_at_once(two):
+    a, b = two
+    teach(a)
+    learn.taken_back(a.store, ["Downloads/Korvane Bescheid 1.pdf"])
+    b.put(NEW)
+    assert b.look()[NEW].startswith("_Review")
+
+
+def test_forgotten_from_another_drive_stays_forgotten_after_the_next_plan_there(two):
+    a, b = two
+    teach(a)
+    b.put(NEW)
+    b.look()
+    lesson, = learn.elsewhere(b.store)
+    learn.forget(lesson["root"], lesson["path"])
+    plan.make(a.store)
+    plan.make(b.store)
+    assert b.moves()[NEW].startswith("_Review") and not learn.elsewhere(b.store)
+    assert a.moves()["Downloads/Korvane Bescheid 1.pdf"].startswith("Documents/Personal/Health")  # the choice itself stands
+
+
+def test_one_file_seen_from_two_roots_is_one_lesson(two):
+    a, b = two
+    from conftest import Drive
+    from gmst.store import Store
+    a.put("Downloads/Brelthorn Übergabe.pdf", "Brelthorn Übergabe")
+    a.look()
+    choose(a, "Downloads/Brelthorn Übergabe.pdf", "home")
+    plan.make(a.store)
+    inner = Drive.__new__(Drive)
+    inner.root, inner.store = a.root / "Downloads", Store(a.root / "Downloads")
+    inner.look()
+    choose(inner, "Brelthorn Übergabe.pdf", "home")
+    plan.make(inner.store)
+    inner.store.close()
+    b.put("Downloads/Brelthorn Farbkarte.pdf", "Farbkarte")
+    assert b.look()["Downloads/Brelthorn Farbkarte.pdf"].startswith("_Review")  # a name in common takes two
+
+
+def test_another_recipe_only_takes_what_has_the_same_folder(two):
+    a, b = two
+    teach(a)
+    teach(a, "Downloads/Selmira Bogen 1.pdf", "contracts")
+    b.store.set("recipe", recipe.load("photographer"))
+    b.put(NEW)
+    b.put("Downloads/Selmira Bogen 2.pdf", "x")
+    m = b.look()
+    assert m[NEW].startswith("_Review") and m["Downloads/Selmira Bogen 2.pdf"].startswith("_Review")
+
+
+def test_a_broken_list_does_not_stop_a_plan(two):
+    a, b = two
+    (P.home() / "lessons.sqlite").write_bytes(b"not a database at all" * 100)
+    teach(a)
+    b.put(NEW)
+    assert b.look()[NEW].startswith("_Review")

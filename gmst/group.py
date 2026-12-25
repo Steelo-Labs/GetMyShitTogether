@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import paths as P
 from .judge import _CAMEL, _norm
+from .words import listed
 
 PILE = {"photo": 40, "video": 40, "audio": 40}  # more files than this in one folder is a pile
 PAPERS = 15        # the same for documents
@@ -137,7 +138,7 @@ _REPLY = re.compile(r"^((fwd?|re|tr|gmail)[ _:-]+)+", re.I)
 
 def vocabulary(recipe: dict) -> set[str]:
     """All words the recipe goes by, one by one: “invoice” is a kind of paper, never a client."""
-    return {w for f in recipe["folders"] for s in (*f["words"], *f["path"].split("/")) for w in _norm(s).split()}
+    return {w for f in recipe["folders"] for s in (*(w for w, _ in listed(f)), *f["path"].split("/")) for w in _norm(s).replace("*", " ").split()}
 
 
 def _plain(word: str, known: set[str]) -> bool:
@@ -239,7 +240,7 @@ class Own:
     def __init__(self, recipe: dict, known: set[str], blocked: Callable[[str], bool], refs: Callable[[str], list[str]]):
         self.known, self.blocked, self.refs = known, blocked, refs
         self.bases = {f["path"].split("/{")[0].lower() for f in recipe["folders"]}
-        self.kinds = {f["id"]: {_norm(w).strip() for w in (f["path"].split("/{")[0].rpartition("/")[2], *f["words"])} for f in recipe["folders"]}
+        self.kinds = {f["id"]: {_norm(w).strip() for w in (f["path"].split("/{")[0].rpartition("/")[2], *(w for w, _ in listed(f)))} for f in recipe["folders"]}
         self.count: dict[str, Counter] = defaultdict(Counter)
         self.sub: dict[str, set[str]] = defaultdict(set)
         self.cases: dict[str, Counter] = defaultdict(Counter)

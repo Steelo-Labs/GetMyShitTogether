@@ -19,6 +19,16 @@ MAX_BYTES = 80 << 20  # larger documents are judged by name
 _TAG = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.S | re.I)
 
 
+def _decode(data: bytes) -> str:
+    """UTF-8, or what Windows wrote before that: else every accent would be lost."""
+    for cut in range(4):  # the read may have stopped halfway through a letter
+        try:
+            return data[:len(data) - cut].decode("utf-8-sig")
+        except UnicodeDecodeError:
+            continue
+    return data.decode("cp1252", "replace")
+
+
 def _plain(path: str) -> str:
     with open(path, "rb") as f:
         data = f.read(LIMIT * 4)
@@ -26,12 +36,12 @@ def _plain(path: str) -> str:
         return data.decode("utf-16", "replace")
     if b"\0" in data:
         return ""
-    return data.decode("utf-8", "replace")
+    return _decode(data)
 
 
 def _html(path: str) -> str:
     with open(path, "rb") as f:
-        return unescape(_TAG.sub(" ", f.read(200_000).decode("utf-8", "replace")))
+        return unescape(_TAG.sub(" ", _decode(f.read(200_000))))
 
 
 def _email(path: str) -> str:
@@ -87,6 +97,8 @@ READERS: dict[str, Callable[[str], str]] = {
     **{e: _zipped_xml(r"content\.xml") for e in (".odt", ".ods", ".odp")},
     ".zip": _zip_names,
 }
+# Read in no time, so also when the name seems clear: “Letter re unpaid invoice” comes from a lawyer.
+QUICK = {".txt", ".md", ".rtf", ".eml", ".html", ".htm", ".docx", ".odt"}
 OCR_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 
 
