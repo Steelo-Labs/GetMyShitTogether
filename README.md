@@ -14,13 +14,7 @@ It runs on your computer. There is no account, no upload and no dependency to in
 
 **Windows:** download [GetMyShitTogether.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether.exe) and double-click it. There is nothing to install. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**.
 
-**A Mac with Apple silicon:** paste this in Terminal. It puts the app in your Applications folder and opens it.
-
-```
-curl -L https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether-mac.zip -o /tmp/gmst.zip && ditto -xk /tmp/gmst.zip /Applications && open /Applications/GetMyShitTogether.app
-```
-
-It is not signed either. If you download it with a browser instead, macOS blocks it until you allow it under **System Settings → Privacy & Security**. macOS also asks before the app may see your Downloads, Desktop or Documents.
+**A Mac with Apple silicon:** download [GetMyShitTogether-mac.zip](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether-mac.zip), open it, and drag the app to your Applications folder. It is signed by Steelo Labs and checked by Apple. macOS asks before the app may see your Downloads, Desktop or Documents.
 
 **Linux, an Intel Mac, or with Python 3.12 or newer:**
 
