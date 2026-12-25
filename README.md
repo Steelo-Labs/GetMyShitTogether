@@ -71,6 +71,8 @@ python -m gmst ui demo
 
 **Work.** The same look at your repositories: what was written more than once in all those scripts, tools and tests. See [below](#work-mode).
 
+![Files that share code, side by side, with what they share in colour](docs/work.png)
+
 ## What it promises
 
 - **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
