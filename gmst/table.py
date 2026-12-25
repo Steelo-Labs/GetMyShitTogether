@@ -32,6 +32,8 @@ _NUMBER = (1 << 48) - 1
 _EPOCH = 116444736000000000  # 1970, in the tenths of a millionth of a second that Windows counts since 1601
 SYMLINK, JUNCTION, CLOUD = 0xA000000C, 0xA0000003, 0x9000001A  # the last one in many versions. Its attributes say if a file is here
 COMMAND = "read-drive-index"
+LIST = 1 << 18  # NTFS keeps no longer list than this of the parts of one file
+TWICE = "a folder is in two places"  # only on a damaged drive. It could be inside itself, and a scan would never end
 
 
 # ---- what the rest of the tool uses too, as the helper runs alone ----
@@ -197,6 +199,7 @@ class Drive:
         self.sector = _SHORT.unpack_from(boot, 11)[0]
         per = boot[13]
         self.cluster = self.sector * (per if per <= 128 else 1 << (256 - per))
+        self.clusters = _QUAD.unpack_from(boot, 40)[0] * self.sector // (self.cluster or 1)
         size = boot[64]
         self.size = size * self.cluster if size < 128 else 1 << (256 - size)
         start = _QUAD.unpack_from(boot, 48)[0]
@@ -208,7 +211,16 @@ class Drive:
         self.runs, more = self._table_runs(first)
         for number in more:  # a table in very many pieces has the rest of their list in other records
             self.runs += self._table_runs(self._record(number))[0]
+        self._check(self.runs)
         self.total = sum(n for _, n in self.runs) * self.cluster
+
+    def _check(self, runs: list[tuple[int, int]]) -> None:
+        """A damaged drive can say that its list is longer than the drive itself, or goes round in a circle."""
+        end = 0
+        for place, n in sorted(runs):
+            if place < end or place + n > self.clusters:
+                raise Unreadable("the list of files is damaged")
+            end = place + n
 
     def _read(self, at: int, n: int) -> bytearray:
         self.f.seek(at)
@@ -245,8 +257,11 @@ class Drive:
             elif kind == 0x20:
                 if rec[a + 8]:
                     size = _QUAD.unpack_from(rec, a + 48)[0]
-                    data = b"".join(self._read(p * self.cluster, n * self.cluster)
-                                    for p, n in _runs(rec, a + _SHORT.unpack_from(rec, a + 32)[0], a + long))[:size]
+                    parts = _runs(rec, a + _SHORT.unpack_from(rec, a + 32)[0], a + long)
+                    self._check(parts)
+                    if size > LIST or sum(n for _, n in parts) * self.cluster > LIST + (4 << 20):
+                        raise Unreadable("the list of files is damaged")
+                    data = b"".join(self._read(p * self.cluster, n * self.cluster) for p, n in parts)[:size]
                 else:
                     o = a + _SHORT.unpack_from(rec, a + 20)[0]
                     data = rec[o:o + _LONG.unpack_from(rec, a + 16)[0]]
@@ -264,13 +279,15 @@ class Drive:
 
     def _chunks(self):
         """The table, piece by piece, each one read while the last is looked at."""
-        places = [(p * self.cluster + o, min(CHUNK, n * self.cluster - o)) for p, n in self.runs for o in range(0, n * self.cluster, CHUNK)]
+        places = ((p * self.cluster + o, min(CHUNK, n * self.cluster - o)) for p, n in self.runs for o in range(0, n * self.cluster, CHUNK))
         with ThreadPoolExecutor(1) as pool:
             ahead = None
-            for i, place in enumerate(places):
-                buf = ahead.result() if ahead else self._read(*place)
-                ahead = pool.submit(self._read, *places[i + 1]) if i + 1 < len(places) else None
-                yield buf
+            for place in places:
+                buf, ahead = ahead and ahead.result(), pool.submit(self._read, *place)
+                if buf:
+                    yield buf
+            if ahead:
+                yield ahead.result()
 
     def pieces(self, tell: Callable[[int, int], None] = lambda done, total: None, sketch: Sketch | None = None):
         """For every folder what lies in it, bit by bit: one ROW and a name for each file and folder."""
@@ -324,6 +341,8 @@ class Drive:
                 ref = base or turn << 48 | me
                 if state & 2 and not base:
                     flags |= 0x10
+                if flags & 0x10 and len(names) > 1:
+                    raise Unreadable(TWICE)
                 if parts:
                     s = split.setdefault(ref, {"names": [], "size": 0, "start": 0, "first": None, "tag": 0})
                     s["names"] += names
@@ -358,6 +377,8 @@ class Drive:
         for ref, s in split.items():
             if s["first"]:
                 changed, flags, rights = s["first"]
+                if flags & 0x10 and len(s["names"]) > 1:
+                    raise Unreadable(TWICE)
                 for parent, name in s["names"]:
                     kids.setdefault(parent, []).append(pack(ref, s["size"], changed, s["start"], flags, s["tag"], rights, len(name)) + name)
                     if sketch and s["tag"] not in (SYMLINK, JUNCTION):
@@ -399,7 +420,7 @@ def _tell(s: socket.socket, drive: str, token: str) -> int:
             for kids in Drive(f).pieces(tell, sketch):
                 rows = b"".join(HEAD.pack(folder, len(r)) + r for folder, r in kids.items())
                 s.sendall(b"F" + _LONG.pack(len(rows)) + rows)
-    except (Unreadable, OSError, struct.error, IndexError) as e:
+    except (Unreadable, OSError, struct.error, IndexError, ValueError, OverflowError) as e:
         s.sendall(b"X" + str(e).encode()[:500])
         return 1
     s.sendall(b"E")

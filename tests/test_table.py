@@ -90,6 +90,74 @@ def test_other_drives_are_refused():
         table.Drive(io.BytesIO(b"\0" * 8192))
 
 
+def the_table(data):
+    """Where the first record of the list is, and in it what says where the parts of the list lie."""
+    at = int.from_bytes(data[48:56], "little") * int.from_bytes(data[11:13], "little") * data[13]
+    a = at + int.from_bytes(data[at + 20:at + 22], "little")
+    while data[a] != 0x80:
+        a += int.from_bytes(data[a + 4:a + 8], "little")
+    return a + int.from_bytes(data[a + 32:a + 34], "little")
+
+
+@pytest.mark.parametrize("runs", [
+    b"\x44" + (1 << 30).to_bytes(4, "little") + (4).to_bytes(4, "little"),  # terabytes, on a drive of 12 MB
+    b"\x41\x04" + (1 << 30).to_bytes(4, "little"),  # begins far behind the end
+    b"\x11\x04\x04\x11\x04\x00",  # the same part twice
+    b"\x11\x04\xfc",  # before the beginning
+    b"\x01\x04",  # a hole
+])
+def test_a_list_that_cannot_be_right_is_refused_before_it_is_read(picture, runs):
+    bad = bytearray(picture)
+    at = the_table(bad)
+    bad[at:at + len(runs) + 1] = runs + b"\0"
+    with pytest.raises(table.Unreadable):
+        table.Drive(io.BytesIO(bad))
+
+
+def test_a_drive_that_lies_about_its_size_takes_no_memory(picture):
+    bad = bytearray(picture)
+    bad[40:48] = (1 << 60).to_bytes(8, "little")
+    at = the_table(bad)
+    runs = b"\x16" + (1 << 44).to_bytes(6, "little") + b"\x04"
+    bad[at:at + len(runs) + 1] = runs + b"\0"
+    with pytest.raises(table.Unreadable):
+        for _ in table.Drive(io.BytesIO(bad)).pieces():
+            pass
+
+
+def test_a_folder_in_two_places_is_a_damaged_list(picture):
+    """A folder has one place. With a second one it could be inside itself, and a scan would never end."""
+    want = json.loads((HERE / "small.json").read_text("utf-8"))
+    folder = next(p for p, (size, _, _) in want.items() if size < 0 and "/" not in p and p != "door")
+    number = want[folder][2]
+    bad, size = bytearray(picture), 1024
+    start = int.from_bytes(bad[48:56], "little") * int.from_bytes(bad[11:13], "little") * bad[13]
+    drive = table.Drive(io.BytesIO(picture))
+    place, left = start, number * size
+    for first, n in drive.runs:
+        if left < n * drive.cluster:
+            place = first * drive.cluster + left
+            break
+        left -= n * drive.cluster
+    rec = drive._record(number)
+    a = int.from_bytes(rec[20:22], "little")
+    while rec[a] != 0x30:
+        a += int.from_bytes(rec[a + 4:a + 8], "little")
+    long, used = int.from_bytes(rec[a + 4:a + 8], "little"), int.from_bytes(rec[24:28], "little")
+    twin = bytearray(rec[a:a + long])
+    twin[24:32] = number.to_bytes(6, "little") + rec[16:18]  # in itself
+    assert used + long <= size
+    rec[a + long:used + long] = twin + rec[a + long:used]
+    rec[24:28] = (used + long).to_bytes(4, "little")
+    for end in (512, 1024):  # the last two bytes of each sector are kept at the front
+        kept = 48 + end // 256
+        rec[kept:kept + 2], rec[end - 2:end] = rec[end - 2:end], rec[48:50]
+    assert folders(bad)
+    bad[place:place + size] = rec
+    with pytest.raises(table.Unreadable):
+        folders(bad)
+
+
 def ask(monkeypatch, tmp_path, picture, token=None, drive="C:"):
     """The whole conversation, with a picture in place of the drive and a thread in place of the administrator."""
     monkeypatch.setattr(table, "open", lambda *a, **k: io.BytesIO(picture), raising=False)

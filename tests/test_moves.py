@@ -494,3 +494,41 @@ def test_a_file_that_changed_is_asked_about_again(drive):
     drive.put("Downloads/a.png", "other" * 99)
     scan.scan(drive.store)
     assert drive.store.rows("SELECT * FROM keepers") == []
+
+
+FAMILY = {"Downloads/IMG_1.CR2": "photo", "Downloads/IMG_1.CR2.xmp": "edits", "Downloads/._IMG_1.CR2": "colour"}
+
+
+@pytest.mark.parametrize("changed", FAMILY)
+def test_a_photo_and_its_edits_go_together_or_stay_together(drive, changed):
+    for path, what in FAMILY.items():
+        drive.put(path, what)
+    drive.put("Downloads/song.mp3", "la")
+    assert FAMILY.keys() <= drive.look().keys()
+    drive.put(changed, "changed since", when=1_700_000_000)
+    before = drive.files()
+    told = mover.rehearse(drive.store)
+    done = mover.apply(drive.store)
+    assert {s["path"] for s in told["skipped"]} == {s["path"] for s in done["skipped"]} == set(FAMILY)
+    assert (told["ready"], done["moved"]) == (1, 1)
+    assert all(drive.files()[p] == before[p] for p in FAMILY)
+
+
+def test_extra_copies_of_a_live_photo_go_together_or_stay_together(drive):
+    drive.put("Media/Photos/2020/Rome/b.jpg", b"b" * 400)
+    for folder in ("Media/Photos/2020/Rome", "Downloads"):
+        drive.put(f"{folder}/IMG_1.jpg", b"1" * 300)
+        drive.put(f"{folder}/IMG_1.MOV", b"2" * 200)  # comes before its photo in the alphabet
+    p = drive.look()
+    assert len(p) == 2 and all(to.startswith(P.DUPES) for to in p.values())
+    drive.put("Media/Photos/2020/Rome/IMG_1.jpg", b"3" * 300, when=1_700_000_000)
+    assert mover.apply(drive.store)["moved"] == 0
+
+
+@windows
+def test_edits_stay_beside_a_photo_that_is_open(drive):
+    for path, what in FAMILY.items():
+        drive.put(path, what)
+    drive.look()
+    with open(drive.root / "Downloads/IMG_1.CR2", "rb"):
+        assert mover.apply(drive.store)["moved"] == 0

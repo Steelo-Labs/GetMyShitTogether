@@ -1,5 +1,11 @@
 # Change log
 
+## 0.7.1, 25 December 2026
+
+- A photo and its edits, or a film and its subtitles, go together or stay together. Before, if one of them changed after the scan, the other could go without it.
+- The quick scan of a damaged drive or stick stops, and the scan goes on the usual way. Before, it could use up the memory or never end.
+- The downloads hold the licence of every library in them.
+
 ## 0.7.0, 25 December 2026
 
 - **Work mode:** what was written twice in the scripts, tools and tests of your repositories. Files that share code, functions that could be one helper, and tests that seem to test the same thing.

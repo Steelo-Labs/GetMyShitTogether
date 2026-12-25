@@ -139,8 +139,9 @@ def _new_run(store: Store, suffix: str = "") -> tuple[str, Path]:
     raise Refused("too many runs in one second")
 
 
-# Duplicates go first, while the copies they are compared with are still in place.
-ORDER = "SELECT * FROM moves WHERE instr(?, job) ORDER BY job<>'dupe', job<>'clear', dst"
+# Duplicates go first, while the copies they are compared with are still in place. A photo goes right before its edits.
+ORDER = """SELECT m.* FROM moves m LEFT JOIN moves l ON l.src=m.lead WHERE instr(?, m.job)
+           ORDER BY m.job<>'dupe', m.job<>'clear', COALESCE(l.dst, m.dst), m.lead IS NOT NULL, m.dst"""
 PARTS = ("dupe", "clear", "tidy", "review")
 
 
@@ -199,6 +200,30 @@ def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tu
     return src, dst
 
 
+class _Together:
+    """A photo and its edits, a film and its subtitles: they go together or not at all."""
+
+    def __init__(self, moves: list):
+        self.with_it: dict[str, list] = {}
+        self.stay: set[str] = set()  # the first of those that stay
+        for m in moves:
+            if m["lead"]:
+                self.with_it.setdefault(m["lead"], []).append(m)
+
+    def check(self, root: Path, m) -> None:
+        if m["lead"] in self.stay:
+            raise Refused("a file that belongs with it stays")
+        for other in self.with_it.get(m["src"], ()):
+            if not _same(_full(root, other["src"]), other["size"], other["mtime"]):
+                raise Refused("a file that belongs with it changed since the scan")
+            if os.path.lexists(_full(root, other["dst"])):
+                raise Refused("a file that belongs with it cannot go there: the name is taken")
+
+    def stays(self, m) -> None:
+        if m["src"] in self.with_it:
+            self.stay.add(m["src"])
+
+
 def rehearse(store: Store, progress: Progress = lambda **_: None,
              cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
     """The whole plan with every check, but without a single move, folder or list."""
@@ -206,13 +231,16 @@ def rehearse(store: Store, progress: Progress = lambda **_: None,
     ready = 0
     skipped: list[dict] = []
     moves = planned(store, parts)
+    together = _Together(moves)
     for i, m in enumerate(moves):
         if cancelled():
             break
         try:
+            together.check(store.root, m)
             _ready(store, m, cancelled)
             ready += m["n"]
         except (OSError, Refused) as e:
+            together.stays(m)
             skipped.append({"path": m["src"], "why": _reason(e)})
         progress(stage="Checking each move", done=i + 1, total=len(moves), at=m["src"])
     return {"ready": ready, "skipped": skipped}
@@ -224,6 +252,7 @@ def apply(store: Store, progress: Progress = lambda **_: None,
     root = store.root
     store.check()
     moves = planned(store, parts)
+    together = _Together(moves)
     run, path = _new_run(store)
     journal = Journal(path)
     moved = moved_bytes = 0
@@ -239,6 +268,7 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 break
             ok = False
             try:
+                together.check(root, m)
                 src, dst = _ready(store, m, cancelled)
                 _check_parents(root, m["dst"], create=True)
                 journal.write(op="move", n=i, src=m["src"], dst=m["dst"], size=m["size"], mtime=m["mtime"],
@@ -247,6 +277,7 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 journal.done(i)
             except (OSError, Refused) as e:
                 why = _reason(e)
+                together.stays(m)
                 journal.write(op="skip", n=i, src=m["src"], why=why)
                 skipped.append({"path": m["src"], "why": why})
             else:
