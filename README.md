@@ -59,11 +59,11 @@ python -m gmst ui demo
 
 ![The plan, folder by folder](docs/plan.png)
 
-**Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep or discard. Without an answer it stays.
+**Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep it or set it aside. Without an answer it stays.
 
 **Dev mess**, also under Clear out: caches, old downloads and test folders that developer programs leave in hidden places. See [below](#dev-mess).
 
-![Things you may not need, each with its reason and a choice: keep or discard](docs/clear.png)
+![Things you may not need, each with its reason and a choice: keep or set aside](docs/clear.png)
 
 **Done.** What changed, before and after, and one button to put it all back.
 
@@ -109,7 +109,7 @@ On a hard disk this can take an hour or more for a hundred thousand photos, so i
 
 `Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
 
-Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you marked as discard goes to `_ToDelete`. All three keep the path the file had. What you delete from there is up to you.
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you set aside goes to `_ToDelete`. All three keep the path the file had. What you delete from there is up to you.
 
 ### Folders within folders
 
@@ -173,9 +173,9 @@ For developers with too many scripts, tools and tests. Choose **Work** at the to
 - **Could be one helper.** Which function was written again in another file, even under another name?
 - **Same job?** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
 
-With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. What you mark as not needed goes on a list. Copy that list for yourself, a colleague or an agent.
+With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. Put what you want to look into on a list, and copy that list for yourself, a colleague or an agent.
 
-It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “Nothing names it” means that no file in that repository does. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
+It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “No other file mentions it” is about the files in that repository. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
@@ -189,7 +189,7 @@ gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
 gmst plan  E:\ --full     where everything would go
 gmst alike E:\            photos that look the same but are not the same file
-gmst clear E:\            what you may not need: keep or discard
+gmst clear E:\            what you may not need: keep it or set it aside
 gmst mess  C:\            what developer programs left behind, and how it comes back
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories
 gmst apply E:\ --dry-run  do every check, move nothing

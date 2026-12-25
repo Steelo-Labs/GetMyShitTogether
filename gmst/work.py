@@ -501,7 +501,7 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     began, files, left = time.time(), [], Counter()
     names = _short([r["path"] for r in repos])
     for at, repo in enumerate(repos):
-        progress(stage=f"Reading {names[at]}", done=at, total=len(repos))
+        progress(stage=f"Asking git what is in {names[at]}")
         every = git.files(repo["path"], repo["version"])
         past = git.history(repo["path"], repo["version"])
         mine, others = [], []

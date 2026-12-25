@@ -129,11 +129,11 @@ function hold(label, go) {
     if (timer || button.disabled || (e.type === "pointerdown" ? e.button : e.repeat || ![" ", "Enter"].includes(e.key))) return;
     if (e.type === "keydown") e.preventDefault();
     pressed = Date.now();
+    hint.textContent = "Keep it pressed…";
     button.classList.add("held");
     timer = setTimeout(() => { timer = null; release(); run(); }, HOLD);
-    hint.hidden = true;
   };
-  const release = () => { if (timer) hint.hidden = false; clearTimeout(timer); timer = null; button.classList.remove("held"); };
+  const release = () => { hint.textContent = HINT; clearTimeout(timer); timer = null; button.classList.remove("held"); };
   const button = h("button", { className: "act hold", style: { "--hold": `${HOLD}ms` }, onpointerdown: press, onkeydown: press, onpointerup: release, onpointerleave: release, onpointercancel: release, onkeyup: release, onblur: release,
     onclick: (e) => {
       if (e.detail || Date.now() - pressed < HOLD + 400) return;
@@ -142,8 +142,8 @@ function hold(label, go) {
       text.textContent = "Press again to go ahead";
       setTimeout(() => { text.textContent = label; }, 6000);
     } }, text);
-  const hint = h("small", { className: "muted holdhint", hidden: true, role: "status" }, "Keep it pressed for a second.");
-  return h("span", { className: "holder-of" }, hint, button);
+  const HINT = "Press it and keep it pressed for a second", hint = h("small", { className: "muted holdhint", role: "status" }, HINT);
+  return h("span", { className: "holder-of" }, button, hint);
 }
 hold.label = (el, label) => { el.querySelector(".act span").textContent = label; };
 
@@ -262,13 +262,13 @@ async function start() {
         h("span", { className: "label" }, h("span", { className: "holder" }, d.path), h("span", { className: "num" }, `${size(d.total - d.used)} free`)),
         h("span", { className: "meter" }, h("i", { className: part > .9 ? "full" : "", style: { width: `${100 * part}%` } })),
         h("span", { className: "num muted" }, `${size(d.used)} of ${size(d.total)} used`),
-        d.system && h("span", { className: "muted" }, "Runs this computer: look only"),
-        h("span", { className: "pull" }));
+        d.system && h("span", { className: "muted" }, "This computer runs from it, so nothing on it is moved. You can look."),
+        h("span", { className: "pull" }, "Open"));
     })),
     h("div", { className: "row chips" }, h("button", { className: "pick", onclick: act(() => browse("", open)) }, "Choose a folder…"),
       places.folders.map((f) => h("button", { onclick: () => open(f), "aria-label": name(f) === f.split(/[\\/]/).pop() ? f : `${name(f)}: ${f}` }, name(f)))),
     !inApp && h("form", { className: "row", onsubmit: (e) => { e.preventDefault(); open(typed.value); } }, typed, h("button", { type: "submit" }, "Open")),
-    places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives the quick way."), " Windows asks for your permission first, as the tool then reads the drive’s own list of files. It only reads.")),
+    places.drives.some((d) => d.quick) && h("label", { className: "quick" }, quick, h("span", {}, h("b", {}, "Scan whole drives the quick way."), " Windows then asks “Do you want to allow this app to make changes?”, as only an administrator may read the drive’s own list of files. The tool only reads it.")),
     h("div", { className: "promise" },
       h("p", {}, h("b", {}, "Nothing is deleted"), "Extra copies go to one folder for you to review."),
       h("p", {}, h("b", {}, "Nothing moves until you say so"), "And every move can be put back."),
@@ -599,7 +599,7 @@ async function result(j) {
     f.dupes > 0 && [f.dupes, `extra ${f.dupes === 1 ? "copy" : "copies"}, ${size(f.dupeBytes)}`, (el) => card({ title: DUPES, line: `${files(f.dupes)}, ${size(f.dupeBytes)}. One of each stayed in its place.`, from: el, list: inPlace(DUPES),
       note: "Look through them when you like. What you delete there is space you get back. A list in the folder names the copy that was kept.", actions: [copyPath(DUPES)] })],
     f.review > 0 && [f.review, "for you to look at", (el) => card({ title: REVIEW, line: `${files(f.review)} that nothing could place with confidence.`, from: el, list: inPlace(REVIEW), note: "They kept the path they had, so you can sort them by hand.", actions: [copyPath(REVIEW)] })],
-    f.clear > 0 && [f.clear, `you let go, ${size(f.clearBytes)}`, (el) => card({ title: CLEAR, line: `${files(f.clear)}, ${size(f.clearBytes)}. Only what you marked as discard.`, from: el, list: inPlace(CLEAR),
+    f.clear > 0 && [f.clear, `set aside, ${size(f.clearBytes)}`, (el) => card({ title: CLEAR, line: `${files(f.clear)}, ${size(f.clearBytes)}. Only what you set aside.`, from: el, list: inPlace(CLEAR),
       note: "Still on the drive. Delete them there yourself when you are sure, and you have the space back.", actions: [copyPath(CLEAR)] })],
     [0, "deleted"],
   ].filter(Boolean);
@@ -622,6 +622,7 @@ async function result(j) {
   r.emptyCount > 0 && h("details", {}, h("summary", {}, `${n(r.emptyCount)} ${r.emptyCount === 1 ? "folder is" : "folders are"} empty now`),
     h("p", { className: "muted" }, "They were left in place. Remove them yourself if you like, but then do that after you are sure you will not put things back."),
     h("ul", {}, r.empty.map((p) => h("li", { className: "path" }, soft(p))))));
+  for (const t of main.querySelectorAll("[role=tab]")) t.setAttribute("aria-selected", "false");  // this page is none of them
   tidy(moved && all);
   scrollTo(0, 0);
   const eye = new ResizeObserver(() => { if (!map.isConnected) return eye.disconnect(); map.classList.add("still"); draw(); });
@@ -693,7 +694,7 @@ async function renderMap() {
   const say = () => {
     about.textContent = ui.mode === "after"
       ? "This is how it would look. Nothing has moved yet."
-      : `${plan.moves && canPlan ? `${files(s.files)}, ` : ""}${size(s.bytes)}. ${plan.dupes.n ? `${size(plan.dupes.bytes)} of it is extra copies. ` : canPlan ? "No extra copies found. " : ""}` +
+      : `${plan.moves && canPlan ? `${files(s.files)}, ` : ""}${size(s.bytes)}. ${plan.dupes.n ? `${size(plan.dupes.bytes)} of it is extra copies, shown with stripes. ` : canPlan ? "No extra copies found. " : ""}` +
         (s.units ? `${n(s.units)} ${s.units === 1 ? "project stays" : "projects and apps stay"} whole.` : "") +
         (s.closedBytes > 1e6 ? ` ${size(s.closedBytes)} is system or hidden, never touched.` : "") +
         (rest ? ` ${size(rest)} was not counted: click that block to see why.` : "") +
@@ -1009,7 +1010,7 @@ async function renderAlike() {
 
   const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" });
   const say = (now, stale) => {
-    said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} to let go, ${size(now.discard.bytes)}` : "Nothing to let go yet"), h("span", { className: "muted" }, ` · ${n(now.open)} ${now.open === 1 ? "set" : "sets"} without an answer, so they stay`));
+    said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} set aside, ${size(now.discard.bytes)}` : "Nothing set aside yet"), h("span", { className: "muted" }, ` · ${n(now.open)} ${now.open === 1 ? "set" : "sets"} without an answer, so they stay`));
     go.hidden = !stale && !now.discard.n;
     go.textContent = stale ? "Update the plan" : "Read the plan";
     go.onclick = act(async () => { ui.folder = now.discard.n ? CLEAR : null; ui.tab = "plan"; if (!stale) return render(); await api("replan", {}); await watch(); });
@@ -1052,13 +1053,13 @@ async function renderAlike() {
     const all = h("button", { className: "quiet", onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
     const paint = () => { tiles.forEach((t) => t.paint()); all.textContent = g.items.every((i) => i.choice === "keep") ? "Take that back" : g.items.length === 2 ? "Keep both" : `Keep all ${g.items.length}`; };
     paint();
-    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "The same photo, cropped" : "Look the same"), all), h("ul", {}, tiles));
+    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "The same photo, cropped" : "Look the same", h("span", { className: "muted hint" }, g.items.length === 2 ? "Keep one, and the other moves to " + CLEAR : `Keep one or more, and the others move to ${CLEAR}`)), all), h("ul", {}, tiles));
   };
   const list = h("div", { className: "copies" }), more = h("button", {}, "Show more");
   const add = (page) => { list.append(...page.groups.map(shots)); more.hidden = list.children.length >= page.total; };
   more.onclick = act(async () => add(await api(`alike?offset=${list.children.length}`)));
   frame(top, h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${n(d.total)} ${d.total === 1 ? "set" : "sets"} of similar photos${d.last.films ? " and films" : ""}`),
-    h("p", { className: "muted" }, `They look the same but are not the same file, so look before you choose. Keep the ones you want, and the rest of the set goes to ${CLEAR} when you carry out the plan. A set without an answer stays.${unread || ""}`))),
+    h("p", { className: "muted" }, `They look the same but are not the same file, so look before you choose. Nothing moves until you carry out the plan. A set without an answer stays.${unread || ""}`))),
   again, list, h("div", {}, more), h("div", { className: "verdict" }, said, go));
   add(d);
   say(now, (await api("plan")).stale);
@@ -1121,7 +1122,7 @@ async function renderClear() {
   const total = d.groups.reduce((a, g) => ({ n: a.n + g.n, bytes: a.bytes + g.bytes }), { n: 0, bytes: 0 });
   const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" }, "Add to the plan…");
   const say = (now, stale) => {
-    said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} to discard, ${size(now.discard.bytes)}` : "Nothing to discard yet"), h("span", { className: "muted" }, ` · ${n(now.keep.n)} to keep · ${n(total.n - now.discard.n - now.keep.n)} without an answer, so they stay`));
+    said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} set aside, ${size(now.discard.bytes)}` : "Nothing set aside yet"), h("span", { className: "muted" }, ` · ${n(now.keep.n)} to keep · ${n(total.n - now.discard.n - now.keep.n)} without an answer, so they stay`));
     go.hidden = !stale && !now.discard.n;
     go.textContent = stale ? "Update the plan" : "Read the plan";
     go.onclick = act(async () => { ui.folder = now.discard.n ? CLEAR : null; ui.tab = "plan"; if (!stale) return render(); await api("replan", {}); await watch(); });
@@ -1132,8 +1133,8 @@ async function renderClear() {
   };
   const row = (g, x) => {
     const set = (choice) => { x.choice = choice; el.dataset.choice = choice ?? ""; for (const b of pick.children) b.setAttribute("aria-pressed", String(b.dataset.choice === choice)); };
-    const pick = h("div", { className: "switch", role: "group", "aria-label": `${leaf(x.path)}: keep or discard` }, ["keep", "discard"].map((c) => {
-      const b = h("button", { onclick: act(async () => { const next = x.choice === c ? null : c; await choose({ paths: x.paths ?? [x.path] }, next); set(next); }) }, c === "keep" ? "Keep" : "Discard");
+    const pick = h("div", { className: "switch", role: "group", "aria-label": `${leaf(x.path)}: keep or set aside` }, ["keep", "discard"].map((c) => {
+      const b = h("button", { onclick: act(async () => { const next = x.choice === c ? null : c; await choose({ paths: x.paths ?? [x.path] }, next); set(next); }) }, c === "keep" ? "Keep" : "Set aside");
       b.dataset.choice = c;
       return b;
     }));
@@ -1148,10 +1149,10 @@ async function renderClear() {
     const more = h("button", { hidden: g.items.length >= g.n, onclick: act(async () => { const all = (await api("clear?most=5000")).groups.find((x) => x.id === g.id); list.replaceChildren(...all.items.map((x) => row(g, x))); more.hidden = true; }) }, `Show all ${n(g.n)}`);
     const all = (choice, label) => h("button", { onclick: act(async () => { await choose({ group: g.id }, choice); for (const el of list.children) el.set(choice); }) }, label);
     return h("section", { className: "offer" }, h("div", { className: "row between" }, h("div", {}, h("h2", {}, g.title, h("span", { className: "num muted" }, ` ${size(g.bytes)}`)), h("p", { className: "muted" }, g.about)),
-      h("div", { className: "row" }, all("keep", g.n > 1 ? `Keep all ${n(g.n)}` : "Keep it"), g.quick && all("discard", g.n > 1 ? `Discard all ${n(g.n)}` : "Discard it"))), list, more);
+      h("div", { className: "row" }, all("keep", g.n > 1 ? `Keep all ${n(g.n)}` : "Keep it"), g.quick && all("discard", g.n > 1 ? `Set all ${n(g.n)} aside` : "Set it aside"))), list, more);
   };
   frame(h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${size(total.bytes)} you may not need`),
-    h("p", { className: "muted" }, `You decide, one by one. What you discard moves to ${CLEAR} when you carry out the plan. It is not deleted: that is for you to do, there, when you are sure.`))),
+    h("p", { className: "muted" }, `You decide, one by one. What you set aside moves to the folder ${CLEAR} when you carry out the plan. The tool deletes nothing: that is for you to do, there, when you are sure.`))),
   mess ?? "", d.groups.map(group), h("div", { className: "verdict" }, said, go));
   say(d, (await api("plan")).stale);
 }
@@ -1210,7 +1211,7 @@ async function renderPlan() {
   if (p.dupes.n || p.review.n || p.clear.n) shelf.append(h("h3", {}, "For you to look at"));
   if (p.dupes.n) shelf.append(slot(DUPES, "Extra copies", p.dupes, "other"));
   if (p.review.n) shelf.append(slot(REVIEW, "Unclear files", p.review, "other"));
-  if (p.clear.n) shelf.append(slot(CLEAR, "Your discards", p.clear, "other"));
+  if (p.clear.n) shelf.append(slot(CLEAR, "Set aside", p.clear, "other"));
 
   frame(
     h("div", { className: "headline" }, h("div", {},
@@ -1299,7 +1300,7 @@ function moveRow(m, p) {
     await showStale();
   }) },
   h("option", { value: "" }, "As planned"), h("option", { value: "stay" }, "Leave it here"),
-  m.job !== "dupe" && !m.whole && h("option", { value: "clear" }, `Discard: to ${CLEAR}`),
+  m.job !== "dupe" && !m.whole && h("option", { value: "clear" }, `Set aside: to ${CLEAR}`),
   !["dupe", "clear"].includes(m.job) && p.folders.map((f) => h("option", { value: f.id }, said(f.path))));
   const shaky = m.conf < 0.8 && m.job !== "dupe";
   if (m.job === "clear") pick.hidden = true;  // answered under Clear out
@@ -1314,7 +1315,7 @@ function confirmMove(p) {
   const list = [
     ["tidy", p.moves - p.dupes.n - p.review.n - p.clear.n, (x) => `${files(x)} into ${p.folders.filter((f) => f.n).length} folders${p.own.n ? " and your own" : ""}`],
     ["dupe", p.dupes.n, (x) => `${n(x)} extra ${x === 1 ? "copy" : "copies"} into ${DUPES}`],
-    ["clear", p.clear.n, (x) => `${files(x)} you discarded into ${CLEAR}`],
+    ["clear", p.clear.n, (x) => `${files(x)} you set aside into ${CLEAR}`],
     ["review", p.review.n, (x) => `${n(x)} unclear ${x === 1 ? "file" : "files"} into ${REVIEW}`],
   ].filter(([, x]) => x > 0).map(([id, x, say]) => ({ id, n: x, label: say(x), box: h("input", { type: "checkbox", checked: true, onchange: () => count() }) }));
   const chosen = () => list.filter((x) => x.box.checked), sum = () => chosen().reduce((a, x) => a + x.n, 0);
@@ -1327,6 +1328,7 @@ function confirmMove(p) {
   const d = dialog(h("div", { className: "stack" },
     h("h2", {}, `Move ${files(p.moves)}?`),
     h("div", { className: "ticks" }, list.map((x) => h("label", { className: "tick" }, x.box, x.label))),
+    list.length > 1 && h("p", { className: "muted" }, "Take away a tick, and those files stay where they are."),
     h("p", {}, "Nothing is deleted or overwritten. You can put everything back from History. Programs that remember a file by its old place, such as a list of recent files, will not find it there."),
     h("div", { className: "end" }, h("button", { onclick: () => d.close() }, "Not yet"), go)));
   count();
