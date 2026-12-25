@@ -159,11 +159,15 @@ class App:
         def work(s: Store):
             every = self.pairs = self.pairs if self.pairs is not None else dupes.groups(s)
             stay = {r[0] for r in s.rows("SELECT path FROM overrides WHERE folder='stay'")}
-            at = max(0, int(q.get("offset", 0)))
-            return {"groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
-                    "total": len(every), "copies": sum(len(g["extra"]) for g in every),
-                    "waste": sum(g["waste"] for g in every), "also": sum(len(g["also"]) for g in every),
-                    "alsoBytes": sum(g["size"] * len(g["also"]) for g in every), "looked": s.rows("SELECT COUNT(*) FROM files WHERE state='ok'")[0][0]}
+            at, whole = max(0, int(q.get("offset", 0))), every
+            if find := q.get("find", "").lower():
+                every = [g for g in every if any(find in p.lower() for p in (g["keep"], *g["extra"], *g["also"]))]
+            gone = [g["size"] for g in whole for p in g["extra"] if p not in stay]
+            return {"places": dupes.places(whole) if not at else [], "all": len(whole), "aside": {"n": len(gone), "bytes": sum(gone)},
+                    "groups": [g | {"stay": [p for p in g["extra"] if p in stay]} for g in every[at:at + 60]],
+                    "total": len(every), "copies": sum(len(g["extra"]) for g in whole),
+                    "waste": sum(g["waste"] for g in whole), "also": sum(len(g["also"]) for g in whole),
+                    "alsoBytes": sum(g["size"] * len(g["also"]) for g in whole), "looked": s.rows("SELECT COUNT(*) FROM files WHERE state='ok'")[0][0]}
         return self._read(work)
 
     def get_alike(self, q) -> dict:
@@ -191,9 +195,10 @@ class App:
         """Add the repositories in a folder, or change which ones to look at."""
         known = work.load("repos", [])
         if b.get("add"):
-            new = [p for p in work.repositories(str(scanner.real(b["add"]))) if p not in {r["path"] for r in known}]
-            if not new and not work.repositories(str(scanner.real(b["add"]))):
-                raise ValueError("There is no git repository in that folder, or right inside it.")
+            every = work.repositories(folder := str(scanner.real(b["add"])))
+            new = [p for p in every if p not in {r["path"] for r in known}]
+            if not every:
+                raise ValueError(f"There is no git repository in {folder}, or right inside it. Choose the folder that holds the code: it has a hidden folder “.git” in it.")
             known += [{"path": p, "versions": v, "version": v[0], "on": True} for p in new if (v := repo.versions(p))]
         for r in known:
             change = next((c for c in b.get("change", []) if c.get("path") == r["path"]), {})
@@ -245,13 +250,7 @@ class App:
 
     def get_moves(self, q) -> dict:
         def work(s: Store):
-            where, args = "folder=?", [q.get("folder", "")]
-            if q.get("find"):
-                where += " AND instr(lower(src), ?)>0"
-                args.append(q["find"].lower())
-            if q.get("group"):
-                where += " AND grp=?"
-                args.append(q["group"])
+            where, args = _shown(q)
             n = s.rows(f"SELECT COUNT(*) FROM moves WHERE {where}", args)[0][0]
             rows = s.rows(f"SELECT src,dst,job,conf,why,size,keeper,n,whole FROM moves WHERE {where} "
                           "ORDER BY conf, src LIMIT 80 OFFSET ?", [*args, max(0, int(q.get("offset", 0)))])
@@ -377,18 +376,35 @@ class App:
         return self.run("suggest", work)
 
     def post_keep(self, b) -> dict:
-        path, group = str(b.get("path", "")), [str(p) for p in b.get("group", [])]
+        """Which copies of one set are kept. The others are set aside. At least one is always kept."""
+        group, keep = [str(p) for p in b.get("group", [])], [str(p) for p in b.get("keep", [])]
+        if not keep or not set(keep) <= set(group):
+            raise ValueError("One copy always stays. Choose which one.")
+        return self._edit(lambda s: dupes.keep(s, group, keep))
 
-        def work(s: Store):
-            with s.db:
-                s.db.executemany("DELETE FROM keepers WHERE path=?", [(p,) for p in group])
-                s.db.execute("INSERT OR REPLACE INTO keepers VALUES(?)", (path,))
-        return self._edit(work)
+    def post_keepin(self, b) -> dict:
+        """Of every set with a copy in this folder, keep that one. Says how it was, so that it can be taken back."""
+        before = []
+        out = self._edit(lambda s: before.append(dupes.keep_in(s, str(b.get("folder", "")))))
+        return out | {"before": before[0]}
+
+    def post_keepers(self, b) -> dict:
+        return self._edit(lambda s: dupes.restore(s, b.get("before") or {}))
 
     def post_override(self, b) -> dict:
-        paths, folder = [str(p) for p in b.get("paths", [])][:5000], b.get("folder")
+        paths, folder, every, before = [str(p) for p in b.get("paths", [])][:5000], b.get("folder"), b.get("every"), []
 
         def work(s: Store):
+            if isinstance(b.get("restore"), list):  # take back what was done to many at once
+                with s.db:
+                    s.db.executemany("DELETE FROM overrides WHERE path=?", [(str(p),) for p, _ in b["restore"]])
+                    s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(str(p), str(f)) for p, f in b["restore"] if f])
+                return learn.taken_back(s, [str(p) for p, _ in b["restore"]])
+            if isinstance(every, dict):  # all that the page shows, also what is further down
+                where, args = _shown(every)
+                paths.extend(r[0] for r in s.rows(f"SELECT src FROM moves WHERE {where} AND job IN ('tidy','review')", args))
+                had = dict(s.rows("SELECT path,folder FROM overrides"))
+                before.extend([p, had.get(p)] for p in paths)
             if folder not in (None, "stay", "clear") and folder not in {f["id"] for f in plan.current_recipe(s)["folders"]}:
                 raise ValueError("There is no such folder in the recipe.")
             with s.db:
@@ -396,7 +412,7 @@ class App:
                 if folder:
                     s.db.executemany("INSERT INTO overrides VALUES(?,?)", [(p, folder) for p in set(paths)])
             learn.taken_back(s, paths)
-        return self._edit(work)
+        return self._edit(work) | {"before": before}
 
     def post_forget(self, b) -> dict:
         """Learn nothing more from a file on another drive."""
@@ -423,10 +439,17 @@ class App:
 
         def work(s: Store) -> dict:
             before = {r["path"] for r in clear.discarded(s)}
-            clear.choose(s, clear.of_group(s, str(b["group"]), choice) if "group" in b else paths, choice)
+            if isinstance(b.get("restore"), dict):
+                for c in ("keep", "discard", None):
+                    clear.choose(s, [str(p) for p, was in b["restore"].items() if was == c], c)
+                s.set("stale", True)
+                return {"ok": True, "stale": True}
+            many = clear.of_group(s, str(b["group"]), choice) if "group" in b else []
+            had = dict(s.rows("SELECT path,choice FROM choices"))
+            clear.choose(s, many or paths, choice)
             if before != {r["path"] for r in clear.discarded(s)}:
                 s.set("stale", True)
-            return {"ok": True, "stale": plan.is_stale(s)}
+            return {"ok": True, "stale": plan.is_stale(s), "before": {p: had.get(p) for p in many}}
         return self._read(work)
 
     def post_alone(self, b) -> dict:
@@ -490,6 +513,18 @@ class App:
         return {"ok": True}
 
 
+def _shown(q: dict) -> tuple[str, list]:
+    """The moves that the plan page shows: of one folder, with this in their name, in this folder within it."""
+    where, args = "folder=?", [str(q.get("folder", ""))]
+    if q.get("find"):
+        where += " AND instr(lower(src), ?)>0"
+        args.append(str(q["find"]).lower())
+    if q.get("group"):
+        where += " AND grp=?"
+        args.append(str(q["group"]))
+    return where, args
+
+
 def answer(app: App, prefix: str, name: str, arg: dict) -> tuple[int, dict]:
     """One call of the page, through the window or through the local address."""
     method = getattr(app, f"{prefix}_{name}", None)
@@ -503,7 +538,7 @@ def answer(app: App, prefix: str, name: str, arg: dict) -> tuple[int, dict]:
     except Busy:
         return 409, {"error": "Wait for the current job to finish, or stop it."}
     except (ValueError, mover.Refused, OSError) as e:
-        return 400, {"error": str(e)}
+        return 400, {"error": str(e), "instead": getattr(e, "instead", "")}
     except Exception as e:
         traceback.print_exc()
         return 500, {"error": broke(e)}

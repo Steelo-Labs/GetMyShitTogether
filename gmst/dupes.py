@@ -210,3 +210,43 @@ def groups(store: Store, without: Callable[[str], bool] = lambda path: False, co
                         "waste": keep["size"] * len(extra)})
     out.sort(key=lambda g: (-g["waste"], -g["size"] * len(g["also"]), g["keep"]))
     return out
+
+
+def keep(store: Store, group: list[str], keep: list[str]) -> None:
+    """The first of keep is the one that is kept. The others of keep stay too, and what is left of the set is set aside."""
+    with store.db as db:
+        db.executemany("DELETE FROM keepers WHERE path=?", [(p,) for p in group])
+        db.execute("INSERT OR REPLACE INTO keepers VALUES(?)", (keep[0],))
+        db.executemany("DELETE FROM overrides WHERE path=? AND folder='stay'", [(p,) for p in set(group) - set(keep)])
+        db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'stay')", [(p,) for p in keep[1:]])
+
+
+def places(sets: list[dict]) -> list[dict]:
+    """The folders with a copy of most sets, for whoever wants to say it once: keep what is in there."""
+    count: dict[str, int] = defaultdict(int)
+    for g in sets:
+        for top in {"/".join(p.split("/")[:-1][:2]) for p in (g["keep"], *g["extra"], *g["also"])} - {""}:
+            count[top] += 1
+    return [{"folder": f, "n": n} for f, n in sorted(count.items(), key=lambda x: (-x[1], x[0]))[:20] if n > 1]
+
+
+def keep_in(store: Store, folder: str) -> dict:
+    was = {"keepers": [r[0] for r in store.rows("SELECT path FROM keepers")], "stay": [r[0] for r in store.rows("SELECT path FROM overrides WHERE folder='stay'")], "sets": 0}
+    stay = set(was["stay"])
+    for g in groups(store):
+        every = [g["keep"], *g["extra"], *g["also"]]
+        if here := [p for p in every if p.startswith(folder + "/")]:
+            # A copy that the person or a named folder holds on to is not let go because of this.
+            keep(store, every, [here[0], *(p for p in every if p != here[0] and (p in g["also"] or p in stay))])
+            was["sets"] += 1
+    return was
+
+
+def restore(store: Store, was: dict) -> None:
+    now = {r[0] for r in store.rows("SELECT path FROM overrides WHERE folder='stay'")}
+    old = {str(p) for p in was.get("stay", [])}
+    with store.db as db:
+        db.execute("DELETE FROM keepers")
+        db.executemany("INSERT OR REPLACE INTO keepers VALUES(?)", [(str(p),) for p in was.get("keepers", [])])
+        db.executemany("DELETE FROM overrides WHERE path=? AND folder='stay'", [(p,) for p in now - old])
+        db.executemany("INSERT OR REPLACE INTO overrides VALUES(?,'stay')", [(p,) for p in old - now])

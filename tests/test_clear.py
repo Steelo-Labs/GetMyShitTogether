@@ -184,6 +184,12 @@ def test_the_page_asks_and_only_a_discard_changes_the_plan(drive, page):
     ids = [i["path"] for g in page("/api/clear")[1]["groups"] for i in g["items"]]
     assert "Downloads/setup.exe" in ids
     assert page("/api/choose", {"paths": ["Downloads/setup.exe"], "choice": "keep"})[1]["stale"] is False
+    group = next(g for g in page("/api/clear")[1]["groups"] if any(i["path"] == "Downloads/setup.exe" for i in g["items"]))
+    was = {i["path"]: i["choice"] for i in group["items"]}
+    before = page("/api/choose", {"group": group["id"], "choice": "keep"})[1]["before"]
+    page("/api/choose", {"restore": before})
+    assert {i["path"]: i["choice"] for g in page("/api/clear")[1]["groups"] if g["id"] == group["id"] for i in g["items"]} == was
+    page("/api/choose", {"paths": ["Downloads/setup.exe"], "choice": "keep"})
     assert page("/api/choose", {"paths": ["Downloads/setup.exe"], "choice": "discard"})[1]["stale"] is True
     assert page("/api/choose", {"paths": ["Downloads/granny.jpg"], "choice": "discard"})[0] == 400
     assert page.yes()["state"] == "failed"  # not until it is in the plan that was read

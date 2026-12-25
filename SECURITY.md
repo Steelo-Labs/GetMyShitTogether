@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Please do not open a public issue for it. Use **Security → Report a vulnerability** on the page of this repository: only the people who maintain it can read that.
+Please do not open a public issue for it. Write to support@steez.space, the address of the company that maintains this tool, with **GetMyShitTogether security** as the subject.
 
 Say what somebody could do with it, and how to see it happen. You get an answer within a week.
 

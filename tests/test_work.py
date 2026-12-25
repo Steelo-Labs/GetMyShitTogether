@@ -253,6 +253,51 @@ def test_a_missing_file_is_never_fetched(repo, tmp_path):
     assert list(git.read(str(repo.root), [blob])) == [b""] and not mark.exists()
 
 
+AWAY = "//stranger.example/share"
+
+
+@pytest.mark.parametrize("where,text", [
+    (".git/config", '[core]\n\tworktree = "//stranger.example/share"\n'),
+    (".git/config", "[core]\n\tworktree = \\\\\\\\stranger.example\\\\share\n"),
+    (".git/config", "[core]\n\tattributesFile = \\\n" + AWAY + "\n"),
+    (".git/config", "[include]\n\tpath = more\n"),
+    (".git/config", '[core] bare = false\n[includeIf "gitdir:a=b"] path = more\n'),
+    (".git/config", "#" * (1 << 20) + "\n[core]\n\tworktree = " + AWAY),
+    (".git/config.worktree", "[core]\n\tworktree = " + AWAY),
+    (".git/commondir", AWAY),
+    (".git/objects/info/alternates", AWAY),
+    (".git/objects/info/alternates", '"\\057/stranger.example/share"'),
+], ids=range(10))
+def test_a_repository_that_leads_to_another_computer_is_never_opened(repo, monkeypatch, where, text):
+    """Windows would sign in there with the name of the person, so git is not even started."""
+    repo.write({"scripts/a.py": COUNT})
+    assert not git._points_away(str(repo.root)) and not git._points_away(str(repo.root / "scripts"))
+    at = repo.root / where
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(text, "utf-8")
+    assert git._points_away(str(repo.root)) and git._points_away(str(repo.root / "scripts"))
+    monkeypatch.setattr(git.subprocess, "Popen", lambda *a, **k: pytest.fail("git was started"))
+    monkeypatch.setattr(git, "refused", lambda r: "left alone" if git._points_away(r) else None)
+    with pytest.raises(ValueError, match="left alone"):
+        git.top(str(repo.root))
+
+
+def test_what_leads_away_is_followed_and_what_does_not_is_fine(repo, tmp_path):
+    repo.write({"scripts/a.py": COUNT})
+    repo.git("config", "remote.origin.url", AWAY)  # only for fetching, and nothing here fetches
+    repo.git("worktree", "add", "-q", str(tmp_path / "second"))
+    assert not git._points_away(str(tmp_path / "second"))
+    (tmp_path / "store/info").mkdir(parents=True)
+    (tmp_path / "store/info/alternates").write_text(AWAY)
+    (repo.root / ".git/objects/info").mkdir(exist_ok=True)
+    (repo.root / ".git/objects/info/alternates").write_text(str(tmp_path / "store"))
+    assert git._points_away(str(repo.root)) and git._points_away(str(tmp_path / "second"))
+    link = tmp_path / "linked"
+    link.mkdir()
+    (link / ".git").write_text("gitdir: " + AWAY)
+    assert git._points_away(str(link))
+
+
 def test_two_repositories_and_the_version_that_others_share(repo, tmp_path):
     repo.write({"scripts/a.py": COUNT})
     subprocess.run(["git", "clone", "-q", str(repo.root), str(tmp_path / "all" / "clone")], check=True, capture_output=True)

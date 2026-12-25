@@ -487,7 +487,7 @@ def repositories(folder: str) -> list[str]:
         own, inner = None, []
     try:
         with os.scandir(folder) as it:
-            inner = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e) and os.path.isdir(os.path.join(e.path, ".git")))
+            inner = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e) and os.path.isdir(os.path.join(e.path, ".git")) and not git.refused(e.path))
     except OSError:
         pass
     # A folder can be a repository and hold others. Then each of them is one.

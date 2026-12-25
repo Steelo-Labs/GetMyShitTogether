@@ -51,13 +51,15 @@ python -m gmst ui demo
 
 ![The map of a messy drive](docs/now.png)
 
-**Similar photos.** A smaller copy, one that a chat app saved again, or a few shots of one moment. You see them side by side and keep the ones you want. The tool chooses nothing, and one of each set always stays.
+**Similar photos.** A smaller copy, one that a chat app saved again, or a few shots of one moment. You see them side by side and say for each: **Keep** or **Set aside**. The tool chooses nothing, and one of each set always stays.
 
 ![Photos that look the same, side by side, with a choice for each](docs/similar.png)
 
-**The plan.** What moves, where to, and why. Rename a folder, switch it off, or place one file yourself. It learns from that: the next file like it goes to the same folder, and says why.
+**The plan.** What moves, where to, and why. Rename a folder, switch it off, place one file yourself, or change all files of a folder at once. It learns from that: the next file like it goes to the same folder, and says why.
 
 ![The plan, folder by folder](docs/plan.png)
+
+**Duplicates.** One copy of each file stays. Choose another one to keep, keep more than one, or say once that the ones in a folder of your choice always stay.
 
 **Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep it or set it aside. Without an answer it stays.
 
@@ -111,7 +113,7 @@ On a hard disk this can take an hour or more for a hundred thousand photos, so i
 
 `Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
 
-Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you set aside goes to `_SetAside`, which was called `_ToDelete` up to version 0.5. All three keep the path the file had. What you delete from there is up to you.
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`, which the app calls **Check later**. What you set aside goes to `_SetAside`, which was called `_ToDelete` up to version 0.5. All three keep the path the file had. What you delete from there is up to you.
 
 ### Folders within folders
 
@@ -180,6 +182,8 @@ With every file you see who uses it (CI, the commands of the project, other file
 It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “No other file mentions it” is about the files in that repository. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
+
+**Help**, at the top or with F1, explains each page and lists the keys.
 
 ## Command line
 

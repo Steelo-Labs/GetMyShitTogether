@@ -8,7 +8,8 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   const times = (x) => (x === 1 ? "once" : x === 2 ? "twice" : `${n(x)} times`);
   const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const KINDS = { "": "Everything", tool: "Scripts and tools", test: "Tests" };
-  const work = { tab: "same", kind: "", data: null, pairs: new Map() };
+  const SORTS = { most: "Most repeated first", old: "Longest untouched first", name: "By name" };
+  const work = { tab: "same", kind: "", seek: "", sort: "most", data: null, pairs: new Map() };
 
   const nameOf = (d, i) => { const f = d.files[i]; return (d.repos.length > 1 ? `${d.repos[f.repo].name}: ` : "") + f.path; };
   const keyOf = (d, i) => { const f = d.files[i]; return `${d.repos[f.repo].path}|${f.path}`; };
@@ -67,7 +68,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   /** What goes on the list for one set: a key, and a line that says what to do and names every file. */
   const keyed = (d, sort, files, name = "") => `${sort}|${name}|${files.map((i) => keyOf(d, i)).join("|")}`.slice(0, 900);
   const LINE = {
-    same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), `Merge these, or remove the copies: ${nameOf(f, s.items[0].file)} has ${s.items.slice(1).map((i) => `${percent(i.in)} of ${nameOf(f, i.file)}`).join(", ")}`],
+    same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), `Start from ${nameOf(f, s.items[0].file)}, the biggest. Move what is only in the others into it, then remove them. It has ${s.items.slice(1).map((i) => `${percent(i.in)} of ${nameOf(f, i.file)}`).join(", ")}`],
     helpers: (f, x) => [keyed(f, "helper", x.places.map((p) => p[0]), x.names.join("/")), `Make one helper of ${x.names.slice(0, 3).join(" / ")}: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`],
     alike: (f, p) => [keyed(f, "pair", p.items), `Check if these do the same job, and keep one: ${p.items.map((i) => nameOf(f, i)).join(" and ")}`],
   };
@@ -80,18 +81,28 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     return b;
   }
 
-  async function pick(d, set) {
+  async function pick(d, set, undo = Object.fromEntries(Object.keys(set).map((k) => [k, d.picks[k] ?? null]))) {
     d.picks = (await api("workpick", { set })).picks;
     const tab = main.querySelector("[data-tab=list]");
-    if (tab) tab.textContent = title("list", d);
+    const had = Object.keys(set).length;
+    if (had > 1 && undo) toast(`${n(had)} ${Object.values(set)[0] === null ? "removed from" : "put on"} your list.`, { back: () => pick(d, undo, null) });
+    if (tab) tab.replaceChildren(...title("list", d));
     if (work.tab === "list") main.querySelector("h1").textContent = HEAD.list(d);
     for (const b of main.querySelectorAll("button.jot")) b.paint();
   }
   /** Only scripts and tools, or only tests? A set shows for every kind that is in it. */
   const filesOf = { same: (s) => s.items.map((i) => i.file), helpers: (x) => x.places.map((p) => p[0]), alike: (p) => p.items };
-  const chosen = (d, tab) => (work.kind ? d.found[tab].filter((x) => filesOf[tab](x).some((i) => d.found.files[i].role === work.kind)) : d.found[tab]);
+  const chosen = (d, tab) => {
+    const f = d.found, q = work.seek.trim().toLowerCase(), of = (x) => filesOf[tab](x).map((i) => f.files[i]);
+    return f[tab].filter((x) => (!work.kind || of(x).some((y) => y.role === work.kind)) && (!q || of(x).some((y) => y.path.toLowerCase().includes(q)) || x.names?.some((y) => y.toLowerCase().includes(q))));
+  };
+  const sorted = (d, tab) => {
+    const list = chosen(d, tab), of = (x) => filesOf[tab](x).map((i) => d.found.files[i]);
+    if (work.sort === "old") return list.sort((a, b) => Math.min(...of(a).map((y) => y.last || Infinity)) - Math.min(...of(b).map((y) => y.last || Infinity)));
+    return work.sort === "name" ? list.sort((a, b) => of(a)[0].path.localeCompare(of(b)[0].path)) : list;
+  };
   const counted = (d) => ({ same: chosen(d, "same").length, helpers: chosen(d, "helpers").length, alike: chosen(d, "alike").length, list: Object.keys(d.picks).length });
-  const title = (id, d) => `${TABS[id]} (${n(counted(d)[id])})`;
+  const title = (id, d) => [TABS[id], h("span", { className: "count num" }, n(counted(d)[id]))];
 
   /** Files that share code, side by side like photos that look the same. */
   function sameSet(d, s) {
@@ -127,7 +138,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       h("ul", {}, p.items.map((i) => h("li", {}, h("b", { className: "path" }, soft(nameOf(f, i))), facts(f.files[i])))),
       takes.length > 0 && h("div", {}, h("small", { className: "muted" }, "Both test"), h("div", { className: "both" }, takes)),
       names.length > 0 && h("div", {}, h("small", { className: "muted" }, `${n(shared)} of ${many(of, "test")} (${percent(shared / of)}) ${shared === 1 ? "has" : "have"} the same name in both`), h("div", { className: "both" }, names)),
-      says.length > 0 && h("div", {}, h("small", { className: "muted" }, "Rare words in both"), h("div", { className: "both" }, says)));
+      says.length > 0 && h("div", {}, h("small", { className: "muted" }, "Unusual words that both of them use"), h("div", { className: "both" }, says)));
   }
 
   /** From a line on the list back to what it is about, if the last look still found it. */
@@ -149,7 +160,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       h("button", { className: "act", onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy the list")),
     h("ul", { className: "places" }, rows.map((r) => {
       const show = shown(d, r[0]);
-      const el = h("li", {}, h("span", { className: "path" }, soft(line(r))), h("div", { className: "row" }, show && h("button", { onclick: act(show), "aria-label": `Show side by side: ${line(r).slice(0, 80)}` }, "Show"), h("button", { onclick: act(async () => { await pick(d, { [r[0]]: null }); el.remove(); }), "aria-label": `Take off the list: ${line(r).slice(0, 80)}` }, "Take off the list")));
+      const el = h("li", {}, h("span", { className: "path" }, soft(line(r))), h("div", { className: "row" }, show && h("button", { onclick: act(show), "aria-label": `Show side by side: ${line(r).slice(0, 80)}` }, "Show"), h("button", { onclick: act(async () => { await pick(d, { [r[0]]: null }); el.remove(); }), "aria-label": `Remove from the list: ${line(r).slice(0, 80)}` }, "Remove from the list")));
       return el;
     }))];
   }
@@ -157,12 +168,12 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   const LEAD = {
     same: "Files that have a good part of their code in common. In colour is what the other one has too. Other names for variables and other texts do not count as a difference.",
     helpers: "Functions that were written again in another file. One of them could serve all.",
-    alike: "Their code differs, but they test the same file or speak of the same rare words. That is a guess, so look before you decide.",
+    alike: "Their code differs, but they test the same file or use the same unusual words. That is a guess, so look before you decide.",
     list: "",
   };
   const again = (every) => every.reduce((a, x) => a + x.again, 0);
   /** When there are more than the page has, it says so. */
-  const part = (d, tab) => { const all = d.found.all?.[tab] ?? 0, here = d.found[tab].length; return !work.kind && all > here && `The first ${n(here)} of ${n(all)} ${tab === "helpers" ? "functions written more than once" : "pairs that may do the same job"}`; };
+  const part = (d, tab) => { const all = d.found.all?.[tab] ?? 0, here = d.found[tab].length; return !work.kind && !work.seek && all > here && `The first ${n(here)} of ${n(all)} ${tab === "helpers" ? "functions written more than once" : "pairs that may do the same job"}`; };
   const HEAD = {
     same: (d) => `${many(again(chosen(d, "same")), "line")} of copied code`,
     helpers: (d) => part(d, "helpers") || `${many(chosen(d, "helpers").length, "function")} written more than once`,
@@ -172,6 +183,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
 
   /** The first page, and the one behind “Change”: which repositories to look at. */
   function setup(d, again) {
+    const wrong = h("div", { className: "wrong plain-wrong", role: "alert" });
     const change = async (body) => { Object.assign(d, await api("repos", body)); };
     const redraw = () => { main.querySelector(".setup").replaceWith(setup(d, again)); };
     const on = d.repos.filter((r) => r.on && r.there);
@@ -181,46 +193,54 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
           h("span", { className: "path" }, h("b", {}, r.path.split(/[\\/]/).pop()), h("br"), h("small", { className: "muted" }, r.there ? soft(r.path) : "Not there any more"))),
         r.versions.length > 1 ? h("select", { "aria-label": `Which version of ${leaf(r.path.replaceAll("\\", "/"))}`, onchange: act((e) => change({ change: [{ path: r.path, version: e.target.value }] })) },
           r.versions.map((v) => h("option", { value: v, selected: v === r.version }, v === "HEAD" ? "What is checked out here" : `What everyone has (${v})`))) : h("span"),
-        h("button", { className: "quiet", "aria-label": `Take off the list: ${r.path}`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Take off the list")))),
-      h("div", { className: "row" }, h("button", { onclick: act(() => browse("", act(async (path) => { await change({ add: path }); redraw(); }), "Choose a repository, or a folder with some in it", "Add this one")) }, d.repos.length ? "Add another…" : "Add a repository…")),
+        h("button", { className: "quiet", "aria-label": `Remove from the list: ${r.path}`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Remove from the list")))),
+      h("div", { className: "row" }, h("button", { className: d.repos.length ? "" : "act", onclick: act(() => browse("", act(async (path) => {
+        wrong.replaceChildren();
+        try { await change({ add: path }); redraw(); } catch (err) { wrong.replaceChildren(err.message); }  // said here, and it stays
+      }), "Choose a repository, or a folder with some in it", "Add this one")) }, d.repos.length ? "Add another…" : "Add a repository…"), wrong),
       h("label", { className: "tick" }, h("input", { type: "checkbox", checked: d.products, onchange: act((e) => change({ products: e.target.checked })) }), h("span", {}, "Look at the code of the product itself too, such as its screens and services. Without this, only scripts, tools and tests are compared. It takes longer.")),
       h("div", { className: "row" }, on.length > 0 && h("button", { className: "act", onclick: act(async () => { await api("work", {}); await watch(); }) }, on.length > 1 ? `Look through these ${n(on.length)}` : "Look through it"), again && h("button", { onclick: act(() => renderWork()) }, "Back")),
       h("p", { className: "muted" }, "It reads what was committed, and changes nothing. Nothing leaves this computer."));
   }
+
+  const bar = () => h("div", { className: "row workbar" }, swap());
 
   async function renderWork(choose = false) {
     const d = work.data = await api("work"), f = d.found;
     document.title = "Work · GetMyShitTogether";
     document.body.classList.remove("home");
     const sheet = (...content) => h("section", { className: "sheet" }, ...content);
-    if (!d.git) return main.replaceChildren(swap(), sheet(blank("This needs git", "Work mode reads repositories through git, and it was not found on this computer.")));
+    if (!d.git) return main.replaceChildren(bar(), sheet(blank("This needs git", "Work mode reads repositories through git, and it was not found on this computer.")));
     if (!f || choose) {
-      return main.replaceChildren(swap(), sheet(h("div", { className: "headline" }, h("div", {}, h("h1", {}, "What was written twice?"),
+      return main.replaceChildren(bar(), sheet(h("div", { className: "headline" }, h("div", {}, h("h1", {}, "What was written twice?"),
         h("p", { className: "muted" }, "For repositories with too many scripts, tools and tests. It finds files that share code, functions that could be one helper, and tests that seem to test the same thing."))), setup(d, Boolean(f))));
     }
     work.pairs.clear();
     const body = h("div", { className: "copies" }), more = h("button", {}, "Show more");
     const make = { same: sameSet, helpers: helper, alike };
     const show = () => {
-      for (const t of tabs.children) { const on = t.dataset.tab === work.tab; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; t.textContent = title(t.dataset.tab, d); }
+      for (const t of tabs.children) { const on = t.dataset.tab === work.tab; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; t.replaceChildren(...title(t.dataset.tab, d)); }
       for (const b of kinds.children) b.setAttribute("aria-pressed", String(b.dataset.kind === work.kind));
-      kinds.hidden = work.tab === "list";
+      kinds.hidden = tools.hidden = work.tab === "list";
       every.paint();
       head.textContent = HEAD[work.tab](d);
       lead.textContent = `${LEAD[work.tab]} ${work.tab === "list" ? "" : "Nothing here changes a file: you only make a list."}`.trim();
       if (work.tab === "list") { more.hidden = true; return body.replaceChildren(...list(d)); }
-      const sets = chosen(d, work.tab);
+      const sets = sorted(d, work.tab);
       const add = () => { const at = body.childElementCount; body.append(...sets.slice(at, at + PAGE).map((x) => make[work.tab](d, x))); more.hidden = body.childElementCount >= sets.length; };
       body.replaceChildren();
       more.onclick = add;
-      if (!sets.length) { more.hidden = true; return body.append(blank("Nothing here", "Nothing of this kind was found.")); }
+      if (!sets.length) { more.hidden = true; return body.append(work.seek ? blank("Nothing with that name", "No file or function here has that in its name.") : blank("Nothing here", "Nothing of this kind was found.")); }
       add();
     };
     const tabs = h("div", { className: "tabs", role: "tablist", onkeydown: (e) => {
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], all = [...tabs.children];
       if (step) all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
-    } }, Object.keys(TABS).map((id) => h("button", { role: "tab", "data-tab": id, onclick: () => { work.tab = id; show(); } }, title(id, d))));
+    } }, Object.keys(TABS).map((id) => h("button", { role: "tab", "data-tab": id, onclick: () => { work.tab = id; show(); } }, ...title(id, d))));
     const kinds = h("div", { className: "switch", role: "group", "aria-label": "What to show" }, Object.entries(KINDS).map(([id, label]) => h("button", { "data-kind": id, onclick: () => { work.kind = id; show(); } }, label)));
+    let timer;
+    const tools = h("div", { className: "row" }, h("input", { type: "search", placeholder: "Find a file or function", "aria-label": "Find a file or function", value: work.seek, oninput: (e) => { work.seek = e.target.value; clearTimeout(timer); timer = setTimeout(show, 200); } }),
+      h("select", { "aria-label": "Order", onchange: (e) => { work.sort = e.target.value; show(); } }, Object.entries(SORTS).map(([id, label]) => h("option", { value: id, selected: work.sort === id }, label))));
     const lines = () => (work.tab === "list" ? [] : chosen(d, work.tab).map((x) => LINE[work.tab](d.found, x)));
     const every = h("button", { className: "jot", onclick: act(async () => {
       const all = lines(), off = all.every(([key]) => key in d.picks);
@@ -229,12 +249,12 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     every.paint = () => {
       const all = lines();
       every.hidden = all.length < 2;
-      every.textContent = all.every(([key]) => key in d.picks) ? `Take all ${n(all.length)} off my list` : `Put all ${n(all.length)} on my list`;
+      every.textContent = all.every(([key]) => key in d.picks) ? `Remove all ${n(all.length)} from my list` : `Put all ${n(all.length)} on my list`;
     };
     const head = h("h1"), lead = h("p", { className: "muted" }), c = f.counts, left = Object.entries(f.left).map(([why, x]) => `${n(x)} ${why}`).join(", ");
-    main.replaceChildren(swap(), tabs, h("section", { className: "sheet", role: "tabpanel" },
+    main.replaceChildren(bar(), tabs, h("section", { className: "sheet", role: "tabpanel" },
       d.old && h("div", { className: "stale" }, "You changed which repositories to look at.", h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")),
-      h("div", { className: "headline" }, h("div", {}, head, lead), h("button", { onclick: act(() => renderWork(true)) }, "Change what to look at")), h("div", { className: "kinds" }, kinds, every),
+      h("div", { className: "headline" }, h("div", {}, head, lead), h("button", { onclick: act(() => renderWork(true)) }, "Change what to look at")), h("div", { className: "kinds" }, kinds, tools, every),
       body, h("div", {}, more),
       h("p", { className: "muted" }, `Compared: ${many(c.test ?? 0, "test file")}, ${many(c.tool ?? 0, "script or tool", "scripts and tools")}${c.product ? `, ${many(c.product, "file")} of the product` : ""} in ${f.repos.map((r) => r.name).join(", ")}, ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.${left ? ` Left out: ${left}.` : ""}`)));
     show();

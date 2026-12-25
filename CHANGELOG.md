@@ -10,6 +10,8 @@
 - **Dev mess:** a check for what developer programs leave in hidden places, grouped by how each thing comes back.
 - **An app** with a window of its own, and a scan that shows what it finds while it looks.
 - **What you set aside** now goes to `_SetAside`. It was `_ToDelete`, an odd name in a tool that deletes nothing. A `_ToDelete` folder that you already have stays as it is.
+- **Easier to follow:** one choice everywhere, Keep or Set aside, and it says what happens if you do not choose. A search and a sort order where lists are long, many files changed at once, Undo after a change, plain names for the folders it makes, a help page, and keys for every tab.
+- **Safer with code from others:** a repository whose settings point to another computer is not opened, so that Windows does not sign in there.
 - Your answers under Similar photos and Clear out go into the plan by themselves when you open it.
 - Fixed: the map adds up to the drive, and copies have a preview.
 

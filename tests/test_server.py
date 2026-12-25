@@ -97,9 +97,58 @@ def test_the_copy_to_keep_can_be_chosen(drive, page):
     page.job("scan")
     g = page("/api/dupes")[1]["groups"][0]
     assert g["keep"] == "Rome/a.jpg"
-    page("/api/keep", {"path": "Desktop/b.jpg", "group": [g["keep"], *g["extra"]]})
+    group = [g["keep"], *g["extra"]]
+    assert page("/api/keep", {"keep": ["Desktop/b.jpg"], "group": group})[0] == 200
     page.job("replan")
     assert drive.moves()["Rome/a.jpg"] == "_Duplicates/Rome/a.jpg"
+    # both can be kept, and one always is
+    page("/api/keep", {"keep": ["Desktop/b.jpg", "Rome/a.jpg"], "group": group})
+    page.job("replan")
+    assert "Rome/a.jpg" not in drive.moves() and page("/api/dupes")[1]["aside"]["n"] == 0
+    page("/api/keep", {"keep": ["Rome/a.jpg"], "group": group})
+    page.job("replan")
+    assert drive.moves()["Desktop/b.jpg"] == "_Duplicates/Desktop/b.jpg" and "Rome/a.jpg" not in drive.moves()
+    for keep in ([], ["Rome/other.jpg"]):
+        assert page("/api/keep", {"keep": keep, "group": group})[0] == 400
+
+
+def test_one_folder_can_be_kept_in_every_set_and_that_can_be_taken_back(drive, page):
+    for x in "abc":
+        drive.put(f"Phone/{x}.jpg", x.encode() * 300)
+        drive.put(f"Desktop/{x} (1).jpg", x.encode() * 300)
+    drive.put("Desktop/d.jpg", b"d" * 300)
+    drive.put("Downloads/d.jpg", b"d" * 300)
+    page("/api/open", {"path": str(drive.root)})
+    page.job("scan")
+    first = page("/api/dupes")[1]
+    assert {"folder": "Desktop", "n": 4} in first["places"] and first["all"] == 4
+    assert page("/api/dupes?find=phone")[1]["total"] == 3 and page("/api/dupes?find=nowhere")[1]["groups"] == []
+    before = page("/api/keepin", {"folder": "Desktop"})[1]["before"]
+    assert before["sets"] == 4 and all(g["keep"].startswith("Desktop/") for g in page("/api/dupes")[1]["groups"])
+    page("/api/keepers", {"before": before})
+    assert page("/api/dupes")[1]["groups"] == first["groups"]
+
+
+def test_many_files_can_be_changed_at_once_and_that_can_be_taken_back(drive, page):
+    for i in range(90):  # more than one page of them
+        drive.put(f"Downloads/song {i}.mp3", str(i))
+    drive.put("Downloads/other.mp3", "x")
+    page("/api/open", {"path": str(drive.root)})
+    page.job("scan")
+    folder = drive.store.rows("SELECT folder FROM moves WHERE src='Downloads/other.mp3'")[0][0]
+    page("/api/override", {"paths": ["Downloads/song 1.mp3"], "folder": "clear"})
+    before = page("/api/override", {"every": {"folder": folder, "find": "SONG"}, "folder": "stay"})[1]["before"]
+    assert len(before) == 90 and ["Downloads/song 1.mp3", "clear"] in before
+    page.job("replan")
+    assert list(drive.moves()) == ["Downloads/other.mp3"]
+    page("/api/override", {"restore": before})
+    page.job("replan")
+    assert len(drive.moves()) == 91 and drive.moves()["Downloads/song 1.mp3"].startswith("_SetAside/")
+
+
+def test_a_folder_that_is_not_there_gets_a_way_out(drive, page):
+    code, said = page("/api/open", {"path": str(drive.root / "gone" / "deeper")})
+    assert code == 400 and said["instead"] == str(drive.root)
 
 
 @pytest.mark.parametrize("kw", [{"token": "wrong"}, {"token": ""}, {"host": "evil.example"}])

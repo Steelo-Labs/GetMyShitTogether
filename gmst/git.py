@@ -7,6 +7,7 @@ is what was committed, so a file that is being edited does not matter, and nothi
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,7 +17,7 @@ from . import paths as P
 ASKS = {"rev-parse", "ls-tree", "cat-file", "log", "for-each-ref"}
 # A repository may come from anywhere, and its settings can name programs to run. None of these asks needs one.
 CALM = ["--no-pager", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
-        "-c", "protocol.allow=never", "-c", "core.quotePath=false"]
+        "-c", "protocol.allow=never", "-c", "core.quotePath=false", "-c", "safe.bareRepository=explicit"]
 
 
 def program() -> str | None:
@@ -33,12 +34,70 @@ def there() -> bool:
     return bool(program())
 
 
+def _away(path: str) -> bool:
+    """A path on another computer. Windows signs in there by itself as soon as a program opens it."""
+    return path.strip().replace('"', "").replace("\\", "/").startswith("//")
+
+
+def _points_away(folder: str) -> bool:
+    """Whether something in this repository sends git to another computer. Read here, as git would already have gone there.
+
+    What cannot be followed with certainty counts as pointing away: a setting that brings in another file, a file that is too long, too many steps."""
+    git = next((g for d in (folder, *map(str, Path(folder).parents)) if os.path.lexists(g := os.path.join(d, ".git"))), folder)
+    todo, seen = [("git", git)], set()
+    while todo:
+        kind, path = todo.pop()
+        if _away(path):
+            return True
+        path = os.path.abspath(path)
+        if (kind, path) in seen:
+            continue
+        seen.add((kind, path))
+        if len(seen) > 100:
+            return True
+        if kind == "git" and os.path.isdir(path):
+            todo += [("config", os.path.join(path, "config")), ("config", os.path.join(path, "config.worktree")),
+                     ("git", os.path.join(path, "commondir")), ("store", os.path.join(path, "objects/info/alternates"))]
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read(1 << 20)
+        except OSError:
+            continue
+        if len(text) == 1 << 20:
+            return True
+        here = os.path.dirname(path)
+        if kind == "config":
+            if re.search(r"^\s*\[\s*include", text, re.I | re.M) or "include" in text.lower() and re.search(r"\]\s*\[\s*include", text, re.I):
+                return True
+            for line in re.sub(r"\\\r?\n", "", text).splitlines():
+                name, *values = line.split("=")
+                if not name.strip().lower().endswith("url") and any(map(_away, values)):  # a url is where to fetch from, and nothing here fetches
+                    return True
+            continue
+        for line in filter(None, map(str.strip, text.splitlines())):
+            line = line.removeprefix("gitdir:").strip()
+            if _away(line) or line.startswith('"'):  # the last is written in a code of its own
+                return True
+            todo.append(("git", os.path.join(here, line)) if kind == "git" else ("store", os.path.join(here, "..", line, "info/alternates")))
+    return False
+
+
+def refused(repo: str) -> str | None:
+    """Why git is not started on this repository, if it is not. On Windows a path to another computer hands over the name and password hash of the person."""
+    if P.WINDOWS and not _away(repo) and _points_away(repo):
+        return f"{repo} has settings that lead git to another computer or another file, so it is left alone."
+    return None
+
+
 def _start(repo: str, ask: str, *rest: str, **how) -> subprocess.Popen:
     if ask not in ASKS:
         raise ValueError(f"git {ask} is not a question")
     exe = program()
     if not exe:
         raise ValueError("This needs git, and it was not found on this computer.")
+    if why := refused(repo):
+        raise ValueError(why)
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
         "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C",
         "GIT_ALLOW_PROTOCOL": "none"}  # a list of what may be used to fetch. The settings of a repository cannot add to it

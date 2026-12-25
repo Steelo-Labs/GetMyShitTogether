@@ -41,6 +41,14 @@ class Cancelled(Exception):
 class RootRefused(ValueError):
     """The chosen folder is one this tool must not reorganise."""
 
+    instead = ""  # a folder that can be opened
+
+
+class NotThere(RootRefused):
+    def __init__(self, folder: Path):
+        super().__init__(f"There is no folder at {folder}.")
+        self.instead = next((str(p) for p in folder.parents if p.is_dir()), "")
+
 
 def real(path: str) -> Path:
     if not path or not path.strip():
@@ -48,7 +56,7 @@ def real(path: str) -> Path:
     # The real path: no short names (PROGRA~1), no junctions, no \\?\ in front.
     root = Path(os.path.realpath(os.path.expanduser(path.strip().strip('"'))).removeprefix("\\\\?\\"))
     if not root.is_dir():
-        raise RootRefused(f"There is no folder at {root}.")
+        raise NotThere(root)
     return root
 
 
