@@ -1104,7 +1104,7 @@ function copySet(g, changed) {
     changed(all.length - kept.size - before, (all.length - kept.size - before) * g.size);
   };
   let was = null;
-  const every = canPlan && h("button", { className: "quiet", onclick: act(async () => { const back = was; was = back ? null : new Set(kept); await save(back ?? new Set(all)); }) });
+  const every = canPlan && h("button", { onclick: act(async () => { const back = was; was = back ? null : new Set(kept); await save(back ?? new Set(all)); }) });
   const paint = () => {
     for (const r of rows) r.paint();
     if (kept.size < all.length) was = null;
@@ -1169,7 +1169,7 @@ async function renderAlike() {
       };
       return el;
     });
-    const all = h("button", { className: "quiet", onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
+    const all = h("button", { onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
     const paint = () => { tiles.forEach((t) => t.paint()); all.textContent = g.items.every((i) => i.choice === "keep") ? "Take that back" : g.items.length === 2 ? "Keep both" : `Keep all ${g.items.length}`; };
     paint();
     return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "Look the same, and one is cropped" : "Look the same", h("span", { className: "muted hint" }, g.items.length === 2 ? "If you keep one, the other is set aside" : "If you keep one, the others are set aside")), all), h("ul", {}, tiles));
