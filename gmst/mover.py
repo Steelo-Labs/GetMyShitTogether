@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import ctypes
+import errno
 import json
 import os
 import sys
@@ -45,6 +46,8 @@ def _rename(src: str, dst: str) -> None:
         raise Refused("this system has no rename that is safe against overwriting")
     if code:
         err = ctypes.get_errno()
+        if err in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL):  # such as an exFAT stick on a Mac
+            raise Refused("this drive has no way to move a file that is sure never to overwrite another, so nothing moves on it")
         raise OSError(err, os.strerror(err), dst)
 
 

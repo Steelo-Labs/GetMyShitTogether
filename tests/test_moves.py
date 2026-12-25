@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import warnings
 
 import pytest
 from conftest import Drive
@@ -596,10 +595,10 @@ def test_a_mac_loses_nothing_on_a_stick(tmp_path):
         before = real()
         drive.look()
         done = mover.apply(drive.store)
-        warnings.warn(f"on exFAT: {done['moved']} moved, left: {done['skipped']}", stacklevel=1)  # so that it can be read in the log
+        if not done["moved"]:  # as on macOS 26
+            assert any("never to overwrite" in s["why"] for s in done["skipped"])
         assert real() == before
-        back = mover.undo(drive.store, done["run"])
-        warnings.warn(f"and back: {back['moved']}, left: {back['skipped']}", stacklevel=1)
+        mover.undo(drive.store, done["run"])
         assert real() == before
         (at / "x").write_text("x")
         (at / "new").mkdir()
