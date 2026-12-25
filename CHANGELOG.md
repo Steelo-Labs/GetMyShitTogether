@@ -1,5 +1,13 @@
 # Change log
 
+## 0.7.1, 25 December 2026
+
+- A photo and its edits, or a film and its subtitles, go together or stay together. Before, if one of them changed after the scan or was open, the other could go without it.
+- On a Mac, what macOS keeps beside a file on a stick (`._name`) moves after that file, and never makes way for another one.
+- The quick scan of a damaged drive or stick stops, and the scan goes on the usual way. Before, it could use up the memory or never end.
+- On an exFAT stick on a Mac nothing can move safely, so nothing does. It now says why.
+- The downloads hold the licence of every library in them.
+
 ## 0.7.0, 25 December 2026
 
 - **Work mode:** what was written twice in the scripts, tools and tests of your repositories. Files that share code, functions that could be one helper, and tests that seem to test the same thing.

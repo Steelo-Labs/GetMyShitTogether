@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 
 import pytest
 from conftest import Drive
@@ -494,3 +495,117 @@ def test_a_file_that_changed_is_asked_about_again(drive):
     drive.put("Downloads/a.png", "other" * 99)
     scan.scan(drive.store)
     assert drive.store.rows("SELECT * FROM keepers") == []
+
+
+FAMILY = {"Downloads/IMG_1.CR2": "photo", "Downloads/IMG_1.CR2.xmp": "edits", "Downloads/._IMG_1.CR2": "colour"}
+
+
+@pytest.mark.parametrize("changed", FAMILY)
+def test_a_photo_and_its_edits_go_together_or_stay_together(drive, changed):
+    for path, what in FAMILY.items():
+        drive.put(path, what)
+    drive.put("Downloads/song.mp3", "la")
+    assert FAMILY.keys() <= drive.look().keys()
+    drive.put(changed, "changed since", when=1_700_000_000)
+    before = drive.files()
+    told = mover.rehearse(drive.store)
+    done = mover.apply(drive.store)
+    assert {s["path"] for s in told["skipped"]} == {s["path"] for s in done["skipped"]} == set(FAMILY)
+    assert (told["ready"], done["moved"]) == (1, 1)
+    assert all(drive.files()[p] == before[p] for p in FAMILY)
+
+
+def test_extra_copies_of_a_live_photo_go_together_or_stay_together(drive):
+    drive.put("Media/Photos/2020/Rome/b.jpg", b"b" * 400)
+    for folder in ("Media/Photos/2020/Rome", "Downloads"):
+        drive.put(f"{folder}/IMG_1.jpg", b"1" * 300)
+        drive.put(f"{folder}/IMG_1.MOV", b"2" * 200)  # comes before its photo in the alphabet
+    p = drive.look()
+    assert len(p) == 2 and all(to.startswith(P.DUPES) for to in p.values())
+    drive.put("Media/Photos/2020/Rome/IMG_1.jpg", b"3" * 300, when=1_700_000_000)
+    assert mover.apply(drive.store)["moved"] == 0
+
+
+def test_a_live_photo_stays_whole_when_the_kept_film_changed(drive):
+    drive.put("Media/Photos/2020/Rome/b.jpg", b"b" * 400)
+    for folder in ("Media/Photos/2020/Rome", "Downloads"):
+        drive.put(f"{folder}/IMG_1.jpg", b"1" * 300)
+        drive.put(f"{folder}/IMG_1.MOV", b"2" * 200)
+    drive.look()
+    drive.put("Media/Photos/2020/Rome/IMG_1.MOV", b"3" * 200, when=1_700_000_000)
+    assert len(mover.rehearse(drive.store)["skipped"]) == len(mover.apply(drive.store)["skipped"]) == 2
+
+
+LIVE = ("IMG_1.jpg", "IMG_1.MOV", "._IMG_1.MOV", "._IMG_1.jpg", "IMG_1.MOV.xmp")
+MORE = (*LIVE, "IMG_2.jpg", "IMG_3.jpg", "IMG_4.jpg", "IMG_5.jpg", "IMG_6.jpg")  # enough for an album
+
+
+@pytest.mark.parametrize("folder", ["Downloads", "Downloads/Rome 2019"])
+def test_all_of_a_live_photo_goes_and_comes_back(drive, folder):
+    names = [n for n in MORE if folder == "Downloads" or not n.endswith(".xmp")]  # an album with edits in it is left alone
+    for name in names:
+        drive.put(f"{folder}/{name}", name)
+    before = drive.files()
+    drive.look()
+    order = [m["src"].rpartition("/")[2] for m in mover.planned(drive.store)]
+    assert sorted(order) == sorted(names) and all(n.startswith("._") for n in order[-2:])
+    done = mover.apply(drive.store)
+    assert done["moved"] == len(names)
+    assert mover.undo(drive.store, done["run"])["moved"] == len(names) and drive.files() == before
+
+
+def test_a_film_stays_with_its_extras_when_the_photo_was_told_to_stay(drive):
+    for name in LIVE:
+        drive.put(f"Downloads/{name}", name)
+    drive.look()
+    where = drive.store.rows("SELECT folder FROM moves LIMIT 1")[0][0]
+    with drive.store.db as db:
+        db.executemany("INSERT INTO overrides VALUES(?,?)", [("Downloads/IMG_1.jpg", "stay"), ("Downloads/IMG_1.MOV", where)])
+    plan.make(drive.store)
+    assert {m["src"][10:]: m["lead"] and m["lead"][10:] for m in mover.planned(drive.store)} == {
+        "IMG_1.MOV": None, "IMG_1.MOV.xmp": "IMG_1.MOV", "._IMG_1.MOV": "IMG_1.MOV"}
+
+
+@windows
+@pytest.mark.parametrize("busy", FAMILY)
+def test_a_photo_and_its_edits_stay_when_one_is_open(drive, busy):
+    for path, what in FAMILY.items():
+        drive.put(path, what)
+    drive.look()
+    with open(drive.root / busy, "rb"):
+        assert mover.apply(drive.store)["moved"] == 0
+    assert mover.apply(drive.store)["moved"] == 3
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Mac only")
+def test_a_mac_loses_nothing_on_a_stick(tmp_path):
+    """exFAT has no room for a Mac's extras, so macOS moves or clears away ._files by itself."""
+    disk, at = tmp_path / "stick.dmg", tmp_path / "stick"
+    subprocess.run(["hdiutil", "create", "-size", "40m", "-fs", "ExFAT", "-volname", "STICK", str(disk)], check=True)
+    subprocess.run(["hdiutil", "attach", "-nobrowse", "-mountpoint", str(at), str(disk)], check=True)
+    try:
+        drive = Drive(at / "Old")
+        for folder in ("Downloads", "Downloads/Rome 2019"):
+            for name in MORE if folder == "Downloads" else MORE[:4] + MORE[5:]:
+                drive.put(f"{folder}/{name}", folder + name)
+        drive.put("Downloads/song.mp3", "la")
+
+        def real():
+            return sorted(v for k, v in drive.files().items() if "manifest" not in k and not k.startswith("."))
+        before = real()
+        drive.look()
+        done = mover.apply(drive.store)
+        if not done["moved"]:  # as on macOS 26
+            assert any("never to overwrite" in s["why"] for s in done["skipped"])
+        assert real() == before
+        mover.undo(drive.store, done["run"])
+        assert real() == before
+        (at / "x").write_text("x")
+        (at / "new").mkdir()
+        (at / "new/._x").write_text("someone else's")
+        with pytest.raises((OSError, mover.Refused)):
+            mover._rename(str(at / "x"), str(at / "new/x"))
+        assert (at / "new/._x").read_text() == "someone else's"
+        drive.store.close()
+    finally:
+        subprocess.run(["hdiutil", "detach", "-force", str(at)], check=False)

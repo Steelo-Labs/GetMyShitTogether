@@ -32,6 +32,8 @@ _NUMBER = (1 << 48) - 1
 _EPOCH = 116444736000000000  # 1970, in the tenths of a millionth of a second that Windows counts since 1601
 SYMLINK, JUNCTION, CLOUD = 0xA000000C, 0xA0000003, 0x9000001A  # the last one in many versions. Its attributes say if a file is here
 COMMAND = "read-drive-index"
+LIST = 1 << 18  # NTFS keeps no longer list than this of the parts of one file
+TWICE = "a folder is in two places"  # only on a damaged drive. It could be inside itself, and a scan would never end
 
 
 # ---- what the rest of the tool uses too, as the helper runs alone ----
@@ -197,10 +199,11 @@ class Drive:
         self.sector = _SHORT.unpack_from(boot, 11)[0]
         per = boot[13]
         self.cluster = self.sector * (per if per <= 128 else 1 << (256 - per))
+        self.clusters = _QUAD.unpack_from(boot, 40)[0] * self.sector // (self.cluster or 1)
         size = boot[64]
         self.size = size * self.cluster if size < 128 else 1 << (256 - size)
         start = _QUAD.unpack_from(boot, 48)[0]
-        if self.sector not in (512, 1024, 2048, 4096) or not self.sector <= self.size <= 65536:
+        if self.sector not in (512, 1024, 2048, 4096) or not self.cluster or not self.sector <= self.size <= 65536:
             raise Unreadable("an unusual NTFS drive")
         self.step = max(self.size, 4096)
         self.runs = [(start, -(-self.step // self.cluster))]
@@ -208,7 +211,16 @@ class Drive:
         self.runs, more = self._table_runs(first)
         for number in more:  # a table in very many pieces has the rest of their list in other records
             self.runs += self._table_runs(self._record(number))[0]
+        self._check(self.runs)
         self.total = sum(n for _, n in self.runs) * self.cluster
+
+    def _check(self, runs: list[tuple[int, int]]) -> None:
+        """A damaged drive can say that its list is longer than the drive itself, or goes round in a circle."""
+        end = 0
+        for place, n in sorted(runs):
+            if place < end or place + n > self.clusters:
+                raise Unreadable("the list of files is damaged")
+            end = place + n
 
     def _read(self, at: int, n: int) -> bytearray:
         self.f.seek(at)
@@ -245,8 +257,11 @@ class Drive:
             elif kind == 0x20:
                 if rec[a + 8]:
                     size = _QUAD.unpack_from(rec, a + 48)[0]
-                    data = b"".join(self._read(p * self.cluster, n * self.cluster)
-                                    for p, n in _runs(rec, a + _SHORT.unpack_from(rec, a + 32)[0], a + long))[:size]
+                    parts = _runs(rec, a + _SHORT.unpack_from(rec, a + 32)[0], a + long)
+                    self._check(parts)
+                    if size > LIST or sum(n for _, n in parts) * self.cluster > LIST + (4 << 20):
+                        raise Unreadable("the list of files is damaged")
+                    data = b"".join(self._read(p * self.cluster, n * self.cluster) for p, n in parts)[:size]
                 else:
                     o = a + _SHORT.unpack_from(rec, a + 20)[0]
                     data = rec[o:o + _LONG.unpack_from(rec, a + 16)[0]]
@@ -264,13 +279,15 @@ class Drive:
 
     def _chunks(self):
         """The table, piece by piece, each one read while the last is looked at."""
-        places = [(p * self.cluster + o, min(CHUNK, n * self.cluster - o)) for p, n in self.runs for o in range(0, n * self.cluster, CHUNK)]
+        places = ((p * self.cluster + o, min(CHUNK, n * self.cluster - o)) for p, n in self.runs for o in range(0, n * self.cluster, CHUNK))
         with ThreadPoolExecutor(1) as pool:
             ahead = None
-            for i, place in enumerate(places):
-                buf = ahead.result() if ahead else self._read(*place)
-                ahead = pool.submit(self._read, *places[i + 1]) if i + 1 < len(places) else None
-                yield buf
+            for place in places:
+                buf, ahead = ahead and ahead.result(), pool.submit(self._read, *place)
+                if buf:
+                    yield buf
+            if ahead:
+                yield ahead.result()
 
     def pieces(self, tell: Callable[[int, int], None] = lambda done, total: None, sketch: Sketch | None = None):
         """For every folder what lies in it, bit by bit: one ROW and a name for each file and folder."""
@@ -295,10 +312,12 @@ class Drive:
                 a, end = o + a, o + size - 24
                 while a <= end:
                     kind, long, apart, named = attr(buf, a)
+                    if kind > 0xC0 or long < 24:  # the end, or a damaged record
+                        break
                     if kind == 0x30:
                         c = a + short(buf, a + 20)[0]
                         n, space = buf[c + 64], buf[c + 65]
-                        if space != 2:  # 2: the short name for DOS
+                        if space != 2 and c + 66 + 2 * n <= a + long:  # 2: the short name for DOS
                             names.append((quad(buf, c)[0], bytes(buf[c + 66:c + 66 + 2 * n])))
                     elif kind == 0x10:
                         n, c = resident(buf, a + 16)
@@ -318,12 +337,12 @@ class Drive:
                             tag = _LONG.unpack_from(buf, a + short(buf, a + 20)[0])[0]
                     elif kind == 0x20:
                         parts = True
-                    elif kind > 0xC0 or not long:
-                        break
                     a += long
                 ref = base or turn << 48 | me
                 if state & 2 and not base:
                     flags |= 0x10
+                if flags & 0x10 and len(names) > 1:
+                    raise Unreadable(TWICE)
                 if parts:
                     s = split.setdefault(ref, {"names": [], "size": 0, "start": 0, "first": None, "tag": 0})
                     s["names"] += names
@@ -358,6 +377,8 @@ class Drive:
         for ref, s in split.items():
             if s["first"]:
                 changed, flags, rights = s["first"]
+                if flags & 0x10 and len(s["names"]) > 1:
+                    raise Unreadable(TWICE)
                 for parent, name in s["names"]:
                     kids.setdefault(parent, []).append(pack(ref, s["size"], changed, s["start"], flags, s["tag"], rights, len(name)) + name)
                     if sketch and s["tag"] not in (SYMLINK, JUNCTION):
@@ -399,7 +420,7 @@ def _tell(s: socket.socket, drive: str, token: str) -> int:
             for kids in Drive(f).pieces(tell, sketch):
                 rows = b"".join(HEAD.pack(folder, len(r)) + r for folder, r in kids.items())
                 s.sendall(b"F" + _LONG.pack(len(rows)) + rows)
-    except (Unreadable, OSError, struct.error, IndexError) as e:
+    except (Unreadable, OSError, struct.error, IndexError, ValueError, OverflowError) as e:
         s.sendall(b"X" + str(e).encode()[:500])
         return 1
     s.sendall(b"E")
@@ -446,6 +467,7 @@ class Table:
 
     def __init__(self, root: str, number: int, kids: dict[int, bytes], walk: Callable[[str], list], files: int = 0):
         self.kids, self.walk, self.files = kids, walk, files
+        self.top = number
         self.at = {root: (number, 0)}  # which file on the disk each folder is, and who may see it
         self.may: dict[int, bool] = {}
 
@@ -462,6 +484,8 @@ class Table:
             e = Entry()
             e.st_ino, e.st_size, changed, e.begins, e.st_file_attributes, e.st_reparse_tag, rights, n = ROW.unpack_from(rows, i)
             i += ROW.size + n
+            if e.st_ino == self.top:  # a folder inside itself: the list is damaged
+                return self.walk(folder)
             if e.st_reparse_tag not in (0, SYMLINK, JUNCTION) and e.st_reparse_tag & 0xFFFF0FFF != CLOUD:  # packed in some way: only Windows can tell what it is
                 return self.walk(folder)
             e.st_mtime_ns = (changed - _EPOCH) * 100
@@ -488,7 +512,7 @@ class Table:
             while i < len(rows):
                 ref, bytes_, changed, _, flags, tag, rights, n = unpack(rows, i)
                 i += base + n
-                if tag in (SYMLINK, JUNCTION):
+                if tag in (SYMLINK, JUNCTION) or ref == self.top:
                     continue
                 if not flags & 0x10:
                     size, count = size + bytes_, count + 1

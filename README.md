@@ -236,4 +236,4 @@ New file formats and new kinds of model are each one small class or function. Se
 
 ## Status
 
-Young. What changed is in the [change log](CHANGELOG.md), and [here](SECURITY.md) is how to report a security problem. Tested on Windows 11, Linux and macOS 26 on Apple silicon. Apache 2.0.
+Young. What changed is in the [change log](CHANGELOG.md), and [here](SECURITY.md) is how to report a security problem. Tested on Windows 11, Linux and macOS 26 on Apple silicon. On a Mac it cannot move files on an exFAT stick: macOS has no move there that is sure never to overwrite, so it leaves them. Apache 2.0.

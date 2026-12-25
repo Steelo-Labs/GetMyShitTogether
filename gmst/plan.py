@@ -246,6 +246,24 @@ def _companions(rows: list) -> dict[str, str]:
     return out
 
 
+def _leads(follows: dict[str, str], moves: dict[str, tuple]) -> list[tuple[str, str]]:
+    """(the file it belongs to, file) for what moves in the same part of the plan: these go together or not at all."""
+    out = []
+    for path in follows:
+        there = [up for up in _above(follows, path) if path in moves and up in moves and moves[up][2] == moves[path][2]]
+        if there:
+            out.append((there[-1], path))
+    return out
+
+
+def _above(follows: dict[str, str], path: str) -> list[str]:
+    """The file it belongs to, and the one that belongs to: the edits of the film of a live photo."""
+    out: list[str] = []
+    while (up := follows.get(out[-1] if out else path)) and up != path and up not in out:
+        out.append(up)
+    return out
+
+
 def _split(store: Store, root: str, f: dict, folder: str, rows: list, there: list[str], names: group.Names,
            read: Callable[[str], str]) -> dict[str, str]:
     """{file: the folder in this folder}. First the ones that are there from an earlier run, then new ones if it is a pile."""
@@ -654,7 +672,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
                         send(path, dst, "tidy", fid, conf, why, grp=key)
                     break
 
-    for child, lead in follows.items():
+    for child, lead in sorted(follows.items(), key=lambda f: len(_above(follows, f[0]))):
         if lead in moves and child not in moves and moves[lead][2] != "dupe" and overrides.get(child) != "stay":
             _, dst, job, fid, conf, *_, grp = moves[lead]
             old, name = by_path[lead]["name"], by_path[child]["name"]
@@ -671,6 +689,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
     with store.db:
         store.db.execute("DELETE FROM moves")
         store.db.executemany("INSERT INTO moves(src,dst,job,folder,conf,why,size,mtime,keeper,n,whole,grp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", moves.values())
+        store.db.executemany("UPDATE moves SET lead=? WHERE src=?", _leads(follows, moves))
     # The id names this very plan: a yes to it is no yes to another one with as many files.
     result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": unsure, "problem": problem, "alone": keep_out, "elsewhere": _elsewhere(store),
               "taught": sum(p in moves and moves[p][5].startswith(("like “", "has “")) for p in taught)}

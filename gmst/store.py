@@ -69,7 +69,8 @@ ADDED = [("units", "newest", "INT"),
          ("alike", "how", "TEXT"),              # crop: a part of the first one of its set
          ("moves", "grp", "TEXT"),              # the group it is in: the folder that has, before anyone names it
          ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
-         ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece
+         ("moves", "whole", "INT DEFAULT 0"),   # a folder, moved in one piece
+         ("moves", "lead", "TEXT")]             # the file it belongs to, such as the photo of these edits
 
 
 _opening = threading.Lock()  # making a new index is no job for two at once: SQLite does not wait its turn there
