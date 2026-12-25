@@ -1,6 +1,7 @@
 // The page. No framework and no build step: edit, reload, done.
 import { drawFlow } from "./flow.js";
 import { layout } from "./treemap.js";
+import { workMode } from "./work.js";
 
 const token = location.hash.slice(1), inApp = Boolean(window.inApp);
 const $ = (id) => document.getElementById(id);
@@ -235,7 +236,12 @@ async function instead(title) {
     places.drives.some((d) => !d.system) && h("div", { className: "row chips" }, places.drives.filter((d) => !d.system).map((d) => h("button", { onclick: act(() => openPlace(d.path, d.quick)) }, h("b", {}, d.path), h("span", { className: "num muted" }, ` ${size(d.used)}`)))));
 }
 
+/** Two sides of one tool: the files of a person, and the scripts, tools and tests of a developer. */
+const swap = () => h("div", { className: "switch modes", role: "group", "aria-label": "What to tidy" }, [[false, "Personal"], [true, "Work"]].map(([work, label]) =>
+  h("button", { "aria-pressed": String(Boolean(ui.work) === work), onclick: act(async () => { if (Boolean(ui.work) === work) return; ui.work = work; await (work ? renderWork() : start()); }) }, label)));
+
 async function start() {
+  ui.work = false;
   $("where").hidden = true;
   tidy(false);
   document.title = "GetMyShitTogether";
@@ -246,7 +252,7 @@ async function start() {
   const open = act((path) => openPlace(path, places.drives.some((d) => d.quick && d.path.toLowerCase() === path.toLowerCase()) && quick.checked));
   const name = (f) => (f === places.folders[0] ? "Your user folder" : f.split(/[\\/]/).pop());
   main.replaceChildren(h("section", { className: "start" },
-    h("div", { className: "hero" }, h("div", {},
+    h("div", { className: "hero" }, h("div", {}, swap(),
       h("h1", {}, "Which drawer needs sorting?"),
       h("p", { className: "lead" }, "Pick a drive or a folder. You get a map of what is in it, a list of the duplicates, and a plan for where everything should go.")),
     h("div", {}, $("logo").content.cloneNode(true))),
@@ -292,7 +298,7 @@ async function browse(from, open, title = "Choose a folder", label = "Open this 
 
 // ---- jobs ----
 
-const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess" };
+const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess", work: "Reading your code" };
 
 async function watch() {
   shut?.();
@@ -302,8 +308,8 @@ async function watch() {
   scrollTo(0, 0);
   tidy(false);
   ui.state ??= await api("state");
-  $("where").hidden = false;
-  $("root").textContent = ui.state.root;
+  $("where").hidden = ui.work || !ui.state.root;
+  $("root").textContent = ui.state.root ?? "";
   let view = null;
   try {
     for (;;) {
@@ -535,6 +541,7 @@ async function finished(j) {
   if (j.state === "cancelled") toast(ui.state.scan ? "Stopped. Nothing was moved. This is what was found so far." : "Stopped. Nothing was moved.");
   if (j.result && (j.name === "apply" || j.name === "undo")) return result(j);
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
+  if (j.name === "work") return renderWork();
   if (!ui.state.scan) return start();
   await render();
 }
@@ -665,7 +672,7 @@ async function render() {
 
 async function refresh() {
   ui.state = await api("state");
-  if (ui.state.job.state === "running") return watch();
+  if (ui.state.job.state === "running") { ui.work = ui.state.job.name === "work"; return watch(); }
   if (!ui.state.root) return start();
   if (!ui.state.scan) return start();
   await render();
@@ -1446,6 +1453,8 @@ async function renderHistory() {
 }
 
 // ---- go ----
+
+const renderWork = workMode({ act, api, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch });
 
 $("home").onclick = act(async (e) => { e.preventDefault(); if ((await api("state")).job.state === "running") return toast("Wait for the current job to finish, or stop it."); await start(); });
 $("rescan").onclick = act(async () => { await api("scan", {}); Object.assign(ui, { mode: "now", at: "" }); await watch(); });

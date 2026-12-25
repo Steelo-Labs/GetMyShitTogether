@@ -29,7 +29,7 @@ def page() -> str:
         return f"const {{ {', '.join(out)} }} = (() => {{\n{re.sub(r'^export ', '', code, flags=re.M)}\nreturn {{ {', '.join(out)} }};\n}})();\n"
     once = secrets.token_urlsafe(16)
     rules = f"default-src 'none'; script-src 'nonce-{once}' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
-    script = "window.inApp = true;\n" + module("treemap.js") + module("flow.js") + re.sub(r"^import .*\n", "", read("app.js"), flags=re.M)
+    script = "window.inApp = true;\n" + module("treemap.js") + module("flow.js") + module("work.js") + re.sub(r"^import .*\n", "", read("app.js"), flags=re.M)
     html = read("index.html")
     for old, new in (('<link rel="icon" href="icon.svg">', f'<meta http-equiv="Content-Security-Policy" content="{rules}">'),
                      ('<link rel="stylesheet" href="app.css">', f"<style>{read('app.css')}</style>"),

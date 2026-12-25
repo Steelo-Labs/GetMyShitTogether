@@ -20,7 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, judge, learn, mess, mover, plan, preview, recipe, table, where
+from . import alike, clear, dupes, extract, flow, judge, learn, mess, mover, plan, preview, recipe, table, where, work
+from . import git as repo
 from . import paths as P
 from . import scan as scanner
 from .store import Store
@@ -51,7 +52,8 @@ class App:
             raise ValueError("Choose a drive or a folder first.")
         return Store(self.root)
 
-    def run(self, name: str, work) -> dict:
+    def run(self, name: str, work, own: bool = True) -> dict:
+        """own: a job for the drive that is open. Work mode has no drive."""
         with self.lock:
             if self.job["state"] == "running":
                 raise Busy
@@ -67,7 +69,7 @@ class App:
         def body():
             store = None
             try:
-                store = self.store()
+                store = self.store() if own else None
                 job["result"] = work(store, progress, self.stop.is_set)
                 job["state"] = "done"
             except scanner.Cancelled:
@@ -173,6 +175,52 @@ class App:
                                 "bytes": sum(i["size"] for g in every for i in g["items"] if i["choice"] == "discard")},
                     "groups": every[at:at + 30], **({} if at else alike.waiting(s))}
         return self._read(work)
+
+    # ---- work mode: only looks, at repositories the person added ----
+
+    def get_work(self, q) -> dict:
+        found, there = work.load("found"), {r["path"] for r in work.load("repos", [])}
+        repos = [r | {"there": os.path.isdir(r["path"])} for r in work.load("repos", [])]
+        return {"git": repo.there(), "repos": repos, "found": found, "picks": work.load("picks", {}), "products": bool(work.load("products", False)),
+                "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["path"] in there}}
+
+    def get_sides(self, q) -> dict:
+        return work.sides(int(q.get("a", -1)), int(q.get("b", -1)))
+
+    def post_repos(self, b) -> dict:
+        """Add the repositories in a folder, or change which ones to look at."""
+        known = work.load("repos", [])
+        if b.get("add"):
+            new = [p for p in work.repositories(str(scanner.real(b["add"]))) if p not in {r["path"] for r in known}]
+            if not new and not work.repositories(str(scanner.real(b["add"]))):
+                raise ValueError("There is no git repository in that folder, or right inside it.")
+            known += [{"path": p, "versions": v, "version": v[0], "on": True} for p in new if (v := repo.versions(p))]
+        for r in known:
+            change = next((c for c in b.get("change", []) if c.get("path") == r["path"]), {})
+            r["on"] = bool(change.get("on", r["on"]))
+            if change.get("version") in r["versions"]:
+                r["version"] = change["version"]
+        gone = {str(p) for p in b.get("forget", [])}
+        work.save("repos", [r for r in known if r["path"] not in gone])
+        if "products" in b:
+            work.save("products", b["products"] is True)
+        return self.get_work({})
+
+    def post_work(self, b) -> dict:
+        repos = [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]
+        products = bool(work.load("products", False))
+        return self.run("work", lambda _, progress, stop: work.find(repos, products, progress, stop), own=False)
+
+    def post_workpick(self, b) -> dict:
+        """The list of what to look into. It is only a list: nothing happens to the files."""
+        picks = work.load("picks", {})
+        for key, why in b.get("set", {}).items():
+            if why is None:
+                picks.pop(str(key), None)
+            else:
+                picks[str(key)] = str(why)[:1000]
+        work.save("picks", picks)
+        return {"picks": picks}
 
     def get_picture(self, q) -> dict:
         return self._read(lambda s: {"src": preview.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))), q.get("asked") == "1")})

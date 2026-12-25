@@ -42,13 +42,18 @@ class RootRefused(ValueError):
     """The chosen folder is one this tool must not reorganise."""
 
 
-def check_root(path: str) -> Path:
+def real(path: str) -> Path:
     if not path or not path.strip():
         raise RootRefused("Choose a drive or a folder first.")
     # The real path: no short names (PROGRA~1), no junctions, no \\?\ in front.
     root = Path(os.path.realpath(os.path.expanduser(path.strip().strip('"'))).removeprefix("\\\\?\\"))
     if not root.is_dir():
         raise RootRefused(f"There is no folder at {root}.")
+    return root
+
+
+def check_root(path: str) -> Path:
+    root = real(path)
     if P.is_synced(str(root)) or any((d / m).exists() for d in (root, *root.parents) for m in P.SYNC_MARKS):
         raise RootRefused(f"{root} is synced with the cloud. A move there is a move on every device, "
                           "so this version leaves it alone.")

@@ -8,7 +8,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, mess, mover, plan, recipe, table, where
+from . import __version__, alike, clear, dupes, mess, mover, plan, recipe, table, where, work
+from . import git as repo
 from . import scan as scanner
 from .store import Store
 
@@ -50,6 +51,39 @@ def _found(rows: list[dict], as_json: bool) -> int:
     if not rows and not as_json:
         print("Nothing found. It may be on a drive that was not scanned.")
     return 0 if rows else 1
+
+
+def _code(a, line) -> int:
+    repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
+    if not repos:
+        raise ValueError("There is no git repository in there.")
+    work.find(repos, a.product, line)
+    line.end()
+    r = work.load("found")
+    if a.json:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+        return 0
+    many = len(repos) > 1
+
+    def name(i: int) -> str:
+        f = r["files"][i]
+        return (r["repos"][f["repo"]]["name"] + ": " if many else "") + f["path"]
+    print(f"{r['counts'].get('test', 0):,} tests and {r['counts'].get('tool', 0):,} scripts and tools" + (f", and {r['counts'].get('product', 0):,} files of the product" if a.product else "") + ".")
+    print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets")
+    for s in r["same"][:20]:
+        print(f"\n  {name(s['items'][0]['file'])}")
+        for i in s["items"][1:6]:
+            print(f"    {i['in']:>4.0%} of {name(i['file'])} is in it")
+    print(f"\nFUNCTIONS WRITTEN MORE THAN ONCE: {len(r['helpers']):,}")
+    for h in r["helpers"][:20]:
+        print(f"\n  {' / '.join(h['names'][:3])}, {len(h['places'])} times, {h['again']:,} lines too many")
+        for p in h["places"][:5]:
+            print(f"    {name(p[0])}:{p[2]}")
+    print(f"\nMAY BE ABOUT THE SAME THING: {len(r['alike']):,} pairs")
+    for p in r["alike"][:20]:
+        print(f"\n  {name(p['items'][0])}\n  {name(p['items'][1])}\n    both: {', '.join(w.lstrip('→“=') for w in p['both'])}")
+    print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
+    return 0
 
 
 class Line:
@@ -126,6 +160,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path")
     s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("code", help="work mode: what was written twice in the scripts, tools and tests of your repositories; changes nothing")
+    s.add_argument("path", nargs="+", help="a repository, or a folder with some in it")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--product", action="store_true", help="the code of the product too")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
     s.add_argument("--json", action="store_true")
@@ -160,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
             return _found(where.find(" ".join(a.what)), a.json)
         if a.cmd == "recent":
             return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
+        if a.cmd == "code":
+            return _code(a, line)
         store = Store(scanner.check_root(a.path))
         if a.cmd == "scan":
             store.set("plan", None)
