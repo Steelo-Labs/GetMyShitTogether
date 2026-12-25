@@ -54,7 +54,7 @@ def test_a_file_inside_a_folder_that_went_whole(drive):
     clear.choose(drive.store, ["code/shop/node_modules"], "discard")
     plan.make(drive.store)
     mover.apply(drive.store)
-    assert where.find(at(drive, "code/shop/node_modules/big/a.js"))[0]["path"] == at(drive, "_ToDelete/code/shop/node_modules/big/a.js")
+    assert where.find(at(drive, "code/shop/node_modules/big/a.js"))[0]["path"] == at(drive, "_SetAside/code/shop/node_modules/big/a.js")
 
 
 def test_words_find_folders_and_what_was_never_moved(drive, capsys):

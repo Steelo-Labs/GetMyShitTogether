@@ -18,8 +18,9 @@ WINDOWS = os.name == "nt"
 
 DUPES = "_Duplicates"
 REVIEW = "_Review"
-CLEAR = "_ToDelete"  # only what a person said may go. They delete it, never this tool
-ASIDE = (DUPES, REVIEW, CLEAR)
+CLEAR = "_SetAside"  # only what a person said may go. They delete it, never this tool
+CLEAR_BEFORE = "_ToDelete"  # its name up to 0.5. What an older version put there stays there, and is never sorted again
+ASIDE = (DUPES, REVIEW, CLEAR, CLEAR_BEFORE)
 LOG = "_Moved"       # the lists of what went where, for people and their agents
 
 # Folders that belong to the system or to an app. Never entered.
@@ -171,7 +172,7 @@ def identity(root: Path) -> str:
 
 
 def is_sorted(path: str) -> bool:
-    """Inside a _Duplicates, _Review or _ToDelete folder, of this root or of an earlier, smaller one."""
+    """Inside a _Duplicates, _Review or _SetAside folder, of this root or of an earlier, smaller one."""
     return any(p.lower() in _ASIDE for p in path.split("/")[:-1])
 
 

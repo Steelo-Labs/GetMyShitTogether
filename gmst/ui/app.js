@@ -17,7 +17,7 @@ const NOWHERE = "Not counted";
 const TABS = { map: "Map", dupes: "Duplicates", clear: "Clear out", plan: "Plan", history: "History" };
 /** Short names, for blocks with little room. */
 const SHORT = { ...KINDS, archive: "Archives", project: "Projects", other: "Other", system: "System", unknown: "Not counted" };
-const OWN = "_own", DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_ToDelete", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR];
+const OWN = "_own", DUPES = "_Duplicates", REVIEW = "_Review", CLEAR = "_SetAside", LOG = "_Moved", ASIDE = [DUPES, REVIEW, CLEAR, "_ToDelete"];  // the last one is what older versions made
 
 const ui = { tab: "map", twins: "file", mode: "now", at: "", folder: null, find: "", state: null };
 
@@ -237,7 +237,7 @@ async function instead(title) {
 }
 
 /** Two sides of one tool: the files of a person, and the scripts, tools and tests of a developer. */
-const swap = () => h("div", { className: "switch modes", role: "group", "aria-label": "What to tidy" }, [[false, "Personal"], [true, "Work"]].map(([work, label]) =>
+const swap = () => h("div", { className: "switch modes", role: "group", "aria-label": "What to tidy" }, [[false, "Personal files"], [true, "Work: code"]].map(([work, label]) =>
   h("button", { "aria-pressed": String(Boolean(ui.work) === work), onclick: act(async () => { if (Boolean(ui.work) === work) return; ui.work = work; await (work ? renderWork() : start()); }) }, label)));
 
 async function start() {
@@ -658,12 +658,21 @@ function frame(...content) {
     next.focus();
   } }, Object.entries(TABS).map(([id, label]) => h("button", {
     role: "tab", "aria-selected": String(ui.tab === id), tabIndex: ui.tab === id ? 0 : -1,
-    onclick: act(async () => { ui.tab = id; await render(); }),
+    onclick: act(async () => { if (id === "plan") return toPlan(); ui.tab = id; await render(); }),
   }, label)));
   main.replaceChildren(tabs, h("section", { className: "sheet", role: "tabpanel", "aria-label": TABS[ui.tab] }, ...content));
 }
 
 const blank = (title, text, ...more) => h("div", { className: "blank" }, h("h2", {}, title), h("p", { className: "muted" }, text), ...more);
+
+/** Whoever opens the plan sees one with their latest answers in it. */
+async function toPlan(folder = ui.folder) {
+  ui.tab = "plan";
+  ui.folder = folder;
+  if (!ui.state.canPlan || !(await api("plan")).stale) return render();
+  await api("replan", {});
+  await watch();
+}
 
 async function render() {
   shut?.();
@@ -729,9 +738,9 @@ async function renderMap() {
   say();
   frame(
     h("div", { className: "headline" }, h("div", {}, h("h1", {}, plan.moves && canPlan ? `${n(plan.moves)} of ${files(s.files)} ${plan.moves === 1 ? "has" : "have"} a better place` : files(s.files)), about),
-      h("div", { className: "row" }, canPlan && maybe > 50e6 && !ui.at && h("button", { onclick: act(async () => { ui.tab = "clear"; await render(); }) }, `${size(maybe)} you may not need`), canPlan ? modes : null,
-        !canPlan && h("button", { className: "act", onclick: act(async () => { ui.tab = "plan"; await render(); }) }, "Sort a part of it"),
-        canPlan && plan.moves > 0 && h("button", { className: "act", onclick: act(async () => { ui.tab = "plan"; await render(); }) }, "Read the plan"))),
+      h("div", { className: "row" }, canPlan && maybe > 50e6 && !ui.at && h("button", { onclick: act(async () => { ui.tab = "clear"; await render(); }) }, `Look at ${size(maybe)} you may not need`), canPlan ? modes : null,
+        !canPlan && h("button", { className: "act", onclick: act(() => toPlan()) }, "Sort a part of it"),
+        canPlan && plan.moves > 0 && h("button", { className: "act", onclick: act(() => toPlan()) }, "Read the plan"))),
     ui.state.old && h("div", { className: "stale" }, "This scan is from an older version, which left the system and hidden folders off the map and did not look inside projects.", h("button", { className: "act", onclick: act(async () => { await api("scan", {}); await watch(); }) }, "Scan again")),
     ui.at && h("div", { className: "row", style: { justifyContent: "space-between" } }, crumbs,
       canPlan && ui.mode === "now" && !ASIDE.includes(parts[0]) && !data.tiles.every((t) => STILL.includes(t.kind)) && (kept
@@ -955,7 +964,7 @@ async function renderDupes() {
     h("div", { className: "headline" }, h("div", {},
       h("h1", {}, only ? `${n(d.also)} ${d.also === 1 ? "copy" : "copies"}, ${size(d.alsoBytes)}` : `${n(d.copies)} extra ${d.copies === 1 ? "copy" : "copies"}, ${size(d.waste)}`),
       h("p", { className: "muted" }, only ? `${!canPlan ? "This drive runs the computer, so here you can only look." : "They are all in folders with a name, so they stay. Pick the one to keep and the rest of its set goes."} ${scope}` : `Same size, same content. One of each is kept, and right before a copy moves it is compared with that one, byte for byte. Copies in loose places such as Downloads go to ${DUPES}, for you to look through.${d.also ? ` ${n(d.also)} more ${d.also === 1 ? "copy is" : "copies are"} in folders with a name, so they stay. Pick the one to keep and the rest of its set goes too.` : ""} ${scope}`)),
-      !canPlan && h("button", { className: "act", onclick: act(async () => { ui.tab = "plan"; await render(); }) }, "Sort a part of it")),
+      !canPlan && h("button", { className: "act", onclick: act(() => toPlan()) }, "Sort a part of it")),
     await staleBar(), list, h("div", {}, more));
   add(d);
 }
@@ -1008,12 +1017,10 @@ async function renderAlike() {
   const again = (d.new > 0 || withFilms) && h("div", { className: "stale" }, h("div", { className: "stack grow" }, d.new > 0 && h("span", {}, `${n(d.new)} ${d.new === 1 ? "photo was" : "photos were"} not looked at yet.`), withFilms), search(d.new > 0 ? "Look at the rest" : "Look again"));
   if (!d.total) return frame(top, again, blank("No two photos look the same", `${n(d.last.photos)} photos${d.last.films ? ` and ${n(d.last.films)} films` : ""} were compared.${unread || ""}`));
 
-  const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" });
-  const say = (now, stale) => {
+  const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act", onclick: act(() => toPlan(CLEAR)) }, "See it in the plan");
+  const say = (now) => {
     said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} set aside, ${size(now.discard.bytes)}` : "Nothing set aside yet"), h("span", { className: "muted" }, ` · ${n(now.open)} ${now.open === 1 ? "set" : "sets"} without an answer, so they stay`));
-    go.hidden = !stale && !now.discard.n;
-    go.textContent = stale ? "Update the plan" : "Read the plan";
-    go.onclick = act(async () => { ui.folder = now.discard.n ? CLEAR : null; ui.tab = "plan"; if (!stale) return render(); await api("replan", {}); await watch(); });
+    go.hidden = !now.discard.n;
   };
   const now = { discard: d.discard, open: d.open };
   const shots = (g) => {
@@ -1031,7 +1038,7 @@ async function renderAlike() {
       now.discard = { n: now.discard.n + after.n - before.n, bytes: now.discard.bytes + after.bytes - before.bytes };
       now.open += after.open - before.open;
       paint();
-      say(now, true);
+      say(now);
     };
     const tiles = g.items.map((i, at) => {
       const img = h("img", { alt: "", width: i.w, height: i.h, decoding: "async" });
@@ -1053,16 +1060,16 @@ async function renderAlike() {
     const all = h("button", { className: "quiet", onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
     const paint = () => { tiles.forEach((t) => t.paint()); all.textContent = g.items.every((i) => i.choice === "keep") ? "Take that back" : g.items.length === 2 ? "Keep both" : `Keep all ${g.items.length}`; };
     paint();
-    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "The same photo, cropped" : "Look the same", h("span", { className: "muted hint" }, g.items.length === 2 ? "Keep one, and the other moves to " + CLEAR : `Keep one or more, and the others move to ${CLEAR}`)), all), h("ul", {}, tiles));
+    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "Look the same, and one is cropped" : "Look the same", h("span", { className: "muted hint" }, g.items.length === 2 ? "Keep one, and the other moves to " + CLEAR : `Keep one or more, and the others move to ${CLEAR}`)), all), h("ul", {}, tiles));
   };
   const list = h("div", { className: "copies" }), more = h("button", {}, "Show more");
   const add = (page) => { list.append(...page.groups.map(shots)); more.hidden = list.children.length >= page.total; };
   more.onclick = act(async () => add(await api(`alike?offset=${list.children.length}`)));
   frame(top, h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${n(d.total)} ${d.total === 1 ? "set" : "sets"} of similar photos${d.last.films ? " and films" : ""}`),
-    h("p", { className: "muted" }, `They look the same but are not the same file, so look before you choose. Nothing moves until you carry out the plan. A set without an answer stays.${unread || ""}`))),
+    h("p", { className: "muted" }, `They look the same but are not the same file, so look before you choose. What you do not keep goes into the plan, and moves when you carry that out. A set without an answer stays.${unread || ""}`))),
   again, list, h("div", {}, more), h("div", { className: "verdict" }, said, go));
   add(d);
-  say(now, (await api("plan")).stale);
+  say(now);
 }
 const long = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const apart = (s) => (s < 120 ? `${s} ${s === 1 ? "second" : "seconds"}` : s < 7200 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${n(Math.round(s / 86400))} days`);
@@ -1120,16 +1127,14 @@ async function renderClear() {
   const d = await api("clear");
   if (!d.groups.length) return stack(mess, blank(mess ? "Nothing else to clear out" : "Nothing to clear out", "No leftovers, no old installers and no big things you left years ago."));
   const total = d.groups.reduce((a, g) => ({ n: a.n + g.n, bytes: a.bytes + g.bytes }), { n: 0, bytes: 0 });
-  const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" }, "Add to the plan…");
-  const say = (now, stale) => {
+  const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act", onclick: act(() => toPlan(CLEAR)) }, "See it in the plan");
+  const say = (now) => {
     said.replaceChildren(h("b", {}, now.discard.n ? `${n(now.discard.n)} set aside, ${size(now.discard.bytes)}` : "Nothing set aside yet"), h("span", { className: "muted" }, ` · ${n(now.keep.n)} to keep · ${n(total.n - now.discard.n - now.keep.n)} without an answer, so they stay`));
-    go.hidden = !stale && !now.discard.n;
-    go.textContent = stale ? "Update the plan" : "Read the plan";
-    go.onclick = act(async () => { ui.folder = now.discard.n ? CLEAR : null; ui.tab = "plan"; if (!stale) return render(); await api("replan", {}); await watch(); });
+    go.hidden = !now.discard.n;
   };
   const choose = async (body, choice) => {
-    const { stale } = await api("choose", { ...body, choice });
-    say(await api("clear?most=0"), stale);
+    await api("choose", { ...body, choice });
+    say(await api("clear?most=0"));
   };
   const row = (g, x) => {
     const set = (choice) => { x.choice = choice; el.dataset.choice = choice ?? ""; for (const b of pick.children) b.setAttribute("aria-pressed", String(b.dataset.choice === choice)); };
@@ -1152,9 +1157,9 @@ async function renderClear() {
       g.n > 1 && h("div", { className: "row" }, all("keep", `Keep all ${n(g.n)}`), g.quick && all("discard", `Set all ${n(g.n)} aside`))), list, more);
   };
   frame(h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${size(total.bytes)} you may not need`),
-    h("p", { className: "muted" }, `You decide, one by one. What you set aside moves to the folder ${CLEAR} when you carry out the plan. The tool deletes nothing: that is for you to do, there, when you are sure.`))),
+    h("p", { className: "muted" }, `You decide, one by one. What you set aside goes into the plan, and moves to the folder ${CLEAR} when you carry that out. You empty that folder yourself when you are sure: the tool deletes nothing.`))),
   mess ?? "", d.groups.map(group), h("div", { className: "verdict" }, said, go));
-  say(d, (await api("plan")).stale);
+  say(d);
 }
 
 // ---- plan ----
@@ -1187,7 +1192,7 @@ async function renderPlan() {
   const right = h("div", { style: { minWidth: 0 } });
   const shelf = h("nav", { className: "shelf", "aria-label": "Folders in the plan" });
   const slot = (id, label, c, kind, f) => {
-    const by = f && nice(f.path).by;
+    const by = f ? nice(f.path).by : id === OWN ? "" : `in ${id}`;
     const row = h("button", { className: `slot${f?.off ? " off" : ""}`, "aria-current": String(ui.folder === id), onclick: act(async () => {
       ui.folder = id; ui.find = "";
       for (const s of shelf.querySelectorAll(".slot")) s.setAttribute("aria-current", String(s === row));
@@ -1208,7 +1213,7 @@ async function renderPlan() {
     shelf.append(h("h3", {}, top), ...list.map((f) => slot(f.id, nice(f.path).base.split("/").slice(1).join(" / ") || "All of them", f, kindOf(f), f)));
   }
   if (p.own.n) shelf.append(h("h3", {}, "Your own folders"), slot(OWN, "Folders you already have", p.own, "document"));
-  if (p.dupes.n || p.review.n || p.clear.n) shelf.append(h("h3", {}, "For you to look at"));
+  if (p.dupes.n || p.review.n || p.clear.n) shelf.append(h("h3", {}, "For you to look through later"));
   if (p.dupes.n) shelf.append(slot(DUPES, "Extra copies", p.dupes, "other"));
   if (p.review.n) shelf.append(slot(REVIEW, "Unclear files", p.review, "other"));
   if (p.clear.n) shelf.append(slot(CLEAR, "Set aside", p.clear, "other"));
@@ -1279,8 +1284,8 @@ async function showMoves(box, p, saveRecipe) {
       }) }) : h("h2", {}, ui.folder === OWN ? "Folders you already have" : ui.folder)),
       h("input", { type: "search", placeholder: "Find a file", "aria-label": "Find a file in this folder", value: ui.find, oninput: (e) => { ui.find = e.target.value; clearTimeout(timer); timer = setTimeout(act(() => load()), 250); } })),
     h("p", { className: "muted" },
-      ui.folder === DUPES ? "Extra copies, with the path they had. Nothing here is lost: the copy that stays is named beside each one."
-        : ui.folder === CLEAR ? "What you said may go. It waits here with the path it had, until you delete it yourself."
+      ui.folder === DUPES ? "Extra copies, with the path they had. The copy that stays is named beside each one. Look through this folder later and empty it yourself: the tool never does."
+        : ui.folder === CLEAR ? "What you said may go. It waits here with the path it had, until you empty the folder yourself."
         : ui.folder === REVIEW ? "Loose files that nothing could place with confidence. They keep the path they had, so you can sort them by hand."
         : ui.folder === OWN ? "Papers that belong in a folder you made yourself: it has the name of a client or subject, or files with the same case number."
           : `${f.about || "Files for this folder"}. The least certain are first.`),

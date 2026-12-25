@@ -109,7 +109,7 @@ On a hard disk this can take an hour or more for a hundred thousand photos, so i
 
 `Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
 
-Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you set aside goes to `_ToDelete`. All three keep the path the file had. What you delete from there is up to you.
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`. What you set aside goes to `_SetAside`, which was called `_ToDelete` up to version 0.5. All three keep the path the file had. What you delete from there is up to you.
 
 ### Folders within folders
 
@@ -167,11 +167,11 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 
 ## Work mode
 
-For developers with too many scripts, tools and tests. Choose **Work** at the top, add your repositories, and it answers three questions:
+For developers with too many scripts, tools and tests. Choose **Work: code** at the top, add your repositories, and it answers three questions:
 
 - **Same code.** Which files have a good part of their code in common, and how much? Like photos that look the same: side by side, with what they share in colour. Other names for variables, other texts, other comments and another layout do not hide a copy.
 - **Could be one helper.** Which function was written again in another file, even under another name?
-- **Same job?** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
+- **Might do the same job.** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
 
 With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. Put what you want to look into on a list, and copy that list for yourself, a colleague or an agent.
 

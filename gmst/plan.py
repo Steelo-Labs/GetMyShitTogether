@@ -45,9 +45,10 @@ def current_recipe(store: Store) -> dict:
 
 
 def is_stale(store: Store) -> bool:
-    """Was something changed since the plan was made? Also from another root: a folder to leave alone, or a new lesson."""
+    """Was something changed since the plan was made? Also from another root: a folder to leave alone, or a new lesson.
+    A plan of an older version may name a folder that is called something else now."""
     plan = store.get("plan") or {}
-    return bool(store.get("stale")) or plan.get("alone", []) != alone(store) or "elsewhere" in plan and plan["elsewhere"] != _elsewhere(store)
+    return bool(store.get("stale")) or bool(store.rows("SELECT 1 FROM moves WHERE folder=? LIMIT 1", [P.CLEAR_BEFORE])) or plan.get("alone", []) != alone(store) or "elsewhere" in plan and plan["elsewhere"] != _elsewhere(store)
 
 
 def _elsewhere(store: Store) -> str:

@@ -71,7 +71,7 @@ def test_only_the_ones_a_person_let_go_move_and_they_come_back(drive):
         alike.choose(drive.store, both[:1], both[:1])
     alike.choose(drive.store, both, both[:1])
     plan.make(drive.store)
-    assert {k: v for k, v in drive.moves().items() if v.startswith(P.CLEAR)} == {"Downloads/small.jpg": "_ToDelete/Downloads/small.jpg"}
+    assert {k: v for k, v in drive.moves().items() if v.startswith(P.CLEAR)} == {"Downloads/small.jpg": "_SetAside/Downloads/small.jpg"}
     alike.choose(drive.store, both, None)
     plan.make(drive.store)
     assert not [d for d in drive.moves().values() if d.startswith(P.CLEAR)]

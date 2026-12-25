@@ -2,7 +2,7 @@
 
 These are only questions. Each comes with a reason that can be checked, starts without an
 answer, and stays where it is until the person says “discard”. Then the plan moves it to
-_ToDelete. Age alone is no reason: an old photo or letter is not rubbish, so those are never here.
+_SetAside. Age alone is no reason: an old photo or letter is not rubbish, so those are never here.
 """
 
 from __future__ import annotations

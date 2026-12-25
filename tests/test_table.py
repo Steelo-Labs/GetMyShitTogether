@@ -160,7 +160,8 @@ def test_a_scan_is_the_same_either_way(drive, monkeypatch):
     drive.put("Pages/p.html", "h")
     drive.put("Pages/p_files/q.css", "q")
     drive.put(".secret/c.txt", "c")
-    drive.put("_ToDelete/d.txt", "d")
+    drive.put("_SetAside/d.txt", "d")
+    drive.put("_ToDelete/e.txt", "e")
 
     def all_of():
         return [[tuple(r) for r in drive.store.rows(q)] for q in (

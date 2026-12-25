@@ -559,7 +559,7 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     same.sort(key=lambda s: -s["again"])
 
     progress(stage="Looking for functions written twice")
-    helpers = _helpers(files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled)
+    helpers, every = _helpers(files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled)
     progress(stage="Looking for tests and tools about the same thing")
     pairs = []
     for what, least in (("test", .5), ("tool", .42)):
@@ -582,13 +582,15 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     counts = Counter(f["role"] for f in files)
     out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "products": products,
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
-           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400]}
+           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400],
+           "all": {"helpers": every, "alike": len(pairs)}}
     save("found", out)
-    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": len(helpers), "alike": len(pairs)}
+    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": every, "alike": len(pairs)}
 
 
-def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> list[dict]:
-    """Functions that are in more than one file. Copies of one whole file count as one, as that was said already."""
+def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], int]:
+    """Functions that are in more than one file: the ones that matter most, and how many there are.
+    Copies of one whole file count as one, as that was said already."""
     all_ = [(i, *fn) for i, f in enumerate(files) for fn in f.pop("functions")]
     all_.sort(key=lambda x: (-len(x[4]), x[0], x[2]))
     pool, big = Pool(8), []
@@ -615,7 +617,7 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
         out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(long) - max(long)})
     # Three lines in forty places are worth less than one long function in two.
     out.sort(key=lambda h: (-h["again"] * min(1, h["again"] / max(1, h["files"] - 1) / 12), h["name"]))
-    return out[:600]
+    return out[:600], len(out)
 
 
 def _short(paths: list[str]) -> list[str]:

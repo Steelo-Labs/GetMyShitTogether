@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path")
     s.add_argument("folder", nargs="*")
     s.add_argument("--forget", action="store_true", help="sort these folders again after all")
-    s = sub.add_parser("clear", help="what could go; “discard” puts it in the plan, for the folder _ToDelete")
+    s = sub.add_parser("clear", help="what could go; “discard” puts it in the plan, for the folder _SetAside")
     s.add_argument("path")
     s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
     s.add_argument("item", nargs="*", help="as listed")
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {f['n']:>7,}  {size(f['bytes']):>8}  {f['path']}")
             print(f"  {p['dupes']['n']:>7,}  {size(p['dupes']['bytes']):>8}  _Duplicates")
             print(f"  {p['review']['n']:>7,}  {size(p['review']['bytes']):>8}  _Review")
-            print(f"  {p['clear']['n']:>7,}  {size(p['clear']['bytes']):>8}  _ToDelete")
+            print(f"  {p['clear']['n']:>7,}  {size(p['clear']['bytes']):>8}  _SetAside")
             offers = clear.offers(store)
             if left := sum(g["bytes"] for g in offers["groups"]) - offers["discard"]["bytes"] - offers["keep"]["bytes"]:
                 print(f"\nYou may not need another {size(left)}. To see it: gmst clear \"{a.path}\"")
@@ -285,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"\n{g['title']}: {g['n']:,}, {size(g['bytes'])}\n{g['about']}")
                 for x in g["items"]:
                     print(f"  {size(x['size']):>8}  {(x['choice'] or '?'):<8} {x['path']}  ({x['why']})")
-            print(f"\nDiscarded so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _ToDelete when you run gmst plan and gmst apply."
+            print(f"\nSet aside so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _SetAside when you run gmst plan and gmst apply."
                   if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
         elif a.cmd == "mess":
             r = mess.look(store, line)

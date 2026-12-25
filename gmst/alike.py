@@ -2,7 +2,7 @@
 saved again, or three shots of one moment.
 
 It only ever asks. Which one is best is a matter of taste, so nothing is chosen beforehand, one
-of every set must stay, and the others go to _ToDelete, never to _Duplicates: that folder is
+of every set must stay, and the others go to _SetAside, never to _Duplicates: that folder is
 for copies that were compared byte for byte.
 
 Each picture is read once and kept as a tiny grey square, a tinier coloured one, and a hash of

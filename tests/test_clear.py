@@ -42,15 +42,53 @@ def test_a_discard_moves_whole_and_comes_back(drive):
     drive.look()
     clear.choose(drive.store, list(offers(drive)), "discard")
     plan.make(drive.store)
-    assert drive.moves()["code/shop/node_modules"] == "_ToDelete/code/shop/node_modules"
+    assert drive.moves()["code/shop/node_modules"] == "_SetAside/code/shop/node_modules"
     r = mover.apply(drive.store, parts=("clear",))
     after = drive.files()
     assert r["moved"] == 3 and not r["skipped"] and sorted(after.values()) == sorted(before.values())
-    assert "_ToDelete/code/shop/node_modules/big/a.js" in after and "code/shop/index.js" in after
+    assert "_SetAside/code/shop/node_modules/big/a.js" in after and "code/shop/index.js" in after
     assert "Downloads/granny.jpg" in after  # only the approved part went
     assert mover.runs(drive.store)[0]["undoable"] == 3
     assert mover.undo(drive.store, r["run"])["moved"] == 3
     assert drive.files() == before
+
+
+def test_a_drive_from_before_the_folder_had_another_name(drive, monkeypatch):
+    """Up to 0.5 the folder was _ToDelete. It stays as it is, nothing in it is sorted again, and both moves can be put back."""
+    before = attic(drive).files()
+    drive.look()
+    clear.choose(drive.store, ["Downloads/setup.exe", "Downloads/film.mkv.part"], "discard")
+    with monkeypatch.context() as old:
+        old.setattr(P, "CLEAR", "_ToDelete")
+        plan.make(drive.store)
+        assert drive.moves()["Downloads/setup.exe"] == "_ToDelete/Downloads/setup.exe"
+        first = mover.apply(drive.store, parts=("clear",))
+    assert first["moved"] == 2
+    drive.put("Desktop/setup.exe", BIG, OLD)  # the same file once more
+    drive.look()
+    middle = drive.files()
+    assert "_ToDelete/Downloads/setup.exe" in middle and not [k for k in drive.moves() if k.startswith("_ToDelete")]
+    assert not [k for k in offers(drive) if k.startswith("_ToDelete")]
+    clear.choose(drive.store, ["code/shop/node_modules"], "discard")
+    plan.make(drive.store)
+    second = mover.apply(drive.store, parts=("clear", "tidy", "review", "dupe"))
+    after = drive.files()
+    assert "_SetAside/code/shop/node_modules/big/a.js" in after and "_ToDelete/Downloads/setup.exe" in after
+    assert not second["skipped"] and mover.undo(drive.store, second["run"])["moved"] == second["moved"]
+    assert drive.files() == middle
+    assert mover.undo(drive.store, first["run"])["moved"] == 2
+    assert drive.files() == before | {"Desktop/setup.exe": BIG}
+
+
+def test_a_plan_that_names_the_old_folder_is_made_again(drive, monkeypatch):
+    attic(drive).look()
+    clear.choose(drive.store, ["Downloads/setup.exe"], "discard")
+    with monkeypatch.context() as old:
+        old.setattr(P, "CLEAR", "_ToDelete")
+        plan.make(drive.store)
+    assert plan.is_stale(drive.store)
+    plan.make(drive.store)
+    assert not plan.is_stale(drive.store) and drive.moves()["Downloads/setup.exe"] == "_SetAside/Downloads/setup.exe"
 
 
 def test_a_folder_that_changed_since_the_scan_stays(drive):
@@ -151,7 +189,7 @@ def test_the_page_asks_and_only_a_discard_changes_the_plan(drive, page):
     assert page.yes()["state"] == "failed"  # not until it is in the plan that was read
     page.job("replan")
     done = page.yes(parts=["clear"], files=1)
-    assert done["result"]["moved"] == 1 and "_ToDelete/Downloads/setup.exe" in drive.files()
+    assert done["result"]["moved"] == 1 and "_SetAside/Downloads/setup.exe" in drive.files()
     run = page("/api/runs")[1]["runs"][0]
     assert page.job("undo", {"run": run["run"], "files": 1})["state"] == "done"
     assert page("/api/clear")[1]["discard"]["n"] == 0  # put back is not thrown out again by the next plan
@@ -199,7 +237,7 @@ def test_many_folders_side_by_side_are_one_question(drive, monkeypatch):
     assert clear.offers(drive.store)["discard"]["n"] == 1
     plan.make(drive.store)
     mover.apply(drive.store, parts=("clear",))
-    assert "Player/Store/list.txt" in drive.files() and "_ToDelete/Player/Store/k07/a.file" in drive.files()
+    assert "Player/Store/list.txt" in drive.files() and "_SetAside/Player/Store/k07/a.file" in drive.files()
 
 
 def test_only_the_safe_groups_take_one_answer_for_all(drive):

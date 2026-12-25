@@ -9,6 +9,8 @@
 - **Similar photos:** finds black and white versions and copies with their edges cut off. Finds far more of the copies that were made much brighter or darker. Compares films too, if you ask.
 - **Dev mess:** a check for what developer programs leave in hidden places, grouped by how each thing comes back.
 - **An app** with a window of its own, and a scan that shows what it finds while it looks.
+- **What you set aside** now goes to `_SetAside`. It was `_ToDelete`, an odd name in a tool that deletes nothing. A `_ToDelete` folder that you already have stays as it is.
+- Your answers under Similar photos and Clear out go into the plan by themselves when you open it.
 - Fixed: the map adds up to the drive, and copies have a preview.
 
 ## 0.5.0, 23 December 2026

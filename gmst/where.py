@@ -32,7 +32,7 @@ Later runs count: a file can move twice, or go back. This command follows all of
 
 Without the command, search the `.tsv` files for the old path or the name. Start with the newest.
 
-`{P.DUPES}` has extra copies, `{P.REVIEW}` has files that nothing could place, `{P.CLEAR}` has what the owner said may go. **Do not delete anything there without asking the owner.**
+`{P.DUPES}` has extra copies, `{P.REVIEW}` has files that nothing could place, `{P.CLEAR}` has what the owner said may go (older versions called it `{P.CLEAR_BEFORE}`). **Do not delete anything there without asking the owner.**
 """
 
 
