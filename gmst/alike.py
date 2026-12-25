@@ -200,6 +200,27 @@ def _apart(a: bytes, b: bytes) -> tuple[float, int]:
     return sum(d) / n + abs(ma - mb) / 12, int(d[n * 19 // 20])
 
 
+def _printed(a: bytes, b: bytes) -> tuple[float, float]:
+    """How far two squares differ when one may be a brighter or darker print of the other: on average, and in all but the
+    worst twentieth. In a print every grey becomes one other grey, and never a darker one than what was darker before it."""
+    n, order = len(a), sorted(range(len(a)), key=lambda i: a[i])
+    steps, i = [], 0  # [sum, how many] of the greys in b, always rising
+    while i < n:
+        j, total = i, 0
+        while j < n and a[order[j]] == a[order[i]]:
+            total += b[order[j]]
+            j += 1
+        steps.append([total, j - i])
+        while len(steps) > 1 and steps[-2][0] * steps[-1][1] >= steps[-1][0] * steps[-2][1]:
+            total, many = steps.pop()
+            steps[-1][0] += total
+            steps[-1][1] += many
+        i = j
+    wanted = [total / many for total, many in steps for _ in range(many)]
+    d = sorted(abs(b[i] - w) for i, w in zip(order, wanted))
+    return sum(d) / n, d[n * 19 // 20]
+
+
 def _shaped(a, b) -> bool:
     return abs(a["w"] * b["h"] - b["w"] * a["h"]) <= .03 * a["w"] * b["h"]
 
@@ -210,7 +231,11 @@ def same(a, b) -> bool:
     mean, worst = _apart(a["grey"], b["grey"])
     # Measured on 259 real photos, each saved again in five ways: the copies stayed under 3.1, and two different
     # papers on the same desk began at 6.2. Missing a pair costs nothing; a wrong one may cost a photo.
-    return mean < 3.5 and worst < 12 and _tints(a["hues"], b["hues"]) < 7
+    if mean < 3.5 and worst < 12 and _tints(a["hues"], b["hues"]) < 7:
+        return True
+    # The same photo made much brighter or darker. On 200 real ones, 19 in 20 of the copies stayed under 3.2 and 11.
+    # Two different photos began at 4.7 and 15. Both ways round, as a black frame is a print of anything.
+    return _tints(a["hues"], b["hues"]) < 9 and all(m < 3 and w < 10 for m, w in (_printed(a["grey"], b["grey"]), _printed(b["grey"], a["grey"])))
 
 
 def _rows(store: Store) -> list:

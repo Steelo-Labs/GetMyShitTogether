@@ -169,6 +169,22 @@ def film(seconds: float, w=1280, h=720, late=False) -> bytes:
     return box(b"ftyp", b"isom") + box(b"mdat", random.Random(seconds + w).randbytes(30000)) + box(b"moov", box(b"mvhd", head + bytes(80)) + box(b"trak", box(b"tkhd", track)))
 
 
+@pytest.mark.parametrize("much", [.7, 1.3])
+def test_a_much_brighter_or_darker_copy_is_found_and_another_photo_is_not(drive, much):
+    from PIL import ImageEnhance
+    drive.put("Pictures/a.jpg", jpeg(scene(1)))
+    drive.put("Pictures/b.jpg", jpeg(ImageEnhance.Brightness(scene(1)).enhance(much)))
+    for other in range(2, 9):
+        drive.put(f"Pictures/other {other}.jpg", jpeg(ImageEnhance.Brightness(scene(other)).enhance(much)))
+    [g] = search(drive)
+    assert {i["path"] for i in g["items"]} == {"Pictures/a.jpg", "Pictures/b.jpg"}
+
+
+def test_a_black_picture_is_no_print_of_everything():
+    ramp, black = bytes(range(256)) * 4, bytes(1024)
+    assert alike._printed(ramp, black)[0] == 0 and alike._printed(black, ramp)[0] > 50
+
+
 def test_films_are_compared_only_when_asked_and_only_those_of_one_length_are_opened(drive, monkeypatch):
     opened = []
 

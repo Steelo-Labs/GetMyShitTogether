@@ -6,7 +6,7 @@
 - **Folders within folders:** by year, by event, by name, and into the folders you already have. Cases are named after their parties.
 - **It learns:** a file you place yourself teaches the plan about others like it, on your other drives too.
 - **Eleven languages** for sorting by words.
-- **Similar photos:** finds black and white versions and copies with their edges cut off. Compares films too, if you ask.
+- **Similar photos:** finds black and white versions and copies with their edges cut off. Finds far more of the copies that were made much brighter or darker. Compares films too, if you ask.
 - **Dev mess:** a check for what developer programs leave in hidden places, grouped by how each thing comes back.
 - **An app** with a window of its own, and a scan that shows what it finds while it looks.
 - Fixed: the map adds up to the drive, and copies have a preview.

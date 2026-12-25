@@ -88,7 +88,7 @@ A small helper gets that permission, not the tool. It opens the drive for readin
 
 ## How similar photos are found
 
-Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found, and 95% of the brighter ones. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
+Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found, and 95% of those made a little brighter. Of 200 that were made much brighter, 84% were found, and of 200 made much darker, 98%. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
 
 It also finds black and white versions and copies with their edges cut off. In a test with 60 real photos it found all of the black and white ones and all that were cut to a square or to 16:9, and about half of those that were cropped freely.
 
