@@ -89,7 +89,7 @@ def _pdf(path: str) -> str:
 
 
 READERS: dict[str, Callable[[str], str]] = {
-    **{e: _plain for e in (".txt", ".md", ".csv", ".ics", ".vcf", ".log", ".json", ".xml", ".yaml", ".yml")},
+    **{e: _plain for e in (".txt", ".md", ".csv", ".tsv", ".ics", ".vcf", ".log", ".json", ".xml", ".yaml", ".yml")},
     ".html": _html, ".htm": _html, ".rtf": _rtf, ".eml": _email, ".pdf": _pdf,
     ".docx": _zipped_xml(r"word/document\.xml"),
     ".xlsx": _zipped_xml(r"xl/sharedStrings\.xml", r"xl/workbook\.xml"),

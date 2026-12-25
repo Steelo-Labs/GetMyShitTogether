@@ -11,9 +11,9 @@
   /* Kinds of file. Order and steps checked for colour blindness. */
   --document: #c98a0a; --on-document: #10201a;
   --photo: #2f6fb3;    --on-photo: #ffffff;
-  --video: #d2553a;    --on-video: #ffffff;
-  --audio: #2e8f63;    --on-audio: #ffffff;
-  --archive: #8a5cb8;  --on-archive: #ffffff;
+  --video: #c44a30;    --on-video: #ffffff;
+  --audio: #26805a;    --on-audio: #ffffff;
+  --archive: #7a3b8f;  --on-archive: #ffffff;
   --other: #8b968f;    --on-other: #10201a;
   --project: #c3cec6;  --on-project: #10201a;
   --system: #ccd6df;   --on-system: #10201a;
@@ -35,7 +35,7 @@
     --photo: #4c8ad0;   --on-photo: #07130f;
     --video: #d9603f;   --on-video: #07130f;
     --audio: #35996b;   --on-audio: #07130f;
-    --archive: #9a6fcb; --on-archive: #07130f;
+    --archive: #c06fae; --on-archive: #07130f;
     --other: #77837c;   --on-other: #07130f;
     --project: #3b5146; --on-project: #edf4ef;
     --system: #31414f;  --on-system: #edf4ef;
@@ -130,7 +130,7 @@ main { flex: 1; display: flex; flex-direction: column; padding: 0 clamp(16px, 3v
 
 /* ---- folder tabs ---- */
 .tabs { display: flex; gap: 4px; padding-left: 10px; overflow-x: auto; scrollbar-width: none; }
-.tabs button { border: 0; border-radius: 6px 6px 0 0; background: var(--shell-2); font: 700 16px/1 var(--label); padding: 13px 22px 12px; min-height: 42px; white-space: nowrap; color: var(--shell-ink-2); }
+.tabs button { border: 0; border-radius: 6px 6px 0 0; background: var(--shell-2); font: 700 16px/1 var(--label); padding: 13px 22px 12px; min-height: 42px; white-space: nowrap; color: color-mix(in srgb, var(--shell-ink-2) 70%, var(--shell-ink)); }
 .tabs button:hover:not([aria-selected=true]) { color: var(--shell-ink); }
 .tabs button[aria-selected=true] { background: var(--sheet); color: var(--ink); }
 .tabs button:focus-visible { outline-offset: -4px; }
@@ -160,8 +160,8 @@ main { flex: 1; display: flex; flex-direction: column; padding: 0 clamp(16px, 3v
 .group > button:disabled { opacity: 1; }
 .group > button span { font-weight: 400; color: var(--ink-2); margin-left: 6px; }
 .sub { z-index: 1; background: var(--well-2); border-radius: 5px; }
-.sub > button { position: absolute; left: 0; top: 0; max-width: 100%; height: 21px; min-height: 0; border: 0; padding: 0 7px; background: none;
-  font-size: 12.5px; font-weight: 600; line-height: 21px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub > button { position: absolute; left: 0; top: 0; max-width: 100%; height: 24px; min-height: 0; border: 0; padding: 0 7px; background: none;
+  font-size: 12.5px; font-weight: 600; line-height: 24px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub > button:hover { text-decoration: underline; }
 .sub > button:focus-visible { outline-offset: -3px; }
 .sub > button span { font-weight: 400; color: var(--ink-2); margin-left: 6px; }

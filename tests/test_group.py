@@ -4,10 +4,10 @@ import json
 import time
 
 import pytest
+from test_plan import model  # noqa: F401  (a stand-in for a local model server)
 
 from gmst import group, mover, plan
 from gmst import paths as P
-from test_plan import model  # noqa: F401  (a stand-in for a local model server)
 
 
 def photos(drive, day, n, start=0, name="WhatsApp Image {day} at 14.{m:02}.11.jpeg"):
@@ -234,7 +234,7 @@ def test_a_name_is_one_safe_folder(name):
     assert out and "/" not in out and "\\" not in out and ":" not in out and len(out) <= 49 and out == P.clean_folder(out)
 
 
-def test_a_model_names_groups_and_is_asked_once(drive, model):  # noqa: F811
+def test_a_model_names_groups_and_is_asked_once(drive, model):
     photos(drive, "2024-07-12", 45)
     model.answer = lambda files: (200, json.dumps({"name": "../Garden party"}))
     at = {"model_url": f"http://127.0.0.1:{model.server_port}", "model": "m"}
@@ -256,7 +256,7 @@ def test_a_case_is_called_after_its_parties(drive):
 
 
 @pytest.mark.parametrize("chance,name", [(.9, " Birthday"), (.4, "")])
-def test_a_model_that_only_decides_picks_a_subject(drive, model, monkeypatch, chance, name):  # noqa: F811
+def test_a_model_that_only_decides_picks_a_subject(drive, model, monkeypatch, chance, name):
     model.models = [{"id": "m", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["decisions"]}}]
     monkeypatch.setattr(group, "thumb", lambda p: "data:image/jpeg;base64,AA")
     photos(drive, "2024-07-12", 45)
@@ -265,7 +265,7 @@ def test_a_model_that_only_decides_picks_a_subject(drive, model, monkeypatch, ch
 
 
 @pytest.mark.parametrize("status,reply", [(500, ""), (200, "I would rather chat"), (200, '{"name": 7}'), (200, '{"name": "Photos"}')])
-def test_a_failing_model_leaves_the_plain_name(drive, model, status, reply):  # noqa: F811
+def test_a_failing_model_leaves_the_plain_name(drive, model, status, reply):
     photos(drive, "2024-07-12", 45)
     model.answer = lambda files: (status, reply)
     assert places(drive.look(model_url=f"http://127.0.0.1:{model.server_port}", model="m")) == {"Media/Photos/2024/2024-07-12"}

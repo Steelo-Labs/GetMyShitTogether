@@ -190,6 +190,7 @@ def test_forgotten_from_another_drive_stays_forgotten_after_the_next_plan_there(
 def test_one_file_seen_from_two_roots_is_one_lesson(two):
     a, b = two
     from conftest import Drive
+
     from gmst.store import Store
     a.put("Downloads/Brelthorn Übergabe.pdf", "Brelthorn Übergabe")
     a.look()

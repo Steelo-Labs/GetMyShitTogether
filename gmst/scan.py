@@ -141,15 +141,15 @@ def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = 
                 name = dst.rpartition("/")[2]
                 state = "sorted" if P.is_sorted(dst) else _state(name, os.path.splitext(name)[1].lower())
                 db.execute("UPDATE OR REPLACE files SET path=?, name=?, state=? WHERE path=?", (dst, name, state, src))
-                for table in ("judged", "looks", "alike"):
-                    db.execute(f"UPDATE OR REPLACE {table} SET path=? WHERE path=?", (dst, src))
+                for kept in ("judged", "looks", "alike"):
+                    db.execute(f"UPDATE OR REPLACE {kept} SET path=? WHERE path=?", (dst, src))
                 continue
             inside = db.execute("SELECT path,name,ext FROM files WHERE path>? AND path<?", (src + "/", src + "0")).fetchall()
             db.executemany("UPDATE OR REPLACE files SET path=?, state=? WHERE path=?", [
                 (dst + r["path"][len(src):], "sorted" if P.is_sorted(dst + "/x") else _state(r["name"], r["ext"]), r["path"]) for r in inside])
-            for table in ("units", "spare"):
-                rows = db.execute(f"SELECT path FROM {table} WHERE path=? OR path>? AND path<?", (src, src + "/", src + "0")).fetchall()
-                db.executemany(f"UPDATE OR REPLACE {table} SET path=? WHERE path=?", [(dst + r[0][len(src):], r[0]) for r in rows])
+            for kept in ("units", "spare"):
+                rows = db.execute(f"SELECT path FROM {kept} WHERE path=? OR path>? AND path<?", (src, src + "/", src + "0")).fetchall()
+                db.executemany(f"UPDATE OR REPLACE {kept} SET path=? WHERE path=?", [(dst + r[0][len(src):], r[0]) for r in rows])
         for path in stayed:
             try:
                 st = os.lstat(os.path.join(P.native(store.root), *path.split("/")))

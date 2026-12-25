@@ -3,9 +3,10 @@
 import os
 import zipfile
 
+from test_server import page  # noqa: F401
+
 from gmst import clear, mover, plan, scan
 from gmst import paths as P
-from test_server import page  # noqa: F401
 
 OLD = 1_300_000_000  # 2011
 BIG = b"x" * (2 << 20)
@@ -138,7 +139,7 @@ def test_the_index_after_a_move_is_what_a_new_scan_would_find(drive):
     assert index() == followed
 
 
-def test_the_page_asks_and_only_a_discard_changes_the_plan(drive, page):  # noqa: F811
+def test_the_page_asks_and_only_a_discard_changes_the_plan(drive, page):
     attic(drive)
     page("/api/open", {"path": str(drive.root)})
     page.job("scan")

@@ -11,8 +11,9 @@ import secrets
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import clear, dupes, extract, group, hold, judge, learn, recipe as recipes
+from . import clear, dupes, extract, group, hold, judge, learn
 from . import paths as P
+from . import recipe as recipes
 from .hold import alone, leave_alone  # noqa: F401
 from .scan import Cancelled, Progress, add_up
 from .store import Store
@@ -480,7 +481,7 @@ def make(store: Store, progress: Progress = lambda **_: None,
     for top in [t for t in named if t in broken]:
         named.pop(top)
     loose = [r for r in loose if r["path"] in overrides or not stays(r["path"], r["kind"]) and
-             not (r["ext"] in P.PLAYLISTS)]
+             r["ext"] not in P.PLAYLISTS]
     for top, inside in list(named.items()):
         # Outside a dumping ground, a file of an unknown kind may mean that an app lives here.
         parent = top.rpartition("/")[0]

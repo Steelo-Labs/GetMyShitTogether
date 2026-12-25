@@ -8,7 +8,6 @@ import time
 import pytest
 
 from gmst import dupes, scan, server, table, window
-from gmst import paths as P
 
 
 def sketch(rows, sizes, seed=None):

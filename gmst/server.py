@@ -355,8 +355,9 @@ class App:
         return self._edit(lambda s: learn.forget(str(b.get("root", "")), str(b.get("path", ""))))
 
     def post_alike(self, b) -> dict:
-        """Look for photos that look the same. Only when asked: every photo has to be read."""
-        return self.run("alike", alike.find)
+        """Look for photos that look the same. Only when asked: every photo has to be read. Films only when that is asked too."""
+        films = b.get("films") is True
+        return self.run("alike", lambda *a: alike.find(*a, films=films))
 
     def post_mess(self, b) -> dict:
         """Weigh what developer programs left behind. Changes nothing, not even the plan."""

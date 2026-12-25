@@ -122,7 +122,7 @@ def find(store: Store, progress: Progress = lambda **_: None,
                     raise Cancelled
                 with store.db:
                     # A small file was read whole already, so it can be known as a copy right away.
-                    store.db.executemany(f"UPDATE files SET {column}=?1, ino=?2{', full=CASE WHEN size<=%d THEN ?1 END' % EDGE if not whole else ''} WHERE path=?3",
+                    store.db.executemany(f"UPDATE files SET {column}=?1, ino=?2{f', full=CASE WHEN size<={EDGE} THEN ?1 END' if not whole else ''} WHERE path=?3",
                                          [(h, ids.get(path), r["path"]) for h, r, path in zip(got, part, paths)])
                 done = base + sum(_cost(r["size"], whole) for r in part)  # also right when a file was locked or shorter than listed
                 if time.monotonic() > next_tell[0]:

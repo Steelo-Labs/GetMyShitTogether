@@ -234,7 +234,7 @@ def test_a_locked_file_is_skipped_and_the_rest_goes_on(drive):
 
 
 def test_long_paths_and_odd_names(drive):
-    deep = "Downloads/" + "/".join(["new folder with a long name %d" % n for n in range(9)])
+    deep = "Downloads/" + "/".join([f"new folder with a long name {n}" for n in range(9)])
     full = P.native(drive.root / deep)
     os.makedirs(full)
     for name in ("søng 🎵.mp3", "it's 100% (final) [v2].mp3"):

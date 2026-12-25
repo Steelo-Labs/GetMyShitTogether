@@ -99,7 +99,7 @@ class Journal:
     """One line per step, on disk before the step happens."""
 
     def __init__(self, path: Path):
-        self.f = open(path, "x", encoding="utf-8", newline="\n")
+        self.f = open(path, "x", encoding="utf-8", newline="\n")  # noqa: SIM115 - open until the last step is written
 
     def write(self, sync: bool = True, **record) -> None:
         self.f.write(json.dumps(record, ensure_ascii=False) + "\n")

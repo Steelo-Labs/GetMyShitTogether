@@ -89,7 +89,7 @@ exts = [".ppt", ".pptx", ".key", ".odp"]
 id = "spreadsheets"
 path = "Documents/Work/Spreadsheets"
 about = "Spreadsheets and tables that fit nowhere more specific"
-exts = [".xls", ".xlsx", ".ods", ".csv", ".numbers"]
+exts = [".xls", ".xlsx", ".ods", ".csv", ".tsv", ".numbers"]
 
 [[folder]]
 id = "study"

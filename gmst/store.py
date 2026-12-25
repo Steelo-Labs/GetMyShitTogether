@@ -50,6 +50,9 @@ ADDED = [("units", "newest", "INT"),
          ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
          ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
          ("files", "taken", "INT"),             # when a photo says it was taken, in seconds. 0: it does not say
+         ("looks", "crops", "BLOB"),            # the hashes of parts of a photo, to find a cropped copy
+         ("looks", "ms", "INT"),                # how long a film is. Only films have it
+         ("alike", "how", "TEXT"),              # crop: a part of the first one of its set
          ("moves", "grp", "TEXT"),              # the group it is in: the folder that has, before anyone names it
          ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
          ("moves", "whole", "INT DEFAULT 0")]   # a folder, moved in one piece

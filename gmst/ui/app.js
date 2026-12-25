@@ -886,7 +886,7 @@ function drawMap(box, tiles, { mode, at = "", into = null, click = false, route 
         el.firstChild.replaceChildren(label, h("span", { className: "num" }, size(s.bytes)));
         el.firstChild.onclick = () => into?.([at, g.name, s.name].filter(Boolean).join("/"));
         place(el, { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 });
-        r = { x: r.x + 3, y: r.y + 22, w: r.w - 6, h: r.h - 25 };
+        r = { x: r.x + 3, y: r.y + 25, w: r.w - 6, h: r.h - 28 };
       }
       const cells = new Map();
       for (const t of s.tiles) {
@@ -991,12 +991,14 @@ async function renderAlike() {
   const d = await api("alike"), top = h("div", {}, twinsSwitch());
   if (!d.ready) return frame(top, blank("One part is missing", "To look at photos the tool needs a reader for pictures. Install it with: pip install \"getmyshittogether[photos]\", then start the tool again."));
   if (!d.photos) return frame(top, blank("No photos to compare", "Photos in projects, in synced folders and in folders you left alone are not looked at."));
-  const search = (label, main) => h("button", { className: main ? "act" : "", onclick: act(async () => { await api("alike", {}); await watch(); }) }, label);
+  const search = (label, main) => h("button", { className: main ? "act" : "", onclick: act(async () => { await api("alike", { films: ui.films === true }); await watch(); }) }, label);
+  const withFilms = d.films > 1 && d.newFilms > 0 && h("label", { className: "tick" }, h("input", { type: "checkbox", checked: ui.films === true, onchange: (e) => { ui.films = e.target.checked; } }),
+    h("span", {}, `Compare the films too (${n(d.films)}). Windows opens the ones that are as long as another one, to make a picture of each.`));
   const unread = d.unread > 0 && ` ${things(d.unread, "photo")} from an iPhone (HEIC) cannot be read here.`;
   if (!d.last) return frame(top, blank("Find photos that look the same",
-    `A smaller copy, one that a chat app saved again, or several shots of one moment. Every photo has to be opened once: ${n(d.photos)} here, ${size(d.newBytes)}.${d.new > 5000 ? " On a hard disk that can take an hour or more. You can stop at any time and go on later." : ""}${unread || ""}`, search("Look at the photos", true)));
-  const again = d.new > 0 && h("div", { className: "stale" }, `${n(d.new)} ${d.new === 1 ? "photo was" : "photos were"} not looked at yet.`, search("Look at the rest"));
-  if (!d.total) return frame(top, again, blank("No two photos look the same", `${n(d.last.photos)} photos were compared. Cropped copies are not recognised.${unread || ""}`));
+    `A smaller copy, one that a chat app saved again, or several shots of one moment. Every photo has to be opened once: ${n(d.photos)} here, ${size(d.newBytes)}.${d.new > 5000 ? " On a hard disk that can take an hour or more. You can stop at any time and go on later." : ""}${unread || ""}`, h("div", { className: "stack" }, withFilms, search("Look at the photos", true))));
+  const again = (d.new > 0 || withFilms) && h("div", { className: "stale" }, h("div", { className: "stack grow" }, d.new > 0 && h("span", {}, `${n(d.new)} ${d.new === 1 ? "photo was" : "photos were"} not looked at yet.`), withFilms), search(d.new > 0 ? "Look at the rest" : "Look again"));
+  if (!d.total) return frame(top, again, blank("No two photos look the same", `${n(d.last.photos)} photos${d.last.films ? ` and ${n(d.last.films)} films` : ""} were compared.${unread || ""}`));
 
   const said = h("p", { className: "num", role: "status" }), go = h("button", { className: "act" });
   const say = (now, stale) => {
@@ -1029,7 +1031,7 @@ async function renderAlike() {
       eye.observe(img);
       const fate = h("span", { className: "fate" }), use = h("button", { onclick: () => pick(i) });
       const el = h("li", {}, h("button", { className: "look", "aria-label": `See ${leaf(i.path)} bigger`, onclick: () => bigger(g, at) }, img),
-        h("div", {}, h("b", { className: "num" }, `${i.w} × ${i.h}`), h("span", { className: "num muted" }, ` · ${size(i.size)}`), at === 0 && g.items.some((o) => o.w * o.h < i.w * i.h) && h("span", { className: "muted" }, " · the biggest")),
+        h("div", {}, h("b", { className: "num" }, `${i.w} × ${i.h}`), h("span", { className: "num muted" }, ` · ${size(i.size)}`), at === 0 && g.items.some((o) => o.w * o.h < i.w * i.h) && h("span", { className: "muted" }, " · the biggest"), i.crop && h("span", { className: "muted" }, " · a part of the first one")),
         h("small", { className: "path muted" }, soft(i.path)), h("div", { className: "row between" }, use, fate));
       el.paint = () => {
         el.dataset.choice = i.choice ?? "";
@@ -1043,17 +1045,18 @@ async function renderAlike() {
     const all = h("button", { className: "quiet", onclick: act(async () => answer(g.items.every((i) => i.choice === "keep") ? null : g.items)) });
     const paint = () => { tiles.forEach((t) => t.paint()); all.textContent = g.items.every((i) => i.choice === "keep") ? "Take that back" : g.items.length === 2 ? "Keep both" : `Keep all ${g.items.length}`; };
     paint();
-    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.moment ? `Taken ${apart(g.apart)} apart` : "Look the same"), all), h("ul", {}, tiles));
+    return h("section", { className: "copyset shots" }, h("header", {}, h("span", {}, g.film ? `Films of the same length, ${long(g.ms)}` : g.moment ? `Taken ${apart(g.apart)} apart` : g.items.some((i) => i.crop) ? "The same photo, cropped" : "Look the same"), all), h("ul", {}, tiles));
   };
   const list = h("div", { className: "copies" }), more = h("button", {}, "Show more");
   const add = (page) => { list.append(...page.groups.map(shots)); more.hidden = list.children.length >= page.total; };
   more.onclick = act(async () => add(await api(`alike?offset=${list.children.length}`)));
-  frame(top, h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${n(d.total)} ${d.total === 1 ? "set" : "sets"} of similar photos`),
+  frame(top, h("div", { className: "headline" }, h("div", {}, h("h1", {}, `${n(d.total)} ${d.total === 1 ? "set" : "sets"} of similar photos${d.last.films ? " and films" : ""}`),
     h("p", { className: "muted" }, `They look the same but are not the same file, so look before you choose. Keep the ones you want, and the rest of the set goes to ${CLEAR} when you carry out the plan. A set without an answer stays.${unread || ""}`))),
   again, list, h("div", {}, more), h("div", { className: "verdict" }, said, go));
   add(d);
   say(now, (await api("plan")).stale);
 }
+const long = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const apart = (s) => (s < 120 ? `${s} ${s === 1 ? "second" : "seconds"}` : s < 7200 ? `${Math.round(s / 60)} minutes` : s < 172800 ? `${Math.round(s / 3600)} hours` : `${n(Math.round(s / 86400))} days`);
 
 /** One photo at a time, in the same place: small differences show best when one replaces the other. */

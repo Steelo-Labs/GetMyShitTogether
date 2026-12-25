@@ -1,13 +1,17 @@
 """Photos that look the same: found, asked about, and never decided by the tool."""
 
 import io
+import os
 import random
+import shutil
+import struct
+import subprocess
 
 import pytest
-
-from gmst import alike, mover, plan
-from gmst import paths as P
 from test_server import page  # noqa: F401
+
+from gmst import alike, films, mover, plan, preview
+from gmst import paths as P
 
 Image = pytest.importorskip("PIL.Image")
 from PIL import ImageDraw, ImageEnhance  # noqa: E402
@@ -140,3 +144,60 @@ def test_the_page_shows_photos_that_are_in_the_index_and_no_others(drive, page):
     assert page("/api/pick", {"group": group, "keep": group[:1]})[0] == 200
     d = page("/api/alike")[1]
     assert d["discard"]["n"] == 1 and d["open"] == 0 and page("/api/plan")[1]["stale"]
+
+
+def test_a_cropped_and_a_black_and_white_copy_are_found_and_a_crop_of_a_crop_is_in_the_same_set(drive):
+    for n in (1, 2):
+        im = scene(n)
+        drive.put(f"Trips/Rome/{n}.jpg", jpeg(im))
+        drive.put(f"Downloads/square {n}.jpg", jpeg(im.crop((112, 0, 787, 675)), 82))
+        drive.put(f"Downloads/grey {n}.jpg", jpeg(im.convert("L"), 82))
+        drive.put(f"Downloads/part {n}.jpg", jpeg(im.crop((112, 0, 787, 675)).crop((67, 67, 608, 608)), 82))
+    for i in range(3, 23):
+        drive.put(f"Downloads/{i}.jpg", jpeg(scene(i)))
+    sets = search(drive)
+    assert sorted(sorted(i["path"] for i in g["items"]) for g in sets) == [
+        [f"Downloads/grey {n}.jpg", f"Downloads/part {n}.jpg", f"Downloads/square {n}.jpg", f"Trips/Rome/{n}.jpg"] for n in (1, 2)]
+    assert {i["path"][10:-6] for g in sets for i in g["items"] if i["crop"]} == {"square", "part"}
+
+
+def film(seconds: float, w=1280, h=720, late=False) -> bytes:
+    """The first lines of an MP4: how long it is and how big. There is no picture in it."""
+    box = lambda name, body: struct.pack(">I4s", 8 + len(body), name) + body  # noqa: E731
+    head = bytes([1, 0, 0, 0]) + struct.pack(">QQIQ", 0, 0, 1000, int(seconds * 1000)) if late else bytes(4) + struct.pack(">IIII", 0, 0, 1000, int(seconds * 1000))
+    track = bytes(4) + bytes(36) + struct.pack(">9i", 65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30) + struct.pack(">II", w << 16, h << 16)
+    return box(b"ftyp", b"isom") + box(b"mdat", random.Random(seconds + w).randbytes(30000)) + box(b"moov", box(b"mvhd", head + bytes(80)) + box(b"trak", box(b"tkhd", track)))
+
+
+def test_films_are_compared_only_when_asked_and_only_those_of_one_length_are_opened(drive, monkeypatch):
+    opened = []
+
+    def shows(path, side, asked):
+        opened.append(os.path.basename(path))
+        return scene(1 if "party" in path else 9, 256)
+    monkeypatch.setattr(P, "WINDOWS", True)
+    monkeypatch.setattr(preview, "explorer", shows)
+    drive.put("Downloads/party.mp4", film(61.2))
+    drive.put("Downloads/party small.mp4", film(61.1, 640, 360, late=True))
+    drive.put("Downloads/other.mp4", film(61.15))     # as long, but another film
+    drive.put("Downloads/party long.mp4", film(95))   # nothing is as long as this one
+    drive.put("Downloads/broken.mp4", b"\0\0\0\x18ftypisom" + b"\xff" * 40000)
+    drive.look()
+    assert alike.waiting(drive.store)["newFilms"] == 5
+    assert alike.find(drive.store)["films"] == 0 and not opened
+    alike.find(drive.store, films=True)
+    assert sorted(opened) == ["other.mp4", "party small.mp4", "party.mp4"]
+    [g] = alike.groups(drive.store)
+    assert g["film"] and [i["path"] for i in g["items"]] == ["Downloads/party.mp4", "Downloads/party small.mp4"]
+    alike.find(drive.store, films=True)
+    assert len(opened) == 3 and alike.waiting(drive.store)["newFilms"] == 0
+
+
+@pytest.mark.parametrize("name, how", [("a.mp4", []), ("a.webm", []), ("up.mov", ["-metadata:s:v:0", "rotate=0"])])
+def test_real_films_say_how_long_they_are(tmp_path, name, how):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg to make a film")
+    f = tmp_path / name
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=2:r=10", *how, str(f)], check=True)
+    w, h, ms = films.measure(str(f))
+    assert (w, h) == (320, 240) and abs(ms - 2000) < 120

@@ -8,6 +8,12 @@ for copies that were compared byte for byte.
 Each picture is read once and kept as a tiny grey square, a tinier coloured one, and a hash of
 its light and dark. The hash finds candidates among a hundred thousand pictures without
 comparing all pairs. The squares then decide.
+
+For cropped copies the hashes of some parts of a picture are kept as well. When one is close to
+the hash of another picture, both are opened again and laid over each other.
+
+Films of the same length and shape are compared by the picture that Windows shows for them, and
+only when asked, since another program opens the film for that.
 """
 
 from __future__ import annotations
@@ -19,7 +25,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from . import dupes
+from . import dupes, films
 from . import paths as P
 from .scan import Cancelled, Progress
 from .store import Store
@@ -28,10 +34,13 @@ EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 PHONE = {".heic", ".heif"}  # these need one more reader
 # What a file may turn out to be, whatever its name says. Pillow knows more, and hands some of it (EPS) to other programs.
 FORMATS = ("JPEG", "PNG", "WEBP", "BMP", "TIFF")
-READS = 1            # raise it when what is kept of a picture changes
+READS = 2            # raise it when what is kept of a picture changes
 LEAST = 20 * 1024    # bytes. Below that it is an icon, not a photo
 SIDE, HUES = 32, 8   # the grey square and the coloured one
 NEAR = 12            # of the 128 bits, how many may differ
+NEAR_PART = 22       # the same for a part: its edges are never quite those of the crop
+TRIES = 4            # of the bigger photos, how many a possible crop is laid over
+LONGER = 250         # thousandths of a second that the length of a film may differ after it was saved again
 MOMENT = 60          # seconds between shots that count as one moment
 
 
@@ -78,19 +87,106 @@ def look(path: str) -> tuple | None:
         im, (w, h), taken = open_picture(path, SIDE * 4)
         if min(w, h) < 200:
             return None
-        small = im.resize((SIDE, SIDE), 4)  # 4: the average of all that a pixel covers
-        grey, hues = small.convert("L").tobytes(), small.resize((HUES, HUES), 4).tobytes()
-        mean = sum(grey) / len(grey)
-        if sum(abs(g - mean) for g in grey) / len(grey) < 6:
-            return None  # a blank page or a black frame looks like every other one
-        tall, wide = im.resize((9, 8), 4).convert("L").tobytes(), im.resize((8, 9), 4).convert("L").tobytes()
-        bits = 0
-        for y in range(8):
-            for x in range(8):
-                bits = bits << 2 | (tall[y * 9 + x] > tall[y * 9 + x + 1]) << 1 | (wide[y * 8 + x] > wide[y * 8 + 8 + x])
-        return w, h, taken, f"{bits:032x}", grey, hues
+        seen = _squares(im)
+        return seen and (w, h, taken, *seen, _parts(im.convert("L")))
     except Exception:  # a broken or odd picture must not stop a search through a hundred thousand
         return None
+
+
+def _flat(grey: bytes) -> bool:
+    """A blank page or a black frame looks like every other one."""
+    mean = sum(grey) / len(grey)
+    return sum(abs(g - mean) for g in grey) / len(grey) < 6
+
+
+def _hash(grey, box: tuple | None = None) -> int:
+    tall, wide = grey.resize((9, 8), 4, box).tobytes(), grey.resize((8, 9), 4, box).tobytes()  # 4: the average of all that a pixel covers
+    bits = 0
+    for y in range(8):
+        for x in range(8):
+            bits = bits << 2 | (tall[y * 9 + x] > tall[y * 9 + x + 1]) << 1 | (wide[y * 8 + x] > wide[y * 8 + 8 + x])
+    return bits
+
+
+def _squares(im) -> tuple[str, bytes, bytes] | None:
+    small = im.resize((SIDE, SIDE), 4)
+    grey, hues = small.convert("L").tobytes(), small.resize((HUES, HUES), 4).tobytes()
+    return None if _flat(grey) else (f"{_hash(im.convert('L')):032x}", grey, hues)
+
+
+SHAPES = (1, 4 / 3, 3 / 4, 16 / 9, 9 / 16, 4 / 5, 3 / 2, 2 / 3)
+
+
+def _windows(w: int, h: int) -> list[tuple[float, float, float, float]]:
+    """The parts of a picture that people keep: the middle of it, a corner, or another shape."""
+    out = []
+    for s, places in ((.9, (.5,)), (.8, (0, .5, 1)), (.68, (0, .5, 1))):
+        out += [(w * (1 - s) * x, h * (1 - s) * y, w * ((1 - s) * x + s), h * ((1 - s) * y + s)) for x in places for y in places]
+    for shape in SHAPES:
+        if abs(shape * h / w - 1) > .05:
+            pw, ph = (w, w / shape) if w / h < shape else (h * shape, h)
+            for s in (1, .85):
+                out += [((w - pw * s) * at, (h - ph * s) / 2, (w - pw * s) * at + pw * s, (h - ph * s) / 2 + ph * s) if pw < w else
+                        ((w - pw * s) / 2, (h - ph * s) * at, (w - pw * s) / 2 + pw * s, (h - ph * s) * at + ph * s) for at in ((0, .5, 1) if s == 1 else (.5,))]
+    return out
+
+
+def _parts(grey) -> bytes:
+    return b"".join(_hash(grey, box).to_bytes(16, "big") for box in _windows(*grey.size))
+
+
+def is_part(whole: str, part: str) -> bool:
+    try:
+        return _is_part(whole, part)
+    except Exception:  # gone or broken since it was looked at
+        return False
+
+
+def _is_part(whole: str, part: str) -> bool:
+    """Is one photo a cropped copy of the other? Both are opened, and the small one is moved over the big one until it fits best."""
+    big, small = (open_picture(p, 256)[0] for p in (whole, part))
+    big.thumbnail((256, 256))
+    w, h = big.size
+    aspect = small.size[0] / small.size[1]
+    tiny = small.resize((SIDE, SIDE), 4)
+    grey, hues = tiny.convert("L").tobytes(), tiny.resize((HUES, HUES), 4).tobytes()
+    flat, looks = big.convert("L"), _hash(small.convert("L"))
+    if _flat(grey):
+        return False
+    rough = tiny.convert("L").resize((12, 12), 4).tobytes()
+
+    def box(x, y, s):  # s: the width of the part, in shares of the widest one that fits
+        pw = min(w, h * aspect) * s
+        return (w - pw) * x, (h - pw / aspect) * y, (w - pw) * x + pw, (h - pw / aspect) * y + pw / aspect
+
+    def off(at, side, against):
+        return _apart(against, flat.resize((side, side), 4, box(*at)).tobytes())[0]
+    grid = [(x / 6, y / 6, s) for s in (1, .92, .85, .78, .7, .62, .55) for x in range(7) for y in range(7)]
+    near = sorted(grid, key=lambda at: (_hash(flat, box(*at)) ^ looks).bit_count())[:4]
+    best, at = min((off(a, 12, rough), a) for a in near)
+    step = .08
+    while step > .004:
+        tries = [tuple(min(1, max(low, v + d * step)) for v, d, low in zip(at, move, (0, 0, .5)))
+                 for move in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1), (1, 1, 0), (-1, -1, 0), (1, -1, 0), (-1, 1, 0))]
+        side, mine = (12, rough) if step > .03 else (SIDE, grey)
+        best = off(at, side, mine)
+        better, where = min((off(t, side, mine), t) for t in tries)
+        if better < best:
+            at = where
+        else:
+            step /= 2
+    found = big.resize((SIDE, SIDE), 4, box(*at))
+    mean, worst = _apart(grey, found.convert("L").tobytes())
+    return mean < 3.5 and worst < 12 and _tints(hues, found.resize((HUES, HUES), 4).tobytes()) < 7
+
+
+def _colourless(hues: bytes) -> bool:
+    return max(max(hues[i:i + 3]) - min(hues[i:i + 3]) for i in range(0, len(hues), 3)) < 8
+
+
+def _tints(a: bytes, b: bytes) -> float:
+    """How far the colours differ. A black and white copy of a colour photo has none to compare."""
+    return 0 if _colourless(a) != _colourless(b) else _apart(a, b)[0]
 
 
 def _apart(a: bytes, b: bytes) -> tuple[float, int]:
@@ -104,13 +200,17 @@ def _apart(a: bytes, b: bytes) -> tuple[float, int]:
     return sum(d) / n + abs(ma - mb) / 12, int(d[n * 19 // 20])
 
 
+def _shaped(a, b) -> bool:
+    return abs(a["w"] * b["h"] - b["w"] * a["h"]) <= .03 * a["w"] * b["h"]
+
+
 def same(a, b) -> bool:
-    if abs(a["w"] * b["h"] - b["w"] * a["h"]) > .03 * a["w"] * b["h"]:  # not the same shape
+    if (a["ms"] is None) != (b["ms"] is None) or a["ms"] is not None and abs(a["ms"] - b["ms"]) > LONGER or not _shaped(a, b):
         return False
     mean, worst = _apart(a["grey"], b["grey"])
     # Measured on 259 real photos, each saved again in five ways: the copies stayed under 3.1, and two different
     # papers on the same desk began at 6.2. Missing a pair costs nothing; a wrong one may cost a photo.
-    return mean < 3.5 and worst < 12 and _apart(a["hues"], b["hues"])[0] < 7
+    return mean < 3.5 and worst < 12 and _tints(a["hues"], b["hues"]) < 7
 
 
 def _rows(store: Store) -> list:
@@ -125,18 +225,72 @@ def _rows(store: Store) -> list:
     return out
 
 
+def _films(store: Store) -> list:
+    """The films that may be asked about. None where nothing can show a picture of a film."""
+    if not P.WINDOWS or not readable():
+        return []
+    counts = dupes._counts(store)
+    gone = {p for g in dupes.groups(store) for p in g["extra"]}
+    return [r for r in store.rows("SELECT path,ext,kind,size,mtime,full,begins FROM files WHERE state='ok' AND kind='video' AND size>=? ORDER BY path", (LEAST,))
+            if r["ext"] in films.EXTS and r["path"] not in gone and counts(r)]
+
+
+def _frame(path: str) -> tuple | None:
+    """(hash, grey, hues) of the picture that Windows shows for a film."""
+    from .preview import explorer
+    try:
+        return _squares(explorer(path, SIDE * 8, True))
+    except Exception:  # no codec for it, or a broken film
+        return None
+
+
+def _look_at_films(store: Store, rows: list, progress: Progress, cancelled: Callable[[], bool]) -> None:
+    """Note how long each film is. Only those as long as another one are opened for a picture."""
+    root = P.native(store.root)
+    known = {(r["path"], r["size"], r["mtime"]) for r in store.rows("SELECT path,size,mtime FROM looks WHERE reads=?", (READS,))}
+    for k, r in enumerate(rows):
+        if cancelled():
+            raise Cancelled
+        if (r["path"], r["size"], r["mtime"]) not in known:
+            progress(stage="Reading how long the films are", done=k, total=len(rows), at=r["path"])
+            w, h, ms = films.measure(os.path.join(root, *r["path"].split("/"))) or (None,) * 3
+            with store.db:
+                store.db.execute("INSERT OR REPLACE INTO looks(path,size,mtime,reads,w,h,ms) VALUES(?,?,?,?,?,?,?)", (r["path"], r["size"], r["mtime"], READS, w, h, ms))
+    here = {r["path"] for r in rows}
+    long = [r for r in store.rows("SELECT path,w,h,ms,hash FROM looks WHERE ms IS NOT NULL ORDER BY ms, path") if r["path"] in here]
+    ask = set()
+    for i, a in enumerate(long):
+        for b in long[i + 1:]:
+            if b["ms"] - a["ms"] > LONGER:
+                break
+            if _shaped(a, b):
+                ask |= {r["path"] for r in (a, b) if not r["hash"]}
+    todo = sorted(ask)
+    with ThreadPoolExecutor(3) as pool:
+        for start in range(0, len(todo), 6):
+            part = todo[start:start + 6]
+            progress(stage="Looking at the films", done=start, total=len(todo), at=part[0])
+            got = list(pool.map(lambda p: None if cancelled() else _frame(os.path.join(root, *p.split("/"))), part))
+            if cancelled():
+                raise Cancelled
+            with store.db:
+                store.db.executemany("UPDATE looks SET hash=?, grey=?, hues=? WHERE path=?", [(*g, p) for p, g in zip(part, got) if g])
+
+
 def waiting(store: Store) -> dict:
-    """How many photos there are, and how many were not looked at yet."""
+    """How many photos and films there are, and how many were not looked at yet."""
     rows = _rows(store)
     known = {(r["path"], r["size"], r["mtime"]) for r in store.rows("SELECT path,size,mtime FROM looks WHERE reads=?", (READS,))}
     new = [r for r in rows if (r["path"], r["size"], r["mtime"]) not in known]
+    seen = _films(store)
     return {"photos": len(rows), "new": len(new), "newBytes": sum(r["size"] for r in new),
+            "films": len(seen), "newFilms": sum((r["path"], r["size"], r["mtime"]) not in known for r in seen),
             "unread": store.rows("SELECT COUNT(*) FROM files WHERE state='ok' AND kind='photo' AND size>=? AND ext IN ('.heic','.heif')", (LEAST,))[0][0]
             if PHONE - readable() else 0}
 
 
-def find(store: Store, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """Look at every photo that was not looked at before, then put the ones that match in sets."""
+def find(store: Store, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, films: bool = False) -> dict:
+    """Look at every photo that was not looked at before, and at the films when asked, then put the ones that match in sets."""
     if not readable():
         raise ValueError("This needs a reader for pictures: pip install \"getmyshittogether[photos]\"")
     progress(stage="Counting the photos")
@@ -152,13 +306,16 @@ def find(store: Store, progress: Progress = lambda **_: None, cancelled: Callabl
             if cancelled():
                 raise Cancelled
             with store.db:
-                store.db.executemany("INSERT OR REPLACE INTO looks VALUES(?,?,?,?,?,?,?,?,?,?)",
-                                     [(r["path"], r["size"], r["mtime"], READS, *(g or (None,) * 6)) for r, g in zip(part, got)])
+                store.db.executemany("INSERT OR REPLACE INTO looks(path,size,mtime,reads,w,h,taken,hash,grey,hues,crops) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                                     [(r["path"], r["size"], r["mtime"], READS, *(g or (None,) * 7)) for r, g in zip(part, got)])
+    moving = _films(store)
+    if films:
+        _look_at_films(store, moving, progress, cancelled)
     progress(stage="Finding the ones that match")
-    return _match(store, {r["path"] for r in rows}, cancelled)
+    return _match(store, {r["path"] for r in (*rows, *moving)}, progress, cancelled)
 
 
-def _match(store: Store, paths: set[str], cancelled: Callable[[], bool]) -> dict:
+def _match(store: Store, paths: set[str], progress: Progress, cancelled: Callable[[], bool]) -> dict:
     rows = [r for r in store.rows("SELECT l.* FROM looks l JOIN files f ON f.path=l.path AND f.size=l.size AND f.mtime=l.mtime WHERE l.hash IS NOT NULL")
             if r["path"] in paths]
     # The best one first: it is what the others are measured against, so that A like B like C never makes A like C.
@@ -169,28 +326,64 @@ def _match(store: Store, paths: set[str], cancelled: Callable[[], bool]) -> dict
     for i, b in enumerate(bits):
         for s in range(8):
             shelves[s][b >> 16 * s & 0xFFFF].append(i)
-    taken, sets = set(), []
+    root = P.native(store.root)
+    taken, sets, firsts = set(), [], []
     for i, r in enumerate(rows):
         if i in taken:
             continue
         if cancelled():
             raise Cancelled
+        firsts.append(i)
         close = {j for s in range(8) for j in shelves[s][bits[i] >> 16 * s & 0xFFFF] if j > i and j not in taken}
         mine = [j for j in sorted(close) if (bits[i] ^ bits[j]).bit_count() <= NEAR and same(r, rows[j])]
         if mine:
             taken.update(mine)
             sets.append([r, *(rows[j] for j in mine)])
+    # Cropped copies. Only photos that have no match yet are tried, each against the bigger ones.
+    of = {s[0]["path"]: s for s in sets}
+    alone = {i for i in firsts if rows[i]["path"] not in of and rows[i]["ms"] is None}
+    parts: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for k, i in enumerate(firsts):
+        if cancelled():
+            raise Cancelled
+        if k % 500 == 0:
+            progress(stage="Looking for cropped copies", done=k, total=len(firsts))
+        crops, near = rows[i]["crops"] or b"", {}
+        for at in range(0, len(crops), 16):
+            b = int.from_bytes(crops[at:at + 16], "big")
+            for s in range(8):
+                for j in shelves[s].get(b >> 16 * s & 0xFFFF, ()):
+                    if j > i and j in alone and (d := (b ^ bits[j]).bit_count()) <= NEAR_PART and d < near.get(j, 99):
+                        near[j] = d
+        for j, d in near.items():
+            parts[j].append((d, i))
+    cut = set()
+    for k, (j, tries) in enumerate(sorted(parts.items(), reverse=True)):  # the smallest first, as it cannot hold another
+        progress(stage="Comparing cropped copies", done=k, total=len(parts))
+        for _, i in sorted(tries)[:TRIES]:
+            if cancelled():
+                raise Cancelled
+            if i not in cut and is_part(*(os.path.join(root, *rows[x]["path"].split("/")) for x in (i, j))):
+                cut.add(j)
+                home = of.get(rows[i]["path"])
+                if home is None:
+                    home = of[rows[i]["path"]] = [rows[i]]
+                    sets.append(home)
+                home += of.pop(rows[j]["path"], [rows[j]])  # with what was cut out of this one before
+                break
+    sets = [s for s in sets if of.get(s[0]["path"]) is s]
+    crops = {rows[j]["path"] for j in cut}
     with store.db:
         store.db.execute("DELETE FROM alike")
-        store.db.executemany("INSERT INTO alike VALUES(?,?,?)", [(m["path"], n, k) for n, s in enumerate(sets) for k, m in enumerate(s)])
-    store.set("alike", {"at": time.time_ns(), "photos": len(rows), "sets": len(sets), "more": sum(len(s) - 1 for s in sets)})
+        store.db.executemany("INSERT INTO alike(path,grp,rank,how) VALUES(?,?,?,?)", [(m["path"], n, k, "crop" if m["path"] in crops else None) for n, s in enumerate(sets) for k, m in enumerate(s)])
+    store.set("alike", {"at": time.time_ns(), "photos": sum(r["ms"] is None for r in rows), "films": sum(r["ms"] is not None for r in rows), "sets": len(sets), "more": sum(len(s) - 1 for s in sets)})
     return store.get("alike")
 
 
 def groups(store: Store) -> list[dict]:
     """The sets, the most to gain first. Only files that are still there and unchanged."""
     by_set = defaultdict(list)
-    for r in store.rows("SELECT a.grp, a.path, l.size, l.w, l.h, l.taken, o.folder, c.choice FROM alike a JOIN looks l ON l.path=a.path "
+    for r in store.rows("SELECT a.grp, a.path, a.how, l.ms, l.size, l.w, l.h, l.taken, o.folder, c.choice FROM alike a JOIN looks l ON l.path=a.path "
                         "JOIN files f ON f.path=a.path AND f.size=l.size AND f.mtime=l.mtime AND f.state='ok' "
                         "LEFT JOIN overrides o ON o.path=a.path LEFT JOIN choices c ON c.path=a.path ORDER BY a.grp, a.rank"):
         by_set[r["grp"]].append(r)
@@ -198,11 +391,12 @@ def groups(store: Store) -> list[dict]:
     for n, rows in by_set.items():
         if len(rows) < 2:
             continue
+        film = rows[0]["ms"] is not None
         times = {r["taken"] for r in rows if r["taken"] is not None}
         spread = max(times) - min(times) if times else 0
-        items = [{"path": r["path"], "size": r["size"], "w": r["w"], "h": r["h"],
+        items = [{"path": r["path"], "size": r["size"], "w": r["w"], "h": r["h"], "crop": r["how"] == "crop",
                   "choice": "discard" if r["folder"] == "clear" else "keep" if r["choice"] == "keep" else None} for r in rows]
-        out.append({"id": n, "best": rows[0]["path"], "moment": spread > 0, "apart": spread, "items": items,
+        out.append({"id": n, "best": rows[0]["path"], "moment": spread > 0, "apart": spread, "film": film, "ms": rows[0]["ms"], "items": items,
                     "more": sum(r["size"] for r in rows[1:]), "answered": all(i["choice"] for i in items)})
     out.sort(key=lambda g: (-g["more"], g["best"]))
     return out

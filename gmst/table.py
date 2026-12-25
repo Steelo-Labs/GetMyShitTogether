@@ -37,10 +37,12 @@ COMMAND = "read-drive-index"
 # ---- what the rest of the tool uses too, as the helper runs alone ----
 
 KINDS = {
-    "photo": "jpg jpeg png gif webp heic heif tif tiff bmp raw cr2 cr3 nef arw dng orf rw2 raf svg psd ai xcf avif",
+    "photo": "jpg jpeg png gif webp heic heif tif tiff bmp raw cr2 cr3 nef arw dng orf rw2 raf svg psd ai xcf avif "
+             "fig sketch xd eps afdesign afphoto afpub cdr procreate kra",
     "video": "mp4 mov mkv avi wmv m4v webm mpg mpeg 3gp mts m2ts flv",
-    "audio": "mp3 wav flac aac m4a ogg opus wma aiff aif mid midi",
-    "document": "pdf doc docx odt rtf txt md pages xls xlsx ods csv numbers ppt pptx odp key epub mobi azw3 "
+    "audio": "mp3 wav flac aac m4a ogg opus wma aiff aif mid midi amr 3ga awb",
+    "document": "pdf doc docx odt rtf txt md pages xls xlsx ods csv tsv numbers ppt pptx odp key epub mobi azw3 "
+                "azw kfx fb2 lit cbz cbr "
                 "html htm eml msg ics vcf json xml yaml yml log",
     "archive": "zip rar 7z tar gz bz2 xz tgz iso dmg exe msi msix apk pkg deb rpm appimage jar",
 }
@@ -337,7 +339,7 @@ class Drive:
                         kids[parent].append(row)
                     else:
                         kids[parent] = [row]
-                    if sums is None or tag == SYMLINK or tag == JUNCTION:
+                    if sums is None or tag in (SYMLINK, JUNCTION):
                         continue
                     if flags & 0x10:
                         sketch.folder(ref, parent, name, flags)
@@ -435,7 +437,7 @@ class Entry:
     def is_dir(self, follow_symlinks: bool = True) -> bool:
         return bool(self.st_file_attributes & 0x10)
 
-    def stat(self, follow_symlinks: bool = True) -> "Entry":
+    def stat(self, follow_symlinks: bool = True) -> Entry:
         return self
 
 
@@ -486,12 +488,11 @@ class Table:
             while i < len(rows):
                 ref, bytes_, changed, _, flags, tag, rights, n = unpack(rows, i)
                 i += base + n
-                if tag == SYMLINK or tag == JUNCTION:
+                if tag in (SYMLINK, JUNCTION):
                     continue
                 if not flags & 0x10:
                     size, count = size + bytes_, count + 1
-                    if changed > newest:
-                        newest = changed
+                    newest = max(newest, changed)
                 elif part is not None:
                     name = rows[i - n:i].decode("utf-16-le", "replace") if deep < DEEP else ""
                     todo.append((ref, rights, os.path.join(full, name) if name else "", "", part, f"{room}/{name}" if name else room, deep + 1))

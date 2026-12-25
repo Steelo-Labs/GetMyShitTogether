@@ -12,7 +12,6 @@ from . import alike
 from . import paths as P
 from .store import Store
 
-
 SHELL = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".pdf", ".docx", ".xlsx", ".pptx"}
 
 
@@ -27,7 +26,7 @@ def picture(store: Store, path: str, side: int = 320, asked: bool = False) -> st
             im = alike.open_picture(full, side)[0]
             im.thumbnail((side, side))
         elif P.WINDOWS and alike.readable() and row[0]["ext"] in SHELL:
-            im = _explorer(full, side, asked)
+            im = explorer(full, side, asked)
         else:
             raise ValueError
         out = io.BytesIO()
@@ -37,7 +36,7 @@ def picture(store: Store, path: str, side: int = 320, asked: bool = False) -> st
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-def _explorer(path: str, side: int, asked: bool):
+def explorer(path: str, side: int, asked: bool):
     import ctypes
     from ctypes import wintypes as w
 

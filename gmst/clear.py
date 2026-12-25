@@ -154,7 +154,7 @@ def look(store: Store, stays: Callable[[str, str], bool], alone: list[str], prog
     for folder, cell in own.items():
         tree[folder] = cell[:]
         while folder and (folder := folder.rpartition("/")[0]) not in tree:
-            tree[folder] = own[folder][:] if folder in own else [0] * 7
+            tree[folder] = cell[:] if folder in own else [0] * 7
     for folder in sorted(tree, key=lambda f: -f.count("/") - (f != "")):
         if folder:
             up, here = tree[folder.rpartition("/")[0]], tree[folder]

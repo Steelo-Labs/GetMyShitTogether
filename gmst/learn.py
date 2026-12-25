@@ -18,13 +18,13 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 
 from . import group
 from . import paths as P
-from .judge import _CAMEL, _norm, Verdict
+from .judge import _CAMEL, Verdict, _norm
 from .store import Store
 
 LIKE, NEAR, HINT = 0.9, 0.8, 0.7

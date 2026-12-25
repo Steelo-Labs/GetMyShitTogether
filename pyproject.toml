@@ -16,7 +16,7 @@ app = ["pywebview>=6"]
 pdf = ["pypdf>=5"]
 photos = ["pillow>=11", "pi-heif>=1"]
 ocr = ["easyocr>=1.7", "pypdf>=5"]
-dev = ["pytest>=8", "pypdf>=5", "pillow>=11"]
+dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.14", "pypdf>=5", "pillow>=11"]
 
 [project.scripts]
 gmst = "gmst.cli:main"
@@ -26,3 +26,16 @@ packages = ["gmst"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 180
+
+[tool.ruff.lint]
+select = ["F", "E4", "E7", "E9", "W", "I", "UP", "B", "SIM115", "PLR17", "RUF1", "S102", "S301", "S307", "S602", "S605"]
+ignore = [
+    "B023",  # looked at one by one: each of these functions is used up inside the turn of the loop that makes it
+    "B905",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]  # a pytest fixture is named twice by design

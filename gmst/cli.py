@@ -122,8 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
     s.add_argument("path")
     s.add_argument("--json", action="store_true")
-    s = sub.add_parser("alike", help="find photos that look the same, such as a smaller copy; moves nothing")
+    s = sub.add_parser("alike", help="find photos that look the same, such as a smaller or a cropped copy; moves nothing")
     s.add_argument("path")
+    s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
@@ -268,14 +269,14 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "alike":
             if not store.get("scan"):
                 raise ValueError(f"Scan first: gmst scan \"{a.path}\"")
-            r = alike.find(store, line)
+            r = alike.find(store, line, films=a.films)
             line.end()
             sets = alike.groups(store)
             if a.json:
                 print(json.dumps(sets, ensure_ascii=False, indent=1))
                 return 0
             for g in sets[:50]:
-                print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} photos")
+                print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} {'films' if g['film'] else 'photos'}")
                 for i in g["items"]:
                     print(f"  {i['w']:>5} × {i['h']:<5} {size(i['size']):>8}  {i['path']}")
             if len(sets) > 50:

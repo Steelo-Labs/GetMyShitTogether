@@ -5,10 +5,10 @@ import time
 from pathlib import Path
 
 import pytest
+from test_server import page  # noqa: F401
 
 from gmst import clear, cli, mess, scan
 from gmst import paths as P
-from test_server import page  # noqa: F401
 
 NOW = int(time.time())
 OLD = NOW - 90 * 86400
@@ -128,7 +128,7 @@ def test_stop(pc):
     assert pc.store.get("mess") is None
 
 
-def test_the_page_and_the_command_line(pc, page, capsys):  # noqa: F811
+def test_the_page_and_the_command_line(pc, page, capsys):
     pc.old("me/AppData/Local/pip/Cache/w.whl")
     page("/api/open", {"path": str(pc.root)})
     m = page("/api/mess")[1]

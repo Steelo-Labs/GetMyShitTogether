@@ -151,7 +151,7 @@ def test_windows_opens_a_film_only_after_a_click_and_never_an_odd_file(drive, mo
         drive.put(f"Trips/{name}", b"x")
     scan.scan(drive.store)
     seen = []
-    monkeypatch.setattr(preview, "_explorer", lambda path, side, asked: seen.append((os.path.basename(path), asked)) or 1 / 0)
+    monkeypatch.setattr(preview, "explorer", lambda path, side, asked: seen.append((os.path.basename(path), asked)) or 1 / 0)
     for name, asked in (("a.mp4", False), ("a.mp4", True), ("b.eps", True), ("c.svg", True)):
         with pytest.raises(ValueError):
             preview.picture(drive.store, f"Trips/{name}", 320, asked)

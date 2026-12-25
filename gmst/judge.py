@@ -35,6 +35,7 @@ class Verdict:
 
 RULES = 5  # raise it when the rules or the words change, so that remembered answers are dropped
 _SLIDES = {".ppt", ".pptx", ".key", ".odp"}  # whatever they are about
+_TABLES = {".csv", ".tsv"}  # a bank statement, or just a table?
 _HEAD = 200  # a title or a subject line says more than a word further on
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _norm = words.norm
@@ -57,7 +58,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
     able = {words.NOWHERE} if kind == "document" else set()
     for i, f in enumerate(folders):
         if ext in index.exts[i]:
-            fallback = fallback or Verdict(f["id"], 0.9 if ext != ".csv" or text is not None else 0.8, f"placed by its type: {ext}")
+            fallback = fallback or Verdict(f["id"], 0.9 if ext not in _TABLES or text is not None else 0.8, f"placed by its type: {ext}")
         # The name of a zip file often says what is in it.
         if f["kinds"] and kind not in f["kinds"] and not (kind == "archive" and "document" in f["kinds"]):
             continue
@@ -96,7 +97,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
     for (i, w), (worth, label) in points.items():
         score[i] += worth
         if worth > best.get(i, (0,))[0]:
-            best[i] = worth, f"“{w.strip('*')}” in {label}" if w[0] != "\0" else f"the form of its text"
+            best[i] = worth, f"“{w.strip('*')}” in {label}" if w[0] != "\0" else "the form of its text"
     against = score.pop(words.NOWHERE, 0)
     if score:
         first, *others = sorted(score, key=lambda i: (-score[i], i))
@@ -111,7 +112,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
             conf -= 0.15
         if against >= top:
             conf = 0.3
-        if fallback and (ext in _SLIDES and top < 5 or ext == ".csv" and best[first][0] < 4 and where.endswith("its text")):
+        if fallback and (ext in _SLIDES and top < 5 or ext in _TABLES and best[first][0] < 4 and where.endswith("its text")):
             return fallback
         if not fallback or conf >= SURE:
             return Verdict(folders[first]["id"], conf, where)
