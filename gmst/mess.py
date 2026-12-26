@@ -71,7 +71,7 @@ def thrown(temp: Path) -> list[Place]:
 
 
 def _said(files: list[Path], keys: str, env: Mapping[str, str], home: Path) -> str:
-    """The folder that a program's own settings name, or nothing. Such a file can hold passwords too: only this one line is ever kept."""
+    """The folder that a program's own settings name, or nothing. Such a file can hold passwords too: only this one path is ever kept."""
     for f in files:
         try:
             if P.WINDOWS and P.leads_away(str(f)):
@@ -80,8 +80,8 @@ def _said(files: list[Path], keys: str, env: Mapping[str, str], home: Path) -> s
                 every = text.read(200_000)
         except (OSError, ValueError):
             continue
-        for m in reversed(list(re.finditer(rf"^[ \t]*[\"']?(?:{keys})[\"']?(?:[ \t]*[=:][ \t]*|[ \t]+)(\S[^\r\n]*)$", every, re.M))):  # the last one counts
-            path = re.sub(r"\s+[#;].*$", "", m[1]).strip().strip("\"'")
+        for m in reversed(list(re.finditer(rf"^[ \t]*[\"']?(?:{keys})[\"']?(?:[ \t]*[=:][ \t]*|[ \t]+)(\S[^\r\n]{{0,1000}})$", every, re.M))):  # the last one counts
+            path = re.split(r"\s[#;]", m[1], maxsplit=1)[0].strip().strip("\"'")
             if "\\\\" in path and m[1].lstrip()[0] == '"':
                 path = path.replace("\\\\", "\\")
             path = re.sub(r"\$\{(\w+)\}|%(\w+)%", lambda v: env.get(v[1] or v[2]) or v[0], path)
@@ -178,6 +178,8 @@ def _here(root: Path | None) -> Iterator[tuple[Place, str]]:
 
     def inside(path: Path) -> str | None:
         try:
+            if P.WINDOWS and P.leads_away(str(path)):
+                return None
             if P.is_link(str(path)) or not path.is_dir():  # a link says nothing about what it leads to
                 return None
             real = os.path.realpath(path).removeprefix("\\\\?\\")

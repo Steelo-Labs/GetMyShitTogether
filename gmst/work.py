@@ -451,13 +451,13 @@ def _put_together(path: str, text: str, wanted: dict[str, list[str]], known: dic
     """Which of the wanted files could a name mean that this file puts together from parts? Only a guess, as nothing is run.
 
     It needs enough of the name to go by, or the folder. What fits very many files is a rule about all of them, not a use of one."""
-    out, here = set(), os.path.dirname(path)
+    out, here, asked = set(), os.path.dirname(path), set()
     for m in set(_PIECES.findall(text)):
         if len(m) > 300 or not _HOLE.search(m):
             continue
         *above, last = _HOLE.sub("\0", m).replace("\\", "/").split("/")
         stem, ext = os.path.splitext(last)
-        if "\0" not in stem or ext.lower() not in CODE or stem.count("\0") > 4:
+        if "\0" not in stem or ext.lower() not in CODE:
             continue
         near = above[-1] if above else ""
         enough = sum(map(str.isalnum, re.sub(r"test|spec|e2e|\0", "", stem, flags=re.I))) >= 4
@@ -469,10 +469,12 @@ def _put_together(path: str, text: str, wanted: dict[str, list[str]], known: dic
                 near, whole = os.path.normpath(os.path.join(here, *above)).replace(os.sep, "/"), True
             else:
                 continue
-        key = (last, near, whole)
+        asked.add((last, near, whole))
+    for key in sorted(asked)[:300]:  # a file with more of them than that was not written by a person
         if key not in known:
-            name = re.compile("[^/]+".join(map(re.escape, re.sub("\0+", "\0", last).split("\0"))))
-            fits = {p for w, some in wanted.items() if name.fullmatch(w) for p in some
+            last, near, whole = key
+            pieces = last.split("\0")
+            fits = {p for w, some in wanted.items() if _fits(pieces, w) for p in some
                     if not near or (os.path.dirname(p) == near if whole else p.split("/")[-2:-1] == [near])}
             known[key] = fits if len(fits) <= MANY else set()
         out |= known[key]
@@ -480,38 +482,48 @@ def _put_together(path: str, text: str, wanted: dict[str, list[str]], known: dic
     return out
 
 
+def _fits(pieces: list[str], name: str) -> bool:
+    """Whether the name is these pieces in this order, with at least one letter between any two. In one pass, whatever the pieces are."""
+    first, last = pieces[0], pieces[-1]
+    if not name.startswith(first) or not name.endswith(last):
+        return False
+    at, end = len(first), len(name) - len(last)
+    for piece in pieces[1:-1]:
+        at = name.find(piece, at + 1, end)
+        if at < 0:
+            return False
+        at += len(piece)
+    return at + 1 <= end
+
+
 # ---- the other folders of a repository ----
 
 STATES = {
-    "main": "All of its commits are in the main version",
-    "gone": "The folder is not there any more, and git still has a note of it",
-    "shared": "Its commits are on the server, but not in the main version. Some teams merge in a way that looks like this",
-    "here": "It has commits that are only on this computer",
+    "here": "Its last commit is only on this computer",
+    "shared": "Its last commit was on the server at the last fetch, but not in the main version. Some teams merge in a way that looks like this",
+    "main": "Its last commit is in the main version",
+    "gone": "There is no folder at its place. If it was on another drive, connect that first",
     "unknown": "Nothing can be said about it from here",
 }
-CARE = ("Look before you remove one. Git refuses while there are changes or new files that were not committed, "
-        "but it takes the files that the repository ignores with it, such as a .env with keys.")
-CALM = 7  # days without a change before a worktree counts as not in use
+CARE = "Look in a folder before you remove it. Changes that were not committed, and files that the repository ignores, such as a .env with keys, are not looked at here."
 
 
-def worktrees(repo: str, version: str) -> list[dict]:
-    """The other folders that a repository is checked out in, and whether their commits are anywhere else.
+def worktrees(repo: str) -> list[dict] | None:
+    """The other folders that a repository is checked out in, and whether the last commit of each is anywhere else. None when git does not answer.
 
-    state: main: all of its commits are in the version that counts. shared: all of them are on a server, as far as the last fetch knows.
-    here: some are only on this computer. gone: there is no such folder any more. unknown: it cannot be told.
-    Files that were never committed are not looked for, so what this says is about commits only."""
+    This is about that one commit. What was changed and not committed, stashed or left behind by a rebase is not looked for,
+    so nothing here says that a folder can go."""
     trees = git.worktrees(repo)
-    ids = sorted({t["commit"] for t in trees if t["commit"]})
-    when, in_main, on_server = git.dates(repo, ids), git.within(repo, ids, version), git.within(repo, ids, "--remotes")
+    if trees is None:
+        return None
+    ids, line = sorted({t["commit"] for t in trees if t["commit"]}), git.main_line(repo)
+    when, on_server = git.dates(repo, ids), git.within(repo, ids, "--remotes")
+    in_main = git.within(repo, ids, line) if line else set()
     for t in trees:
-        c = t.pop("commit")
+        c, there = t.pop("commit"), t.pop("there")
         t["last"] = max(when.get(c, 0), t.pop("touched"))
-        t["state"] = "gone" if t["there"] is False else "unknown" if t["there"] is None or c not in when else "main" if c in in_main else "shared" if c in on_server else "here"
-        del t["there"]
-        t["calm"] = 0 < t["last"] < time.time() - CALM * 86_400
-        # Git itself refuses this while there is a change or a new file in it that was not committed.
-        t["command"] = f'git -C "{repo}" worktree remove "{t["path"]}"' if t["state"] == "main" and t["calm"] and not t["locked"] and all(re.fullmatch(r"[\w .:\\/()+-]+", p) for p in (repo, t["path"])) else ""
-    order = ["main", "gone", "shared", "here", "unknown"]
+        t["state"] = "gone" if there is False else "unknown" if there is None or c not in when else "main" if c in in_main else "shared" if c in on_server else "here"
+    order = list(STATES)
     return sorted(trees, key=lambda t: (order.index(t["state"]), t["last"], t["path"]))
 
 
@@ -572,13 +584,16 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     """repos: [{"path": …, "version": "HEAD"}]. products: the code of the product too, not only scripts, tools and tests."""
     if not repos:
         raise ValueError("Choose at least one repository first.")
-    began, files, left, trees = time.time(), [], Counter(), []
+    began, files, left, trees, silent = time.time(), [], Counter(), [], []
     names = _short([r["path"] for r in repos])
     for at, repo in enumerate(repos):
         progress(stage=f"Asking git what is in {names[at]}")
         every = git.files(repo["path"], repo["version"])
         past = git.history(repo["path"], repo["version"])
-        trees += [{"repo": at} | t for t in worktrees(repo["path"], (git.versions(repo["path"]) or [repo["version"]])[-1])]
+        others = worktrees(repo["path"])
+        trees += [{"repo": at} | t for t in others or []]
+        if others is None:
+            silent.append(names[at])
         mine, others = [], []
         for path, blob, size in every:
             ext = os.path.splitext(path)[1].lower()
@@ -663,7 +678,7 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     counts = Counter(f["role"] for f in files)
     out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "products": products,
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
-           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400], "trees": trees, "states": STATES, "care": CARE,
+           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400], "trees": trees, "silent": silent, "states": STATES, "care": CARE,
            "all": {"helpers": every, "alike": len(pairs)}}
     save("found", out)
     return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": every, "alike": len(pairs), "trees": len(trees)}

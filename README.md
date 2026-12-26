@@ -157,7 +157,7 @@ The tool only talks to a model on `127.0.0.1`. A model picks from your list of f
 
 Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with downloads and leftovers. This is the one thing the tool can also check on the drive that runs the computer. Press **Look for dev mess** under **Clear out**.
 
-- It goes by [a list of known programs](gmst/mess.py) and finds where each keeps its things: the usual place, and the one your settings name. For npm, pnpm, Yarn, pip and uv it reads that one line in their settings files. It looks at nothing else in the hidden folders, and of the caches it reads names, sizes and dates.
+- It goes by [a list of known programs](gmst/mess.py) and finds where each keeps its things: the usual place, and the one your settings name. For npm, pnpm, Yarn, pip and uv it looks in their settings files, and keeps nothing but that path. It looks at nothing else in the hidden folders, and of the caches it reads names, sizes and dates.
 - Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
 - It never clears them, and Clear out does not offer to move them either. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
 - What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
@@ -173,7 +173,7 @@ For developers with too many scripts, tools and tests. Choose **Work: code** at 
 
 With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. Put what you want to look into on a list, and copy that list for yourself, a colleague or an agent.
 
-**Worktrees** lists the other folders your repositories are checked out in, by what would be lost with them: all commits are in the main version, only on the server, or only on this computer. For one that is finished and was not used for a week, you can copy git's own command that removes it. Files that were never committed are not looked at, but git refuses to remove a worktree that has any. It does take ignored files with it, such as a `.env`.
+**Worktrees** lists the other folders your repositories are checked out in, by where the last commit of each is: only on this computer, on the server, or in the main version. It does not look for changes that were not committed or for ignored files such as a `.env`, so look in a folder before you remove it.
 
 “Perhaps used” means that another file puts a name together that fits, such as `check-$name.ps1`.
 

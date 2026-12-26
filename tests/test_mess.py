@@ -235,6 +235,17 @@ def test_a_cache_that_a_settings_file_moved_is_found(pc):
     assert every["npm", "me/AppData/Local/npm-cache/_cacache"]["moved"] and "secret-word" not in str(r)
 
 
+def test_a_cache_behind_a_way_to_another_computer_is_not_touched(pc, monkeypatch):
+    """Windows would sign in there by itself. The link lies above the cache, so looking at the cache alone does not show it."""
+    pc.old("me/.npmrc", data=f"cache={(pc.root / 'link/npm').as_posix()}\n".encode())
+    pc.old("link/npm/_cacache/a")
+    monkeypatch.setattr(P, "WINDOWS", True)
+    monkeypatch.setattr(P, "leads_away", lambda p, known="": "link" in Path(p).parts)
+    asked, was = [], Path.is_dir
+    monkeypatch.setattr(Path, "is_dir", lambda p, **kw: (asked.append(p), was(p, **kw))[1])
+    assert not mess.look(pc.store)["n"] and not [p for p in asked if "link" in p.parts]
+
+
 def test_without_a_folder_every_known_place_is_weighed(pc, capsys):
     pc.old("me/AppData/Local/pip/Cache/w.whl")
     assert cli.main(["mess"]) == 0

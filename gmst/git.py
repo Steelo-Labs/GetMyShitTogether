@@ -150,23 +150,47 @@ def versions(repo: str) -> list[str]:
     return out
 
 
+def _own(path: str) -> bool:
+    """Git puts no links among its notes. One that is there was put there by someone, and could lead to another computer."""
+    return not P.is_link(os.path.dirname(path)) and not P.is_link(path)  # in this order, as asking about the file goes through the folder
+
+
 def _line(path: str) -> str:
     """The first line of one of git's own small files."""
     try:
-        with open(path, encoding="utf-8", errors="surrogateescape") as f:
-            return f.readline(5000).strip()
+        if _own(path):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return "".join(c if c.isprintable() else "\ufffd" for c in f.readline(5000).strip())
     except OSError:
-        return ""
+        pass
+    return ""
 
 
-def worktrees(repo: str) -> list[dict]:
-    """The other folders this repository is checked out in: path, branch, commit, locked, when git last did something there,
-    and whether the folder is there. None: that cannot be told, as it is on a drive or a computer that is not here."""
-    common = ask(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    base = os.path.join(common.strip(), "worktrees") if common else ""
-    if not base or not os.path.isdir(base) or P.WINDOWS and P.leads_away(base):
+def _there(folder: str) -> bool | None:
+    """Whether a worktree is at its place. None: that cannot be told, such as without its drive."""
+    if P.WINDOWS and P.leads_away(folder):
+        return None
+    try:
+        os.lstat(folder)
+    except (FileNotFoundError, NotADirectoryError):
+        return False if os.path.isdir(Path(folder).anchor if P.WINDOWS else os.path.dirname(folder)) else None
+    except (OSError, ValueError):
+        return None
+    return True if os.path.lexists(os.path.join(folder, ".git")) else None
+
+
+def worktrees(repo: str) -> list[dict] | None:
+    """The other folders this repository is checked out in: path, branch, commit, locked, busy (something such as a rebase was
+    not finished), when git last did something there, and whether the folder is there. None when git does not answer."""
+    common, refs = ask(repo, "rev-parse", "--git-common-dir"), ask(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+    if not common or refs is None:
+        return None
+    base = os.path.join(repo, common.strip(), "worktrees")
+    if P.WINDOWS and P.leads_away(base):
+        return None
+    if not os.path.isdir(base):
         return []
-    heads = dict(h.split(" ", 1) for h in (ask(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads") or "").splitlines() if " " in h)
+    heads = dict(h.split(" ", 1) for h in refs.splitlines() if " " in h)
     with os.scandir(base) as it:
         notes = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e))
     out = []
@@ -174,22 +198,21 @@ def worktrees(repo: str) -> list[dict]:
         to, head = _line(os.path.join(note, "gitdir")), _line(os.path.join(note, "HEAD"))
         if not to or not head:
             continue
-        odd = P.WINDOWS and to.startswith("/")  # made by a git on Linux, which names the drives in another way
+        # Made by a git on Linux, which names the drives in another way, or in letters that cannot be read here.
+        odd = P.WINDOWS and to.startswith("/") and not to.startswith("//") or "\ufffd" in to
         folder = to if odd else os.path.dirname(os.path.normpath(os.path.join(note, to)))
-        there: bool | None = None
-        if not odd and not (P.WINDOWS and P.leads_away(folder)):
-            # Without its drive nobody can say that it is gone. On a Mac and on Linux a drive is a folder, so the one above has to be there.
-            there = os.path.lexists(os.path.join(folder, ".git")) or (False if os.path.isdir(Path(folder).anchor if P.WINDOWS else os.path.dirname(folder)) else None)
         touched = 0.0
         for name in ("index", "HEAD", "logs/HEAD"):
             try:
-                touched = max(touched, os.stat(os.path.join(note, name), follow_symlinks=False).st_mtime)
+                if _own(at := os.path.join(note, name)):
+                    touched = max(touched, os.lstat(at).st_mtime)
             except OSError:
                 pass
         ref = head.removeprefix("ref:").strip() if head.startswith("ref:") else ""
         commit = heads.get(ref, "") if ref else head
         out.append({"path": folder, "branch": ref.removeprefix("refs/heads/"), "commit": commit if re.fullmatch(r"[0-9a-f]{40,64}", commit) else "",
-                    "locked": os.path.lexists(os.path.join(note, "locked")), "touched": int(touched), "there": there})
+                    "locked": os.path.lexists(os.path.join(note, "locked")), "touched": int(touched), "there": None if odd else _there(folder),
+                    "busy": any(os.path.lexists(os.path.join(note, n)) for n in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"))})
     return out
 
 
@@ -205,6 +228,15 @@ def dates(repo: str, ids: list[str]) -> dict[str, int]:
         got = ask(repo, "log", "--no-walk", "--ignore-missing", "--format=%H %ct", *part, "--")
         out |= {h: int(t) for h, t in (line.split() for line in (got or "").splitlines())}
     return out
+
+
+def main_line(repo: str) -> str:
+    """The branch that everyone's work ends up in, by its whole name, as a branch here can be called origin/main too. Empty when there is none."""
+    shared = versions(repo)[-1:]
+    for ref in ([f"refs/remotes/{shared[0]}"] if shared and shared[0].startswith("origin/") else []) + ["refs/heads/main", "refs/heads/master"]:
+        if ask(repo, "rev-parse", "--verify", "-q", ref + "^{commit}"):
+            return ref
+    return ""
 
 
 def within(repo: str, ids: list[str], where: str) -> set[str]:

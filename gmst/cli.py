@@ -67,7 +67,7 @@ def _code(a, line) -> int:
 
     def name(i: int) -> str:
         f = r["files"][i]
-        return (r["repos"][f["repo"]]["name"] + ": " if many else "") + f["path"]
+        return "".join(c if c.isprintable() else "\ufffd" for c in (r["repos"][f["repo"]]["name"] + ": " if many else "") + f["path"])
     print(f"{r['counts'].get('test', 0):,} tests and {r['counts'].get('tool', 0):,} scripts and tools" + (f", and {r['counts'].get('product', 0):,} files of the product" if a.product else "") + ".")
     print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets")
     for s in r["same"][:20]:
@@ -90,13 +90,12 @@ def _code(a, line) -> int:
                 print(f"\n  {text}: {len(some):,}")
             for t in some[:10]:
                 when = time.strftime("%Y-%m-%d", time.localtime(t["last"])) if t["last"] else "at an unknown time"
-                print(f"    {t['path']}  {t['branch'] or 'no branch'}, last used {when}" + (", locked" if t["locked"] else ""))
-                if t["command"]:
-                    print(f"        {t['command']}")
+                print(f"    {t['path']}  {t['branch'] or 'no branch'}, last used {when}" + (", locked" if t["locked"] else "") + (", in the middle of a rebase or merge" if t["busy"] else ""))
             if len(some) > 10:
                 print(f"    … and {len(some) - 10:,} more. --json has them all.")
-        if any(t["command"] for t in trees):
-            print(f"\n  {work.CARE}")
+        print(f"\n  {work.CARE}")
+    if r["silent"]:
+        print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
     print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
     return 0
 

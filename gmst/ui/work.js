@@ -170,11 +170,13 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   /** The other folders a repository is checked out in, by what would be lost with them. */
   function worktrees(d) {
     const f = d.found, all = chosenTrees(d);
-    if (!all.length) return [work.seek ? blank("Nothing with that name", "No worktree here has that in its path or branch.") : blank("No worktrees", "These repositories are checked out in one folder each.")];
+    if (!f.trees) return [blank("Not looked for yet", "Press Look again, and they will be here.")];
+    const silent = f.silent.length > 0 && h("p", { className: "stale" }, `Git did not say which other folders these have: ${f.silent.join(", ")}.`);
+    if (!all.length) return [work.seek ? blank("Nothing with that name", "No worktree here has that in its path or branch.") : silent || blank("No worktrees", "These repositories are checked out in one folder each.")];
     const row = (t) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(t.path)),
-      h("small", { className: "muted" }, [f.repos[t.repo].name, t.branch || "no branch", t.last && `last used ${new Date(t.last * 1000).toLocaleDateString([], { dateStyle: "medium" })}`, t.locked && "locked by someone"].filter(Boolean).join(" · "))),
-    t.command && h("button", { "aria-label": `Copy the command that removes the worktree ${t.path}`, onclick: act(async () => { await copy(t.command); toast("Copied. Nothing happens until you run it."); }) }, "Copy its command"));
-    return [all.some((t) => t.command) && h("p", {}, f.care), ...Object.entries(f.states).map(([id, text]) => {
+      h("small", { className: "muted" }, [f.repos[t.repo].name, t.branch || "no branch", t.last && `last used ${new Date(t.last * 1000).toLocaleDateString([], { dateStyle: "medium" })}`, t.locked && "locked by someone", t.busy && "in the middle of a rebase or merge"].filter(Boolean).join(" · "))),
+    h("button", { "aria-label": `Copy the path of ${t.path}`, onclick: act(async () => { await copy(t.path); toast("Copied."); }) }, "Copy its path"));
+    return [silent, h("p", {}, f.care), ...Object.entries(f.states).map(([id, text]) => {
       const some = all.filter((t) => t.state === id), rest = h("button", { onclick: () => { ol.append(...some.slice(ol.childElementCount, ol.childElementCount + PAGE).map(row)); rest.hidden = ol.childElementCount >= some.length; } }, "Show more");
       const ol = h("ol", { className: "places" }, some.slice(0, PAGE).map(row));
       rest.hidden = some.length <= PAGE;
@@ -210,7 +212,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     same: "Files that have a good part of their code in common. In colour is what the other one has too: press Compare to read it. Other names for variables and other texts do not count as a difference.",
     helpers: "Functions that were written again in another file. One of them could serve all.",
     alike: "Their code differs, but they test the same file or use the same unusual words. That is a guess, so look before you decide.",
-    trees: "Other folders that these repositories are checked out in, and whether their commits are anywhere else. Files that were never committed are not looked at.",
+    trees: "Other folders that these repositories are checked out in, and whether the last commit of each is anywhere else.",
     list: "",
   };
   const again = (every) => every.reduce((a, x) => a + x.again, 0);
