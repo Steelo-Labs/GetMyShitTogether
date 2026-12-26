@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 import pytest
 from test_server import page  # noqa: F401 - a fixture
@@ -350,3 +351,68 @@ def test_the_command(repo, capsys):
     out = capsys.readouterr().out
     assert "100% of scripts/b.py is in it" in out and "Nothing was changed" in out
     assert cli.main(["code", str(repo.root.parent / "home")]) != 0
+
+
+def test_a_name_that_is_put_together_counts_as_perhaps_used(repo):
+    step = COUNT.replace("birds", "steps")
+    names = ["scripts/steps/check.one.py", "scripts/steps/check.two.py", "scripts/kinds/a.py", "scripts/kinds/b.py", "scripts/lost/c.py", "scripts/lost/d.py", "scripts/made/x.py", "scripts/made/y.py"]
+    repo.write({p: step + f"\nprint({i})\n" for i, p in enumerate(names)} | {
+        "scripts/run.sh": "for f in one two; do\n  python $HERE/check.$f.py\ndone\n",  # enough of the name
+        "scripts/all.sh": "for f in scripts/kinds/*.py; do python $f; done\n",         # the folder
+        "scripts/any.js": "const a = `${x}.py`; const b = `${dir}/${x}.py`;\n",          # nothing to go by
+        "docs/how.md": "Look at scripts/made/*.py\n"})                                    # only talks about them
+    used = {f["path"]: f["used"].get("maybe", 0) for f in repo.look()["files"]}
+    assert used == dict.fromkeys(names[:4], 1) | dict.fromkeys(names[4:], 0)
+
+
+def test_a_rule_about_very_many_files_is_no_use_of_one():
+    many = [f"scripts/report{i}.py" for i in range(work.MANY + 1)]
+    wanted = {p.rsplit("/", 1)[-1]: [p] for p in many}
+    assert work._put_together("lint.sh", "scripts/report*.py", wanted, {}) == set()
+    assert work._put_together("lint.sh", "scripts/report1$n.py", wanted, {}) == {f"scripts/report1{i}.py" for i in range(10)}
+
+
+def test_names_put_together_are_found_quickly():
+    began = time.monotonic()
+    for text in ("a" * 500_000, "${" * 200_000, "*" * 300_000, "$a" * 200_000, "{a}" * 150_000 + ".py"):
+        work._put_together("x.js", text, {"abcd.py": ["abcd.py"]}, {})
+    assert time.monotonic() - began < 10
+
+
+def test_worktrees_are_told_apart_by_what_would_be_lost(repo, tmp_path):
+    repo.write({"scripts/a.py": COUNT, ".gitignore": ".env\n"})
+    server = tmp_path / "server.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(server)], check=True, capture_output=True)
+    repo.git("remote", "add", "origin", str(server))
+    repo.git("push", "-q", "-u", "origin", "main")
+    for name in ("done", "fresh", "held", "sent", "mine", "gone", "loose"):
+        repo.git("worktree", "add", "-q", *(["--detach"] if name == "loose" else ["-b", name]), str(tmp_path / name))
+    for name in ("sent", "mine", "loose"):
+        tree = Repo.__new__(Repo)
+        tree.root, tree.n = tmp_path / name, 500
+        tree.write({f"{name}.txt": name})
+    repo.git("push", "-q", "origin", "sent")
+    repo.git("worktree", "lock", str(tmp_path / "held"))
+    shutil.rmtree(tmp_path / "gone")
+    for note in (repo.root / ".git/worktrees").iterdir():
+        for p in (note / "index", note / "HEAD", note / "logs/HEAD"):
+            if note.name != "fresh" and p.exists():
+                os.utime(p, (1_700_000_000, 1_700_000_000))
+    before = state(repo.root), state(tmp_path / "done")
+    trees = {os.path.basename(t["path"]): t for t in repo.look()["trees"]}
+    assert {n: t["state"] for n, t in trees.items()} == {"done": "main", "fresh": "main", "held": "main", "sent": "shared", "mine": "here", "loose": "here", "gone": "gone"}
+    assert [n for n, t in trees.items() if t["command"]] == ["done"] and trees["held"]["locked"] and trees["mine"]["branch"] == "mine" and trees["loose"]["branch"] == ""
+    assert before == (state(repo.root), state(tmp_path / "done"))
+    # The command does what it says, and git refuses it while something in there was never committed.
+    assert "--force" not in trees["done"]["command"]
+    (tmp_path / "done/new.txt").write_text("not committed", "utf-8")
+    assert subprocess.run(["git", "-C", str(repo.root), "worktree", "remove", str(tmp_path / "done")], capture_output=True).returncode != 0
+
+
+def test_a_worktree_on_a_drive_that_is_not_here_is_not_called_gone(repo, tmp_path):
+    repo.write({"scripts/a.py": COUNT})
+    repo.git("worktree", "add", "-q", "-b", "far", str(tmp_path / "far"))
+    away = "/mnt/q/far/.git" if os.name == "nt" else str(tmp_path / "no-such-drive/far/.git")
+    (repo.root / ".git/worktrees/far/gitdir").write_text(away + "\n", "utf-8")
+    [t] = repo.look()["trees"]
+    assert t["state"] == "unknown" and not t["command"]

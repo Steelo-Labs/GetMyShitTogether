@@ -70,19 +70,51 @@ def thrown(temp: Path) -> list[Place]:
     return [Place("pytest", "Old test folders", "done", Path(p), "pytest was done with these. It named them “garbage” itself, and could not remove them.", pick=r"garbage-[0-9a-f-]{36}") for p in tests]
 
 
+def _said(files: list[Path], keys: str, env: Mapping[str, str], home: Path) -> str:
+    """The folder that a program's own settings name, or nothing. Such a file can hold passwords too: only this one line is ever kept."""
+    for f in files:
+        try:
+            if P.WINDOWS and P.leads_away(str(f)):
+                continue
+            with open(f, encoding="utf-8-sig", errors="replace") as text:
+                every = text.read(200_000)
+        except (OSError, ValueError):
+            continue
+        for m in reversed(list(re.finditer(rf"^[ \t]*[\"']?(?:{keys})[\"']?(?:[ \t]*[=:][ \t]*|[ \t]+)(\S[^\r\n]*)$", every, re.M))):  # the last one counts
+            path = re.sub(r"\s+[#;].*$", "", m[1]).strip().strip("\"'")
+            if "\\\\" in path and m[1].lstrip()[0] == '"':
+                path = path.replace("\\\\", "\\")
+            path = re.sub(r"\$\{(\w+)\}|%(\w+)%", lambda v: env.get(v[1] or v[2]) or v[0], path)
+            if path == "~" or path.startswith(("~/", "~\\")):
+                path = str(home) + path[1:]
+            if os.path.isabs(path) and not P.is_away(path):
+                return path
+    return ""
+
+
 def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     win, mac = system == "win32", system == "darwin"
     local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
     roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
     cache = local if win else home / "Library/Caches" if mac else Path(env.get("XDG_CACHE_HOME") or home / ".cache")
     config = roaming if win else home / "Library/Application Support" if mac else Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    pnpm = Path(env.get("PNPM_CONFIG_HOME") or (Path(env["XDG_CONFIG_HOME"]) / "pnpm" if env.get("XDG_CONFIG_HOME") else local / "pnpm/config" if win else home / ("Library/Preferences/pnpm" if mac else ".config/pnpm")))
+    npmrc, shared = home / ".npmrc", Path(env.get("XDG_CONFIG_HOME") or (roaming if win else home / ".config"))
+    # Where each program is told where to keep things, for when no setting of the computer says so: its files, and the word for it in there.
+    settings: dict[str, tuple[list[Path], str]] = {
+        "npm": ([npmrc, *([roaming / "npm/etc/npmrc"] if win else [])], "cache"),
+        "pnpm": ([pnpm / "config.yaml", pnpm / "rc", npmrc], "storeDir|store-dir"),
+        "yarn": ([home / ".yarnrc.yml", home / ".yarnrc"], "cacheFolder|cache-folder"),
+        "pip": ([home / "pip/pip.ini", roaming / "pip/pip.ini"] if win else [home / ".pip/pip.conf", shared / "pip/pip.conf"], "cache-dir"),
+        "uv": ([shared / "uv/uv.toml"], "cache-dir"),
+    }
     data = local if win else home / "Library" if mac else Path(env.get("XDG_DATA_HOME") or home / ".local/share")
     out: list[Place] = []
 
     def add(id: str, name: str, group: str, usual: Path, about: str, *, var: str = "", tail: str = "", command: str = "", only_in_use: bool = False, **more):
         """usual: where it is when nobody changed that. var: the setting that puts it elsewhere. Both are looked at: after a move the old one stays behind.
         only_in_use: the command has no way to name a folder, so it is only right for the place in use."""
-        told = env.get(var) or (env.get(var.upper()) if var else None)
+        told = env.get(var) or (env.get(var.upper()) if var else None) or (_said(*settings[id], env, home) if id in settings else None)
         now = Path(told) if told and os.path.isabs(told) else None
         spots = {os.path.normcase(usual): (usual, now)}
         if now:
@@ -99,7 +131,10 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     add("gradle", "Gradle: downloads for projects", "again", home / ".gradle", "Libraries for Android and Java projects. Stop any build first.", var="GRADLE_USER_HOME", tail="caches")
     add("npm", "npm: downloaded packages", "again", local / "npm-cache" if win else home / ".npm", "Your projects keep the packages they have.",
         var="npm_config_cache", tail="_cacache", command='npm cache clean --force --cache "{path}"', up=True)
-    add("pnpm", "pnpm: packages for all projects", "again", data / "pnpm/store", "The command takes out only what no project uses, so it can free less than this.", command='pnpm store prune --store-dir "{path}"')
+    def store(spot: Path, **more):
+        add("pnpm", "pnpm: packages for all projects", "again", spot, "Projects share these files with it, so clearing it can free far less than this. The command takes out only what no project uses.",
+            command='pnpm store prune --store-dir "{path}"', **more)
+    store(Path(env["PNPM_HOME"]) / "store" if env.get("PNPM_HOME") else data / "pnpm/store", var="npm_config_store_dir")
     add("yarn", "Yarn: downloaded packages", "again", local / "Yarn/Cache" if win else cache / ("Yarn" if mac else "yarn"), "Your projects keep the packages they have.", var="YARN_CACHE_FOLDER")
     add("bun", "Bun: downloaded packages", "again", home / ".bun/install/cache", "Your projects keep the packages they have.", var="BUN_INSTALL_CACHE_DIR")
     add("pip", "pip: downloaded packages", "again", local / "pip/Cache" if win else cache / "pip", "What is installed stays installed.", var="PIP_CACHE_DIR", command='pip cache purge --cache-dir "{path}"')
@@ -120,6 +155,10 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     add("puppeteer", "Puppeteer: browsers for tests", "fetch", home / ".cache/puppeteer", "Run “npx puppeteer browsers install” before the next test.", var="PUPPETEER_CACHE_DIR")
     add("cypress", "Cypress: the test program", "fetch", local / "Cypress/Cache" if win else cache / "Cypress", "Run “npx cypress install” before the next test.", var="CYPRESS_CACHE_FOLDER")
 
+    # pnpm makes one more on every drive with projects on it. Only drives that something above is on are looked at.
+    for drive in sorted({p.path.anchor for p in out if win and p.path.drive}):
+        store(Path(drive) / ".pnpm-store")
+
     keep = "leave"
     if win:
         add("docker", "Docker", keep, local / "Docker/wsl", "Its disk can hold databases and other work that is nowhere else.")
@@ -133,9 +172,9 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     return out
 
 
-def _here(root: Path) -> Iterator[tuple[Place, str]]:
-    """The places that exist inside the opened folder, by their real path. Each once. The slow part comes last, and only if it can matter."""
-    base, seen = os.path.normcase(os.path.realpath(root)).rstrip("\\/") + os.sep, set()
+def _here(root: Path | None) -> Iterator[tuple[Place, str]]:
+    """The places that exist inside this folder, or anywhere without one, by their real path. Each once. The slow part comes last, and only if it can matter."""
+    base, seen = os.path.normcase(os.path.realpath(root)).rstrip("\\/") + os.sep if root else "", set()
 
     def inside(path: Path) -> str | None:
         try:
@@ -213,10 +252,17 @@ def _command(p: Place, real: str) -> str:
 
 
 def look(store: Store, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """Weigh every known place in the opened folder. Reads names, sizes and dates, and changes nothing."""
+    """Weigh every known place in the opened folder, and remember it for the page."""
+    out = weigh(store.root, progress, cancelled)
+    store.set("mess", out)
+    return out
+
+
+def weigh(root: Path | None, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+    """Weigh every known place in this folder, or all of them on this computer. Reads names, sizes and dates, and changes nothing."""
     now, until = time.time_ns(), time.monotonic() + ALL
     parts: list[tuple[int, str]] = []
-    found = list(_here(store.root))
+    found = list(_here(root))
     names: dict[int, list[str]] = {}
     for i, (p, real) in enumerate(found):
         if p.pick:
@@ -266,5 +312,4 @@ def look(store: Store, progress: Progress = lambda **_: None, cancelled: Callabl
         items.sort(key=lambda x: (-x["size"], x["path"]))
     out = {"at": now // 10**9, "groups": [{"id": g, "title": t, "about": a, "bytes": sum(x["size"] for x in groups[g]), "items": groups[g]} for g, t, a in GROUPS if groups[g]],
            "left": left, "bytes": sum(x["size"] for g in groups.values() for x in g), "n": sum(map(len, groups.values()))}
-    store.set("mess", out)
     return out

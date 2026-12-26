@@ -441,6 +441,80 @@ def _mentions(path: str, text: str, ext: str, wanted: dict[str, list[str]]) -> s
     return out
 
 
+# A name that is put together while the program runs: "check-$name.ps1", `steps/${step}.ts`, f"{kind}_report.py", scripts/checks/*.sh
+_HOLES = r"\$\{[^{}\n]{1,60}\}|\$\([^()\n]{1,60}\)|\$\w+|\{[^{}\n]{0,60}\}|%[sd]|\*+"
+_PIECES = re.compile(r"(?:[\w@~/.\\-]+|" + _HOLES + ")+")
+_HOLE = re.compile(_HOLES)
+
+
+def _put_together(path: str, text: str, wanted: dict[str, list[str]], known: dict) -> set[str]:
+    """Which of the wanted files could a name mean that this file puts together from parts? Only a guess, as nothing is run.
+
+    It needs enough of the name to go by, or the folder. What fits very many files is a rule about all of them, not a use of one."""
+    out, here = set(), os.path.dirname(path)
+    for m in set(_PIECES.findall(text)):
+        if len(m) > 300 or not _HOLE.search(m):
+            continue
+        *above, last = _HOLE.sub("\0", m).replace("\\", "/").split("/")
+        stem, ext = os.path.splitext(last)
+        if "\0" not in stem or ext.lower() not in CODE or stem.count("\0") > 4:
+            continue
+        near = above[-1] if above else ""
+        enough = sum(map(str.isalnum, re.sub(r"test|spec|e2e|\0", "", stem, flags=re.I))) >= 4
+        whole = False  # is it the whole path of the folder, or only its name?
+        if near in ("", ".", "..") or "\0" in near:
+            if enough:
+                near = ""
+            elif near in (".", "..") and "\0" not in "".join(above):
+                near, whole = os.path.normpath(os.path.join(here, *above)).replace(os.sep, "/"), True
+            else:
+                continue
+        key = (last, near, whole)
+        if key not in known:
+            name = re.compile("[^/]+".join(map(re.escape, re.sub("\0+", "\0", last).split("\0"))))
+            fits = {p for w, some in wanted.items() if name.fullmatch(w) for p in some
+                    if not near or (os.path.dirname(p) == near if whole else p.split("/")[-2:-1] == [near])}
+            known[key] = fits if len(fits) <= MANY else set()
+        out |= known[key]
+    out.discard(path)
+    return out
+
+
+# ---- the other folders of a repository ----
+
+STATES = {
+    "main": "All of its commits are in the main version",
+    "gone": "The folder is not there any more, and git still has a note of it",
+    "shared": "Its commits are on the server, but not in the main version. Some teams merge in a way that looks like this",
+    "here": "It has commits that are only on this computer",
+    "unknown": "Nothing can be said about it from here",
+}
+CARE = ("Look before you remove one. Git refuses while there are changes or new files that were not committed, "
+        "but it takes the files that the repository ignores with it, such as a .env with keys.")
+CALM = 7  # days without a change before a worktree counts as not in use
+
+
+def worktrees(repo: str, version: str) -> list[dict]:
+    """The other folders that a repository is checked out in, and whether their commits are anywhere else.
+
+    state: main: all of its commits are in the version that counts. shared: all of them are on a server, as far as the last fetch knows.
+    here: some are only on this computer. gone: there is no such folder any more. unknown: it cannot be told.
+    Files that were never committed are not looked for, so what this says is about commits only."""
+    trees = git.worktrees(repo)
+    ids = sorted({t["commit"] for t in trees if t["commit"]})
+    when, in_main, on_server = git.dates(repo, ids), git.within(repo, ids, version), git.within(repo, ids, "--remotes")
+    for t in trees:
+        c = t.pop("commit")
+        t["last"] = max(when.get(c, 0), t.pop("touched"))
+        t["state"] = "gone" if t["there"] is False else "unknown" if t["there"] is None or c not in when else "main" if c in in_main else "shared" if c in on_server else "here"
+        del t["there"]
+        t["calm"] = 0 < t["last"] < time.time() - CALM * 86_400
+        # Git itself refuses this while there is a change or a new file in it that was not committed.
+        t["command"] = f'git -C "{repo}" worktree remove "{t["path"]}"' if t["state"] == "main" and t["calm"] and not t["locked"] and all(re.fullmatch(r"[\w .:\\/()+-]+", p) for p in (repo, t["path"])) else ""
+    order = ["main", "gone", "shared", "here", "unknown"]
+    return sorted(trees, key=lambda t: (order.index(t["state"]), t["last"], t["path"]))
+
+
 # ---- the search ----
 
 def role(path: str) -> str:
@@ -498,12 +572,13 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     """repos: [{"path": …, "version": "HEAD"}]. products: the code of the product too, not only scripts, tools and tests."""
     if not repos:
         raise ValueError("Choose at least one repository first.")
-    began, files, left = time.time(), [], Counter()
+    began, files, left, trees = time.time(), [], Counter(), []
     names = _short([r["path"] for r in repos])
     for at, repo in enumerate(repos):
         progress(stage=f"Asking git what is in {names[at]}")
         every = git.files(repo["path"], repo["version"])
         past = git.history(repo["path"], repo["version"])
+        trees += [{"repo": at} | t for t in worktrees(repo["path"], (git.versions(repo["path"]) or [repo["version"]])[-1])]
         mine, others = [], []
         for path, blob, size in every:
             ext = os.path.splitext(path)[1].lower()
@@ -518,6 +593,9 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
                     continue
             others.append((path, blob, ext))
         wanted, used = _wanted([m[0] for m in mine]), defaultdict(Counter)
+        whole_names, known = {}, {}  # each file once, by its name with the ending
+        for m in mine:
+            whole_names.setdefault(m[0].rsplit("/", 1)[-1], []).append(m[0])
         want = [*((p, b, e, w) for p, b, e, w in mine), *((p, b, e, "") for p, b, e in others)]
         for i, ((path, _, ext, what), raw) in enumerate(zip(want, git.read(repo["path"], [w[1] for w in want]))):
             if i % 200 == 0:
@@ -527,6 +605,9 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
             for p in _mentions(path, text, ext, wanted):
                 used[p][("test" if role(path) == "test" else _user(path, ext)) if not aside(path) else "data"] += 1
+            if not aside(path) and _user(path, ext) in ("ci", "run", "code"):
+                for p in _put_together(path, text, whole_names, known):
+                    used[p]["maybe"] += 1
             if not what:
                 continue
             if SAYS_MADE.search(text[:600]):
@@ -582,10 +663,10 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     counts = Counter(f["role"] for f in files)
     out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "products": products,
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
-           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400],
+           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400], "trees": trees, "states": STATES, "care": CARE,
            "all": {"helpers": every, "alike": len(pairs)}}
     save("found", out)
-    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": every, "alike": len(pairs)}
+    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": every, "alike": len(pairs), "trees": len(trees)}
 
 
 def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], int]:

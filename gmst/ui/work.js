@@ -2,7 +2,7 @@
 // app.js gives it what the rest of the page uses too.
 
 export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch }) {
-  const TABS = { same: "Same code", helpers: "Could be one helper", alike: "Might do the same job", list: "Your list" };
+  const TABS = { same: "Same code", helpers: "Could be one helper", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
   const times = (x) => (x === 1 ? "once" : x === 2 ? "twice" : `${n(x)} times`);
@@ -24,9 +24,10 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   function facts(f) {
     const u = f.used, by = usedBy(f);
     const only = u.docs ? `Only mentioned in ${many(u.docs, "document")}` : u.data ? "Only mentioned in a list" : "No other file mentions it";
+    const maybe = u.maybe && f.role !== "test" && h("div", {}, `Perhaps used: ${many(u.maybe, "file puts", "files put")} together a name that fits`);
     const years = (Date.now() / 1000 - f.last) / 86400, ago = !f.last ? "" : years < 1 ? "today" : years < 60 ? `${many(Math.round(years), "day")} ago` : years < 730 ? `${Math.round(years / 30)} months ago` : `${Math.round(years / 365)} years ago`;
     return h("div", { className: "facts" },
-      by.length ? h("div", {}, `Used by ${by.join(", ")}`) : f.role === "test" ? h("div", { className: "muted" }, "A test: the test runner finds it") : h("div", { className: "lone" }, only),
+      by.length ? h("div", {}, `Used by ${by.join(", ")}`) : f.role === "test" ? h("div", { className: "muted" }, "A test: the test runner finds it") : !maybe && h("div", { className: "lone" }, only), !by.length && maybe,
       h("div", { className: "muted" }, `${many(f.code, "line")} of code${ago ? `, changed ${times(f.times)}, last ${ago}` : ""}`));
   }
 
@@ -89,7 +90,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
   const LINE = {
     same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), (() => {
       const keep = base(f, s), by = usedBy(f.files[keep.file]), rest = s.items.filter((i) => i !== keep), others = rest.filter((i) => usedBy(f.files[i.file]).length);
-      return `Keep ${nameOf(f, keep.file)}: ${by.length ? `it is used by ${by.join(", ")}` : "nobody uses any of them, and it is the biggest"}. Add what you need from ${rest.map((i) => nameOf(f, i.file)).join(", ")}, then remove ${rest.length === 1 ? "that one" : "those"}.${others.length ? ` First change who uses ${others.map((i) => nameOf(f, i.file)).join(", ")}.` : ""}`;
+      return `Keep ${nameOf(f, keep.file)}: ${by.length ? `it is used by ${by.join(", ")}` : s.items.some((i) => f.files[i.file].used.maybe) ? "it is the biggest. Check first who uses them, as another file puts together a name that fits" : "nobody uses any of them, and it is the biggest"}. Add what you need from ${rest.map((i) => nameOf(f, i.file)).join(", ")}, then remove ${rest.length === 1 ? "that one" : "those"}.${others.length ? ` First change who uses ${others.map((i) => nameOf(f, i.file)).join(", ")}.` : ""}`;
     })()],
     helpers: (f, x) => [keyed(f, "helper", x.places.map((p) => p[0]), x.names.join("/")), `Make one helper of ${x.names.slice(0, 3).join(" / ")}: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`],
     alike: (f, p) => [keyed(f, "pair", p.items), `Check if these do the same job, and keep one: ${p.items.map((i) => nameOf(f, i)).join(" and ")}`],
@@ -118,12 +119,13 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     const f = d.found, q = work.seek.trim().toLowerCase(), of = (x) => filesOf[tab](x).map((i) => f.files[i]);
     return f[tab].filter((x) => (!work.kind || of(x).some((y) => y.role === work.kind)) && (!q || of(x).some((y) => y.path.toLowerCase().includes(q)) || x.names?.some((y) => y.toLowerCase().includes(q))));
   };
+  const chosenTrees = (d) => { const q = work.seek.trim().toLowerCase(); return (d.found.trees ?? []).filter((t) => !q || `${t.path} ${t.branch}`.toLowerCase().includes(q)); };
   const sorted = (d, tab) => {
     const list = chosen(d, tab), of = (x) => filesOf[tab](x).map((i) => d.found.files[i]);
     if (work.sort === "old") return list.sort((a, b) => Math.min(...of(a).map((y) => y.last || Infinity)) - Math.min(...of(b).map((y) => y.last || Infinity)));
     return work.sort === "name" ? list.sort((a, b) => of(a)[0].path.localeCompare(of(b)[0].path)) : list;
   };
-  const counted = (d) => ({ same: chosen(d, "same").length, helpers: chosen(d, "helpers").length, alike: chosen(d, "alike").length, list: Object.keys(d.picks).length });
+  const counted = (d) => ({ same: chosen(d, "same").length, helpers: chosen(d, "helpers").length, alike: chosen(d, "alike").length, trees: chosenTrees(d).length, list: Object.keys(d.picks).length });
   const title = (id, d) => [TABS[id], h("span", { className: "count num" }, n(counted(d)[id]))];
 
   /** Files that share code, side by side like photos that look the same. */
@@ -165,6 +167,21 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       says.length > 0 && h("div", {}, h("small", { className: "muted" }, "Unusual words that both of them use"), h("div", { className: "both" }, says)));
   }
 
+  /** The other folders a repository is checked out in, by what would be lost with them. */
+  function worktrees(d) {
+    const f = d.found, all = chosenTrees(d);
+    if (!all.length) return [work.seek ? blank("Nothing with that name", "No worktree here has that in its path or branch.") : blank("No worktrees", "These repositories are checked out in one folder each.")];
+    const row = (t) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(t.path)),
+      h("small", { className: "muted" }, [f.repos[t.repo].name, t.branch || "no branch", t.last && `last used ${new Date(t.last * 1000).toLocaleDateString([], { dateStyle: "medium" })}`, t.locked && "locked by someone"].filter(Boolean).join(" · "))),
+    t.command && h("button", { "aria-label": `Copy the command that removes the worktree ${t.path}`, onclick: act(async () => { await copy(t.command); toast("Copied. Nothing happens until you run it."); }) }, "Copy its command"));
+    return [all.some((t) => t.command) && h("p", {}, f.care), ...Object.entries(f.states).map(([id, text]) => {
+      const some = all.filter((t) => t.state === id), rest = h("button", { onclick: () => { ol.append(...some.slice(ol.childElementCount, ol.childElementCount + PAGE).map(row)); rest.hidden = ol.childElementCount >= some.length; } }, "Show more");
+      const ol = h("ol", { className: "places" }, some.slice(0, PAGE).map(row));
+      rest.hidden = some.length <= PAGE;
+      return some.length > 0 && h("section", { className: "copyset code" }, h("header", {}, h("span", {}, `${text}: ${n(some.length)}`)), ol, rest);
+    })].filter(Boolean);
+  }
+
   /** From a line on the list back to what it is about, if the last look still found it. */
   function shown(d, key) {
     const f = d.found, has = (tab) => f[tab].find((x) => LINE[tab](f, x)[0] === key);
@@ -193,6 +210,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     same: "Files that have a good part of their code in common. In colour is what the other one has too: press Compare to read it. Other names for variables and other texts do not count as a difference.",
     helpers: "Functions that were written again in another file. One of them could serve all.",
     alike: "Their code differs, but they test the same file or use the same unusual words. That is a guess, so look before you decide.",
+    trees: "Other folders that these repositories are checked out in, and whether their commits are anywhere else. Files that were never committed are not looked at.",
     list: "",
   };
   const again = (every) => every.reduce((a, x) => a + x.again, 0);
@@ -202,6 +220,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     same: (d) => `${many(again(chosen(d, "same")), "line")} of copied code`,
     helpers: (d) => part(d, "helpers") || `${many(chosen(d, "helpers").length, "function")} written more than once`,
     alike: (d) => part(d, "alike") || (chosen(d, "alike").length === 1 ? "1 pair may do the same job" : `${n(chosen(d, "alike").length)} pairs may do the same job`),
+    trees: (d) => `${many(chosenTrees(d).length, "worktree")}`,
     list: (d) => `${many(Object.keys(d.picks).length, "thing")} to look into`,
   };
 
@@ -245,11 +264,15 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     const show = () => {
       for (const t of tabs.children) { const on = t.dataset.tab === work.tab; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; t.replaceChildren(...title(t.dataset.tab, d)); }
       for (const b of kinds.children) b.setAttribute("aria-pressed", String(b.dataset.kind === work.kind));
-      kinds.hidden = tools.hidden = work.tab === "list";
+      tools.hidden = work.tab === "list";
+      kinds.hidden = byOrder.hidden = work.tab === "list" || work.tab === "trees";
+      seek.placeholder = work.tab === "trees" ? "Find a folder or branch" : "Find a file or function";
+      seek.setAttribute("aria-label", seek.placeholder);
       every.paint();
       head.textContent = HEAD[work.tab](d);
-      lead.textContent = `${LEAD[work.tab]} ${work.tab === "list" ? "" : "Nothing here changes a file: you only make a list."}`.trim();
+      lead.textContent = `${LEAD[work.tab]} ${work.tab === "list" ? "" : work.tab === "trees" ? "Nothing here changes one." : "Nothing here changes a file: you only make a list."}`.trim();
       if (work.tab === "list") { more.hidden = true; return body.replaceChildren(...list(d)); }
+      if (work.tab === "trees") { more.hidden = true; return body.replaceChildren(...worktrees(d)); }
       const sets = sorted(d, work.tab);
       const add = () => { const at = body.childElementCount; body.append(...sets.slice(at, at + PAGE).map((x) => make[work.tab](d, x))); more.hidden = body.childElementCount >= sets.length; };
       body.replaceChildren();
@@ -263,9 +286,11 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     } }, Object.keys(TABS).map((id) => h("button", { role: "tab", "data-tab": id, onclick: () => { work.tab = id; show(); } }, ...title(id, d))));
     const kinds = h("div", { className: "switch", role: "group", "aria-label": "What to show" }, Object.entries(KINDS).map(([id, label]) => h("button", { "data-kind": id, onclick: () => { work.kind = id; show(); } }, label)));
     let timer;
-    const tools = h("div", { className: "row" }, h("input", { type: "search", placeholder: "Find a file or function", "aria-label": "Find a file or function", value: work.seek, oninput: (e) => { work.seek = e.target.value; clearTimeout(timer); timer = setTimeout(show, 200); } }),
-      h("select", { "aria-label": "Order", onchange: (e) => { work.sort = e.target.value; show(); } }, Object.entries(SORTS).map(([id, label]) => h("option", { value: id, selected: work.sort === id }, label))));
-    const lines = () => (work.tab === "list" ? [] : chosen(d, work.tab).map((x) => LINE[work.tab](d.found, x)));
+    let byOrder;
+    const seek = h("input", { type: "search", placeholder: "Find a file or function", "aria-label": "Find a file or function", value: work.seek, oninput: (e) => { work.seek = e.target.value; clearTimeout(timer); timer = setTimeout(show, 200); } });
+    const tools = h("div", { className: "row" }, seek,
+      byOrder = h("select", { "aria-label": "Order", onchange: (e) => { work.sort = e.target.value; show(); } }, Object.entries(SORTS).map(([id, label]) => h("option", { value: id, selected: work.sort === id }, label))));
+    const lines = () => (work.tab === "list" || work.tab === "trees" ? [] : chosen(d, work.tab).map((x) => LINE[work.tab](d.found, x)));
     const every = h("button", { className: "jot", onclick: act(async () => {
       const all = lines(), off = all.every(([key]) => key in d.picks);
       await pick(d, Object.fromEntries(all.map(([key, why]) => [key, off ? null : why])));

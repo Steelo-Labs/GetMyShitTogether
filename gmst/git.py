@@ -150,6 +150,73 @@ def versions(repo: str) -> list[str]:
     return out
 
 
+def _line(path: str) -> str:
+    """The first line of one of git's own small files."""
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape") as f:
+            return f.readline(5000).strip()
+    except OSError:
+        return ""
+
+
+def worktrees(repo: str) -> list[dict]:
+    """The other folders this repository is checked out in: path, branch, commit, locked, when git last did something there,
+    and whether the folder is there. None: that cannot be told, as it is on a drive or a computer that is not here."""
+    common = ask(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    base = os.path.join(common.strip(), "worktrees") if common else ""
+    if not base or not os.path.isdir(base) or P.WINDOWS and P.leads_away(base):
+        return []
+    heads = dict(h.split(" ", 1) for h in (ask(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads") or "").splitlines() if " " in h)
+    with os.scandir(base) as it:
+        notes = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e))
+    out = []
+    for note in notes:
+        to, head = _line(os.path.join(note, "gitdir")), _line(os.path.join(note, "HEAD"))
+        if not to or not head:
+            continue
+        odd = P.WINDOWS and to.startswith("/")  # made by a git on Linux, which names the drives in another way
+        folder = to if odd else os.path.dirname(os.path.normpath(os.path.join(note, to)))
+        there: bool | None = None
+        if not odd and not (P.WINDOWS and P.leads_away(folder)):
+            # Without its drive nobody can say that it is gone. On a Mac and on Linux a drive is a folder, so the one above has to be there.
+            there = os.path.lexists(os.path.join(folder, ".git")) or (False if os.path.isdir(Path(folder).anchor if P.WINDOWS else os.path.dirname(folder)) else None)
+        touched = 0.0
+        for name in ("index", "HEAD", "logs/HEAD"):
+            try:
+                touched = max(touched, os.stat(os.path.join(note, name), follow_symlinks=False).st_mtime)
+            except OSError:
+                pass
+        ref = head.removeprefix("ref:").strip() if head.startswith("ref:") else ""
+        commit = heads.get(ref, "") if ref else head
+        out.append({"path": folder, "branch": ref.removeprefix("refs/heads/"), "commit": commit if re.fullmatch(r"[0-9a-f]{40,64}", commit) else "",
+                    "locked": os.path.lexists(os.path.join(note, "locked")), "touched": int(touched), "there": there})
+    return out
+
+
+def _parts(ids: list[str]) -> Iterator[list[str]]:
+    for i in range(0, len(ids), 300):  # Windows takes only so many letters in one command
+        yield ids[i:i + 300]
+
+
+def dates(repo: str, ids: list[str]) -> dict[str, int]:
+    """When these commits were made. One that is not there takes no other one with it."""
+    out = {}
+    for part in _parts(ids):
+        got = ask(repo, "log", "--no-walk", "--ignore-missing", "--format=%H %ct", *part, "--")
+        out |= {h: int(t) for h, t in (line.split() for line in (got or "").splitlines())}
+    return out
+
+
+def within(repo: str, ids: list[str], where: str) -> set[str]:
+    """Which of these commits are also in that version, or, with --remotes, in any that came from a server."""
+    out: set[str] = set()
+    for part in _parts(ids):
+        got = ask(repo, "log", "--ignore-missing", "--format=%H", *part, "--not", where if where == "--remotes" else _named(where), "--")
+        if got is not None:  # what git did not say is not known to be there
+            out |= set(part) - set(got.split())
+    return out
+
+
 def _named(version: str) -> str:
     if version.startswith("-") or not version:
         raise ValueError("There is no such version.")

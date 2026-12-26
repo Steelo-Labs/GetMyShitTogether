@@ -82,7 +82,44 @@ def _code(a, line) -> int:
     print(f"\nMAY BE ABOUT THE SAME THING: {len(r['alike']):,} pairs")
     for p in r["alike"][:20]:
         print(f"\n  {name(p['items'][0])}\n  {name(p['items'][1])}\n    both: {', '.join(w.lstrip('→“=') for w in p['both'])}")
+    if trees := r["trees"]:
+        print(f"\nOTHER FOLDERS OF THESE REPOSITORIES (WORKTREES): {len(trees):,}")
+        for state, text in work.STATES.items():
+            some = [t for t in trees if t["state"] == state]
+            if some:
+                print(f"\n  {text}: {len(some):,}")
+            for t in some[:10]:
+                when = time.strftime("%Y-%m-%d", time.localtime(t["last"])) if t["last"] else "at an unknown time"
+                print(f"    {t['path']}  {t['branch'] or 'no branch'}, last used {when}" + (", locked" if t["locked"] else ""))
+                if t["command"]:
+                    print(f"        {t['command']}")
+            if len(some) > 10:
+                print(f"    … and {len(some) - 10:,} more. --json has them all.")
+        if any(t["command"] for t in trees):
+            print(f"\n  {work.CARE}")
     print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
+    return 0
+
+
+def _mess(r: dict, as_json: bool, line) -> int:
+    line.end()
+    if as_json:
+        print(json.dumps(r, ensure_ascii=False, indent=1))
+        return 0
+    for g in r["groups"]:
+        print(f"\n{g['title']}: {size(g['bytes'])}\n{g['about']}")
+        for x in g["items"]:
+            print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}")
+            if x["folders"]:
+                print(f"      {x['folders']:,} folders in there whose name begins with “garbage-”. Leave the others.")
+            for note in (x["about"], x["when"], x["moved"] and f"Your settings point to {x['moved']} now.", x["command"] and f"To clear it: {x['command']}"):
+                if note:
+                    print(f"      {note}")
+    if r["left"]:
+        print("\nLeft out:")
+        for x in r["left"]:
+            print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}\n      {x['why']}")
+    print(f"\n{size(r['bytes'])} of known developer leftovers. Nothing was changed: clearing them is up to you." if r["n"] else "\nNothing to suggest.")
     return 0
 
 
@@ -154,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
     s.add_argument("item", nargs="*", help="as listed")
     s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
-    s.add_argument("path")
+    s.add_argument("path", nargs="?", help="only in this drive or folder. Without it: every known place on this computer")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("alike", help="find photos that look the same, such as a smaller or a cropped copy; moves nothing")
     s.add_argument("path")
@@ -201,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
             return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
         if a.cmd == "code":
             return _code(a, line)
+        if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted
+            return _mess(mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line)
         store = Store(scanner.check_root(a.path))
         if a.cmd == "scan":
             store.set("plan", None)
@@ -287,26 +326,6 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {size(x['size']):>8}  {(x['choice'] or '?'):<8} {x['path']}  ({x['why']})")
             print(f"\nSet aside so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _SetAside when you run gmst plan and gmst apply."
                   if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
-        elif a.cmd == "mess":
-            r = mess.look(store, line)
-            line.end()
-            if a.json:
-                print(json.dumps(r, ensure_ascii=False, indent=1))
-                return 0
-            for g in r["groups"]:
-                print(f"\n{g['title']}: {size(g['bytes'])}\n{g['about']}")
-                for x in g["items"]:
-                    print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}")
-                    if x["folders"]:
-                        print(f"      {x['folders']:,} folders in there whose name begins with “garbage-”. Leave the others.")
-                    for note in (x["about"], x["when"], x["moved"] and f"Your settings point to {x['moved']} now.", x["command"] and f"To clear it: {x['command']}"):
-                        if note:
-                            print(f"      {note}")
-            if r["left"]:
-                print("\nLeft out:")
-                for x in r["left"]:
-                    print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}\n      {x['why']}")
-            print(f"\n{size(r['bytes'])} of known developer leftovers. Nothing was changed: clearing them is up to you." if r["n"] else "\nNothing to suggest.")
         elif a.cmd == "alike":
             if not store.get("scan"):
                 raise ValueError(f"Scan first: gmst scan \"{a.path}\"")
