@@ -1,5 +1,12 @@
 # Change log
 
+## Not released yet
+
+- **Worktrees** in work mode: the other folders of your repositories, and which of them end in a commit that is only on this computer.
+- A script is no longer called unused when another file puts its name together, such as `check-$name.ps1`. It says “Perhaps used”.
+- **Dev mess** finds caches that you moved through the settings of npm, pnpm, Yarn, pip or uv, and pnpm's stores on other drives.
+- `gmst mess` works without a folder, and in folders that are never sorted, such as AppData.
+
 ## 0.7.1, 25 December 2026
 
 - A photo and its edits, or a film and its subtitles, go together or stay together. Before, if one of them changed after the scan or was open, the other could go without it.

@@ -219,3 +219,37 @@ def test_opening_clear_out_does_not_list_a_temp_folder_that_cannot_matter(pc, tm
     listed.clear()
     (pc.root / "me/.gradle/caches").mkdir(parents=True)
     assert mess.any_here(pc.root) and not listed  # one is enough to show the section
+
+
+def test_a_cache_that_a_settings_file_moved_is_found(pc):
+    new = (pc.root / "new").as_posix()
+    pc.old("me/.npmrc", data=f"//registry.example.com/:_authToken=secret-word\ncache={new}/npm ; mine\n".encode())
+    pc.old("me/AppData/Local/pnpm/config/config.yaml", data=f"storeDir: '{new}/pnpm'\n".encode())
+    pc.old("me/AppData/Roaming/pip/pip.ini", data=b"[global]\ncache-dir = //server/share/pip\n")  # on another computer: never followed
+    pc.old("me/AppData/Roaming/uv/uv.toml", data=f'cache-dir = "{new}/first"\ncache-dir = "{new}/uv"\n'.encode())
+    for p in ("new/npm/_cacache/a", "me/AppData/Local/npm-cache/_cacache/a", "new/pnpm/a", "new/uv/a", "new/first/a"):
+        pc.old(p)
+    r = mess.look(pc.store)
+    every = {(x["id"], os.path.relpath(x["path"], pc.root).replace(os.sep, "/")): x for g in r["groups"] for x in g["items"]}
+    assert set(every) == {("npm", "new/npm/_cacache"), ("npm", "me/AppData/Local/npm-cache/_cacache"), ("pnpm", "new/pnpm"), ("uv", "new/uv")}
+    assert every["npm", "me/AppData/Local/npm-cache/_cacache"]["moved"] and "secret-word" not in str(r)
+
+
+def test_a_cache_behind_a_way_to_another_computer_is_not_touched(pc, monkeypatch):
+    """Windows would sign in there by itself. The link lies above the cache, so looking at the cache alone does not show it."""
+    pc.old("me/.npmrc", data=f"cache={(pc.root / 'link/npm').as_posix()}\n".encode())
+    pc.old("link/npm/_cacache/a")
+    monkeypatch.setattr(P, "WINDOWS", True)
+    monkeypatch.setattr(P, "leads_away", lambda p, known="": "link" in Path(p).parts)
+    asked, was = [], Path.is_dir
+    monkeypatch.setattr(Path, "is_dir", lambda p, **kw: (asked.append(p), was(p, **kw))[1])
+    assert not mess.look(pc.store)["n"] and not [p for p in asked if "link" in p.parts]
+
+
+def test_without_a_folder_every_known_place_is_weighed(pc, capsys):
+    pc.old("me/AppData/Local/pip/Cache/w.whl")
+    assert cli.main(["mess"]) == 0
+    assert "pip: downloaded packages" in capsys.readouterr().out
+    assert cli.main(["mess", str(pc.root / "me/AppData/Local")]) == 0  # never sorted, so scan refuses it
+    assert "pip: downloaded packages" in capsys.readouterr().out
+    assert cli.main(["mess", str(pc.root / "nowhere")]) != 0
