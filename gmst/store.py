@@ -77,14 +77,15 @@ _opening = threading.Lock()  # making a new index is no job for two at once: SQL
 
 
 class Store:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, room: str = ""):
+        """room: an index of its own beside the one of the plan, for a part of the tool that makes moves of its own."""
         with _opening:
-            self._open(root)
+            self._open(root, room)
 
-    def _open(self, root: Path) -> None:
+    def _open(self, root: Path, room: str) -> None:
         self.root = root
         self.disk = identity(root)
-        self.dir = workspace(root, self.disk)
+        self.dir = workspace(root, self.disk, room)
         self.db = sqlite3.connect(self.dir / "index.sqlite", check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;" + SCHEMA)

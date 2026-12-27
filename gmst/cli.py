@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, mess, mover, plan, recipe, table, where, work
+from . import __version__, alike, clear, dupes, free, mess, mover, plan, recipe, table, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -122,6 +122,74 @@ def _mess(r: dict, as_json: bool, line) -> int:
     return 0
 
 
+def _free(a, line) -> int:
+    """What developer tools can make again: show it, set it aside, or put it back."""
+    if a.back:
+        there = free.waiting()
+        r = free.back(there[0]["root"], there[0]["run"], line) if there else {"folders": 0, "skipped": []}
+        line.end()
+        print(f"Put back {r['folders']:,} {'folder' if r['folders'] == 1 else 'folders'}." if there else "Nothing to put back.")
+        for s in r["skipped"]:
+            print(f"  left alone: {s['path']} ({s['why']})")
+        return 1 if r["skipped"] else 0
+    if a.picked:
+        found = work.load("free") or {"items": []}
+        try:
+            picked = found["items"] if a.picked == ["all"] else [found["items"][int(k) - 1] for part in a.picked for k in part.split(",") if k and int(k) > 0]
+        except (ValueError, IndexError):
+            print("There is no such number on the list. Look again with: gmst free", file=sys.stderr)
+            return 2
+        picked = list({x["key"]: x for x in picked}.values())
+        if not picked:
+            print("There is nothing on the list. Look first with: gmst free <folder>", file=sys.stderr)
+            return 2
+        told = a.folders
+        if told is None:
+            for x in picked:
+                print(f"  {size(x['frees']):>9}  {x['path']}")
+            try:
+                what = "this folder" if len(picked) == 1 else f"these {len(picked)} folders"
+                told = int(input(f"Type {len(picked)} to move {what} to _SetAside: "))
+            except (ValueError, EOFError):
+                told = -1
+        if told != len(picked):
+            print("Nothing was moved: that is not the number of folders.", file=sys.stderr)
+            return 2
+        r = free.set_aside([x["key"] for x in picked], line)
+        line.end()
+        for p in r["places"]:
+            print(f"Moved {p['folders']:,} {'folder' if p['folders'] == 1 else 'folders'} to {p['to']}. That frees no space yet: at least {size(p['frees'])} comes back when you empty it.")
+        for s in r["skipped"]:
+            print(f"  left alone: {s['path']} ({s['why']})")
+        if r["folders"]:
+            print("To put the last ones back: gmst free --back")
+        return 1 if r["skipped"] else 0
+    folders = [str(scanner.real(p)) for p in a.path] or free.discover(line)
+    found = free.find(folders, line)
+    line.end()
+    if a.json:
+        print(json.dumps(found, ensure_ascii=False, indent=1))
+        return 0
+    sums, number = free.summary(found), {x["key"]: k + 1 for k, x in enumerate(found["items"])}
+    for g in sums["groups"]:
+        some = [x for x in found["items"] if x["group"] == g["id"]]
+        print(f"\n{g['title']}: {size(g['frees'])}\n{g['about']}")
+        for x in some[:a.most]:
+            print(f"  {number[x['key']]:>4}  {size(x['frees']):>9}  {x['path']}" + (f"  (not touched for {x['days']:,} days)" if x["days"] else ""))
+        if len(some) > a.most:
+            print(f"        and {len(some) - a.most:,} more. --most {len(some)} shows them all.")
+    if found["left"]:
+        print(f"\nLeft out: {len(found['left']):,}")
+        for x in found["left"][:a.most]:
+            print(f"        {size(x['size']):>9}  {x['path']}\n                   {x['why']}")
+    if found["small"][0]:
+        print(f"\n{found['small'][0]:,} smaller ones, {size(found['small'][1])} together, are not on the list.")
+    if not found["all"]:
+        print("\nIt ran out of time before it had seen every folder. Give it fewer folders to see the rest.")
+    print(f"\n{size(sums['frees'])} in {len(found['items']):,} folders. Nothing was changed.\nTo set some aside: gmst free --move 1,2 (or: --move all). You can put them back." if found["items"] else "\nNothing to suggest.")
+    return 0
+
+
 class Line:
     """One line of progress, rewritten in place."""
 
@@ -189,6 +257,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path")
     s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
     s.add_argument("item", nargs="*", help="as listed")
+    s = sub.add_parser("free", help="room on your drives: what developer tools can make again; --move sets it aside, and --back puts it back")
+    s.add_argument("path", nargs="*", help="folders with your projects. Without one it looks for repositories on every drive")
+    s.add_argument("--move", dest="picked", nargs="+", metavar="N", help="the numbers from the last look, or: all")
+    s.add_argument("--folders", type=int, help="how many folders that is, to go ahead without being asked")
+    s.add_argument("--back", action="store_true", help="put back what the last move set aside")
+    s.add_argument("--most", type=int, default=15, help="how many to show of each kind")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
     s.add_argument("path", nargs="?", help="only in this drive or folder. Without it: every known place on this computer")
     s.add_argument("--json", action="store_true")
@@ -237,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
             return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
         if a.cmd == "code":
             return _code(a, line)
+        if a.cmd == "free":
+            return _free(a, line)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted
             return _mess(mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line)
         store = Store(scanner.check_root(a.path))

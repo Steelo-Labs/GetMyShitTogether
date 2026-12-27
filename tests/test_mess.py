@@ -56,6 +56,18 @@ def test_it_finds_what_a_person_would_clear_by_hand(pc):
     assert pc.files() == before
 
 
+def test_caches_of_go_and_of_editors_are_found_but_never_the_local_history(pc):
+    pc.old("me/AppData/Local/go-build/00/a")
+    pc.old("me/go/pkg/mod/x/a.go")
+    pc.old("me/AppData/Local/JetBrains/PyCharm2025.1/caches/a.dat")
+    pc.old("me/AppData/Local/JetBrains/PyCharm2025.1/LocalHistory/changes.storageData")
+    pc.old("me/AppData/Local/Google/AndroidStudio2025.1/index/a.dat")
+    pc.old("me/AppData/Local/Google/Chrome/caches/a.dat")
+    r = look(pc)[2]
+    assert {x["path"].replace("\\", "/").split("/Local/")[-1].split("/me/")[-1] for g in r["groups"] for x in g["items"]} == {
+        "go-build", "go/pkg/mod", "JetBrains/PyCharm2025.1/caches", "Google/AndroidStudio2025.1/index"}
+
+
 def test_a_cache_in_use_is_left_out_with_the_reason(pc):
     pc.old("me/AppData/Local/uv/cache/w.whl", NOW - 60)
     pc.old("me/AppData/Local/pip/Cache/w.whl", NOW + 40 * 86400)

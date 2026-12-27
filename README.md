@@ -159,9 +159,19 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 
 - It goes by [a list of known programs](gmst/mess.py) and finds where each keeps its things: the usual place, and the one your settings name. For npm, pnpm, Yarn, pip and uv it looks in their settings files, and keeps nothing but that path. It looks at nothing else in the hidden folders, and of the caches it reads names, sizes and dates.
 - Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
-- It never clears them, and Clear out does not offer to move them either. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
+- It never clears them, and Clear out does not offer to move them either; **Free space** in work mode does, if you pick them. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
 - What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
 - A date in the future counts as no date.
+
+## Free space
+
+Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
+
+- **Find my projects** looks for repositories on every drive, so you do not have to know where they are. You can also add a folder.
+- It goes by the file beside a folder, not by its name alone: `build` counts beside a `pubspec.yaml` or a Gradle file, and not beside your notes.
+- It leaves alone what changed in the last week, what a running program works in, what git keeps, and a build folder with something that may be your only copy, such as a release app, a key, a database or a `.env`. The page says why for each.
+- You pick, and each folder goes to `_SetAside` on its own drive in one piece. **That frees no space yet.** The space comes back when you empty `_SetAside`. Until then, **Put back** returns it.
+- The sizes count what really comes free. Files that pnpm or uv share between projects do not count until the last one goes.
 
 ## Work mode
 
@@ -196,6 +206,7 @@ gmst alike E:\            photos that look the same but are not the same file
 gmst clear E:\            what you may not need: keep it or set it aside
 gmst mess                 what developer programs left behind, and how it comes back
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
+gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files
 gmst undo  E:\            put the last run back
