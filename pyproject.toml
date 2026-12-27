@@ -23,6 +23,7 @@ gmst = "gmst.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["gmst"]
+artifacts = ["gmst/model/*"]  # when packaging/model.py was run before
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

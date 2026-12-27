@@ -28,9 +28,11 @@ People run this on drives with no backup. A change must never make it possible t
 | `dupes.py` | Finds duplicates: size, then the beginning, then the content. The mover compares byte for byte |
 | `clear.py` | Asks about things that could go. Moves none without a “discard” |
 | `alike.py`, `films.py` | Finds photos and films that look the same |
+| `points.py` | Finds any part of a photo in another photo, by its corners |
 | `mess.py` | The known places where developer programs leave things |
 | `free.py` | Free space: folders in projects that tools can make again. It picks them, and `mover.py` moves them |
 | `running.py` | Which programs are running, and in which folder |
+| `meaning.py` | The language model that finds a tool by what it means. Without it the search goes by words |
 | `tools.py` | Your tools: the list of scripts, tests, hooks and commands, the search in it, and what is worth a look |
 | `work.py`, `git.py` | Work mode. `git.py` may only ask git questions, and a test holds it to that |
 | `words.py`, `words.toml` | The words for things in eleven languages |
@@ -56,9 +58,10 @@ The index and the journals are in `%LOCALAPPDATA%\GetMyShitTogether` on Windows 
 ## Make the Windows download
 
 ```
-pip install pyinstaller ".[app,pdf,photos,scans]"
-pyinstaller --onefile --name gmst --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
-pyinstaller --onefile --noconsole --name GetMyShitTogether --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
+pip install -r packaging/requirements.txt
+pip install --no-deps -e .
+python packaging/model.py
+pyinstaller -y packaging/gmst.spec
 ```
 
 ## Make a release

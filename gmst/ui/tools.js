@@ -48,8 +48,8 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
       if (!out.childElementCount) said.textContent = "Looking…";
       const got = await api(`ask?${query({ q, kind: ui.kind })}`);
       if (mine !== ui.ask) return;
-      const best = got.items.filter((x) => x.fits >= Math.max(.12, got.items[0].fits * .45));
-      said.textContent = !best.length ? "Nothing here says it does that. Try other words before you write a new one." : got.items[0].fits >= .5 ? "Probably yes. The best answer is first." : "Perhaps. Look at these before you write a new one.";
+      const best = got.meant ? got.items : got.items.filter((x) => x.fits >= Math.max(.12, got.items[0].fits * .45));
+      said.textContent = got.far && best.length ? "Probably not. These come closest." : !best.length ? "Nothing here says it does that. Try other words before you write a new one." : best.some((x, i) => i < 3 && x.fits >= .5) ? "Probably yes. The best answer is first." : "Perhaps. Look at these before you write a new one.";
       out.replaceChildren(...(best.length ? long(best, (e) => row(e, got.repos)) : []));
     };
     let timer;

@@ -121,6 +121,8 @@ def _tools(a, line) -> int:
         if a.json:
             print(json.dumps(got, ensure_ascii=False, indent=1))
             return 0
+        if got["far"] and got["items"]:
+            print("Probably not. These come closest:\n")
         for e in got["items"]:
             print(clean(f"{got['repos'][e['repo']]['name']}: {e['path']}" + (f"  [{e['name']}]" if e["kind"] == "command" else "")))
             print(clean(f"    {tools.BY.get(e.get('by', ''), '')}{e['does'] or 'It does not say what it does.'}"))

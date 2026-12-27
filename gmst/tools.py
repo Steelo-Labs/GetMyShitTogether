@@ -8,6 +8,7 @@ changes nothing.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from collections.abc import Callable
 from fnmatch import fnmatchcase
 from functools import lru_cache
 
-from . import git, work
+from . import git, meaning, work
 from .scan import Cancelled, Progress
 
 SCRIPTS = work.CODE | {".bat", ".cmd", ".psm1", ".fish", ".pl", ".lua", ""}
@@ -681,6 +682,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
     result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
     work.save("tools", result)
     work.save("tools-at", result["at"])
+    _mean(result, progress, cancelled)
     return {k: result[k] for k in ("took", "counts")} | {"worth": {k: len(v) for k, v in worth.items()}, "events": len(events)}
 
 
@@ -823,6 +825,52 @@ def ready() -> None:
         pass
 
 
+def _mean(found: dict, progress: Progress, cancelled: Callable[[], bool]) -> None:
+    """Note what each tool means, in numbers. The list is saved by now, so a stop here only leaves the search with the words alone.
+    Tests are left out: there are far more of them, and they are asked for by name."""
+    if not meaning.ready():
+        return
+    old, texts, of = work.load("tools-meaning") or {}, [], []
+    for i, e in enumerate(found["items"]):
+        if e["kind"] != "test":
+            for text in meaning.pieces(e["words"]["name"], e["does"], e["words"]):
+                texts.append(text)
+                of.append(i)
+    sums = [hashlib.sha1(t.encode("utf-8", "replace")).hexdigest()[:16] for t in texts]
+    rows = meaning.unpack(old["rows"]) if old.get("model") == meaning.MODEL else []
+    known = {s: rows[k] for k, s in enumerate(old["sums"])} if len(rows) else {}
+    new = {s: t for s, t in zip(sums, texts) if s not in known}
+    got = meaning.read(list(new.values()), lambda done, total: progress(stage="Reading what they mean", done=done, total=total), cancelled)
+    if got is None:
+        return
+    known.update(zip(new, meaning.small(got)))
+    work.save("tools-meaning-at", 0)  # so that nobody reads the new numbers with the old time, or the other way round
+    work.save("tools-meaning", {"at": found["at"], "model": meaning.MODEL, "of": of, "sums": sums, "rows": meaning.pack([known[s] for s in sums])})
+    work.save("tools-meaning-at", found["at"])
+
+
+def _near(found: dict, question: str) -> dict[int, float]:
+    """How near each tool is to the question in what it means, from 0 to 1. Empty when that was not noted, or cannot be told here."""
+    if not meaning.ready():
+        return {}
+    with _ONE:
+        if _KEPT.get("meant") != found["at"]:
+            if work.load("tools-meaning-at") != found["at"]:
+                return {}  # not yet: a look saves its list first, and may still be reading. So ask again next time
+            noted = work.load("tools-meaning")
+            if noted["at"] != found["at"] or noted["model"] != meaning.MODEL:
+                return {}
+            _KEPT.update(meant=found["at"], means=(noted["of"], meaning.unpack(noted["rows"])))
+        means = _KEPT["means"]
+    if (said := meaning.question(question)) is None:
+        return {}
+    best: dict[int, float] = {}
+    for i, s in zip(means[0], (means[1] @ said / 127).tolist()):
+        if s > best.get(i, -1):
+            best[i] = s
+    return best
+
+
 BY = {"told": "From a document: ", "made": "From its commits: "}  # it says nothing itself
 
 
@@ -831,12 +879,48 @@ def short(e: dict) -> dict:
     return {k: v for k, v in e.items() if k != "words"}
 
 
+NOTHING = .655  # how near the nearest tool must be. Questions about bread and guitars came to .65 at most, and real ones began at .67
+FAR = .62  # one that shares no word with the question and is no nearer than this is no answer. All right answers of the test were nearer
+
+
+def _named(items: list[dict], question: str) -> list[int]:
+    """The ones whose name or path is in the question, as in: where is sweep.py?"""
+    whole = re.sub(r"[\\/]+", "/", question.strip().lower())
+    said = {whole, *(w for w in (w.strip("\"'`“”‘’(),;?!").rstrip(".") for w in whole.split()) if re.search(r"\w[./:_-]\w", w))} - {""}
+    ends = tuple("/" + w.removeprefix("./") for w in said)
+    return [i for i, e in enumerate(items) if e["name"].lower() in said or e["kind"] != "command" and any(f"/{p}".lower().endswith(ends) for p in (e["path"], *e["also"]))]
+
+
 def ask(question: str, kind: str = "", most: int = 20) -> dict:
     """Do we have this already? The best answers from the last look, best first. Tests only when asked for: there are so many that they hide the tools."""
     found = _found()
     items = found["items"]
-    got = _index(found).ask(question, max(1, most), lambda i: items[i]["kind"] == kind if kind else items[i]["kind"] != "test")
-    return {"items": [short(items[i]) | {"fits": s, "why": w, "id": i} for s, i, w in got], "repos": found["repos"], "at": found["at"]}
+
+    def only(i: int) -> bool:
+        return items[i]["kind"] == kind if kind else items[i]["kind"] != "test"
+    most = asked_for = max(1, most)
+    far = False
+    got = _index(found).ask(question, max(200, most), only)
+    near = {i: s for i, s in _near(found, question).items() if only(i)} if terms(question) else {}
+    if near:
+        words = {i: (s, w) for s, i, w in got}
+        said = len(set(terms(question)))
+        if max(near.values()) < NOTHING and not any(len(w) >= said for _, w in words.values()):
+            far, most = True, min(most, 3) if words or max(near.values()) > .55 else 0  # some word of it is always somewhere, but nothing here is about this
+        if most:
+            place: dict[int, float] = defaultdict(float)
+            for k, (_, i, _) in enumerate(got):
+                place[i] += .7 / (30 + k)
+            for k, i in enumerate(sorted(near, key=lambda i: (-near[i], i))[:200]):
+                place[i] += 1 / (30 + k)
+            got = [(round(max(words.get(i, (0,))[0], min(1, max(0, (near.get(i, 0) - .63) / .18))), 3), i, words.get(i, (0, []))[1]) for i in sorted(place, key=lambda i: (-place[i], i))
+                   if i in words or near[i] >= FAR]
+    if named := [i for i in _named(items, question) if not kind or items[i]["kind"] == kind]:
+        before = {i: w for _, i, w in got}
+        far, most = False, asked_for
+        got = [*((1.0, i, before.get(i, [])) for i in named), *(x for x in got if x[1] not in set(named))]
+    got = got[:most]
+    return {"meant": bool(near), "far": far, "items": [short(items[i]) | {"fits": s, "why": w, "id": i} for s, i, w in got], "repos": found["repos"], "at": found["at"]}
 
 
 def page() -> dict | None:
