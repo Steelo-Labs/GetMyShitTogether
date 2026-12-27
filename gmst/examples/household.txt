@@ -1,0 +1,161 @@
+# Papers that never say what they are: the folder, a name, the text. For the second opinion (judge.by_meaning). All made up.
+health|x.txt|Shake the bottle. Give the child one 5 ml spoon every six hours, no more than four times in a day. Keep in the fridge and throw away after ten days.
+health|x.txt|Apply a thin layer to the sore skin in the morning and at night. Wash your hands after. Stop and call us if it burns or spreads.
+health|x.txt|You may feel sleepy after the injection. Someone should drive you home. Keep the bandage dry for two days and rest the arm.
+health|x.txt|Do these stretches every morning. Lie on your back, pull one knee to your chest and hold for twenty seconds. Stop if the pain gets worse.
+health|x.txt|Your results are back and everything is normal. Your iron is a little low, so eat more greens and come back in three months.
+health|x.txt|Nothing to eat or drink from midnight. Bring a list of what you take, wear loose clothes and leave rings at home. You will be on the ward by eight.
+health|x.txt|She has had a cough for two weeks, no fever, chest clear. Advised fluids and rest. To return if short of breath.
+health|x.txt|Your new glasses are ready. Right eye -2.25, left eye -1.75. We would like to check your eyes again in two years.
+health|x.txt|Two fillings on the lower left, one crown to be done. Please brush twice a day and use floss. The next check is in six months.
+health|x.txt|It is time for your smear test. It takes about five minutes with a nurse. Call the surgery to choose a time that suits you.
+health|x.txt|Side effects: feeling sick, headache, dry mouth. Tell your pharmacist if you are pregnant or breastfeeding, or take anything for your heart.
+health|x.txt|Vaccination record. First dose 4 February, second dose 6 May, left arm, batch 77K. Next one due in ten years.
+health|x.txt|Nehmen Sie morgens und abends eine Kapsel mit Wasser ein. Nicht zusammen mit Milch. Bei Ausschlag sprechen Sie mit Ihrem Arzt.
+health|x.txt|Prenez un sachet matin et soir pendant cinq jours. Buvez beaucoup d'eau. Si la fièvre dure, revenez voir le médecin.
+health|x.txt|Tome una pastilla cada ocho horas después de comer. No conduzca si tiene sueño. Vuelva a la consulta en dos semanas.
+health|x.txt|Prenda due gocce in ogni occhio, tre volte al giorno, per una settimana. Non usi le lenti a contatto.
+health|x.txt|Hun mag weer naar school als de koorts weg is. Geef veel water en bel de huisarts als het na drie dagen niet beter gaat.
+health|x.txt|The scan shows a small tear in the tendon. No surgery is needed. Physiotherapy once a week for six weeks, and no running until June.
+study|x.txt|Choose two of the poems we read this term. How do the writers show that they miss home? Write about 600 words.
+study|x.txt|A train leaves at 9:10 and travels at 80 km an hour. How far has it gone by 10:40? Show how you worked it out.
+study|x.txt|Key points for the exam: supply and demand, what moves the curve, price ceilings, why shortages happen. Learn the two diagrams.
+study|x.txt|Good structure and a clear argument. Your second part needs more evidence, and check how you cite your sources. 64 out of 100.
+study|x.txt|Read chapters 4 and 5 before Monday. Be ready to discuss why the revolution failed. Hand in your notes at the start of the lesson.
+study|x.txt|Dear parents, class 4B is going to the science museum on Thursday. Please send a packed lunch and a raincoat. We are back by half past three.
+study|x.txt|Fill in the gaps with the right form of the verb. Yesterday we ___ (go) to the lake. She has never ___ (see) snow.
+study|x.txt|Water rises as vapour, cools, forms clouds and falls as rain. Label the four stages on the picture and give one example of each.
+study|x.txt|This essay asks whether cities should close their centres to cars. First it looks at air quality, then at shops, and last at who gains and who loses.
+study|x.txt|Leo works hard and is kind to others. His reading has come on well this year. He should practise his times tables at home over the summer.
+study|x.txt|Mitosis makes two cells that are the same. Meiosis makes four that are different. Remember: only one of them is for eggs and sperm.
+study|x.txt|Lies den Text und beantworte die Fragen in ganzen Sätzen. Warum verlässt der Junge das Dorf? Was denkt seine Schwester darüber?
+study|x.txt|Kapitel 2: Die Zelle. Zellkern, Zellwand, Mitochondrien. Lernen bis Freitag, dann gibt es einen Test. Merksatz auf Seite 31.
+study|x.txt|Lisez le texte puis répondez aux questions. Pourquoi le narrateur quitte-t-il la ville ? Justifiez votre réponse en dix lignes.
+study|x.txt|Explica con tus palabras cómo se forma un volcán. Dibuja las partes y escribe el nombre de cada una. Vale diez puntos.
+study|x.txt|You have been offered a place on the course from September. Please confirm by 1 August and send us proof of your grades.
+home|x.txt|If the light blinks red, switch the machine off and empty the water tank. Do not open the door while the drum is turning.
+home|x.txt|Hold the reset button for five seconds. The boiler starts again after a minute. If the pressure is under 1 bar, fill it with the small tap below.
+home|x.txt|Bins: black on Monday, paper and glass every other Thursday. Put them out before seven and take them in the same day.
+home|x.txt|We are replacing the lift next week. Please use the stairs from Monday to Wednesday. Tell the caretaker if you need help with shopping.
+home|x.txt|Screw side A to the base with the four long screws. Do not tighten them yet. Slide the shelf in, then fix the back with the small nails.
+home|x.txt|The water will be off in your street on Tuesday from nine to noon while we mend a pipe. Fill a kettle before then and run the tap after.
+home|x.txt|Two bedrooms, small garden, close to the station. The kitchen was done last year. Viewings on Saturday morning, ask for Priya.
+home|x.txt|The damp in the back bedroom comes from the gutter. It should be repaired before winter. The roof is sound and the wiring is old but safe.
+home|x.txt|Your landlord will visit on Friday at ten to look at the window. If nobody is in, we will use our key.
+home|x.txt|The deposit is held for you. When you move out, clean the oven, fill the holes in the walls and give back both sets of keys.
+home|x.txt|The meter was read on 2 March: 48213. If you think that is wrong, send us a picture of the display.
+home|x.txt|Bitte entkalken Sie das Gerät alle drei Monate. Ziehen Sie vorher den Stecker. Blinkt die Lampe weiter, rufen Sie den Kundendienst.
+home|x.txt|Liebe Mieter, am Montag wird das Treppenhaus gestrichen. Bitte stellen Sie keine Fahrräder in den Flur.
+home|x.txt|L'eau sera coupée mardi de neuf heures à midi dans tout l'immeuble. Merci de fermer vos robinets avant de partir.
+home|x.txt|No meta objetos de metal en el microondas. Limpie la puerta con un paño húmedo. Si no se enciende, compruebe el enchufe.
+home|x.txt|Vecinos: el ascensor no funcionará el jueves por una revisión. La reunión de la comunidad es el lunes a las ocho en el portal.
+home|x.txt|Paint for the hall: warm white, two coats, 5 litres. Sand the door first. Leave a day between coats.
+home|x.txt|Welcome to the neighbourhood. The parking places by the gate are for visitors. Dogs on a lead, please, and quiet after ten.
+identity|x.txt|You leave from gate 14 at 07:35. Seat 22C. Be there forty minutes before. One small bag goes under the seat in front of you.
+identity|x.txt|Your table and two nights are held. Breakfast is included. You can cancel for free until the day before you arrive.
+identity|x.txt|Hello Tom, the key is in the box by the door, code 4471. The flat is on the second floor. Please leave by eleven on Sunday.
+identity|x.txt|Day 1: land in Lisbon, tram to the old town. Day 2: beach. Day 3: train to Porto at 10:30, two seats booked. Day 4: home.
+identity|x.txt|Pick up the car at the airport desk. Bring your licence and a credit card. Full tank out, full tank back. Back by noon on the 14th.
+identity|x.txt|Coach 5, seats 31 and 32, window and aisle. Change at Lyon. Show the code on your phone to the guard.
+identity|x.txt|Surname FORD. Given names ANNA MARIA. Born 12 MAR 1986 in Leeds. Valid until 03 JUN 2031. Holder's signature.
+identity|x.txt|You may stay for up to 90 days. This does not allow you to work. Show this page with your passport when you enter the country.
+identity|x.txt|The ferry sails at nine. Drivers go to lane 3, everyone else through the hall. Check-in closes half an hour before.
+identity|x.txt|Born to Clare and John Hale on 3 July 2015 at St Anne's, a girl, Ruth. Entered in the register on 9 July by the registrar.
+identity|x.txt|Ihr Zimmer ist von Freitag bis Sonntag reserviert. Anreise ab 15 Uhr. Der Parkplatz liegt hinter dem Haus.
+identity|x.txt|Votre chambre est réservée pour deux nuits. Arrivée à partir de 16 heures, départ avant 11 heures. Petit déjeuner compris.
+identity|x.txt|Su vuelo sale a las 6:40 de la puerta 12. Preséntese dos horas antes. Puede llevar una maleta de 23 kilos.
+identity|x.txt|La tua camera è pronta dalle 14. La colazione è fino alle dieci. Per il parcheggio chiedi alla reception.
+identity|x.txt|Two tickets for the evening show, row F, seats 8 and 9. Doors open at half past six. Print this page or show it at the door.
+identity|x.txt|You passed the theory test. You need this number to book the practical test. It is good for two years.
+cv|x.txt|I have worked in kitchens for six years, the last two as head of the pastry team. I would love to join you and can start in April.
+cv|x.txt|Thank you for coming in on Tuesday. We liked talking to you, but we have chosen someone with more years in sales. We wish you luck.
+cv|x.txt|Maria was with us for four years. She was never late, learned fast and the customers loved her. I would hire her again at once.
+cv|x.txt|2018 to now: runs a team of eight, plans the shifts, trains new people. 2014 to 2018: shop floor, tills and stock. Speaks English and Polish.
+cv|x.txt|We are looking for a driver, four days a week. You know the city, you have a clean licence and you like people. Write to Sam.
+cv|x.txt|I am writing about the junior designer role on your site. I finished art school in June and my work is on the page below.
+cv|x.txt|We would like to meet you on Monday at two. Bring examples of your work. You will talk to Jo and the head of the studio for an hour.
+cv|x.txt|About me: calm, curious and good with numbers. I led the move to a new till system and cut waiting times by half. I like climbing and chess.
+cv|x.txt|Ich arbeite seit fünf Jahren als Tischler und suche eine neue Aufgabe. Ihr Betrieb gefällt mir, und ich könnte ab Mai anfangen.
+cv|x.txt|Vielen Dank für Ihr Interesse an der Stelle. Leider haben wir uns für jemand anderen entschieden. Wir wünschen Ihnen alles Gute.
+cv|x.txt|Je travaille depuis huit ans dans la vente et je cherche un nouveau défi. Votre équipe me plaît. Je suis libre dès le mois de mars.
+cv|x.txt|Llevo diez años cuidando a personas mayores. Soy paciente y puntual. Me gustaría trabajar con ustedes y puedo empezar en mayo.
+contracts|x.txt|You will work 30 hours a week, Monday to Thursday. The first three months are a trial. Either side can end this with four weeks' notice.
+contracts|x.txt|The tenant pays 850 on the first of each month and keeps the flat clean. No smoking and no pets. This runs for twelve months from 1 May.
+contracts|x.txt|Both sides keep what they learn about each other secret, for three years after the work ends. This does not cover what is already public.
+contracts|x.txt|The seller hands over the car as seen, with two keys and the papers. The buyer pays 3,200 in cash today. Signed by both on 6 June.
+contracts|x.txt|We build the website in eight weeks. You pay a third at the start, a third at the first draft and the rest when it is live. Extra changes cost 60 an hour.
+contracts|x.txt|I lend Ben 2,000. He pays back 100 a month, without interest, until it is done. If he misses two months, all of it is due.
+contracts|x.txt|Your plan runs for 24 months and then goes on month by month. You can leave after that with 30 days' notice. If you leave early, you pay for the months that are left.
+contracts|x.txt|The photographer keeps the rights to the pictures. The couple may print and share them, but not sell them. If the day is called off, the deposit is not paid back.
+contracts|x.txt|Der Mieter zahlt 700 Euro im Monat, jeweils zum Ersten. Haustiere nur mit Zustimmung. Beide Seiten können mit drei Monaten Frist kündigen.
+contracts|x.txt|Le salarié travaille 35 heures par semaine. La période d'essai est de deux mois. Chacun peut y mettre fin avec un mois de préavis. Fait en deux exemplaires et signé.
+contracts|x.txt|El vendedor entrega la moto en el estado en que está. El comprador paga 1.500 euros hoy. Las dos partes firman en Sevilla el 3 de abril.
+contracts|x.txt|The parties agree as follows. 1. The work starts on 1 March. 2. The fee is fixed. 3. Changes must be in writing. 4. The law of England applies.
+legal|x.txt|You have not paid our client what you owe. If we do not hear from you within fourteen days, we will take this to court without another letter.
+legal|x.txt|I leave the house to my daughter and the rest in equal parts to my grandchildren. My brother is to see that this is done. Signed before two witnesses.
+legal|x.txt|You parked in a bay for residents on 9 May at 14:12. Pay 35 within two weeks or 70 after that. You can object in writing.
+legal|x.txt|The hearing is on 11 June at ten in room 4. Bring all the papers you want the judge to see. If you do not come, it may be decided without you.
+legal|x.txt|I saw the blue van come out of the side road without stopping. It hit the cyclist. This is true as far as I know. Signed, R. Hale.
+legal|x.txt|I give Anna the right to act for me, to sign for me and to speak to my bank, from today until I take this back.
+legal|x.txt|We object to the plan for a second floor at number 12. It takes the light from our garden and looks into our bedroom. Please turn it down.
+legal|x.txt|Our client denies that it was his fault. The other driver was on the phone. We ask you to drop the claim and to pay for the repair.
+legal|x.txt|The marriage ended on 4 April. The children live with their mother and see their father every other weekend and half of the holidays.
+legal|x.txt|Sie sind am 3. Mai 21 km/h zu schnell gefahren. Zahlen Sie binnen zwei Wochen oder legen Sie schriftlich Widerspruch ein.
+legal|x.txt|Mein Mandant fordert Sie auf, dies ab sofort zu unterlassen. Andernfalls werden wir ohne weitere Ankündigung Klage erheben.
+legal|x.txt|Je conteste cette amende. Ma voiture était au garage ce jour-là, voir la copie jointe. Je vous demande d'annuler la procédure.
+legal|x.txt|Si no paga en diez días, nuestro cliente irá a los tribunales. Puede llamar a este despacho para llegar a un acuerdo.
+tax-pay|x.txt|You earned 2,150 this month. After what we send to the tax office and your pension, 1,702 goes to your account on the 28th.
+tax-pay|x.txt|You paid 412 too much last year. We will send it back to you within five working days. You do not need to do anything.
+tax-pay|x.txt|Your code for the new year is 1257L. It tells your boss how much you can earn before we take anything off. Tell us if you have a second job.
+tax-pay|x.txt|From April your pay goes up by 3 percent, to 31,400 a year. Thank you for your work. The new amount is on your next slip.
+tax-pay|x.txt|You worked 14 extra hours in May. They are paid at time and a half with your June wages.
+tax-pay|x.txt|Please send your return by 31 January. If it is late, you pay 100 at once, and more after three months. You can do it online.
+tax-pay|x.txt|What you sold, less what it cost you to run the business, comes to 18,240. On that you owe 1,134. Half is due in July.
+tax-pay|x.txt|Sie bekommen 318 Euro zurück. Das Finanzamt überweist den Betrag in den nächsten Tagen auf Ihr Konto.
+tax-pay|x.txt|Vous devez déclarer vos revenus avant le 25 mai. Vérifiez les montants déjà remplis et corrigez-les si besoin.
+tax-pay|x.txt|Este año le sale a devolver: 245 euros. Hacienda se los ingresará en su cuenta antes del verano.
+tax-pay|x.txt|You get 62 a week for the children from 6 April. We pay it every four weeks. Tell us if one of them leaves school.
+invoices|x.txt|Thanks for your order. One pair of boots, size 42, 89.00. It is on its way and should be with you on Thursday.
+invoices|x.txt|2 coffee 5.80, 1 soup 6.50, 1 bread 2.00. 14.30 together, paid by card. Thank you and come again.
+invoices|x.txt|For mending the fence, one day and a half at 220 a day, and wood for 95. Please pay within two weeks. Bank details below.
+invoices|x.txt|We have not had your 140 yet for the work in March. It was due on the 15th. If you have just paid, please forget this note.
+invoices|x.txt|We have your parcel back and have returned 34.99 to your card. It can take a few days before you see it.
+invoices|x.txt|Your yearly membership is renewed. We took 59.00 from the card ending in 0417. Next time is in one year.
+invoices|x.txt|To paint two rooms and the stairs I would ask 780, paint included. It would take four days. The price holds until the end of May.
+invoices|x.txt|Danke für Ihre Bestellung. Zwei Hosen, 79,90. Die Ware kommt am Freitag. Sie können alles binnen 30 Tagen zurückgeben.
+invoices|x.txt|Für die Reparatur der Heizung: drei Stunden zu je 65 und ein Ventil für 40. Bitte zahlen Sie binnen 14 Tagen.
+invoices|x.txt|Merci pour votre achat. Une lampe, 45,00, payée par carte. Vous avez trente jours pour la rendre.
+invoices|x.txt|Gracias por su compra. Tres camisetas, 36 euros, pagado con tarjeta. Guarde este papel para cambios.
+invoices|x.txt|Your streaming plan costs 9.99 a month from today. You can stop it whenever you like in your settings. Here is what you paid this time.
+statements|x.txt|1 May brought forward 812.40. 3 May groceries 54.10 out. 5 May wages 1,702.00 in. 9 May gas 61.00 out. 31 May carried forward 1,204.66.
+statements|x.txt|You are 45 over your limit. Please pay some money in today or we will charge you. You can call us to talk about it.
+statements|x.txt|You used your card for 318.20 this month. Pay at least 25 by the 20th. Pay it all and there is no interest.
+statements|x.txt|You have 214,000 left to pay on the house, over 22 years. Your rate is fixed at 3.9 until next March. After that it can go up or down.
+statements|x.txt|Your savings now earn 2.1 a year instead of 2.6. You do not have to do anything. You can move your money whenever you want.
+statements|x.txt|If you stop working at 67, you would get about 780 a month. If you put in 50 more each month from now, it would be about 910.
+statements|x.txt|You are covered from 1 June for one year: fire, water and theft, up to 40,000. You pay the first 200 of any damage yourself.
+statements|x.txt|You bought 12 shares at 41.10 and sold 5 at 47.30. What you hold is worth 1,930 today, 6 percent more than in January.
+statements|x.txt|We have looked at the damage to your car and will pay 1,140. The garage can start. Your price for next year stays the same.
+statements|x.txt|Ihr Dispo ist um 120 Euro überzogen. Bitte gleichen Sie Ihr Konto bis Ende der Woche aus oder rufen Sie uns an.
+statements|x.txt|Votre assurance couvre la maison à partir du 1er juin : feu, eau et vol. La franchise est de 150 euros.
+statements|x.txt|Su tarjeta nueva está lista. Actívela en un cajero con su clave. La vieja deja de funcionar el día 30.
+technical|x.txt|Install the package, copy the sample settings and start the service. It listens on port 8080. Logs go to the folder next to it.
+technical|x.txt|The server fell over at 02:14 because the disk was full. We cleared old logs and brought it back at 02:51. Next: an alarm at 80 percent.
+technical|x.txt|Users can sign in, reset a password and change their picture. Not in this version: teams, dark mode. The page must load in under two seconds.
+technical|x.txt|Send a POST with the id and the amount. You get 201 and the new record, or 400 with a list of what is wrong. Try again after a 503.
+technical|x.txt|Two motors, 24 volt, 3 amp each. Red is plus, black is ground. Do not connect the board to power before the sensor is in place.
+technical|x.txt|Version 2.3: faster start, a crash on empty files is gone, the old export was removed. Update your scripts before you upgrade.
+unsure|x.txt|Hi both, shall we say seven at mine on Friday? I will cook, you bring something to drink. Can someone pick up Jo?
+unsure|x.txt|Milk, eggs, washing powder, something for lunch, batteries, a card for Nan.
+unsure|x.txt|Fry the onions until soft. Add the rice and stir for a minute. Pour in the stock bit by bit. Serve with cheese on top.
+unsure|x.txt|Dear diary, it rained all day. We played cards and Dad let me win. I hope tomorrow we can go to the river.
+unsure|x.txt|Happy birthday! I can hardly believe you are thirty. Have a wonderful day and give the kids a hug from us.
+unsure|x.txt|Ideas: a shop that lends tools. A map of benches. A podcast about lost jobs. Ask Mina what she thinks.
+unsure|x.txt|The mayor opened the new bridge on Saturday. Hundreds came to walk across. The old one will be taken down in the autumn.
+unsure|x.txt|Verse one: I left the light on in the hall. Chorus: come home, come home, before the snow. Verse two is still missing.
+unsure|x.txt|What we talked about: the summer party, who books the band, how much we want to spend. Lena asks the club. We meet again on the 9th.
+unsure|x.txt|Knit two, purl two for ten rows. Change to the blue wool. Cast off loosely and sew in the ends.
+unsure|x.txt|Mehl, Butter und Zucker verrühren, ein Ei dazu. Eine Stunde kalt stellen. Bei 180 Grad zwölf Minuten backen.
+unsure|x.txt|Salut les amis, on se retrouve samedi au parc vers trois heures ? Apportez un ballon et de quoi goûter.
+unsure|x.txt|Lista: pan, leche, tomates, pilas, llamar a Rosa, regar las plantas, comprar un regalo para Luis.
+unsure|x.txt|Rules of the game: each player gets five cards. The youngest starts. If you cannot play, you draw one. The first with no cards wins.

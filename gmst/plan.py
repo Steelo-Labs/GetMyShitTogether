@@ -12,7 +12,7 @@ from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from . import clear, dupes, extract, group, hold, judge, learn, scans
+from . import clear, dupes, extract, group, hold, judge, learn, meaning, scans
 from . import paths as P
 from . import recipe as recipes
 from .hold import alone, leave_alone  # noqa: F401
@@ -79,7 +79,7 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
         elif end == "broken":
             problem = "The reader for scans does not start on this computer. Scans and photos of papers were placed by their names."
     folders = [{k: v for k, v in f.items() if k not in ("path", "off")} for f in recipe["folders"]]
-    key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, judge.RULES])
+    key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, meaning.folder() is not None, judge.RULES])
                          .encode()).hexdigest()[:16]
     cached = {r["path"]: r for r in store.rows("SELECT * FROM judged WHERE recipe=?", (key,))}
     out: dict[str, judge.Verdict] = {}
@@ -137,6 +137,20 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
         fresh.append(r["path"])
         if len(fresh) > 2000:
             save()
+
+    # What the rules could not place, and is no story: does it mean much the same as papers of one kind?
+    open_ones = [(p, text) for p, text in hard if by_path[p]["kind"] == "document" and len(text) >= 40 and out[p].why != judge.STORY]
+    if open_ones:
+        second = judge.by_meaning([text for _, text in open_ones], [out[p].folder for p, _ in open_ones], recipe,
+                                  lambda done, total: progress(stage="Comparing with other papers", done=done, total=total), cancelled)
+        if cancelled():
+            with store.db:
+                store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in open_ones])  # nobody looked twice yet
+            raise Cancelled
+        for (path, _), v in zip(open_ones, second or ()):
+            if v:
+                out[path] = v
+                fresh.append(path)
 
     if model and hard:
         try:
