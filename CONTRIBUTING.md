@@ -56,7 +56,7 @@ The index and the journals are in `%LOCALAPPDATA%\GetMyShitTogether` on Windows 
 ## Make the Windows download
 
 ```
-pip install pyinstaller ".[app,pdf,photos]"
+pip install pyinstaller ".[app,pdf,photos,scans]"
 pyinstaller --onefile --name gmst --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
 pyinstaller --onefile --noconsole --name GetMyShitTogether --icon docs/gmst.ico --collect-data gmst gmst/__main__.py
 ```

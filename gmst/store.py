@@ -65,6 +65,7 @@ ADDED = [("units", "newest", "INT"),
          ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
          ("files", "taken", "INT"),             # when a photo says it was taken, in seconds. 0: it does not say
          ("looks", "crops", "BLOB"),            # the hashes of parts of a photo, to find a cropped copy
+         ("looks", "points", "BLOB"),           # its sharpest corners, to find any part of it
          ("looks", "ms", "INT"),                # how long a film is. Only films have it
          ("alike", "how", "TEXT"),              # crop: a part of the first one of its set
          ("moves", "grp", "TEXT"),              # the group it is in: the folder that has, before anyone names it

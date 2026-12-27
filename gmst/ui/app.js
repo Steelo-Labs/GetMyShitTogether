@@ -1133,7 +1133,7 @@ function copySet(g, changed) {
 /** Photos that look the same. The tool shows them side by side and has no opinion, apart from which one is the biggest. */
 async function renderAlike() {
   const d = await api("alike"), top = h("div", {}, twinsSwitch());
-  if (!d.ready) return frame(top, blank("One part is missing", "To look at photos the tool needs a reader for pictures. Install it with: pip install \"getmyshittogether[photos]\", then start the tool again."));
+  if (!d.ready) return frame(top, blank("One part is missing", "To look at photos the tool needs a reader for pictures. Install it with: pip install \"getmyshittogether[photos,scans]\", then start the tool again."));
   if (!d.photos) return frame(top, blank("No photos to compare", "Photos in projects, in synced folders and in folders you left alone are not looked at."));
   const search = (label, main) => h("button", { className: main ? "act" : "", onclick: act(async () => { await api("alike", { films: ui.films === true }); await watch(); }) }, label);
   const withFilms = d.films > 1 && d.newFilms > 0 && h("label", { className: "tick" }, h("input", { type: "checkbox", checked: ui.films === true, onchange: (e) => { ui.films = e.target.checked; } }),

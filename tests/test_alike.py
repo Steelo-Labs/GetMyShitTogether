@@ -106,7 +106,7 @@ def test_a_stopped_search_goes_on_and_a_changed_photo_is_looked_at_again(drive, 
     assert alike.waiting(drive.store)["new"] == 4
     alike.find(drive.store)
     assert alike.waiting(drive.store)["new"] == 0
-    monkeypatch.setattr(alike, "look", lambda path: pytest.fail("read twice"))
+    monkeypatch.setattr(alike, "look", lambda *_: pytest.fail("read twice"))
     alike.find(drive.store)
     drive.put("Downloads/1.jpg", jpeg(scene(9)), 1_700_000_000)
     drive.look()
