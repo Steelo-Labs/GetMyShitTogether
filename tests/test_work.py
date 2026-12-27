@@ -85,14 +85,14 @@ class Repo:
     def put(self, **files):
         self.write(files)
 
-    def write(self, files):
+    def write(self, files, said="x"):
         for path, text in files.items():
             p = self.root / path
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, "utf-8", newline="\n")
         self.git("add", "-A")
         self.n += 100
-        self.git("commit", "-q", "-m", "x")
+        self.git("commit", "-q", "-m", said)
 
     def look(self, **kw):
         work.find([{"path": str(self.root), "version": "HEAD"}], **kw)

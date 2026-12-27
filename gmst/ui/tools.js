@@ -28,7 +28,7 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
   function row(e, repos, note) {
     const where = `${repos[e.repo].path}/${e.path}`, start = e.calls?.find((c) => c.includes(" ")) ?? "";
     return h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, e.name), " ", h("small", { className: "muted" }, ONE[e.kind])),
-      e.does && h("div", {}, e.does), h("small", { className: "muted" }, `${repos[e.repo].name}: `, soft(e.path)),
+      e.does && h("div", {}, e.by && h("small", { className: "muted" }, e.by === "made" ? "From its commits: " : "From a document: "), e.does), h("small", { className: "muted" }, `${repos[e.repo].name}: `, soft(e.path)),
       h("small", { className: "muted" }, [ago(e.last), users(e)].filter(Boolean).join(", ")), note && h("small", {}, note),
       start && h("small", {}, "Start it with ", h("code", {}, start))),
     h("button", { "aria-label": `Copy the path: ${e.path}`, onclick: act(async () => { await copy(where); toast("Copied."); }) }, "Copy the path"));
@@ -49,7 +49,7 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
       const got = await api(`ask?${query({ q, kind: ui.kind })}`);
       if (mine !== ui.ask) return;
       const best = got.items.filter((x) => x.fits >= Math.max(.12, got.items[0].fits * .45));
-      said.textContent = !best.length ? "Nothing here says it does that. A new one makes sense." : got.items[0].fits >= .5 ? "Probably yes. The best answer is first." : "Perhaps. Look at these before you write a new one.";
+      said.textContent = !best.length ? "Nothing here says it does that. Try other words before you write a new one." : got.items[0].fits >= .5 ? "Probably yes. The best answer is first." : "Perhaps. Look at these before you write a new one.";
       out.replaceChildren(...(best.length ? long(best, (e) => row(e, got.repos)) : []));
     };
     let timer;
@@ -69,7 +69,7 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
     };
     let timer;
     act(show)();
-    return [h("div", { className: "headline" }, h("div", {}, h("h1", {}, "All of them, by what they do"), h("p", { className: "muted" }, "Grouped by the work they say they do."))),
+    return [h("div", { className: "headline" }, h("div", {}, h("h1", {}, "All of them, by what they do"), h("p", { className: "muted" }, "Grouped by the work they say they do.", d.left > 0 && ` ${many(d.left, "file")} that a program made ${d.left === 1 ? "is" : "are"} left out.`, d.skipped.length > 0 && ` Could not be read, perhaps because nothing was committed yet: ${d.skipped.map((r) => r.name).join(", ")}.`))),
       h("div", { className: "row" }, h("input", { type: "search", placeholder: "Find a name or a word", "aria-label": "Find a name or a word", value: ui.word, oninput: (e) => { ui.word = e.target.value; clearTimeout(timer); timer = setTimeout(act(show), 250); } }), kinds(act(show)),
         d.repos.length > 1 && h("select", { "aria-label": "Which repository", onchange: act(async (e) => { ui.repo = e.target.value; await show(); }) }, h("option", { value: "" }, "All repositories"), d.repos.map((r, i) => h("option", { value: String(i), selected: ui.repo === String(i) }, r.name)))), out];
   }
@@ -77,10 +77,10 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
   function worth(d) {
     const part = (title, about, items, make) => items.length > 0 && h("section", { className: "copyset code" }, h("header", {}, h("div", {}, h("h2", {}, title, " ", h("span", { className: "num muted" }, n(items.length))), h("p", { className: "muted" }, about))), ...long(items, make));
     const w = d.worth, note = (x) => h("li", {}, h("div", { className: "path" }, h("b", {}, x.name), h("div", {}, x.text), h("small", { className: "muted" }, `${d.repos[x.repo].name}: `, soft(x.path))));
-    const parts = [part("Starts something that is not there", "These would fail when somebody runs them.", w.gone, note), part("Two commands with one name", "Which one runs depends on how you start it.", w.two, note),
+    const parts = [part("Starts something that is not there", "Unless something else makes that file first, these fail when somebody runs them.", w.gone, note), part("Two commands with one name", "Which one runs depends on how you start it.", w.two, note),
       part("Same name, other content", "Copies that went their own way. A fix in one does not reach the other.", w.drift, (g) => h("li", {}, h("div", { className: "path" }, h("b", {}, g.name), g.items.map((e) => h("small", {}, `${d.repos[e.repo].name}: `, soft(e.path), h("span", { className: "muted" }, ` ${[ago(e.last), users(e)].filter(Boolean).join(", ")}`)))))),
       part("Seem to do the same job", "They say nearly the same about themselves. Perhaps one of them is enough.", w.twins, (g) => h("li", {}, h("div", { className: "path" }, g.items.map((e, i) => h("div", {}, h("b", {}, e.name), i === g.keep && h("small", {}, " used more, or newer"), h("div", {}, e.does), h("small", { className: "muted" }, `${d.repos[e.repo].name}: `, soft(e.path), ` ${[ago(e.last), users(e)].filter(Boolean).join(", ")}`)))))),
-      part("Nothing starts these", "No command, hook, CI or other file names them. Somebody may still start them by hand.", w.alone, (e) => row(e, d.repos))].filter(Boolean);
+      part("Nothing starts these", "No other file in these repositories names them. Somebody may still start them by hand, or from elsewhere.", w.alone, (e) => row(e, d.repos))].filter(Boolean);
     return [h("div", { className: "headline" }, h("div", {}, h("h1", {}, "Worth a look"), h("p", { className: "muted" }, "It points these out. What to do with them is up to you."))), ...(parts.length ? parts : [blank("Nothing to point out", "No broken commands, no twins, and everything is used.")])];
   }
 
@@ -93,6 +93,7 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
 
   async function renderTools() {
     const d = await api("devtools");
+    if (Number(ui.repo) >= d.repos.length) ui.repo = "";
     document.title = "Your tools · GetMyShitTogether";
     document.body.classList.remove("home");
     if (!d.repos.length) {

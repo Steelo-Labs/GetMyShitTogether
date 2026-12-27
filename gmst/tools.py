@@ -36,8 +36,8 @@ _NOISE = re.compile(r"^(eslint|prettier|ts-|@ts|tslint|noqa|pylint|ruff|type:|co
                     r"global |globals |biome|deno|@jest|@vitest|author|@author|created|date:|version|dart format|ignore_for_file|ignore:|import |require\(|set -|region\b|<reference)", re.I)
 _ITSELF = (re.compile(r"ArgumentParser\([^)]{0,300}?\bdescription\s{0,9}=\s{0,9}[fr]?(['\"]{1,3})(.{1,600}?)\1", re.S), re.compile(r"\.description\(\s{0,99}(['\"`])(.{1,600}?)\1", re.S), re.compile(r"\bdescription\s{0,9}[:=]\s{0,9}(['\"`])(.{12,300}?)\1", re.S))
 _FLAG = re.compile(r"(?<![\w-])--([a-z][a-z0-9-]{2,30})")
-_DEF = re.compile(r"^\s{0,4}(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:def|function|func|fn|fun)\s+([A-Za-z_][\w-]*)|^\s{0,2}(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>|^(?:Future<[^>]*>|void|bool|int|String)\s+(\w+)\(", re.M)
-_PRINTS = re.compile(r"(?:echo|print|console\.(?:log|error|warn)|Write-(?:Host|Output|Error)|raise SystemExit|throw new Error|sys\.exit|die|fail)\s*\(?\s*f?(['\"`])((?:\\.|(?!\1)[^\\\n]){12,160})\1")
+_DEF = re.compile(r"^[ \t]{0,4}(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:def|function|func|fn|fun)[ \t]+([A-Za-z_][\w-]*)|^[ \t]{0,2}(?:export[ \t]+)?const[ \t]+(\w+)[ \t]*=[ \t]*(?:async\s{0,9})?(?:\([^)\n]{0,300}\)|\w+)[ \t]*=>|^(?:Future<[^>\n]{0,99}>|void|bool|int|String)\s+(\w+)\(", re.M)
+_PRINTS = re.compile(r"(?:echo|print|console\.(?:log|error|warn)|Write-(?:Host|Output|Error)|raise SystemExit|throw new Error|sys\.exit|die|fail)[ \t]{0,9}\(?\s{0,99}f?(['\"`])((?:\\.|(?!\1)[^\\\n]){12,160})\1")
 
 
 _BEFORE = re.compile(r"\s*(?:$|import\b|from\s+[\w.]+\s+import|(?:const|let|var)\s+.*\brequire\(|export\s+\{|\}\s*from|use strict|['\"]use |set\s+[-+]|@echo|setlocal|package\s|using\s|library\b|part\s|#|\[CmdletBinding|require\b|use\s)")
@@ -163,16 +163,27 @@ def commands(path: str, text: str) -> list[tuple[str, str, str]]:
     return out[:400]
 
 
-_KEYS = re.compile(r"""(?ix) (?: \b[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|authorization)["']? (?: \s*[:=]\s* (?:(?:bearer|basic|token)\s+)? | (?<=[a-z]) \s+ (?=\S*\d) )
-                             | \b(?:bearer|basic)\s+ | (?<![\w-])(?:-u|--user|--password|--token|--key|--secret)(?:\s+|=) | ://[^\s/:@"']{0,99}: )
-                            (["']?) (?![$%{<…]) ([^\s"'@]{4,}) """)
+_KEYS = re.compile(r"""(?ix) (?: \b[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|authorization)["']? (?: \s{0,9}[:=]\s{0,9} (?:(?:bearer|basic|token)\s+)? | (?<=[a-z]) \s{1,9} (?=\S*\d) )
+                             | \b(?:bearer|basic)\s+ | (?<![\w-])(?:-u|--user|--password|--token|--key|--secret)(?:\s+|=) )
+                            (?: "([^"\n]{4,})" | '([^'\n]{4,})' | ([^\s"']{4,}) )""")
+_PLACE = re.compile(r"""\$\w+|\$\{[^{}]*\}|\$?\{\{[^{}]*\}\}|\{[\w.]+\}|%\w+%|<[\w -]+>|…|["'`$(].*""")  # where the key will be put, and not the key
 
 
 def hush(text: str) -> str:
     """Without what could be a key or a password. Somebody may have written one in a command, and this list is kept and shown."""
+    def named(m: re.Match) -> str:
+        k = next(i for i in (1, 2, 3) if m[i])
+        if _PLACE.fullmatch(m[k]) or k == 3 and re.search(r":\s+$", m[0][:m.start(3) - m.start()]) and re.fullmatch(r"[a-z]+[.,;]?", m[k]) and re.match(r"\s+[a-z]", text[m.end():m.end() + 9]):  # “password: kept in the vault”
+            return m[0]
+        return m[0][:m.start(k) - m.start()] + "…" + m[0][m.end(k) - m.start():]
+
     def long(m: re.Match) -> str:
-        return "…" if any(len(x) >= 16 and sum(c.isdigit() for c in x) >= 3 and re.search(r"[A-Za-z]", x) for x in re.split(r"[-_/+=]", m[0])) else m[0]
-    return re.sub(r"[\w+/=-]{16,}", long, _KEYS.sub(lambda m: m[0][:m.start(2) - m.start()] + "…", text))
+        w, count = m[0], lambda f: sum(map(f, m[0]))
+        mixed = any(len(x) >= 16 and sum(map(str.isdigit, x)) >= 3 and re.search(r"[A-Za-z]", x) for x in re.split(r"[-_/+=]", w))
+        odd = len(w) >= 20 and count(str.isdigit) >= 2 and count(str.isupper) >= 3 and count(str.islower) >= 3 and len(re.findall(r"(?<![A-Za-z0-9])(?:[a-z]{3,}|[A-Z]?[a-z]{3,}|[A-Z]{2,})(?![A-Za-z0-9])", w)) < 2
+        return "…" if mixed or odd or re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", w) else w
+    text = re.sub(r"://[^\s/:@\"']{0,99}:[^\s/@]{1,200}@", "://…@", text)
+    return re.sub(r"[\w+/=-]{16,}", long, _KEYS.sub(named, text))
 
 
 # ---- hooks: what runs by itself at a certain moment ----
@@ -196,6 +207,7 @@ def hooks(path: str, text: str) -> list[dict]:
             for key in ("simple-git-hooks", "husky"):
                 part = d.get(key)
                 part = part.get("hooks", part) if isinstance(part, dict) else {}
+                part = part if isinstance(part, dict) else {}
                 for event, runs in part.items():
                     if event in GIT_HOOKS and isinstance(runs, str):
                         add(event, "", runs)
@@ -217,7 +229,7 @@ def hooks(path: str, text: str) -> list[dict]:
     elif re.fullmatch(r"\.?lefthook(-local)?\.ya?ml", name):
         for m in re.finditer(r"^([a-z-]+):[^\n]*((?:\n(?:[ \t][^\n]*|(?=\n)))*)", text, re.M):
             if m[1] in GIT_HOOKS:
-                for r in re.finditer(r"^[ \t]+run:[ \t]*(\S.*)$", m[2], re.M):
+                for r in re.finditer(r"^[ \t]+run:[ \t]*(?:[|>][+-]?[ \t]*\n[ \t]*)?(\S.*)$", m[2], re.M):
                     add(m[1], "", r[1].strip().strip("\"'"))
     elif name in GIT_HOOKS and (folder in HOOKS or folder == "_"):
         for line in text.split("\n"):
@@ -227,26 +239,49 @@ def hooks(path: str, text: str) -> list[dict]:
     return out
 
 
-def _starts(pattern: str, line: str) -> list[str]:
-    """What the pattern finds, word by word: a line without a space in it can be a whole program, and looking through that takes for ever."""
-    return [m for word in dict.fromkeys(re.split(r"[\s\"'`;&|()<>,=]+", line)) if 3 < len(word) < 300 for m in re.findall(pattern, word)]
+_ENDS = r"\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|ps1|psm1|dart|rb|go|bat|cmd|pl|lua|php)$"
+_PROGRAMS = {"node", "python", "python3", "py", "sh", "bash", "zsh", "dash", "pwsh", "powershell", "tsx", "ts-node", "bun", "deno", "ruby", "dart", "php", "perl", "lua", "source", ".", "exec", "call", "run", "nohup", "time", "sudo", "uv", "uvx", "poetry",
+             "pipenv", "npx", "nodemon", "cross-env", "env", "vite-node", "xvfb-run", "go"}
+_TAKES = {"-r", "--require", "--import", "--loader", "--experimental-loader", "-executionpolicy", "-ep", "--env-file", "-w", "--config", "--cov", "-o"}  # what follows is not the script
+
+
+def _started(line: str) -> list[tuple[str, bool]]:
+    """(script, is it the first thing that this line does) of each program that a command line starts. A file that is only handed to a program is not started: “shellcheck a.sh”, “--outfile=b.js”."""
+    out = []
+    for row in line[:20_000].split("\n"):
+        for n, part in enumerate(re.split(r"&&|\|\||[;|&]", row)):
+            words, skip = [w.strip("\"'`(){}@") for w in part.split()[:40]], False
+            for i, w in enumerate(words):
+                low = w.lower()
+                if skip:
+                    skip = False
+                elif low in _TAKES:
+                    skip = True
+                elif low == "-m" and i + 1 < len(words) and re.fullmatch(r"\w+(\.\w+)*", words[i + 1]):
+                    out.append((words[i + 1].replace(".", "/") + ".py", False))  # it may be a library, so nothing is missing when it is not there
+                    break
+                elif low in ("-c", "-e", "--eval", "-command", "-p", "--print"):
+                    break
+                elif low.startswith("-") or re.fullmatch(r"\w+=.*", w) or low.removesuffix(".exe").rsplit("/", 1)[-1] in _PROGRAMS or not w:
+                    continue
+                else:
+                    if re.search(_ENDS, low) or "/" in w and "." not in low.rsplit("/", 1)[-1]:
+                        out.append((w.replace("\\", "/"), n == 0))
+                    break
+    return out
 
 
 def _runs(line: str, by_name: dict[str, list[str]], here: str) -> list[str]:
     """Which of the known files does this command line start?"""
     out = []
-    for m in _starts(r"[\w@.~$%{}/\\:-]*[\w-]\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|ps1|psm1|dart|rb|go|bat|cmd|pl|lua)\b", line):
-        m = m.replace("\\", "/")
+    for m, _ in _started(line):
+        if "node_modules/" in m or "://" in m:
+            continue
         some = by_name.get(m.rsplit("/", 1)[-1], [])
-        if len(some) > 1:
-            near = os.path.normpath(os.path.join(os.path.dirname(here), re.sub(r"^\./", "", m))).replace(os.sep, "/")
-            tail = [p for p in some if p == near] or [p for p in some if p == m.removeprefix("./")]
-            if not tail:
-                parts = [q for q in m.split("/") if q and not re.search(r"[$%{}~:]", q)]
-                n = max((sum(1 for _ in _same_end(p, parts)) for p in some), default=0)
-                tail = [p for p in some if sum(1 for _ in _same_end(p, parts)) == n] if n > 1 else []
-            some = tail
-        out += some[:3]
+        near = os.path.normpath(os.path.join(os.path.dirname(here), m)).replace(os.sep, "/")
+        # The parts of its path that are written out have to be those of the file.
+        parts = [q for q in re.sub(r"^.*[$%{}~:][^/]*/", "", m).split("/") if q not in ("", ".", "..")]
+        out += [p for p in some if p == near][:1] or [p for p in some if sum(1 for _ in _same_end(p, parts)) == len(parts)][:1 if len(some) == 1 else 0 if len(parts) < 2 else 3]
     return list(dict.fromkeys(out))
 
 
@@ -258,17 +293,39 @@ def _same_end(path: str, parts: list[str]):
 
 
 def _missing(line: str, there: set[str], names: set[str], here: str) -> list[str]:
-    """Files of this repository that a command line starts and that are not there. Only a plain path is judged: anything put together may exist somewhere else."""
+    """Files of this repository that a command line starts and that are not there. Only a plain path is judged, and only the first thing in the line: what comes later may be made by what comes before.
+
+    there: also links, folders with a repository in them (with / at the end), and what git ignores, as a build may make it."""
     out = []
     if re.search(r"\bcd\s|--prefix|--dir|--cwd|\s-C\s", line):  # it runs somewhere else
         return out
-    for m in _starts(r"^(?:\./)?((?:[\w.-]+/)+[\w.-]+\.(?:[cm]?[jt]s|py|sh|ps1|dart|rb))$", line):
-        if m.startswith(("node_modules/", "dist/", "build/", "lib/", "out/", ".next/", "../", "http")) or "*" in m or "/dist/" in m or "/lib/" in m or "/build/" in m:
+    for m, first in _started(line):
+        m = m.removeprefix("./")
+        if not first or not re.fullmatch(r"(?:[\w-][\w.-]*/)+[\w.-]+\.(?:[cm]?[jt]s|py|sh|ps1|dart|rb)", m) or re.search(r"(^|/)(node_modules|dist|build|lib|out|target|compiled|generated)/", m):
             continue
-        here_ = os.path.normpath(os.path.join(os.path.dirname(here), m)).replace(os.sep, "/")
-        if "generated" not in m and m not in there and here_ not in there and m.rsplit("/", 1)[-1] not in names:
+        near = os.path.normpath(os.path.join(os.path.dirname(here), m)).replace(os.sep, "/")
+        if not {m, near} & there and m.rsplit("/", 1)[-1] not in names and not any(x.startswith(p) for p in there if p.endswith("/") for x in (m, near)):
             out.append(m)
     return list(dict.fromkeys(out))
+
+
+def _steps(text: str) -> str:
+    """Of a workflow only what it runs. A note, or a list of the files it waits for, starts nothing."""
+    out: list[str] = []
+    inside = -1
+    for line in text.split("\n"):
+        deep = len(line) - len(line.lstrip())
+        if inside >= 0 and line.strip():
+            if deep > inside:
+                out.append("" if line.lstrip().startswith("#") else line)
+                continue
+            inside = -1
+        if m := re.match(r"\s*(?:-\s+)?run:[ \t]*(.*)", line):
+            if re.fullmatch(r"[|>][+-]?\d?\s*(#.*)?", m[1]):
+                inside = deep
+            else:
+                out.append(m[1])
+    return "\n".join(out)
 
 
 # ---- words, and asking ----
@@ -445,9 +502,15 @@ def _one_off(a: str, b: str) -> bool:
 
 # ---- the list ----
 
+_GENERATED = re.compile(r"@generated|\b(?:this|the) (?:file|script|code) (?:is|was|has been) (?:[\w-]+ )?generated|^[^\w\n]{0,20}(?:auto-?|automatically )generated (?:by|from|file|code|using|with)|\bcode generated\b"
+                        r"|generated by [^\n]{0,80}do not (?:edit|modify)|do not (?:edit|modify)[^\n]{0,60}generated", re.I | re.M)
+_FOREIGN = {"node_modules", "vendor", "third_party", "third-party", "pods", "archive", "archives", "_archive", "_archives", "deprecated", "fixtures", "__fixtures__", "__snapshots__", "snapshots", "goldens", "testdata"}
+_NOT_READ = {".svg", ".lock", ".map", ".snap", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".zip", ".gz", ".jar", ".mp3", ".mp4", ".wasm", ".exe", ".dll", ".so", ".dylib", ".class", ".pyc", ".ipynb", ".log"}
+
 def _aside(path: str) -> bool:
     parts = path.lower().split("/")
-    return bool(work.ASIDE & set(parts[:-1])) or bool(work.MADE.search(parts[-1])) or any(p.startswith(("generated", "vendor")) or p[0] == "." and p not in OPEN for p in parts[:-1] if p)
+    under = next((i for i, x in enumerate(parts[:-1]) if x in work.TOOLS), len(parts))  # “scripts/build/release.sh” is about a build, and not the result of one
+    return bool(work.ASIDE & set(parts[:min(under, len(parts) - 1)]) or _FOREIGN & set(parts[:-1])) or bool(work.MADE.search(parts[-1])) or any(p.startswith(("generated", "vendor")) or p[0] == "." and p not in OPEN for p in parts[:-1] if p)
 
 
 def _part_of_page(path: str, ext: str, text: str) -> bool:
@@ -476,11 +539,20 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
     notes: list[dict] = []
     events: list[dict] = []
     texts: list[list[tuple[str, str, str]]] = []  # of each repository: (path, ending, text) of what can name a tool
+    skipped: list[dict] = []
+    left = 0  # files that a program made
     for at, repo in enumerate(repos):
         progress(stage=f"Asking git what is in {names[at]}")
-        every, past = git.files(repo["path"], repo["version"]), git.story(repo["path"], repo["version"])
-        want = [(p, b, os.path.splitext(p)[1].lower()) for p, b, size in every if size <= work.MOST and os.path.splitext(p)[1].lower() in work.TEXT | SCRIPTS]
-        there, base = {p for p, _, _ in every}, {p.rsplit("/", 1)[-1] for p, _, _ in every}
+        try:
+            every = git.files(repo["path"], repo["version"])
+        except ValueError:  # nothing was committed in it yet, for example. The others can still be read
+            skipped.append({"name": names[at], "path": repo["path"]})
+            texts.append([])
+            continue
+        past, links = git.story(repo["path"], repo["version"]), git.elsewhere(repo["path"], repo["version"])
+        ends = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in every]
+        want = [(p, b, ext) for p, b, ext, size in ends if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ]
+        there, base = {p for p, _, _ in every} | set(links) | {f"{p}/" for p in links}, {p.rsplit("/", 1)[-1] for p in [*(p for p, _, _ in every), *links]}
         kept, defined, mine, seen = [], [], [], {}
         for i, ((path, blob, ext), raw) in enumerate(zip(want, git.read(repo["path"], [w[1] for w in want]))):
             if i % 200 == 0:
@@ -490,14 +562,21 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
             if ext != ".json":  # nobody wrote a line that long
                 text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
-            if not work.aside(path) or not _aside(path):
+            if ext not in work.TEXT | SCRIPTS and "\0" in text[:4000]:
+                continue
+            if not _FOREIGN & set(path.lower().split("/")[:-1]) and not work.MADE.search(path.lower().rsplit("/", 1)[-1]):
                 kept.append((path, ext, text))
+            if path == ".gitignore":  # what git ignores may be made by a build
+                there |= {f"{x}/" for x in (line.strip().strip("/") for line in text.split("\n")) if re.fullmatch(r"[\w.-]+(/[\w.-]+)*", x)}
             if _aside(path):
                 continue
-            defined += [(path, *c) for c in commands(path, text)]
+            defined += [(path, *c, _call(path, c[0], text, there)) for c in commands(path, text)]
             events += [h | {"repo": at} for h in hooks(path, text)]
             what = _kind(path, ext, text) if ext in SCRIPTS else ""
-            if not what or work.SAYS_MADE.search(text[:600]) and what != "hook" or len(text) < 20:
+            if not what or len(text) < 20:
+                continue
+            if what != "hook" and _GENERATED.search(text[:600]):
+                left += 1
                 continue
             if blob in seen and len(text) > 200:  # the same file twice in one repository is one tool
                 seen[blob]["also"].append(path)
@@ -505,13 +584,14 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             one, whole = (hush(x) for x in says(path, text, ext))
             stem_ = os.path.basename(path).split(".")[0]
             titles = [m[2] for m in work._TITLES.finditer(text)] + [(m[1] or m[2]).removeprefix("test_") for m in work._PY_TITLES.finditer(text)] if what == "test" else []
+            titles = [hush(t) for t in titles[:400]]
             if not one and titles:
                 one = titles[0] if len(titles) == 1 else f"{titles[0]}, and {len(titles) - 1} more"
             last, times, made, latest = past.get(path, (0, 0, "", ""))
             e = {"repo": at, "path": path, "kind": what, "does": one, "last": last, "times": times, "lines": text.count("\n") + 1, "calls": [], "used": {}, "also": [], "hooks": [],
                  "words": {"name": stem_ if stem_.lower() not in PLAIN else f"{stem_} {os.path.basename(os.path.dirname(path))}", "does": one, "more": whole[len(one):] if whole.startswith(one) else whole,
                            "folder": " ".join(path.split("/")[-3:-1]), "parts": " ".join(sorted({x for m in _DEF.findall(text) for x in m if x})[:80]) + " " + " ".join(sorted(set(_FLAG.findall(text)))[:40]),
-                           "prints": hush((" ".join(titles) if titles else " ".join(m[2] for m in _PRINTS.finditer(text)))[:2500]), "call": "", "told": "", "made": _plain(". ".join(re.sub(r"^\w+(?:\([^)]*\))?!?:\s+", "", x) for x in dict.fromkeys((made, latest))))}}
+                           "prints": hush((" ".join(titles) if titles else " ".join(m[2] for m in _PRINTS.finditer(text)))[:2500]), "call": "", "told": "", "made": hush(_plain(". ".join(re.sub(r"^\w+(?:\([^)]*\))?!?:\s+", "", x) for x in dict.fromkeys((made, latest)))))}}
             e["_code"] = frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8) if what in ("tool", "hook") else frozenset()
             seen[blob] = e
             mine.append(e)
@@ -521,21 +601,23 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
                 by_name[p.rsplit("/", 1)[-1]].append(p)
         of = {p: e for e in mine for p in (e["path"], *e["also"])}
         twice: dict[tuple[str, str], str] = {}
-        for i, (path, name, runs, said) in enumerate(defined):
+        for i, (path, name, runs, said, call) in enumerate(defined):
             if i % 50 == 0 and cancelled():
                 raise Cancelled
             ci = work._user(path, "") == "ci"
+            # A step can work in another folder, or in a second repository that the workflow fetched.
+            sure = not ci or not re.search(r"^[ \t]*(?:working-directory|repository):", runs, re.M)
+            runs = _steps(runs) if ci else runs
             starts = _runs(runs, by_name, path)
             for p in starts:
-                call = name if ci else f"{_call(path)} {name}"
-                if call not in of[p]["calls"] and len(of[p]["calls"]) < 12:
+                if not ci and call not in of[p]["calls"] and len(of[p]["calls"]) < 12:
                     of[p]["calls"].append(call)
-            for gone in _missing(runs, there, base, path):
+            for gone in _missing(runs, there, base, path) if sure else ():
                 notes.append({"what": "gone", "repo": at, "path": path, "name": name, "says": gone})
             runs, said = hush(runs[:3000]), hush(said[:3000])
             if ci or len(starts) != 1:
                 mine.append({"repo": at, "path": path, "kind": "command", "name": name, "does": (said.split("\n")[0] or ("" if ci else re.sub(r"\s+", " ", runs)))[:198], "last": past.get(path, (0, 0))[0], "times": 0, "lines": 0,
-                             "calls": [f"{_call(path)} {name}"] if not ci else [], "used": {}, "also": [], "hooks": [], "words": {"name": name, "does": said, "more": "" if ci else runs[:600], "prints": " ".join(re.findall(r"- name:\s*(.+)", runs))[:1500] if ci else ""}})
+                             "calls": [call] if not ci else [], "used": {}, "also": [], "hooks": [], "words": {"name": name, "does": said, "more": "" if ci else runs[:600], "prints": " ".join(re.findall(r"- name:[ \t]*(.+)", runs))[:1500] if ci else ""}})
             key = (os.path.dirname(path), name)
             if key in twice and twice[key] != path and not ci:
                 notes.append({"what": "two", "repo": at, "path": path, "name": name, "says": twice[key]})
@@ -552,14 +634,14 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         out += mine
         texts.append(kept)
         # Who names it, in its own repository.
-        wanted = work._wanted([p for p in of])
+        wanted, known = work._wanted([p for p in of]), {}
         for i, (path, ext, text) in enumerate(kept):
             if i % 200 == 0:
                 if cancelled():
                     raise Cancelled
                 progress(stage=f"Looking who uses them in {names[at]}", done=i, total=len(kept), at=path)
             who = "test" if work.role(path) == "test" else work._user(path, ext)
-            for p in work._mentions(path, text, ext, wanted):
+            for p in work._mentions(path, text, ext, wanted) | (work._put_together(path, text, wanted, known) if who != "docs" else set()) | {p for m in re.findall(r"-m[\s\"',]{1,9}(\w+(?:\.\w+)*)", text) for p in _runs(f"python -m {m}", by_name, path)}:
                 if path not in (of[p]["path"], *of[p]["also"]):
                     of[p]["used"][who] = of[p]["used"].get(who, 0) + 1
                     if who == "docs" and len(of[p]["words"]["told"]) < 900 and (said := _line_about(p, text)):
@@ -585,14 +667,16 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         if not e["does"] and e["kind"] != "test":  # it says nothing itself. So: what others say, and else what was said when it was made
             e["does"], e["by"] = next(((w, by) for by in ("told", "made") if len((w := e["words"].get(by, "").split("\n")[0][:198]).split()) >= 4), ("", ""))
         e["name"] = e.get("name") or e["path"].rsplit("/", 1)[-1]
-        if e["kind"] in ("tool", "hook") and not e["used"] and not e["calls"] and not e["hooks"]:
+        if e["kind"] in ("tool", "hook") and not e["used"] and not e["calls"] and not e["hooks"] and not (e["kind"] == "hook" and e["path"].rsplit("/", 1)[-1] in GIT_HOOKS):  # git itself starts those
             e["alone"] = True
+    if len(skipped) == len(repos):
+        raise ValueError("None of these repositories can be read with git. Perhaps nothing was committed in them yet.")
     known = {e["path"] for e in out if e["kind"] != "command"}  # one that another repository has was perhaps fetched from there
     notes = [n for n in notes if n["what"] != "gone" or n["says"] not in known]
     out.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
     progress(stage="Comparing what they say they do")
     worth = _worth(out, _once(notes))
-    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out))}
+    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
     work.save("tools", result)
     work.save("tools-at", result["at"])
     return {k: result[k] for k in ("took", "counts")} | {"worth": {k: len(v) for k, v in worth.items()}, "events": len(events)}
@@ -620,7 +704,7 @@ def _worth(items: list[dict], notes: list[dict]) -> dict:
     twins = [t for t in _twins(items, some) if not any(frozenset((a, b)) in same_name for a in t["items"] for b in t["items"])]
     for t in twins:
         t["items"].sort(key=much, reverse=True)
-    return {"gone": [{k: n[k] for k in ("repo", "path", "name")} | {"text": f"Starts {n['says']}, which is not in the repository."} for n in notes if n["what"] == "gone"],
+    return {"gone": [{k: n[k] for k in ("repo", "path", "name")} | {"text": f"Starts {n['says']}, and that is not in the repository."} for n in notes if n["what"] == "gone"],
             "two": [{k: n[k] for k in ("repo", "path", "name")} | {"text": f"{n['says'].rsplit('/', 1)[-1]} beside it has a command with this name too."} for n in notes if n["what"] == "two"],
             "drift": sorted(drift, key=lambda d: -len(d["items"])), "twins": twins, "alone": [i for i in some if items[i].get("alone")]}
 
@@ -692,9 +776,20 @@ def _once(notes: list[dict]) -> list[dict]:
     return list({(n["what"], n["repo"], n["path"], n["name"], n["says"]): n for n in notes}.values())
 
 
-def _call(path: str) -> str:
-    name = path.rsplit("/", 1)[-1].lower()
-    return {"package.json": "npm run", "composer.json": "composer", "justfile": "just", ".justfile": "just", "pyproject.toml": "", "taskfile.yml": "task", "taskfile.yaml": "task", "melos.yaml": "melos"}.get(name, "make" if "make" in name or name.endswith(".mk") else "")
+def _call(path: str, name: str, text: str = "", there: set[str] | frozenset = frozenset()) -> str:
+    """What a person types to start this command, from the top folder of the repository."""
+    folder, _, file = path.rpartition("/")
+    file = file.lower()
+    how = {"package.json": "npm run", "composer.json": "composer", "justfile": "just", ".justfile": "just", "taskfile.yml": "task", "taskfile.yaml": "task", "melos.yaml": "melos run", "pubspec.yaml": "melos run"}.get(file, "make" if "make" in file or file.endswith(".mk") else "")
+    if file == "package.json":
+        how = next((h for lock, h in (("pnpm-lock.yaml", "pnpm run"), ("yarn.lock", "yarn run"), ("bun.lock", "bun run"), ("bun.lockb", "bun run")) if lock in there or f"{folder}/{lock}" in there), how)
+    if file.endswith(".mk"):
+        how = f"make -f {path.rpartition('/')[2]}"
+    if file == "pyproject.toml":
+        for part, h in (("tool.poe.tasks", "poe"), ("tool.taskipy.tasks", "task"), ("tool.pdm.scripts", "pdm run")):
+            if (m := re.search(rf"^\[{re.escape(part)}\]\n([\s\S]*?)(?=^\[|\Z)", text, re.M)) and re.search(rf"^[\"']?{re.escape(name)}[\"']?[ \t]*=", m[1], re.M):
+                how = h
+    return (f"cd {folder} && " if folder else "") + f"{how} {name}".strip()
 
 
 _ONE = threading.RLock()
@@ -724,6 +819,9 @@ def ready() -> None:
         _index(_found())
     except ValueError:
         pass
+
+
+BY = {"told": "From a document: ", "made": "From its commits: "}  # it says nothing itself
 
 
 def short(e: dict) -> dict:
@@ -760,13 +858,14 @@ def page() -> dict | None:
                 if x["item"] is not None and y["item"] is not None and x["item"] != y["item"] and overlap(x["only"], y["only"]) and any({x["item"], y["item"]} <= set(t["items"]) for t in worth["twins"]):
                     x["like"] = y["name"]
         moments.append({k: g[k] for k in ("repo", "file", "event")} | {"hooks": rows})
-    return {"repos": found["repos"], "at": found["at"], "total": len(items), "counts": found["counts"], "hooks": moments,
+    return {"repos": found["repos"], "at": found["at"], "total": len(items), "counts": found["counts"], "skipped": found.get("skipped", []), "left": found.get("left", 0), "hooks": moments,
             "worth": worth | {"alone": [one(i) for i in worth["alone"]], "drift": [{"name": d["name"], "items": [one(i) for i in d["items"]]} for d in worth["drift"]],
                               "twins": [{"items": [one(i) for i in t["items"]], "keep": 0, "close": t["close"]} for t in worth["twins"]]}}
 
 
-JOBS = [("Check", 0), ("Clean up", 1), ("Clean up", 23), ("Release", 5), ("Copy, back up and restore", 4), ("Copy, back up and restore", 34), ("Copy, back up and restore", 35), ("Fill and repair data", 12), ("Fill and repair data", 11),
-        ("Find and report", 3), ("Find and report", 6), ("Find and report", 9), ("Find and report", 10), ("Start and stop", 7), ("Start and stop", 8), ("Watch", 15), ("Make", 2)]
+JOBS = [(title, n) for title, some in (
+    ("Check", "check"), ("Clean up", "delete unused"), ("Release", "deploy"), ("Copy, back up and restore", "copy backup restore"), ("Fill and repair data", "seed fix"), ("Find and report", "find list count compare"),
+    ("Start and stop", "start stop"), ("Watch", "watch"), ("Make", "create")) for w in some.split() for n, family in enumerate(_SAME) if family[0] == w]
 
 
 def job(e: dict) -> str:

@@ -200,7 +200,7 @@ Is there a script for this already? Under **Work: code**, press **Your tools**. 
 - **Worth a look:** commands that start something that is not there, two commands with one name, copies that went their own way, tools that seem to do the same job, and tools that nothing starts.
 - **Hooks:** what runs by itself, at which moment and in which order, and which two say nearly the same. It reads those of Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky and git.
 
-It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
+It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. Files that say a program made them are left out, and it tells you how many. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
 
 For an agent, put this in its instructions: “Before you write a script, run `gmst tools "what it should do" --json`.”
 

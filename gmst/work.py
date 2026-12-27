@@ -287,8 +287,8 @@ def _named(words: list[str], at: int, before: dict[int, int | None]) -> tuple[st
 
 # ---- what it is about ----
 
-_TITLES = re.compile(r"\b(?:it|test|describe|group|testWidgets|context|scenario|Describe|It)(?:\.\w+)*\s*\(?\s*(['\"`])((?:\\.|(?!\1)[^\\\n])*)\1")
-_PY_TITLES = re.compile(r"^\s*(?:async )?def (test_\w+)|^class (Test\w+)", re.M)
+_TITLES = re.compile(r"\b(?:it|test|describe|group|testWidgets|context|scenario|Describe|It)(?:\.\w+)*[ \t]{0,9}\(?\s{0,99}(['\"`])((?:\\.|(?!\1)[^\\\n])*)\1")
+_PY_TITLES = re.compile(r"^[ \t]*(?:async )?def (test_\w+)|^class (Test\w+)", re.M)
 _FROM = re.compile(r"(?:\bfrom|\bimport|\brequire\(|\bmock\(|\bimport\()\s*['\"]([^'\"\n]+)['\"]")
 _PY_FROM = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+([\w, ]+)|import\s+([\w.]+))", re.M)
 _SAID = re.compile(r"['\"`]([\w@$][\w./:@-]{5,60})['\"`]")
@@ -562,7 +562,7 @@ def load(name: str, default=None):
 def save(name: str, value) -> None:
     from contextlib import closing
     with closing(_db()) as db, db:
-        db.execute("INSERT OR REPLACE INTO kept VALUES(?,?)", (name, json.dumps(value, ensure_ascii=False)))
+        db.execute("INSERT OR REPLACE INTO kept VALUES(?,?)", (name, json.dumps(value, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")))  # half a letter cannot be saved
 
 
 def repositories(folder: str) -> list[str]:

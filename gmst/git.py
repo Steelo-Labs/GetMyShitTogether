@@ -268,6 +268,12 @@ def files(repo: str, version: str) -> list[tuple[str, str, int]]:
     return out
 
 
+def elsewhere(repo: str, version: str) -> list[str]:
+    """The links in it, and the places of the repositories inside it: what files() leaves out."""
+    got = ask(repo, "ls-tree", "-r", "-z", "--full-tree", _named(version)) or ""
+    return [line.partition("\t")[2] for line in got.split("\0") if line.startswith(("120000 ", "160000 "))]
+
+
 def read(repo: str, ids: list[str]) -> Iterator[bytes]:
     """What is in these files, in that order."""
     with _start(repo, "cat-file", "--batch", stdin=subprocess.PIPE) as p:
@@ -320,7 +326,9 @@ def story(repo: str, version: str) -> dict[str, list]:
                 if part.startswith(b"\x01"):
                     head, _, part = part[1:].partition(b"\n")
                     at, _, words = head.decode("utf-8", "replace").partition(" ")
-                    when, said = int(at), words[:160]
+                    if not (at.isdecimal() or not at):  # the name of a file that begins with that letter
+                        continue
+                    when, said = int(at or 0), words[:160]
                 if part:
                     row = out.setdefault(part.decode("utf-8", "replace"), [when, 0, said, said])
                     row[1], row[2] = row[1] + 1, said

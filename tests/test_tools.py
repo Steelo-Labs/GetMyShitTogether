@@ -1,6 +1,7 @@
 """Your tools: the list, the search, and what is worth a look. All repositories here are made up."""
 
 import json
+import subprocess
 import time
 
 import pytest
@@ -182,20 +183,39 @@ def test_what_is_not_a_key_stays(line):
     assert tools.hush(line) == line
 
 
-@pytest.mark.parametrize("piece", ["\n", " \n", "# \n", "a", "a/", "a.py", "a:\n", "  a:\n", "- id: a\n", "'", "[", "[](", "<a ", "<!--", "description='", "ArgumentParser(", "/*", "tasks:\n  a:\n", "pre-commit:\n  run: \n", "://a:", "key "])
-def test_no_file_can_hold_it_up(piece):
-    text, began = piece * (150_000 // len(piece)), time.perf_counter()
+@pytest.mark.parametrize("piece", ["\n", " \n", "# \n", "a", "a/", "a.py", "a:\n", "  a:\n", "- id: a\n", "'", "[", "[](", "<a ", "<!--", "description='", "ArgumentParser(", "/*", "tasks:\n  a:\n", "pre-commit:\n  run: \n", "://a:", "key ", "const a = (\n", "Future<\n", "test\n", "      - run: |\n", "a-", "@"])
+@pytest.mark.parametrize("before", ["", "echo", "test"])
+def test_no_file_can_hold_it_up(piece, before):
+    text, began = before + piece * (150_000 // len(piece)), time.perf_counter()
     for name in ("package.json", "Makefile", "justfile", "Taskfile.yml", "pyproject.toml"):
         tools.commands(name, text)
     for name in ("settings.json", ".pre-commit-config.yaml", "lefthook.yml", ".husky/pre-commit"):
         tools.hooks(name, text)
     for ext in (".py", ".ts", ".sh", ".ps1"):
         tools.says("a" + ext, text, ext)
+    for r in (tools._PRINTS, tools._DEF, tools._FLAG, tools._GENERATED, work._TITLES, work._PY_TITLES, work._PIECES):
+        r.findall(text)
     tools._runs(text, {}, "a")
     tools._missing(text, set(), set(), "a")
+    tools._steps(text)
     tools._line_about("a/b-c.py", text)
     tools.hush(text[:3000])
     assert time.perf_counter() - began < 5  # it took hours
+
+
+@pytest.mark.parametrize("line, gone", [
+    ("send --token $rake99word", "rake99word"), ("PASSWORD=rake@99@x sh a.sh", "99"), ("login --password 'rake 99 and more'", "more"), ("send 3f2b8c1e-9d4a-4b7c-8e21-5a6f7b8c9d0e now", "5a6f7b8c9d0e"), ("send aB3/dEfG+hIj4KlMn/oPqR5sTu= now", "KlMn")])
+def test_odd_keys_are_not_kept_either(line, gone):
+    if "$" not in line:
+        assert gone not in tools.hush(line)
+    else:
+        assert tools.hush(line) == line  # this is the name of a value, and not the value
+
+
+def test_no_key_of_a_commit_or_a_test_title_is_kept(repo):
+    repo.write({"scripts/old.sh": "#!/bin/sh\nls everything here\n", "tests/a.test.js": "it('signs in with password=hunter22 as gardener', () => {})\n"}, "Rotate the shop key, was password=rake9999 before today")
+    e = look(repo)
+    assert e["scripts/old.sh"]["by"] == "made" and "hunter22" not in json.dumps(work.load("tools")) and "rake9999" not in json.dumps(work.load("tools"))
 
 
 def test_two_hooks_for_the_same_thing_that_say_the_same(repo):
@@ -225,12 +245,83 @@ def test_what_starts_a_tool(repo, tmp_path):
     assert e["scripts/prices.py"]["used"] == {"away": 1} and not e["scripts/prices.py"].get("alone")
 
 
+SAY = "#!/bin/sh\n# {}\nls everything here\n"
+
+
+def test_what_others_start_is_not_called_alone(repo):
+    """Each of these was once said to be started by nothing."""
+    s = {f"scripts/{n}": SAY.format(f"Do the {n} work of the garden") for n in ("entry.sh", "post_create.sh", "tidy.sh", "serve.sh", "checks/a_one.sh", "checks/b_two.sh", "nobody.sh")}
+    repo.write(s | {".husky/pre-commit": "#!/bin/sh\nnpx lint-staged\n", ".githooks/pre-push": "#!/bin/sh\npython -m scripts.sweep\n", "scripts/sweep.py": SWEEP, "scripts/water.py": PRICE, "Makefile": "water:\n\tpython -m scripts.water\n",
+                    "all.sh": "for f in scripts/checks/*.sh; do sh $f; done\n", "Dockerfile.dev": "COPY scripts/entry.sh /e\n", ".devcontainer/devcontainer.json": '{"postCreateCommand": "bash scripts/post_create.sh"}', "tools.mk": "tidy:\n\tsh scripts/tidy.sh\n", "deploy.service": "ExecStart=/srv/scripts/serve.sh\n"})
+    e = look(repo)
+    assert {p for p, x in e.items() if x.get("alone")} == {"all.sh", "scripts/nobody.sh"}
+    assert e["scripts/sweep.py"]["hooks"] == ["pre-push"] and e["scripts/water.py"]["calls"] == ["make water"] and e["scripts/tidy.sh"]["calls"] == ["make -f tools.mk tidy"]
+
+
+def test_how_to_start_it(repo):
+    named = lambda n: f'"""Do the {n} work of the garden."""\nprint("the {n} work")\n'  # noqa: E731
+    repo.write({"packages/web/package.json": '{"scripts": {"build": "node scripts/build.js", "dev": "vite --open"}}', "packages/web/scripts/build.js": "// Build the page of the shop\nconsole.log('building the page')\n",
+                "package.json": json.dumps({"scripts": {"lint": "shellcheck scripts/deploy.sh", "prune": "node node_modules/pkg/install.js", "both": "NODE_ENV=x node -r dotenv/config ./scripts/first.js --out=scripts/deploy.sh"}}), "pnpm-lock.yaml": "a: 1\n",
+                "scripts/deploy.sh": DEPLOY, "scripts/install.js": "// Put the tool on this computer\nconsole.log('hello to you')\n", "scripts/first.js": "// Say what comes first of all\nconsole.log('hello to you')\n",
+                "pyproject.toml": '[tool.poe.tasks]\nfmt = "python scripts/fmt.py"\n[tool.taskipy.tasks]\nzed = "python scripts/zed.py"\n', "scripts/fmt.py": named("fmt"), "scripts/zed.py": named("zed"),
+                ".github/workflows/night.yml": "jobs:\n  a:\n    steps:\n      - run: |\n          sh scripts/nightly.sh\n", "scripts/nightly.sh": SAY.format("Copy the table every night")})
+    assert {p: x["calls"] for p, x in look(repo).items() if x["kind"] == "tool"} == {
+        "packages/web/scripts/build.js": ["cd packages/web && pnpm run build"], "scripts/deploy.sh": [], "scripts/install.js": [], "scripts/first.js": ["pnpm run both"], "scripts/fmt.py": ["poe fmt"], "scripts/zed.py": ["task zed"], "scripts/nightly.sh": []}
+
+
+def test_what_is_there_after_all(repo):
+    """Each of these was once said to start something that is not in the repository."""
+    repo.write({"src/a.ts": "let x = 1\n", ".gitignore": "/made/\n", "real.sh": DEPLOY, "package.json": json.dumps({"scripts": {
+        "a": "esbuild src/a.ts --outfile=public/app.js", "b": "node .output/server/index.mjs", "c": "rm -f public/old.js", "d": "node -r dotenv/config.js src/a.ts", "e": "curl -fsSL get.example.com/install.sh | sh", "f": "bash shared/setup.sh", "g": "bash bin/run.sh",
+        "h": "tsc && node compiled/server.js", "i": "node made/server.js", "j": "tsc && node later/server.js"}}),
+        ".github/workflows/a.yml": "# see tools/history.py\non:\n  push:\n    paths: ['old/gone.py']\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          repository: rake/three.js\n      - run: sh other/ci/go.sh\n",
+        ".github/workflows/b.yml": "jobs:\n  a:\n    steps:\n      - run: |\n          # sh old/one.sh\n          sh old/two.sh\n"})
+    blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], input=b"../real.sh", cwd=repo.root, capture_output=True, check=True).stdout.decode().strip()
+    repo.git("update-index", "--add", "--cacheinfo", f"120000,{blob},bin/run.sh")
+    repo.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},shared")
+    repo.git("commit", "-q", "-m", "x")
+    look(repo)
+    assert [(g["name"], g["text"].split()[1]) for g in tools.page()["worth"]["gone"]] == [("b.yml", "old/two.sh,")]
+
+
+@pytest.mark.parametrize("files", [{}, {"package.json": '{"husky": {"hooks": []}}'}, {"package.json": '{"husky": {"hooks": null}, "scripts": ["a"]}'}, {"package.json": '{"scripts": {"a": "echo \\ud800 x"}}'},
+                                   {".claude/settings.json": '{"hooks": {"Stop": [{"matcher": "\\ud800", "hooks": [{"command": "x"}]}]}}'}, {"package.json": "[" * 100_000}])
+def test_an_odd_repository_does_not_stop_the_others(repo, tmp_path, files):
+    repo.write({"scripts/sweep.py": SWEEP})
+    other = Repo(tmp_path / "odd")
+    if files:
+        other.write(files)
+    assert "scripts/sweep.py" in look(repo, other)
+    assert [r["name"] for r in tools.page()["skipped"]] == ([] if files else ["odd"])
+
+
+def test_odd_commits(repo):
+    repo.write({"scripts/sweep.py": SWEEP})
+    git = lambda *a, data: subprocess.run(["git", *a], input=data, cwd=repo.root, capture_output=True, check=True).stdout.decode().strip()  # noqa: E731
+    tree = git("mktree", "-z", data=f"100644 blob {git('hash-object', '-w', '--stdin', data=DEPLOY.encode())}\t\x01evil.sh\0".encode())
+    commit = git("hash-object", "-t", "commit", "-w", "--stdin", "--literally", data=f"tree {tree}\nauthor A <a@example.com> \ncommitter A <a@example.com> \n\nhello\n".encode())
+    repo.git("update-ref", "refs/heads/main", commit)
+    assert len(look(repo)) == 1  # no date, and a file name that looks like the start of a commit
+
+
+def test_a_tool_about_generated_files_is_not_one(repo):
+    repo.write({"scripts/check_generated.py": '"""Check that generated files are up to date."""\nprint("all of them are")\n', "scripts/build/release.sh": SAY.format("Release the app to the store"), "scripts/lock.sh": SAY.format("Do not edit the lock by hand, this does it"),
+                "scripts/made.py": "# This file was generated by rake. Do not edit.\nprint('made by a program')\n", "scripts/made.sh": "#!/bin/sh\n# Code generated by rake. DO NOT EDIT.\nls everything\n", "build/scripts/copy.sh": SAY.format("Copy that a build made")})
+    assert set(look(repo)) == {"scripts/check_generated.py", "scripts/build/release.sh", "scripts/lock.sh"}
+    assert tools.page()["left"] == 2 and asked("release the app")[0] == "release.sh"
+
+
+@pytest.mark.parametrize("name, title", [("backup.sh", "Copy, back up and restore"), ("restore_db.py", "Copy, back up and restore"), ("bundle-size.js", "Other"), ("commit_all.sh", "Other"), ("remove_unused.py", "Clean up"), ("check_links.py", "Check"), ("seed.ts", "Fill and repair data")])
+def test_groups_by_the_work_they_do(name, title):
+    assert tools.job({"kind": "tool", "name": name, "does": ""}) == title
+
+
 # ---- worth a look ----
 
 def test_a_command_that_starts_what_is_not_there(repo):
     repo.write({"scripts/sweep.py": SWEEP, "package.json": json.dumps({"scripts": {"sweep": "python scripts/sweep.py", "old": "python scripts/gone.py", "made": "node dist/x/a.js", "away": "cd ../b && python x/y.py", "put": "python scripts/$NAME.py"}})})
     look(repo)
-    assert [(g["name"], g["text"]) for g in tools.page()["worth"]["gone"]] == [("old", "Starts scripts/gone.py, which is not in the repository.")]
+    assert [(g["name"], g["text"]) for g in tools.page()["worth"]["gone"]] == [("old", "Starts scripts/gone.py, and that is not in the repository.")]
 
 
 def test_two_commands_with_one_name(repo):
@@ -329,6 +420,8 @@ def test_the_command(repo, garden, capsys):
 
 def test_the_command_makes_the_list(repo, capsys):
     repo.write({"scripts/sweep.py": SWEEP})
+    (repo.root.parent / "nothing").mkdir()
+    assert cli.main(["tools", "--look", str(repo.root.parent / "nothing")]) == 2 and "no git repository" in capsys.readouterr().err
     assert cli.main(["tools"]) == 2 and "no list yet" in capsys.readouterr().err
     assert cli.main(["tools", "--look", str(repo.root), "old seedlings"]) == 0  # the question is not taken for a folder
     assert "sweep.py" in capsys.readouterr().out

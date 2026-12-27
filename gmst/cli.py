@@ -105,6 +105,9 @@ def _tools(a, line) -> int:
     if a.look or not work.load("tools"):
         repos = [{"path": p, "version": (repo.main_line(p) if a.shared else "") or "HEAD"} for f in a.look for p in work.repositories(str(scanner.real(f)))] if a.look \
             else [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]
+        if not repos and a.look:
+            print("There is no git repository in there.", file=sys.stderr)
+            return 2
         if not repos:
             print("There is no list yet. Make one first: gmst tools --look C:\\code", file=sys.stderr)
             return 2
@@ -120,7 +123,7 @@ def _tools(a, line) -> int:
             return 0
         for e in got["items"]:
             print(clean(f"{got['repos'][e['repo']]['name']}: {e['path']}" + (f"  [{e['name']}]" if e["kind"] == "command" else "")))
-            print(clean(f"    {e['does'] or 'It does not say what it does.'}"))
+            print(clean(f"    {tools.BY.get(e.get('by', ''), '')}{e['does'] or 'It does not say what it does.'}"))
             if e["calls"]:
                 print(clean(f"    start it with: {e['calls'][0]}"))
         print(f"\nBest first, by what each one says about itself. From {time.strftime('%Y-%m-%d', time.localtime(got['at']))}; --look makes the list again." if got["items"] else "Nothing here says it does that.")
@@ -134,6 +137,10 @@ def _tools(a, line) -> int:
     def name(e: dict) -> str:
         return clean(f"{d['repos'][e['repo']]['name']}: {e['path']}")
     print(", ".join(f"{d['counts'].get(k, 0):,} {k}s" for k in ("tool", "test", "hook", "command")) + ".")
+    if d["left"]:
+        print(f"{d['left']:,} files are not in the list, as they say that a program made them.")
+    for r in d["skipped"]:
+        print(clean(f"{r['path']} could not be read: perhaps nothing was committed in it yet."))
     w = d["worth"]
     for title, some in (("STARTS SOMETHING THAT IS NOT THERE", w["gone"]), ("TWO COMMANDS WITH ONE NAME", w["two"])):
         if some:
