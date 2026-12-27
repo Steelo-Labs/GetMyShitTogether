@@ -35,6 +35,18 @@ jobs:
           [ "$("$G" --version 2>&1 | wc -l)" -eq 1 ]  # nothing but the version: no warnings from the packing
           "$G" scan "$RUNNER_TEMP/demo"
           "$G" plan "$RUNNER_TEMP/demo"
+      - name: It reads a scan without help from the internet
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home3
+          PYTHONUTF8: "1"
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          python -c "import sys; sys.path.insert(0, 'tests'); from make_demo import INVOICE, page; from pathlib import Path; f = Path(sys.argv[1]) / 'Downloads'; f.mkdir(parents=True); page(INVOICE).save(f / 'IMG_4001.jpg')" "$RUNNER_TEMP/paper"
+          G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          "$G" scan "$RUNNER_TEMP/paper"
+          "$G" plan "$RUNNER_TEMP/paper" --full | tee paper.txt
+          grep -i "invoice" paper.txt
       - name: The app with its own window opens and stays open
         shell: bash
         env:

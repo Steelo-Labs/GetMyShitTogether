@@ -12,6 +12,18 @@ from pathlib import Path
 SUBJECTS = "invoice acme;bank statement;payslip;tenancy agreement;boarding pass;cv final;lecture notes;user manual;prescription;letter;notes;list;draft".split(";")
 
 
+INVOICE = ("Bright Spark Electrical", "Invoice 3307", "Rewiring of the kitchen, two days", "Total 842.00 including VAT", "Payment within 30 days", "Thank you for your business")
+
+
+def page(lines, size=(900, 1200)):
+    """A paper with these lines, as a picture. It needs Pillow."""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", size, "white")
+    for i, line in enumerate(lines):
+        ImageDraw.Draw(im).text((70, 90 + 90 * i), line, "black", ImageFont.load_default(38))
+    return im
+
+
 def make(root: Path, count: int = 1500, seed: int = 7) -> None:
     root.mkdir(parents=True)  # refuses a folder that exists
     rnd = random.Random(seed)

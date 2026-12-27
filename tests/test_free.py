@@ -99,6 +99,78 @@ def test_it_finds_what_tools_made_and_nothing_a_person_made(shelf):
     assert found["shop/node_modules"]["group"] == "fetch" and found["phone/build"]["group"] == "built"
 
 
+# The same for less common tools: the file that says which one, what it made, and what else has to be there.
+RARE = [
+    ("Game/ProjectSettings/ProjectVersion.txt", ["Game/Library/a.bin", "Game/Temp/a.bin"], []), ("Game.uproject", ["Intermediate/a.bin", "DerivedDataCache/a.bin"], []), ("project.godot", [".godot/a.bin", ".import/a.bin"], []),
+    ("composer.json", ["vendor/acme/a.php"], ["vendor/autoload.php"]), ("mix.exs", ["deps/a/a.ex", "_build/dev/a.beam", ".elixir_ls/a"], []), ("Package.swift", [".build/checkouts/a/a.swift"], [".build/checkouts/a/.git/HEAD"]), ("build.zig", ["zig-out/a", ".zig-cache/a"], []),
+    ("stack.yaml", [".stack-work/a"], []), ("cabal.project", ["dist-newstyle/a"], []), ("build.sbt", ["target/a.class", ".bloop/a", ".metals/a"], []), (".terraform.lock.hcl", [".terraform/providers/a"], []), ("pixi.toml", [".pixi/envs/a"], []),
+    ("deps.edn", [".cpcache/a"], []), ("elm.json", ["elm-stuff/a"], []), ("package.json", [".output/server/a.js", "coverage/a.html", ".vite/a"], [".output/nitro.json", "coverage/lcov.info"]), ("requirements.txt", ["env/lib/a.py", "htmlcov/a.html"], ["env/pyvenv.cfg"]),
+    ("pubspec.yaml", ["windows/flutter/ephemeral/a.dll"], ["windows/flutter/generated_plugins.cmake"]),
+]
+
+
+@pytest.mark.parametrize("mark, made, more", RARE, ids=[r[0] for r in RARE])
+def test_less_common_tools_are_known_too(shelf, mark, made, more):
+    for p in (mark, *more):
+        shelf.put("it/" + p, "[x]")
+    for p in made:
+        shelf.put("it/" + p)
+    top = "it/Game/" if mark.startswith("Game/") else "it/"
+    want = {top + p.removeprefix("Game/").split("/")[0] for p in made} if "windows/" not in made[0] else {"it/windows/flutter/ephemeral"}
+    found, left, _ = look(shelf)
+    assert set(found) == want and not left
+
+
+@pytest.mark.parametrize("path", ["notes/Library/book.txt", "notes/vendor/contract.txt", "notes/deps/list.txt", "notes/coverage/insurance.txt", "notes/Temp/draft.txt", "notes/env/list.txt", "go/vendor/a/a.go",
+                                  "node/src/.output/own.txt", "py/env/settings.py", "party/windows/curtains.txt", "game/Builds/game.exe", "game/Saved/Level.umap",
+                                  "py/coverage/patient.bedgraph", "shop/vendor/contracts/signed.pdf", "ant/x/target/notes.md", "nx/.nx/version-plans/a.md"])
+def test_those_names_say_nothing_by_themselves(shelf, path):
+    for mark in ("go/go.mod", "node/package.json", "py/pyproject.toml", "game/Game.uproject", "shop/composer.json", "ant/pom.xml", "ant/x/build.properties", "nx/nx.json", "nx/package.json"):
+        shelf.put(mark, "[x]")
+    shelf.put(path)
+    found, left, _ = look(shelf)
+    assert not found and not left
+
+
+def test_of_nx_only_the_cache_and_of_terraform_only_with_the_usual_workspace(shelf):
+    for p in ("nx/package.json", "nx/nx.json", "nx/.nx/version-plans/a.md", "one/.terraform.lock.hcl", "two/.terraform.lock.hcl"):
+        shelf.put(p, "[x]")
+    for p in ("nx/.nx/cache/a", "one/.terraform/providers/a", "two/.terraform/providers/a"):
+        shelf.put(p)
+    shelf.put("one/.terraform/environment", "live")
+    found, left, _ = look(shelf)
+    assert set(found) == {"nx/.nx/cache", "two/.terraform"} and "workspace" in left["one/.terraform"]
+
+
+def test_a_link_proves_nothing_and_is_not_followed(shelf, monkeypatch):
+    """In a repository of somebody else it can lead to another computer."""
+    shelf.put("shop/composer.json", "{}")
+    shelf.put("shop/nx.json", "{}")
+    shelf.put("shop/vendor/a/a.php")
+    shelf.put("shop/.nx/a")
+    shelf.put("away/cache/a")
+    shelf.put("away/autoload.php")
+    try:
+        os.symlink(shelf.root / "away/autoload.php", shelf.root / "shop/vendor/autoload.php")
+        os.symlink(shelf.root / "away/cache", shelf.root / "shop/.nx/cache", target_is_directory=True)
+    except OSError:
+        pytest.skip("no links without a permission here")
+    found, _, _ = look(shelf)
+    assert not found
+
+
+def test_a_new_kind_that_git_does_not_ignore_stays(shelf):
+    shelf.put("shop/elm.json", "{}")
+    shelf.put("shop/elm-stuff/a")
+    shelf.put("shop/.gitignore", "other/\n")
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", *a], cwd=shelf.root / "shop", check=True, capture_output=True)  # noqa: E731
+    git("init", "-q")
+    git("add", "elm.json", ".gitignore")
+    git("commit", "-qm", "x")
+    found, left, _ = look(shelf)
+    assert not found and "Git does not ignore it" in left["shop/elm-stuff"]
+
+
 def test_it_moves_in_one_piece_and_puts_back_every_byte(shelf):
     shelf.put("shop/package.json", "{}")
     shelf.put("shop/node_modules/a/a.js")

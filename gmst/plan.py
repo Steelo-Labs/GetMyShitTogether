@@ -8,10 +8,11 @@ import json
 import os
 import re
 import secrets
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
-from . import clear, dupes, extract, group, hold, judge, learn
+from . import clear, dupes, extract, group, hold, judge, learn, scans
 from . import paths as P
 from . import recipe as recipes
 from .hold import alone, leave_alone  # noqa: F401
@@ -23,7 +24,7 @@ DEFAULTS = {
                          # loose: only loose files
     "dupes": True,       # gather extra copies in _Duplicates
     "review": True,      # gather unplaceable loose files in _Review; else leave them
-    "ocr": False,
+    "scans": True,       # read scans and photos of papers, if this version can
     "split": True,       # folders within folders: days, clients, and the folders a person already has
     "learn": True,       # a file that a person placed is an example for others like it
     "share": True,       # also on the other drives that this person opens
@@ -33,6 +34,8 @@ OWN = "_own"  # stands for all folders that the person made and the recipe does 
 # Files that mean nothing without the one they belong to.
 SIDECAR = re.compile(r"\.(xmp|srt|vtt|ass|ssa|sub|idx|nfo|aae|thm|lrc|cue|pp3|dop|json|r\d\d|z\d\d|\d{3})$", re.I)
 MEDIA = ("photo", "video", "audio")
+READING = "Reading scans and pictures"
+PAPER = 10  # words on a picture before it can be a paper
 PHOTOS = (".heic", ".jpg", ".jpeg")
 
 
@@ -62,15 +65,26 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     """Cheapest signal first: name and folder, then the text, then a model."""
     root = P.native(store.root)
     reads = extract.available()
+    opts = opts | {"scans": opts["scans"] and reads["scans"]}
+    model = judge.connect(opts["model_url"], opts["model"]) if opts["model_url"] else None
+    problem = None
+    seen: dict[str, str] = {}
+    if opts["scans"]:
+        # A model that can see looks at the pictures itself, but nobody asks it about the photos of a camera.
+        seen, end = _read_scans(store, root, [r for r in rows if scans.unread(r["ext"], r["text"]) and judge.rules(r["path"], r["ext"], r["kind"], None, recipe).conf < 0.85
+                                              and not (model and model.sees and r["ext"] in scans.PICTURES and not extract.camera_year(os.path.join(root, *r["path"].split("/"))))], progress, cancelled)
+        if end == "skipped":  # and not only for now: every small change makes the plan again
+            opts["scans"] = False
+            store.set("settings", settings(store) | {"scans": False})
+        elif end == "broken":
+            problem = "The reader for scans does not start on this computer. Scans and photos of papers were placed by their names."
     folders = [{k: v for k, v in f.items() if k not in ("path", "off")} for f in recipe["folders"]]
-    key = hashlib.sha256(json.dumps([folders, opts["ocr"], opts["model_url"], opts["model"], reads, judge.RULES])
+    key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, judge.RULES])
                          .encode()).hexdigest()[:16]
     cached = {r["path"]: r for r in store.rows("SELECT * FROM judged WHERE recipe=?", (key,))}
     out: dict[str, judge.Verdict] = {}
     fresh: list[str] = []
     hard: list[tuple[str, str]] = []
-    model = judge.connect(opts["model_url"], opts["model"]) if opts["model_url"] else None
-    problem = None
     texts: list[tuple[str, str]] = []
 
     def save():
@@ -94,23 +108,29 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
             out[r["path"]] = judge.Verdict(c["folder"], c["conf"], c["why"])
             continue
         v = judge.rules(r["path"], r["ext"], r["kind"], None, recipe)
-        # A camera photo carries a date and needs no OCR; a scan or a screenshot does not.
         full = os.path.join(root, *r["path"].split("/"))
-        picture = r["ext"] in extract.OCR_EXTS and v.conf < 0.85 and (opts["ocr"] or (model and model.sees))
-        if picture and extract.camera_year(full):
-            picture = False
-        if picture and model and model.sees:
+        picture = r["ext"] in scans.PICTURES and v.conf < 0.85
+        if picture and model and model.sees and not extract.camera_year(full):  # a camera photo needs nobody to look at it
             hard.append((r["path"], ""))
         elif r["ext"] in extract.QUICK or v.conf < 0.85 and (r["ext"] in extract.READERS or picture):
-            text = r["text"]
-            if text is None or (opts["ocr"] and not text):
+            text = seen.get(r["path"], r["text"])  # also what was read before the reading was turned off
+            if picture:
+                text = text or ""
+            elif text is None:
                 if cancelled():
                     save()
                     raise Cancelled
                 progress(stage="Reading files", done=i, total=len(rows), at=r["path"])
-                text = extract.text(full, r["ext"], r["size"], opts["ocr"])
+                text = extract.text(full, r["ext"], r["size"])
                 texts.append((text, r["path"]))
-            v = judge.rules(r["path"], r["ext"], r["kind"], text, recipe)
+            if picture:
+                # A paper, whatever took the picture of it. It takes some words: a photo of a shop has a few on it too.
+                paper = judge.rules(r["path"], r["ext"], "document", text, recipe) if len(text.split()) >= PAPER else v
+                if paper.conf < judge.SURE and scans.is_receipt(text):
+                    paper = judge.rules(r["path"], r["ext"], "document", f"receipt invoice number {text}", recipe)
+                v = paper if paper.folder and paper.conf >= judge.SURE else v
+            else:
+                v = judge.rules(r["path"], r["ext"], r["kind"], text, recipe)
             if v.conf < judge.SURE and r["kind"] == "document" and r["ext"] not in P.TECHNICAL:
                 hard.append((r["path"], text))
         out[r["path"]] = v
@@ -133,7 +153,7 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
                         out[path] = v
                         fresh.append(path)
         except judge.ModelError as e:
-            problem = f"{e} The files it did not reach are marked as unsure."
+            problem = f"{problem or ''} {e} The files it did not reach are marked as unsure.".strip()
             # Do not remember the gaps, or the next try would skip them.
             with store.db:
                 store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in hard])
@@ -144,6 +164,48 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
             raise
     save()
     return out, problem
+
+
+def _read_scans(store: Store, root: str, rows: list, progress: Progress, cancelled: Callable[[], bool]) -> tuple[dict[str, str], str]:
+    """The text of pictures and PDFs, several at once, as each takes a moment. And how it ended: done, skipped or broken. What was read is kept, also when it is stopped halfway."""
+    scans.ENOUGH.clear()
+    out: dict[str, str] = {}
+    kept, end = 0, "done"
+
+    def keep():
+        nonlocal kept
+        new = list(out.items())[kept:]
+        with store.db:
+            store.db.executemany("UPDATE files SET text=? WHERE path=?", [(t, p) for p, t in new])
+            store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in new])  # that was said before anybody read it
+        kept = len(out)
+    with ThreadPoolExecutor(scans.AT_ONCE) as pool:
+        asked = deque()
+        todo = iter(rows)
+        try:
+            while True:
+                while len(asked) < 4 * scans.AT_ONCE and (r := next(todo, None)) is not None:
+                    asked.append((r["path"], pool.submit(extract.text, os.path.join(root, *r["path"].split("/")), r["ext"], r["size"], True)))
+                if not asked:
+                    break
+                if scans.ENOUGH.is_set():
+                    end = "skipped"
+                    break
+                if cancelled():
+                    raise Cancelled
+                path, answer = asked.popleft()
+                progress(stage=READING, done=len(out), total=len(rows), at=path)
+                try:
+                    out[path] = answer.result()
+                except scans.NoReader:
+                    end = "broken"
+                    break
+                if len(out) - kept >= 200:
+                    keep()
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+            keep()
+    return out, end
 
 
 def _year(store: Store, r, root: str) -> int:
@@ -404,11 +466,14 @@ def _titles(store: Store, opts: dict, sets: dict, by_path: dict, texts: dict, ro
 
 
 def make(store: Store, progress: Progress = lambda **_: None,
-         cancelled: Callable[[], bool] = lambda: False) -> dict:
+         cancelled: Callable[[], bool] = lambda: False, quick: bool = False) -> dict:
+    """quick: a first plan, without the scans, as reading them takes long."""
     if P.is_system_drive_root(store.root):
         raise ValueError("This drive runs the computer, so it can be looked at but not rearranged as a whole. "
                          "Choose your own user folder, or another drive.")
     opts, recipe = settings(store), current_recipe(store)
+    if quick:
+        opts["scans"] = False
     folders = {f["id"]: f for f in recipe["folders"]}
     overrides = dict(store.rows("SELECT path,folder FROM overrides"))
     native = P.native(store.root)

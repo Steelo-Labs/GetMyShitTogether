@@ -398,19 +398,26 @@ const stopButton = () => {
   const stop = h("button", { onclick: act(async () => { stop.disabled = true; stop.textContent = "Stopping…"; await api("cancel", {}); }) }, "Stop");
   return stop;
 };
+const READING = /^Reading scans/;
+/** Reading takes long on a drive full of pictures. This makes the plan without the rest. */
+const skipButton = () => {
+  const skip = h("button", { hidden: true, onclick: act(async () => { skip.disabled = true; skip.textContent = "Finishing…"; ui.skipped = true; await api("enough", {}); }) }, "Skip the rest of the reading");
+  return skip;
+};
 
 /** For short jobs: a stage, a bar and a way out. */
 function plainView() {
-  const stage = h("h1"), at = h("p", { className: "at muted" }), count = h("p", { className: "num", role: "status" });
+  const stage = h("h1"), skip = skipButton(), at = h("p", { className: "at muted" }), count = h("p", { className: "num", role: "status" });
   const fill = h("i"), bar = h("div", { className: "bar", role: "progressbar", "aria-label": "Progress" }, fill);
-  main.replaceChildren(h("section", { className: "sheet" }, h("div", { className: "job" }, h("div", { className: "blocks", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), stage, bar, count, at, h("div", {}, stopButton()))));
+  main.replaceChildren(h("section", { className: "sheet" }, h("div", { className: "job" }, h("div", { className: "blocks", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), stage, bar, count, at, h("div", {}, skip, " ", stopButton()))));
   return { update(j) {
     stage.textContent = VERBS[j.name] ?? j.name;
     const part = j.total ? j.done / j.total : null;
     bar.classList.toggle("open", part === null);
     fill.style.width = part === null ? "" : `${100 * part}%`;
-    count.textContent = j.total ? `${j.stage}: ${n(j.done)} of ${n(j.total)}${j.name === "alike" ? left(j.began * 1000, j.done, j.total) : ""}` : j.stage;
+    count.textContent = j.total ? `${j.stage}: ${n(j.done)} of ${n(j.total)}${j.name === "alike" || READING.test(j.stage) ? left(j.began * 1000, j.done, j.total) : ""}` : j.stage;
     at.textContent = j.at ?? "";
+    skip.hidden = !READING.test(j.stage);
   } };
 }
 
@@ -441,14 +448,14 @@ function scanView() {
   const canPlan = ui.state.canPlan !== false;
   const look = step("Look at everything", "Starting"), first = step("Make a first plan", "Next"), twins = step("Find extra copies", canPlan ? "After that" : "Next");
   const steps = canPlan ? [look, first, twins] : [look, twins];
-  const title = h("h1", { className: "num" }, "Opening the drawer"), at = h("p", { className: "at muted" });
+  const skip = skipButton(), title = h("h1", { className: "num" }, "Opening the drawer"), at = h("p", { className: "at muted" });
   const box = h("div", { className: "map live" }), crumbs = h("div", { className: "crumbs", hidden: true });
   const wait_ = h("div", { className: "blank ask" });
   const part = (name) => { const body = h("div", { className: "stack" }), el = h("section", { hidden: true }, h("h2", {}, name), body); return { el, body }; };
   const found = part("Extra copies so far"), plan = part("Where things would go"), maybe = part("You may not need"), kinds = part("What is in it");
   const rail = h("aside", { className: "rail" }, found.el, plan.el, maybe.el, kinds.el);
   main.replaceChildren(h("section", { className: "sheet enter scan" },
-    h("div", { className: "headline" }, h("div", { className: "grow" }, title, at), stopButton()),
+    h("div", { className: "headline" }, h("div", { className: "grow" }, title, at), skip, stopButton()),
     h("ol", { className: "steps" }, steps.map((s) => s.el)), crumbs, h("div", { className: "watching" }, box, rail)));
   let on = -1, since = 0, drawn = 0, tiles = null, base = null, real = false, inside = "", early = false, now = "", said = "", told = "";
   const gone = new Set();
@@ -520,7 +527,8 @@ function scanView() {
     early ||= /own list/.test(j.stage) && Boolean(j.found);
     look.line.textContent = on ? `${size(seen.bytes)} in all` : /^Waiting/.test(j.stage) ? "Waiting for your yes" : j.total ? `${/own list/.test(j.stage) ? "Reading the drive’s list" : "Going through each folder"}: ${pct}` : seen.files ? `${size(seen.bytes)} so far` : "Starting";
     if (canPlan && on >= 1) first.line.textContent = j.draft ? `${files(j.draft.moves)} ${j.draft.moves === 1 ? "has" : "have"} a better place` : j.total ? `${n(j.done)} of ${n(j.total)} read` : "Working it out";
-    if (phase >= 2) twins.line.textContent = (seen.same ? `${n(seen.same)} so far, ${size(seen.sameBytes)}` : "None so far") + (phase === 2 && pct ? `. ${/^Reading/.test(j.stage) ? "Full check" : "Quick look"}: ${pct}` : phase === 3 ? ". Finishing the plan" : "");
+    if (phase >= 2) twins.line.textContent = (seen.same ? `${n(seen.same)} so far, ${size(seen.sameBytes)}` : "None so far") + (phase === 2 && pct ? `. ${/^Reading/.test(j.stage) ? "Full check" : "Quick look"}: ${pct}` : phase === 3 ? READING.test(j.stage) ? `. ${j.stage}: ${pct}` : ". Finishing the plan" : "");
+    skip.hidden = !READING.test(j.stage);
     document.title = `${share !== null ? `${Math.round(100 * share)}% · ` : ""}Looking · GetMyShitTogether`;
     if (j.draft && told !== "draft") { told = "draft"; draft(j.draft); }
     if (on === 0 && j.top && j.top !== now) { gone.add(now); now = j.top; mark(); }
@@ -607,6 +615,8 @@ async function finished(j) {
   ui.state = await api("state");
   if (j.state === "failed") { toast(j.error, { bad: true }); if (j.trip) ui.tab = "history"; }
   if (j.state === "cancelled") toast(ui.state.scan ? "Stopped. Nothing was moved. This is what was found so far." : "Stopped. Nothing was moved.");
+  if (ui.skipped && j.state === "done") toast("This is the plan without the rest. To read them later, turn it on again under “How to sort”.");
+  ui.skipped = false;
   if (j.result && (j.name === "apply" || j.name === "undo")) return result(j);
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
   if (SPACE.includes(j.name)) { ui.area = "space"; return landed(j); }
@@ -1512,7 +1522,7 @@ async function options(p) {
     tick("share", "Share what I teach it between my drives. It stays on this computer", true, false, !s.learn),
     tick("dupes", `Gather extra copies in ${DUPES}`),
     tick("review", `Gather loose files nobody can place in ${REVIEW}`),
-    tick("ocr", tools.reads.ocr ? "Read the text in scans and pictures. Slow: a few seconds each. Downloads its reading model the first time" : "Read the text in scans and pictures. Needs the Python version with its [ocr] extra: see the README", true, false, !tools.reads.ocr),
+    tick("scans", tools.reads.scans ? "Read what is on scans and photos of papers, on this computer. The first time this takes a while" : "Read what is on scans and photos of papers. Needs the Python version with its [scans] extra: see the README", true, false, !tools.reads.scans),
     h("div", { className: "row" }, h("label", { htmlFor: "model" }, "Local model for the hard ones"), model, suggest),
     !models.length && h("p", { className: "muted" }, "No model is running on this computer. Start Ollama, LM Studio or llama.cpp to use one. Everything else works without it."));
 }

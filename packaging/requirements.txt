@@ -4,6 +4,28 @@ bottle==0.13.5
 pi-heif==1.4.0
 pillow==13.0.0
 proxy_tools==0.1.0
+pypdfium2==5.16.1
+# These read scans: the first two do the work, and the rest is what they need.
+rapidocr==3.10.1
+onnxruntime==1.32.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorlog==6.12.0
+flatbuffers==26.12.11
+idna==3.22
+numpy==2.5.5
+omegaconf==2.4.0
+opencv-python-headless==5.1.0.95
+packaging==26.4
+protobuf==7.37.1
+pyclipper==1.4.0
+PyYAML==6.0.5
+requests==2.34.2
+shapely==2.2.0
+six==1.17.0
+tqdm==4.70.2
+urllib3==2.8.1
+# And the rest.
 psutil==7.2.2
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.11
@@ -12,6 +34,7 @@ pypdf==7.4.2
 pywebview==6.2.1
 setuptools==84.2.1
 typing_extensions==4.16.0
+colorama==0.4.6; sys_platform == "win32"
 cffi==2.1.1; sys_platform == "win32"
 clr_loader==0.3.1; sys_platform == "win32"
 pefile==2024.8.26; sys_platform == "win32"
@@ -19,7 +42,6 @@ pycparser==3.12; sys_platform == "win32"
 pythonnet==3.2.1; sys_platform == "win32"
 pywin32-ctypes==0.2.3; sys_platform == "win32"
 macholib==1.16.4; sys_platform == "darwin"
-packaging==26.4; sys_platform == "darwin"
 pyobjc-core==13.1; sys_platform == "darwin"
 pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
 pyobjc-framework-Quartz==13.1; sys_platform == "darwin"

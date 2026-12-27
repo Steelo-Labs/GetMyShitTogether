@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, free, judge, learn, mess, mover, plan, preview, recipe, table, tools, where, work
+from . import alike, clear, dupes, extract, flow, free, judge, learn, mess, mover, plan, preview, recipe, scans, table, tools, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -371,7 +371,7 @@ class App:
             result = scanner.scan(s, progress, stop, quick=bool(s.get("quick")))
             if not P.is_system_drive_root(s.root):  # a first plan now, as looking for copies can take long. It is made again after that
                 progress(stage="Making a first plan", step=1)
-                plan.make(s, progress, stop)
+                plan.make(s, progress, stop, quick=True)
                 s.set("stale", True)
                 progress(stage="Looking for copies", step=2, draft=plan.draft(s))
             else:
@@ -579,6 +579,11 @@ class App:
             traceback.print_exc()
             s.set("scan", None)
         return result
+
+    def post_enough(self, b) -> dict:
+        """No more reading of scans: the plan is made without the rest."""
+        scans.ENOUGH.set()
+        return {"ok": True}
 
     def post_cancel(self, b) -> dict:
         self.stop.set()

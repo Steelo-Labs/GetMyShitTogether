@@ -10,8 +10,10 @@ import datetime as dt
 import re
 import zipfile
 from collections.abc import Callable
-from functools import lru_cache
 from html import unescape
+from importlib.util import find_spec
+
+from . import scans
 
 LIMIT = 4000          # characters kept per file
 MAX_BYTES = 80 << 20  # larger documents are judged by name
@@ -99,47 +101,33 @@ READERS: dict[str, Callable[[str], str]] = {
 }
 # Read in no time, so also when the name seems clear: “Letter re unpaid invoice” comes from a lawyer.
 QUICK = {".txt", ".md", ".rtf", ".eml", ".html", ".htm", ".docx", ".odt"}
-OCR_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
-
-
-@lru_cache
-def _ocr_engine():
-    import easyocr
-    return easyocr.Reader(["en"], gpu=False, verbose=False)
-
-
-def _ocr(path: str, ext: str) -> str:
-    source: object
-    if ext == ".pdf":
-        from pypdf import PdfReader
-        images = PdfReader(path).pages[0].images
-        if not images:
-            return ""
-        source = images[0].data
-    else:
-        with open(path, "rb") as f:
-            source = f.read(MAX_BYTES)
-    return " ".join(_ocr_engine().readtext(source, detail=0))
 
 
 def available() -> dict:
-    from importlib.util import find_spec
-    return {"pdf": find_spec("pypdf") is not None, "ocr": find_spec("easyocr") is not None}
+    return {"pdf": find_spec("pypdf") is not None, "scans": scans.ready()}
 
 
 def text(path: str, ext: str, size: int, ocr: bool = False) -> str:
-    """The first words of a file, or an empty string. Never raises."""
+    """The first words of a file, or an empty string. With ocr, also what is on it as a picture. It only raises when the reader does not start."""
     if size > MAX_BYTES or not size:
         return ""
     out = ""
     try:
         if ext in READERS:
             out = READERS[ext](path)
-        if ocr and len(out.strip()) < 40 and (ext in OCR_EXTS or ext == ".pdf"):
-            out = _ocr(path, ext)
     except Exception:  # a broken or odd file must not stop a scan of a million
         out = ""
-    return re.sub(r"\s+", " ", out).strip()[:LIMIT]
+    looked = ""
+    if ocr and scans.unread(ext, out.strip()):
+        try:
+            out, looked = f"{out} {scans.read(path, ext)}", scans.LOOKED
+        except scans.NoReader:
+            raise
+        except (PermissionError, FileNotFoundError, ImportError, MemoryError):
+            pass  # in use, or no room now: it is asked about again next time
+        except Exception:
+            looked = scans.LOOKED  # a broken file stays broken
+    return re.sub(r"\s+", " ", out).strip()[:LIMIT] + looked
 
 
 _NAME_DATE = re.compile(r"(?<!\d)((?:19[89]|20[0-9])\d)(?:(?=[-_. ]?(?:0[1-9]|1[0-2])[-_. ]?(?:0[1-9]|[12]\d|3[01])(?!\d))|(?!\d))")
