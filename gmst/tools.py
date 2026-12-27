@@ -183,8 +183,7 @@ def hush(text: str) -> str:
         mixed = any(len(x) >= 16 and sum(map(str.isdigit, x)) >= 3 and re.search(r"[A-Za-z]", x) for x in re.split(r"[-_/+=]", w))
         odd = len(w) >= 20 and count(str.isdigit) >= 2 and count(str.isupper) >= 3 and count(str.islower) >= 3 and len(re.findall(r"(?<![A-Za-z0-9])(?:[a-z]{3,}|[A-Z]?[a-z]{3,}|[A-Z]{2,})(?![A-Za-z0-9])", w)) < 2
         return "…" if mixed or odd or re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", w) else w
-    text = re.sub(r"://[^\s/:@\"']{0,99}:(?!\d{1,5}[\"']?(?:[\s,;/)\]}]|$))[^\s/@]{1,300}@", "://…@", text)  # a password can have a quote in it, and an address with only a port has none
-    text = re.sub(r"://[^\s/:@\"']{0,99}:[^\s\"']{1,300}@", "://…@", text)  # up to the last @, as a password can have one in it
+    text = re.sub(r"://[^\s/:@\"']{0,99}:(?!\d{1,5}(?:[\"'][\s,;)\]}]|\s|$))\S{1,300}@", "://…@", text)  # up to the last @, as a password can have one in it, or a quote. An address with only a port has none
     text = re.sub(r"(://[^\s/:@\"']{0,99}:)(?!\d{1,5}(?!\w))(?![$%{<*])[^\s\"'/]{3,}", r"\1…", text)  # and not a port
     return re.sub(r"[\w+/=-]{16,}", long, _KEYS.sub(named, text))
 

@@ -205,7 +205,7 @@ def test_no_file_can_hold_it_up(piece, before):
 
 @pytest.mark.parametrize("line, gone", [
     ("send --token $rake99word", "rake99word"), ("PASSWORD=rake@99@x sh a.sh", "99"), ("login --password 'rake 99 and more'", "more"), ("send 3f2b8c1e-9d4a-4b7c-8e21-5a6f7b8c9d0e now", "5a6f7b8c9d0e"), ("send aB3/dEfG+hIj4KlMn/oPqR5sTu= now", "KlMn"),
-    ("push https://rake:pot/99@hoe@garden.example/x", "hoe"), ("push https://rake:potandhoe", "potandhoe"), ("push https://rake:pot\"hoe99@garden.example/x", "hoe99"), ("push https://rake:9'hoe@garden.example/x", "hoe"), ("login --password 'rake and", "rake"), ('login --password "rake\\" and hoe" now', "hoe"), ("the password: potato for all", "potato")])
+    ("push https://rake:pot/99@hoe@garden.example/x", "hoe"), ("push https://rake:potandhoe", "potandhoe"), ("push https://rake:pot\"hoe99@garden.example/x", "hoe99"), ("push https://rake:9'hoe@garden.example/x", "hoe"), ('push https://rake:pot"x@hoe99@garden.example/x', "hoe99"), ("push https://rake:pot@hoe99@garden.example/x", "hoe99"), ("push https://rake:99/hoe@garden.example/x", "hoe"), ("login --password 'rake and", "rake"), ('login --password "rake\\" and hoe" now', "hoe"), ("the password: potato for all", "potato")])
 def test_odd_keys_are_not_kept_either(line, gone):
     if "$" not in line:
         assert gone not in tools.hush(line)
