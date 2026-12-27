@@ -2,8 +2,8 @@
 
 These lie in hidden folders and app folders, which this tool never sorts and otherwise never looks into. So it
 goes by a short list of known places and looks at nothing else in there. It only weighs them. They are never in the
-plan: a cache in _ToDelete would free no space, and the program would miss it. Instead there is the program's own
-command to clean up, for the person to run, and the path.
+plan for a drive. Under Clear out there is the path and the program's own command to clean up, for the person to run.
+Work mode can set one aside when the person picks it: see free.py.
 """
 
 from __future__ import annotations
@@ -52,6 +52,14 @@ class Place:
 def world() -> tuple[Mapping[str, str], Path, str]:
     """Whose places these are. The tests put another one here."""
     return os.environ, Path.home(), sys.platform
+
+
+def _inside(folder: Path, start: str) -> list[Path]:
+    try:
+        with os.scandir(folder) as it:
+            return sorted(Path(e.path) for e in it if e.name.startswith(start) and not P.is_door(e) and e.is_dir(follow_symlinks=False))
+    except OSError:
+        return []
 
 
 def temps(env: Mapping[str, str], home: Path, system: str) -> list[Path]:
@@ -144,6 +152,11 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
         var="PUB_CACHE", command="dart pub cache clean", only_in_use=True)
     add("nuget", "NuGet: downloaded packages", "again", home / ".nuget/packages", "The next build fetches what it needs.", var="NUGET_PACKAGES")
     add("cargo", "Rust: downloaded packages", "again", home / ".cargo", "The next build fetches what it needs.", var="CARGO_HOME", tail="registry")
+    add("go", "Go: what it built", "again", cache / "go-build", "The next build makes it again, and takes longer.", var="GOCACHE", command="go clean -cache", only_in_use=True)
+    add("go-mod", "Go: downloaded modules", "again", Path(env.get("GOPATH") or home / "go") / "pkg/mod", "The next build fetches what it needs.", var="GOMODCACHE", command="go clean -modcache", only_in_use=True)
+    for maker, which in (("JetBrains", ""), ("Google", "AndroidStudio")):
+        for spot in _inside(cache / maker, which):  # only the index: “caches” beside it goes with the local history of a person's own files, which cannot do without it
+            add("jetbrains", f"{spot.name}: what it noted about your code", "again", spot / "index", "It makes this again the next time you open a project, and that takes a while. Close it first.")
     add("electron", "Electron: downloads", "again", cache / "electron" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="electron_config_cache")
     add("electron-builder", "Electron Builder: downloads", "again", cache / "electron-builder" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="ELECTRON_BUILDER_CACHE")
     add("node-gyp", "node-gyp: files to build with", "again", cache / "node-gyp" / ("Cache" if win else ""), "The next build fetches what it needs.")

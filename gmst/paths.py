@@ -257,12 +257,12 @@ def another(one: str, two: str) -> bool:
     return bool(one and two) and one != two
 
 
-def workspace(root: Path, me: str = "") -> Path:
+def workspace(root: Path, me: str = "", room: str = "") -> Path:
     """The folder for the index and the runs of this root. me: its identity. A second stick that comes under the
     letter of the first one gets a folder of its own: nothing that was said about the one is true of the other."""
     key = os.path.normcase(str(root))
     label = re.sub(r"[^A-Za-z0-9]+", "-", str(root)).strip("-")[:40] or "root"
-    d = home() / f"{label}-{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:8]}"
+    d = home() / f"{label}-{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:8]}{room and '-' + room}"
     if another(_whose(d), me):
         d = d.with_name(f"{d.name}-{hashlib.sha256((me if WINDOWS else me.rpartition(':')[0]).encode()).hexdigest()[:8]}")
     (d / "runs").mkdir(parents=True, exist_ok=True)

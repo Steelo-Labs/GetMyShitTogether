@@ -29,6 +29,8 @@ People run this on drives with no backup. A change must never make it possible t
 | `clear.py` | Asks about things that could go. Moves none without a “discard” |
 | `alike.py`, `films.py` | Finds photos and films that look the same |
 | `mess.py` | The known places where developer programs leave things |
+| `free.py` | Free space: folders in projects that tools can make again. It picks them, and `mover.py` moves them |
+| `running.py` | Which programs are running, and in which folder |
 | `work.py`, `git.py` | Work mode. `git.py` may only ask git questions, and a test holds it to that |
 | `words.py`, `words.toml` | The words for things in eleven languages |
 | `where.py` | The lists in `_Moved`, and the search for a file by its old place |

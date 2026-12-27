@@ -1,7 +1,7 @@
 // Work mode: what was written more than once in a few repositories. It only looks, and keeps a list of what a person wants to look into.
 // app.js gives it what the rest of the page uses too.
 
-export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch }) {
+export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch }) {
   const TABS = { same: "Same code", helpers: "Could be one helper", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
@@ -175,7 +175,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
     if (!all.length) return [work.seek ? blank("Nothing with that name", "No worktree here has that in its path or branch.") : silent || blank("No worktrees", "These repositories are checked out in one folder each.")];
     const row = (t) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(t.path)),
       h("small", { className: "muted" }, [f.repos[t.repo].name, t.branch || "no branch", t.last && `last used ${new Date(t.last * 1000).toLocaleDateString([], { dateStyle: "medium" })}`, t.locked && "locked by someone", t.busy && "in the middle of a rebase or merge"].filter(Boolean).join(" · "))),
-    h("button", { "aria-label": `Copy the path of ${t.path}`, onclick: act(async () => { await copy(t.path); toast("Copied."); }) }, "Copy its path"));
+    h("button", { "aria-label": `Copy its path: ${t.path}`, onclick: act(async () => { await copy(t.path); toast("Copied."); }) }, "Copy its path"));
     return [silent, h("p", {}, f.care), ...Object.entries(f.states).map(([id, text]) => {
       const some = all.filter((t) => t.state === id), rest = h("button", { onclick: () => { ol.append(...some.slice(ol.childElementCount, ol.childElementCount + PAGE).map(row)); rest.hidden = ol.childElementCount >= some.length; } }, "Show more");
       const ol = h("ol", { className: "places" }, some.slice(0, PAGE).map(row));
@@ -248,7 +248,7 @@ export function workMode({ act, api, blank, browse, copy, dialog, h, leaf, main,
       h("p", { className: "muted" }, "It reads what was committed, and changes nothing. Nothing leaves this computer."));
   }
 
-  const bar = (...more) => h("div", { className: "row workbar" }, swap(), ...more);
+  const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("code"), ...more);
 
   async function renderWork(choose = false) {
     const d = work.data = await api("work"), f = d.found;

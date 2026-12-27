@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, judge, learn, mess, mover, plan, preview, recipe, table, where, work
+from . import alike, clear, dupes, extract, flow, free, judge, learn, mess, mover, plan, preview, recipe, table, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -226,6 +226,59 @@ class App:
                 picks[str(key)] = str(why)[:1000]
         work.save("picks", picks)
         return {"picks": picks}
+
+    # ---- room on the drives: what developer tools can make again ----
+
+    def get_free(self, q) -> dict:
+        found = work.load("free")
+        places, drives = work.load("free-places"), []
+        for d in dict.fromkeys(free.drive_of(x) for x in [*(x["path"] for x in (found or {"items": []})["items"]), *work.load("free-roots", [])]):
+            try:
+                u = shutil.disk_usage(d)
+                drives.append({"path": d, "free": u.free, "total": u.total})
+            except OSError:
+                continue
+        if places is None:  # the first time: the ones that work mode knows
+            places = [{"path": r["path"], "on": True} for r in work.load("repos", [])]
+        return {"places": [p | {"there": os.path.isdir(p["path"])} for p in places], "found": found, "sums": free.summary(found) if found else None, "waiting": free.waiting(), "drives": drives}
+
+    def post_freeplaces(self, b) -> dict:
+        """Which folders with projects to look in."""
+        known = self.get_free({})["places"]
+        if b.get("add"):
+            folder = str(scanner.real(b["add"]))
+            if P.is_synced(folder):
+                raise ValueError(f"{folder} is synced with the cloud, so it is left alone.")
+            if folder not in {p["path"] for p in known}:
+                known.append({"path": folder, "on": True})
+        change, gone = {str(c.get("path")): bool(c.get("on")) for c in b.get("change", [])}, {str(p) for p in b.get("forget", [])}
+        work.save("free-places", [{"path": p["path"], "on": change.get(p["path"], p["on"])} for p in known if p["path"] not in gone])
+        return self.get_free({})
+
+    def post_discover(self, b) -> dict:
+        """Find the repositories on every drive, and put them on the list of places."""
+        def look(_, progress, stop):
+            known = self.get_free({})["places"]
+            new = [p for p in free.discover(progress, stop) if p not in {k["path"] for k in known}]
+            work.save("free-places", [{"path": p["path"], "on": p["on"]} for p in known] + [{"path": p, "on": True} for p in new])
+            return {"new": len(new)}
+        return self.run("discover", look, own=False)
+
+    def post_free(self, b) -> dict:
+        folders = [p["path"] for p in self.get_free({})["places"] if p["on"] and p["there"]]
+
+        def look(_, progress, stop):
+            free.find(folders, progress, stop)
+        return self.run("free", look, own=False)
+
+    def post_setaside(self, b) -> dict:
+        keys = [str(k) for k in b.get("keys", [])]
+        if len(set(keys)) != b.get("folders"):
+            raise ValueError("That is not what the page showed. Look again first.")
+        return self.run("setaside", lambda _, progress, stop: free.set_aside(keys, progress, stop), own=False)
+
+    def post_freeback(self, b) -> dict:
+        return self.run("freeback", lambda _, progress, stop: free.back(str(b.get("root", "")), str(b.get("run", "")), progress, stop), own=False)
 
     def get_picture(self, q) -> dict:
         return self._read(lambda s: {"src": preview.picture(s, q.get("path", ""), min(1600, max(64, int(q.get("side", 320)))), q.get("asked") == "1")})
