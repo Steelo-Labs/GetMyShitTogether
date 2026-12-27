@@ -57,7 +57,7 @@ MADE: dict[str, tuple[str, tuple[str, ...], str, str]] = {
     ".dart_tool": ("built", ("pubspec.yaml",), "Built by Dart or Flutter", AGAIN),
     ".gradle": ("built", GRADLE, "Notes of Gradle", AGAIN),
     ".cxx": ("built", GRADLE, "Built by Gradle", AGAIN),
-    "target": ("built", ("cargo.toml", "pom.xml", "build.sbt", "build.properties"), "Built by Rust, Java or Scala", AGAIN),
+    "target": ("built", ("cargo.toml", "pom.xml", "build.sbt"), "Built by Rust, Java or Scala", AGAIN),
     "build": ("built", ("pubspec.yaml", "cmakelists.txt", *GRADLE), "Built by the project", AGAIN),
     "deriveddata": ("built", (".xcodeproj", ".xcworkspace"), "Built by Xcode", AGAIN),
     "obj": ("built", NET, "Built by .NET", AGAIN),
@@ -80,7 +80,7 @@ MADE: dict[str, tuple[str, tuple[str, ...], str, str]] = {
     ".godot": ("built", ("project.godot",), "Made by Godot", "Godot makes it again when you open the project. That can take long."),
     **{name: ("built", ("projectsettings",), "Made by Unity", "Unity makes it again when you open the project. That can take long.") for name in ("library", "temp")},
     **{name: ("built", (".uproject",), "Made by Unreal", "Unreal makes it again when you open the project. That can take long.") for name in ("intermediate", "deriveddatacache")},
-    ".nx": ("built", ("nx.json",), "Notes of a build tool", AGAIN),
+    ".nx": ("built", ("nx.json",), "Kept by a build tool", AGAIN),
     ".output": ("built", NODE, "Built by the project", AGAIN),
     "env": ("fetch", PYTHON, "Python packages", "Make the environment again and install the project."),
     **{name: ("built", ("build.sbt",), "Notes of an editor", "The editor makes them again.") for name in (".bloop", ".metals")},
@@ -91,7 +91,9 @@ MADE: dict[str, tuple[str, tuple[str, ...], str, str]] = {
     "ephemeral": ("built", ("generated_plugins.cmake",), "Built by Flutter", AGAIN),
 }
 PLAIN = {"build", "target", "bin", "obj", "venv", "pods", "coverage", "storybook-static", "vendor", "deps", "_build", "zig-out", "library", "temp", "intermediate", "ephemeral", "env"}  # a person gives a folder such a name too, and then it is looked through like any other
-INSIDE = {".venv": "pyvenv.cfg", "venv": "pyvenv.cfg", "env": "pyvenv.cfg", ".output": "nitro.json"}  # and a file in it has to say what it is
+INSIDE = {".venv": ("pyvenv.cfg",), "venv": ("pyvenv.cfg",), "env": ("pyvenv.cfg",), ".output": ("nitro.json",), "vendor": ("autoload.php",), "coverage": ("lcov.info", "coverage-final.json", "clover.xml", "lcov-report", "coverage-summary.json")}  # and a file in it has to say what it is
+PART = {".nx": "cache"}  # only this in it was made by the tool. A person writes the plans for a release beside it
+CLEAR = {"node_modules", "bower_components", ".venv", "venv", "env", "pods", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nox", ".next", ".nuxt", ".svelte-kit", ".angular", ".parcel-cache", ".turbo", ".dart_tool", ".gradle", ".cxx", "deriveddata"}  # nobody keeps own work in these. For all others, git has to ignore them
 OPEN = {".github", ".claude", ".config"}  # hidden, and still full of a person's own work
 # In a folder of a build, these may be the only copy: keys, settings, data, and what was given to people.
 ONLY = re.compile(r"^\.env|\.(env|jks|keystore|p12|pfx|pem|p8|key|kdbx|sqlite3?|db3?|realm|mdb|mdf|ldf|accdb|iss|nsi|wxs|docx?|xlsx?|pptx?|psd|xcarchive|apk|aab|ipa|dmg|msi|msix|appx|pkg|deb|rpm)$|(^|[-_.])(secrets?|credentials?)([-_.]|$)", re.I)
@@ -99,7 +101,7 @@ ONLY = re.compile(r"^\.env|\.(env|jks|keystore|p12|pfx|pem|p8|key|kdbx|sqlite3?|
 MADE_TOO = re.compile(r"(^|[-_])(debug|debug-androidtest)(-unsigned)?\.(apk|aab)$|^build\.db$|(secrets?|credentials?).*\.(class|jar|dex|o|obj|js|map|dill|pyc|flat|rmeta|rlib|d|snapshot|html|timestamp|stamp)$", re.I)
 CLONED = re.compile(r"[\\/](\.build[\\/]checkouts|\.terraform[\\/]modules)[\\/]", re.I)  # these tools fetch packages as whole repositories, and nobody works in those
 STEPS = re.compile(r"[\\/]build[\\/]([^\\/]+[\\/])?intermediates[\\/]", re.I)  # where Gradle keeps its own copies between two steps
-PACKED = {"node_modules", "bower_components", ".venv", "venv", "pods", ".tox", ".nox", "__pypackages__", ".pixi", "vendor", "deps", "env"}  # full of files of others, with names like that
+PACKED = {"node_modules", "bower_components", ".venv", "venv", "pods", ".tox", ".nox", "__pypackages__", ".pixi", "vendor", "env"}  # full of files of others, with names like that
 SHARED = {"target", "node_modules", ".venv", "venv", "pnpm", "uv", "bun"}  # their files can have a second name in another folder
 PROJECT = (".git", "package.json", "pubspec.yaml", "cargo.toml", "pom.xml", "podfile", "bower.json", "cmakelists.txt", "composer.json", "mix.exs", "rebar.config", "dune-project", "package.swift", "build.zig", "build.sbt", "stack.yaml", "cabal.project", "pixi.toml", ".terraform.lock.hcl", "project.godot", "projectsettings", ".uproject", "elm.json", "deps.edn", "package.yaml", ".cabal", *PYTHON, *GRADLE, *NET, ".xcodeproj")
 
@@ -251,7 +253,9 @@ def _walk(starts: list[str], now: int, progress: Progress, cancelled: Callable[[
             for e in every:
                 low, path = e.name.lower(), os.path.join(folder, e.name)
                 made = MADE.get(low) or (MADE["build"] if low.startswith("cmake-build-") else None)
-                if made and project and _beside(names, made[1]) and (low not in INSIDE or os.path.isfile(os.path.join(path, INSIDE[low]))):
+                if made and project and _beside(names, made[1]) and (low not in INSIDE or any(os.path.exists(os.path.join(path, n)) for n in INSIDE[low])):
+                    if low in PART and not os.path.isdir(path := os.path.join(path, PART[low])):
+                        continue
                     out.append({"id": low, "path": path, "project": project, "group": made[0], "name": made[2], "about": made[3], "calm": QUIET})
                 elif (not made or low in PLAIN) and _enter(e, folder, names, project is not None and folder != os.path.dirname(folder)):
                     todo.append((path, project))
@@ -287,6 +291,8 @@ def _weigh(folder: str, packed: bool, shared: bool, cache: bool, until: float, c
                             newest = st.st_mtime_ns
                         if not cache and not why and e.name.lower() == ".git" and not CLONED.search(e.path):
                             why = f"“{os.path.basename(os.path.dirname(e.path))}” in it is a repository, and may hold work that is nowhere else."
+                        if e.name == "environment" and not why and os.path.basename(os.path.dirname(e.path)).lower() == ".terraform":
+                            why = "It holds the workspace that you chose. Without it, Terraform goes back to the usual one."
                         if not packed and not why and e.name.lower().endswith(".xcarchive"):
                             why = f"“{e.name}” is in it, and that may be your only copy."
                         if e.is_dir(follow_symlinks=False):
@@ -411,7 +417,7 @@ def _kept(items: list[dict]) -> dict[str, str]:
             else:
                 out |= {rel[p]: "It is part of the project: git keeps it." for p in got.split("\0") if p in rel}
         for x in some:
-            if x["id"] in PLAIN - {"venv", "env", "pods"} and x["path"] not in out and not _ignored(repo, x["path"]):
+            if x["id"] not in CLEAR and not x["id"].startswith("cmake-build-") and x["path"] not in out and not _ignored(repo, x["path"]):
                 out[x["path"]] = "Git does not ignore it, so it may hold work of yours."
     return out
 

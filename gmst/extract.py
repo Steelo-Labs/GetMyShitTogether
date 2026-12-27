@@ -101,7 +101,6 @@ READERS: dict[str, Callable[[str], str]] = {
 }
 # Read in no time, so also when the name seems clear: “Letter re unpaid invoice” comes from a lawyer.
 QUICK = {".txt", ".md", ".rtf", ".eml", ".html", ".htm", ".docx", ".odt"}
-BLANK = " "  # stands for: looked at as a picture too, and there is nothing to read
 
 
 def available() -> dict:
@@ -109,7 +108,7 @@ def available() -> dict:
 
 
 def text(path: str, ext: str, size: int, ocr: bool = False) -> str:
-    """The first words of a file, or an empty string. Never raises."""
+    """The first words of a file, or an empty string. With ocr, also what is on it as a picture. It only raises when the reader does not start."""
     if size > MAX_BYTES or not size:
         return ""
     out = ""
@@ -118,12 +117,17 @@ def text(path: str, ext: str, size: int, ocr: bool = False) -> str:
             out = READERS[ext](path)
     except Exception:  # a broken or odd file must not stop a scan of a million
         out = ""
-    if ocr and len(out.strip()) < 40 and (ext in scans.PICTURES or ext == ".pdf"):
+    looked = ""
+    if ocr and scans.unread(ext, out.strip()):
         try:
-            out = f"{out} {scans.read(path, ext)}"
+            out, looked = f"{out} {scans.read(path, ext)}", scans.LOOKED
+        except scans.NoReader:
+            raise
+        except (PermissionError, FileNotFoundError, ImportError, MemoryError):
+            pass  # in use, or no room now: it is asked about again next time
         except Exception:
-            pass
-    return re.sub(r"\s+", " ", out).strip()[:LIMIT] or (BLANK if ocr else "")
+            looked = scans.LOOKED  # a broken file stays broken
+    return re.sub(r"\s+", " ", out).strip()[:LIMIT] + looked
 
 
 _NAME_DATE = re.compile(r"(?<!\d)((?:19[89]|20[0-9])\d)(?:(?=[-_. ]?(?:0[1-9]|1[0-2])[-_. ]?(?:0[1-9]|[12]\d|3[01])(?!\d))|(?!\d))")

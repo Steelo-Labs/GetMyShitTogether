@@ -98,9 +98,9 @@ On a hard disk this can take an hour or more for a hundred thousand photos, so i
 
 ## How scans and photos of papers are read
 
-A picture that is called `IMG_4031.jpg` may be a photo of your dog or of an invoice. So each picture gets a quick look: are there several lines of text on it? If so, it is read, and it goes where its words say. A PDF without text in it, as a scanner makes, is read as well. All of it happens on your computer, with [RapidOCR](https://github.com/RapidAI/RapidOCR), and nothing is sent anywhere.
+A picture that is called `IMG_4031.jpg` may be a photo of your dog or of an invoice. So each picture gets a quick look: are there several lines of text on it? If so, it is read, and it goes where its words say. A PDF without text in it, as a scanner makes, is read as well. All of it happens on your computer, with [RapidOCR](https://github.com/RapidAI/RapidOCR), and nothing is sent anywhere. The library that runs its models (onnxruntime) reports to Microsoft how it is used, unless you tell it not to. This tool tells it not to before it starts.
 
-In a test with 40 real receipts from shops among 128 photos, 39 receipts went to the invoices, and no photo was taken for a paper. Of 48 made-up letters, bills and forms in ten languages, some of them blurred or on their side, all went to the right place. On 50 old office forms it read 91% of the words. It reads print, and hardly any handwriting. Blurred print in Polish or Czech is hard for it.
+In a test with 40 real receipts from shops among 128 photos, 38 receipts went to the invoices, and no photo was taken for a paper. Of 72 made-up letters, bills and forms in ten languages, some of them blurred or on their side, all went to the right place. On 50 old office forms it read 91% of the words. It reads print, and hardly any handwriting. Blurred print in Polish or Czech is hard for it.
 
 The first plan is there before the reading starts. The quick look takes about 20 thousandths of a second for a picture on a fast computer, and the reading about half a second for a page, so a hundred thousand photos take half an hour or more, once. **Skip the rest of the reading** makes the plan with what it has. To leave it out, turn it off under **How to sort**, or use `gmst plan --no-scans`.
 

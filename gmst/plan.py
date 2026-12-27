@@ -67,13 +67,17 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     reads = extract.available()
     opts = opts | {"scans": opts["scans"] and reads["scans"]}
     model = judge.connect(opts["model_url"], opts["model"]) if opts["model_url"] else None
+    problem = None
     seen: dict[str, str] = {}
-    if opts["scans"] and not (model and model.sees):
-        seen, whole = _read_scans(store, root, [r for r in rows if not r["text"] and (r["ext"] in scans.PICTURES or r["ext"] == ".pdf")
-                                                and judge.rules(r["path"], r["ext"], r["kind"], None, recipe).conf < 0.85], progress, cancelled)
-        if not whole:  # skipped by the person, and not only for now: every small change makes the plan again
+    if opts["scans"]:
+        # A model that can see looks at the pictures itself, but nobody asks it about the photos of a camera.
+        seen, end = _read_scans(store, root, [r for r in rows if scans.unread(r["ext"], r["text"]) and judge.rules(r["path"], r["ext"], r["kind"], None, recipe).conf < 0.85
+                                              and not (model and model.sees and r["ext"] in scans.PICTURES and not extract.camera_year(os.path.join(root, *r["path"].split("/"))))], progress, cancelled)
+        if end == "skipped":  # and not only for now: every small change makes the plan again
             opts["scans"] = False
             store.set("settings", settings(store) | {"scans": False})
+        elif end == "broken":
+            problem = "The reader for scans does not start on this computer. Scans and photos of papers were placed by their names."
     folders = [{k: v for k, v in f.items() if k not in ("path", "off")} for f in recipe["folders"]]
     key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, judge.RULES])
                          .encode()).hexdigest()[:16]
@@ -81,7 +85,6 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     out: dict[str, judge.Verdict] = {}
     fresh: list[str] = []
     hard: list[tuple[str, str]] = []
-    problem = None
     texts: list[tuple[str, str]] = []
 
     def save():
@@ -109,14 +112,16 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
         picture = r["ext"] in scans.PICTURES and v.conf < 0.85
         if picture and model and model.sees and not extract.camera_year(full):  # a camera photo needs nobody to look at it
             hard.append((r["path"], ""))
-        elif r["ext"] in extract.QUICK or v.conf < 0.85 and (r["ext"] in extract.READERS or picture and (opts["scans"] or seen.get(r["path"]))):
-            text = seen.get(r["path"], r["text"])
-            if text is None or (opts["scans"] and not text):
+        elif r["ext"] in extract.QUICK or v.conf < 0.85 and (r["ext"] in extract.READERS or picture):
+            text = seen.get(r["path"], r["text"])  # also what was read before the reading was turned off
+            if picture:
+                text = text or ""
+            elif text is None:
                 if cancelled():
                     save()
                     raise Cancelled
                 progress(stage="Reading files", done=i, total=len(rows), at=r["path"])
-                text = extract.text(full, r["ext"], r["size"], opts["scans"])
+                text = extract.text(full, r["ext"], r["size"])
                 texts.append((text, r["path"]))
             if picture:
                 # A paper, whatever took the picture of it. It takes some words: a photo of a shop has a few on it too.
@@ -148,7 +153,7 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
                         out[path] = v
                         fresh.append(path)
         except judge.ModelError as e:
-            problem = f"{e} The files it did not reach are marked as unsure."
+            problem = f"{problem or ''} {e} The files it did not reach are marked as unsure.".strip()
             # Do not remember the gaps, or the next try would skip them.
             with store.db:
                 store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in hard])
@@ -161,16 +166,18 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     return out, problem
 
 
-def _read_scans(store: Store, root: str, rows: list, progress: Progress, cancelled: Callable[[], bool]) -> tuple[dict[str, str], bool]:
-    """The text of pictures and PDFs, several at once, as each takes a moment. And did it get to the end? What was read is kept, also when it is stopped halfway."""
+def _read_scans(store: Store, root: str, rows: list, progress: Progress, cancelled: Callable[[], bool]) -> tuple[dict[str, str], str]:
+    """The text of pictures and PDFs, several at once, as each takes a moment. And how it ended: done, skipped or broken. What was read is kept, also when it is stopped halfway."""
     scans.ENOUGH.clear()
     out: dict[str, str] = {}
-    kept = 0
+    kept, end = 0, "done"
 
     def keep():
         nonlocal kept
+        new = list(out.items())[kept:]
         with store.db:
-            store.db.executemany("UPDATE files SET text=? WHERE path=?", [(t, p) for p, t in list(out.items())[kept:]])
+            store.db.executemany("UPDATE files SET text=? WHERE path=?", [(t, p) for p, t in new])
+            store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in new])  # that was said before anybody read it
         kept = len(out)
     with ThreadPoolExecutor(scans.AT_ONCE) as pool:
         asked = deque()
@@ -179,19 +186,26 @@ def _read_scans(store: Store, root: str, rows: list, progress: Progress, cancell
             while True:
                 while len(asked) < 4 * scans.AT_ONCE and (r := next(todo, None)) is not None:
                     asked.append((r["path"], pool.submit(extract.text, os.path.join(root, *r["path"].split("/")), r["ext"], r["size"], True)))
-                if not asked or scans.ENOUGH.is_set():
+                if not asked:
+                    break
+                if scans.ENOUGH.is_set():
+                    end = "skipped"
                     break
                 if cancelled():
                     raise Cancelled
                 path, answer = asked.popleft()
                 progress(stage=READING, done=len(out), total=len(rows), at=path)
-                out[path] = answer.result()
+                try:
+                    out[path] = answer.result()
+                except scans.NoReader:
+                    end = "broken"
+                    break
                 if len(out) - kept >= 200:
                     keep()
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
             keep()
-    return out, len(out) == len(rows)
+    return out, end
 
 
 def _year(store: Store, r, root: str) -> int:
