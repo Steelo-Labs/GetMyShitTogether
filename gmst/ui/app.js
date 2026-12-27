@@ -2,6 +2,7 @@
 import { drawFlow } from "./flow.js";
 import { layout } from "./treemap.js";
 import { spaceMode } from "./space.js";
+import { toolsMode } from "./tools.js";
 import { workMode } from "./work.js";
 
 const token = location.hash.slice(1), inApp = Boolean(window.inApp);
@@ -364,7 +365,7 @@ async function browse(from, open, title = "Choose a folder", label = "Open this 
 
 // ---- jobs ----
 
-const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess", work: "Reading your code", free: "Looking for what can be made again", discover: "Looking for your projects", setaside: "Setting aside", freeback: "Putting back" };
+const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess", work: "Reading your code", tools: "Making a list of your tools", free: "Looking for what can be made again", discover: "Looking for your projects", setaside: "Setting aside", freeback: "Putting back" };
 const SPACE = ["free", "discover", "setaside", "freeback"];
 
 async function watch() {
@@ -609,6 +610,7 @@ async function finished(j) {
   if (j.result && (j.name === "apply" || j.name === "undo")) return result(j);
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
   if (SPACE.includes(j.name)) { ui.area = "space"; return landed(j); }
+  if (j.name === "tools") { ui.area = "tools"; return renderWork(); }
   if (j.name === "work") { ui.area = "code"; return renderWork(); }
   if (!ui.state.scan) return start();
   await render();
@@ -761,7 +763,7 @@ async function render() {
 
 async function refresh() {
   ui.state = await api("state");
-  if (ui.state.job.state === "running") { ui.work = ui.state.job.name === "work" || SPACE.includes(ui.state.job.name); return watch(); }
+  if (ui.state.job.state === "running") { ui.work = ["work", "tools"].includes(ui.state.job.name) || SPACE.includes(ui.state.job.name); return watch(); }
   if (!ui.state.root) return start();
   if (!ui.state.scan) return start();
   await render();
@@ -1593,11 +1595,12 @@ async function renderHistory() {
 // ---- go ----
 
 /** What to look at in work mode. */
-const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["code", "Repeated code"], ["space", "Free space"]].map(([id, label]) =>
+const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["code", "Repeated code"], ["tools", "Your tools"], ["space", "Free space"]].map(([id, label]) =>
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); }) }, label)));
 const renderCode = workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch });
 const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
-const renderWork = () => (ui.area === "space" ? renderSpace() : renderCode());
+const { renderTools } = toolsMode({ act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch });
+const renderWork = () => ({ space: renderSpace, tools: renderTools }[ui.area] ?? renderCode)();
 
 $("home").onclick = act(async (e) => { e.preventDefault(); if ((await api("state")).job.state === "running") return toast("Wait for the current job to finish, or stop it."); await start(); });
 $("another").onclick = act(() => start());

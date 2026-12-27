@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, free, judge, learn, mess, mover, plan, preview, recipe, table, where, work
+from . import alike, clear, dupes, extract, flow, free, judge, learn, mess, mover, plan, preview, recipe, table, tools, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -226,6 +226,23 @@ class App:
                 picks[str(key)] = str(why)[:1000]
         work.save("picks", picks)
         return {"picks": picks}
+
+    # ---- one list of all scripts, tests, hooks and commands ----
+
+    def _repos(self) -> list[dict]:
+        return [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"] and os.path.isdir(r["path"])]
+
+    def get_devtools(self, q) -> dict:
+        return (tools.page() or {"repos": []}) | {"known": self._repos()}
+
+    def get_ask(self, q) -> dict:
+        return tools.ask(q.get("q", "")[:500], q.get("kind", ""))
+
+    def get_toollist(self, q) -> dict:
+        return tools.listing(q.get("kind", ""), q.get("repo", ""), q.get("q", "")[:200])
+
+    def post_devtools(self, b) -> dict:
+        return self.run("tools", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
 
     # ---- room on the drives: what developer tools can make again ----
 

@@ -306,3 +306,22 @@ def history(repo: str, version: str) -> dict[str, tuple[int, int]]:
                     last, n = out.get(path, (when, 0))
                     out[path] = (max(last, when), n + 1)
     return out
+
+
+def story(repo: str, version: str) -> dict[str, list]:
+    """For each path: when it last changed, in how many commits, and what was said when it was made and when it last changed."""
+    out: dict[str, list] = {}
+    with _start(repo, "log", "--format=%x01%ct %s", "--name-only", "--no-renames", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
+        when, said, rest = 0, "", b""
+        while chunk := p.stdout.read(1 << 20):
+            *whole, rest = (rest + chunk).split(b"\0")
+            for part in whole:
+                part = part.strip(b"\n")
+                if part.startswith(b"\x01"):
+                    head, _, part = part[1:].partition(b"\n")
+                    at, _, words = head.decode("utf-8", "replace").partition(" ")
+                    when, said = int(at), words[:160]
+                if part:
+                    row = out.setdefault(part.decode("utf-8", "replace"), [when, 0, said, said])
+                    row[1], row[2] = row[1] + 1, said
+    return out
