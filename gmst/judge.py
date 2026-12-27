@@ -96,9 +96,10 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
                 points[i, w] = 3.5, points[i, w][1]  # the text says it as well
     if text and kind == "document":
         named = {i for (i, _), (worth, label) in points.items() if label == "its name" and worth >= 3}
+        clear = {i for (i, _), (worth, label) in points.items() if label == "its name" and worth >= 5}
         heads = {text[:_LONG], _CAMEL.sub(" ", text[:_LONG])}  # “SummaryHighly motivated”: a title that ran into the next line
         for i, shape, how in index.shapes:
-            if i in able and any(shape.search(h) for h in heads):
+            if i in able and (not clear or i in clear) and any(shape.search(h) for h in heads):
                 sure = how == words.SURE and not named - {i}
                 points[i, "\0shape"] = max(points.get((i, "\0shape"), (0, ""))[0], 8 if sure else 4), "its text"
                 if sure:
