@@ -110,6 +110,15 @@ def _beside(names: set[str], want: tuple[str, ...]) -> bool:
     return not want or any(w in names or w[0] == "." and any(n.endswith(w) for n in names) for w in want)
 
 
+def _holds(folder: str, names: tuple[str, ...]) -> bool:
+    """Is one of these in the folder? A link does not count, and is not followed: it can lead to another computer, and Windows would sign in there."""
+    try:
+        with os.scandir(P.native(folder)) as found:
+            return any(e.name.lower() in names and not P.is_door(e) for e in found)
+    except OSError:
+        return False
+
+
 def _within(path: str, folder: str) -> bool:
     a, b = running.plain(path), running.plain(folder)
     return a == b or a.startswith(b + "/")
@@ -253,9 +262,11 @@ def _walk(starts: list[str], now: int, progress: Progress, cancelled: Callable[[
             for e in every:
                 low, path = e.name.lower(), os.path.join(folder, e.name)
                 made = MADE.get(low) or (MADE["build"] if low.startswith("cmake-build-") else None)
-                if made and project and _beside(names, made[1]) and (low not in INSIDE or any(os.path.exists(os.path.join(path, n)) for n in INSIDE[low])):
-                    if low in PART and not os.path.isdir(path := os.path.join(path, PART[low])):
-                        continue
+                if made and project and _beside(names, made[1]) and (low not in INSIDE or _holds(path, INSIDE[low])):
+                    if low in PART:
+                        if not _holds(path, (PART[low],)):
+                            continue
+                        path = os.path.join(path, PART[low])
                     out.append({"id": low, "path": path, "project": project, "group": made[0], "name": made[2], "about": made[3], "calm": QUIET})
                 elif (not made or low in PLAIN) and _enter(e, folder, names, project is not None and folder != os.path.dirname(folder)):
                     todo.append((path, project))

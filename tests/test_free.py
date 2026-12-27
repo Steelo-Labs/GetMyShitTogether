@@ -142,6 +142,23 @@ def test_of_nx_only_the_cache_and_of_terraform_only_with_the_usual_workspace(she
     assert set(found) == {"nx/.nx/cache", "two/.terraform"} and "workspace" in left["one/.terraform"]
 
 
+def test_a_link_proves_nothing_and_is_not_followed(shelf, monkeypatch):
+    """In a repository of somebody else it can lead to another computer."""
+    shelf.put("shop/composer.json", "{}")
+    shelf.put("shop/nx.json", "{}")
+    shelf.put("shop/vendor/a/a.php")
+    shelf.put("shop/.nx/a")
+    shelf.put("away/cache/a")
+    shelf.put("away/autoload.php")
+    try:
+        os.symlink(shelf.root / "away/autoload.php", shelf.root / "shop/vendor/autoload.php")
+        os.symlink(shelf.root / "away/cache", shelf.root / "shop/.nx/cache", target_is_directory=True)
+    except OSError:
+        pytest.skip("no links without a permission here")
+    found, _, _ = look(shelf)
+    assert not found
+
+
 def test_a_new_kind_that_git_does_not_ignore_stays(shelf):
     shelf.put("shop/elm.json", "{}")
     shelf.put("shop/elm-stuff/a")
