@@ -61,9 +61,9 @@ class Index:
         self.exts = [exts(f) for f in folders]
         self.worded = [bool(f["words"]) or not f["kinds"] and bool(listed(f)) for f in folders]
         shapes = _file()["shapes"]
-        self.shapes = [(i, re.compile(s)) for i, f in enumerate(folders) if f["words"] or f["exts"]
+        self.shapes = [(i, re.compile(s.lstrip("!")), SURE if s[0] == "!" else PLAIN) for i, f in enumerate(folders) if f["words"] or f["exts"]
                        for s in shapes.get(_file()["same"].get(f["id"], f["id"]), ())]
-        self.shapes += [(NOWHERE, re.compile(s)) for s in shapes["none"]]
+        self.shapes += [(NOWHERE, re.compile(s), PLAIN) for s in shapes["none"]]
         every = [(i, w, how) for i, f in enumerate(folders) for w, how in listed(f)]
         every += [(NOWHERE, w.lstrip("!"), SURE if w[0] == "!" else PLAIN) for words in _file()["none"].values() for w in words]
         seen = set()

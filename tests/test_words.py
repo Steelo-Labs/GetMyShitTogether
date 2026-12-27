@@ -68,19 +68,30 @@ def test_a_text_from_an_old_windows_keeps_its_accents(tmp_path):
     assert "Ã" not in extract._plain(str(f))
 
 
-def test_made_up_downloads_go_where_a_person_would_look():
+@pytest.mark.parametrize("file, files, misses", [("downloads.txt", 213, 4), ("papers.txt", 134, 6)])
+def test_files_go_where_a_person_would_look(file, files, misses):
     """The whole list at once: one odd miss is no reason to bend a rule, a few are."""
-    lines = [x.split("|", 2) for x in (Path(__file__).parent / "downloads.txt").read_text("utf-8").splitlines() if x[0] != "#"]
+    lines = [x.split("|", 2) for x in (Path(__file__).parent / file).read_text("utf-8").splitlines() if x[0] != "#"]
     missed = [(name, got, ids) for ids, name, text in lines
               if (got := goes(name, text.replace("\\n", " "), KIND_OF.get("." + name.lower().rpartition(".")[2], "other")) or "unsure") not in ids.split()]
-    assert len(lines) == 213 and len(missed) <= 4, missed
+    assert len(lines) == files and len(missed) <= misses, missed
+
+
+@pytest.mark.parametrize("name, text, folder", [
+    ("Payslip May.txt", "Basic 1,864.80 Sleep-in 90.00 Tax 181.20 NI 72.50 Pension 55.10 Total deductions 308.80 Total 1,646.00", "tax-pay"),
+    ("Hotel booking.eml", "2 nights, double room. Arrival 4 June. Total €189.98, paid by card.", "identity"),
+    ("Tenancy flat 2.txt", "Summary of the flat. Skills were shared, experience was won.", "home"),
+    ("party.csv", "What,Cost,Paid by Hall,80.00,Ann Cake,24.50,Ben Drinks,61.20,Ann Flowers,24.00,Cy Total,189.70,", "spreadsheets"),
+    ("scan_0042.txt", "In the console I see TypeError: undefined is not an object", "technical")])
+def test_a_form_never_beats_a_clear_name(name, text, folder):
+    assert goes(name, text) == folder
 
 
 @pytest.mark.parametrize("text, folder", [
     ("331 U.S. 900 67 S.Ct. 1283 HOLLIS et al.v.CITY OF MARLOW. No. 718. Argued April 29. Decided May 19. The tax was paid, says the syllabus.", "legal"),
     ("Order between Pell v Marsh. The Judge heard both. Questions about the lease and the shares remain.", "legal"),
     ("BENEFITS COORDINATOR Summary Thirteen years in busy offices, calm and exact, with a good eye for what people need and a love of clear forms. Speaks two languages and likes to teach. Highlights Payroll, Medicare and Medicaid claims, lawsuits. Experience Company Name", "cv"),
-    ("Shop floor manager. February 2018 to Current. Tax, payroll, invoices, fixtures and the budget.", "cv"),
+    ("Shop floor manager. February 2018 to Current. Duties: tax, payroll, invoices, fixtures and the budget.", "cv"),
     ("EYES: The lids are normal. EARS: The canals are clear. Pupils are round and the judgment is good.", "health"),
     ("Dust in star formation. Abstract " + "We look at how grains of dust slow down in clouds and what the role of the field is. " * 4, "study"),
     ("CORNER SHOP 12/08 Apples 4.34 Water 1.99 Pie 0.69 Subtotal 7.02 Savings 0.40 TOTAL 7.40", "invoices"),
@@ -113,9 +124,10 @@ def test_a_story_is_no_paper(text):
 @pytest.mark.parametrize("text", [
     "1.99 " * 300, "Total 1.99 x " * 120, "a v. B " * 220, "a.v.A" * 300, "word " * 300, "w" * 1500, "_" * 1500, "Summary " * 190, "Eyes: " * 250, "x\tx" * 500, "a,b;c" * 300,
     "is a big red old " * 90, "et al., " * 190, "Jan 2018 to " * 125, "SELECT a " * 170, "[01:02:03] " * 140, "date x,1.99," * 125, "slide 1: " * 170, "a.b_c.Error" * 140,
-    "1.99 a " * 220, "told x " * 2 + "y" * 1480, "plan (the “a " * 115, "bilateral " * 150, "3 year old " * 140, "experience 01/2019 to 01" * 62, "a (“" * 380])
+    "1.99 a " * 220, "told x " * 2 + "y" * 1480, "plan (the “a " * 115, "bilateral " * 150, "3 year old " * 140, "experience 01/2019 to 01" * 62, "a (“" * 380], ids=lambda t: t[:12])
 def test_no_text_can_keep_a_pattern_busy(text):
+    text = judge._CAMEL.sub(" ", text[:1500])
     began = time.perf_counter()
-    for _, shape in words.index(EVERYDAY["folders"]).shapes:
+    for _, shape, _ in words.index(EVERYDAY["folders"]).shapes:
         shape.search(text[:1500])
     assert time.perf_counter() - began < 1

@@ -33,10 +33,11 @@ class Verdict:
     why: str
 
 
-RULES = 7  # raise it when the rules or the words change, so that remembered answers are dropped
+RULES = 8  # raise it when the rules or the words change, so that remembered answers are dropped
 _SLIDES = {".ppt", ".pptx", ".key", ".odp"}  # whatever they are about
 _TABLES = {".csv", ".tsv"}  # a bank statement, or just a table?
 _LONG = 1500  # letters
+_TO_YOU = re.compile(r"(?i)\b(dear|sehr geehrte|liebe[r]?|madame|monsieur|bonjour|estimad[oa]s?|gentile|egregi[oa]|geachte|beste|car[oa]s?|exm[oa]|kära|hej|kære|szanown\w+)\b|\byour\b.*\byour\b")  # a letter
 _HEAD = 200  # a title or a subject line says more than a word further on
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _norm = words.norm
@@ -72,8 +73,8 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
     if fallback and kind == "archive" and any(ext in e for e in index.exts):  # “python-3.12.exe” is a program, not a paper about one
         return fallback
     points: dict[tuple[int, str], tuple[float, str]] = {}
-    formed: set[int] = set()  # the folders of papers that look like this one
-    long = len(text or "") > _LONG
+    formed: set[int] = set()  # the folders of papers that have this form
+    long = len(text or "") > _LONG and not _TO_YOU.search(text[:_LONG])
     vague = True  # is every word in the name one that can mean something else?
     for hay, worth, label in ((f"{_norm(name)} / {_norm(_CAMEL.sub(' ', name))}", 3, "its name"),
                               (_norm(" / ".join(dirs)), 2, "its folder"),
@@ -94,20 +95,22 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
             elif worth == 1 and old == 2.5:
                 points[i, w] = 3.5, points[i, w][1]  # the text says it as well
     if text and kind == "document":
-        head = _CAMEL.sub(" ", text[:1500])  # “SummaryHighly motivated”: a title that ran into the next line
-        for i, shape in index.shapes:
-            if i in able and shape.search(head):
-                points[i, "\0shape"] = 8 if i != words.NOWHERE else 5, "its text"
-                formed.add(i)
+        named = {i for (i, _), (worth, label) in points.items() if label == "its name" and worth >= 3}
+        heads = {text[:_LONG], _CAMEL.sub(" ", text[:_LONG])}  # “SummaryHighly motivated”: a title that ran into the next line
+        for i, shape, how in index.shapes:
+            if i in able and any(shape.search(h) for h in heads):
+                sure = how == words.SURE and not named - {i}
+                points[i, "\0shape"] = max(points.get((i, "\0shape"), (0, ""))[0], 8 if sure else 4), "its text"
+                if sure:
+                    formed.add(i)
     score: dict[int, float] = defaultdict(int)
     best: dict[int, tuple[float, str]] = {}
     for (i, w), (worth, label) in points.items():
         score[i] += worth
         if worth > best.get(i, (0,))[0]:
             best[i] = worth, f"“{w.strip('*')}” in {label}" if w[0] != "\0" else "the form of its text"
-    if formed - {words.NOWHERE}:  # what a paper is says more than what it is about: a doctor's CV is full of illnesses
-        named = {i for (i, _), (_, label) in points.items() if label != "its text"}
-        for i in {*score} - formed - named - {words.NOWHERE}:
+    if formed:  # what a paper is says more than what it is about: a doctor's CV is full of illnesses
+        for i in {*score} - formed - {words.NOWHERE}:
             score[i] = min(score[i], 4)
     against = score.pop(words.NOWHERE, 0)
     if score:
@@ -124,7 +127,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
         if against >= top:
             conf = 0.3
         if fallback and (ext in _SLIDES and top < 5 or ext in _TABLES and best[first][0] < 4 and where.endswith("its text")
-                         or vague and top <= 2.5 and where.endswith("its name")):  # “wedding guests.xlsx”: the type says more
+                         or fallback.conf >= 0.8 and vague and top <= 2.5 and where.endswith("its name")):  # “wedding guests.xlsx”: the type says more
             return fallback
         if not fallback or conf >= SURE:
             return Verdict(folders[first]["id"], conf, where)
