@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- **Code debt** in work mode, and `gmst debt`: scripts that did their one job, tests that are switched off, big files that change all the time, notes such as TODO, and checks that were told to be quiet. With a to-do list to copy.
+- **Used from another repository:** work mode now sees when a script is started from another repository that you chose, and when a file beside it takes it in as `./name`.
 - **This computer**, and `gmst pc`: is a drive full, worn out or failing, is the memory running out, what was left running, what starts with the computer, and does an update wait for a restart. It only looks, and says what to do.
 - **Your tools** in work mode, and `gmst tools`: one list of every script, test, hook and command in your repositories. Ask it in your own words whether you have something already. It also shows broken commands, copies that went their own way, tools that seem to do the same job, and what runs by itself. It finds a tool by what you mean, not only by its words, with a small language model on your computer.
 - **Free space** in work mode, and `gmst free`: finds the packages, builds and caches that your tools can make again, in all your projects and their worktrees. You pick, it sets them aside in one piece, and you can put them back. It leaves alone what is in use or may be your only copy.

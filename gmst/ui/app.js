@@ -1,6 +1,7 @@
 // The page. No framework and no build step: edit, reload, done.
 import { drawFlow } from "./flow.js";
 import { layout } from "./treemap.js";
+import { debtMode } from "./debt.js";
 import { healthMode } from "./health.js";
 import { spaceMode } from "./space.js";
 import { toolsMode } from "./tools.js";
@@ -159,16 +160,16 @@ function help() {
     ["2", "Could be one helper", "A function that was written again in other files."], ["3", "Might do the same job", "Different code about the same thing. This is a guess."], ["4", "Worktrees", "The other folders of a repository, and which of them end in a commit that is only on this computer."], ["5", "Your list", "Put there what you want to change, and copy it for whoever does the work."]];
   const names = [[DUPES, "The same file as one that is kept, byte for byte."], [REVIEW, "Loose files that nothing could place with confidence."], [CLEAR, "Only what you set aside yourself."], [LOG, "A list of every move: where a file was, and where it is now."]];
   const asked = inWork ? [["Does it change my code?", "No. It only reads your code. Free space moves folders that tools made, such as node_modules, and only those you pick."], ["What does the percentage mean?", "How much of one file is also in the other. Other names for variables and other texts do not count as a difference."],
-    ["What does Free space do?", "It lists what your tools can make again, such as installed packages, builds and caches. What you pick goes to _SetAside in one piece. The space comes back when you empty that folder, and until then you can put it all back."], ["What does Your tools do?", "It is one list of your scripts, tests, hooks and commands. Ask it whether you have something already, before you write it again. It goes by what each one says about itself, and it starts none of them."], ["Which one do I keep?", "The page says who uses each file and when it last changed. Keep the one that others use, and check before you remove the other."]]
+    ["What does Free space do?", "It lists what your tools can make again, such as installed packages, builds and caches. What you pick goes to _SetAside in one piece. The space comes back when you empty that folder, and until then you can put it all back."], ["What does Your tools do?", "It is one list of your scripts, tests, hooks and commands. Ask it whether you have something already, before you write it again. It goes by what each one says about itself, and it starts none of them."], ["What does Code debt do?", "It points out what was left for later: scripts that did their one job, tests that are switched off, big files that change all the time, notes such as TODO, and checks that were told to be quiet. Each list can be copied for whoever does the work."], ["Which one do I keep?", "The page says who uses each file and when it last changed. Keep the one that others use, and check before you remove the other."]]
     : [["Can it delete a file?", "No. It only moves files, and it never overwrites one. You empty the folders above yourself, when you are sure."], ["Can I take it back?", "Yes. Open History and press “Put … back”. Each file goes to the place it had."],
       ["What does it leave alone?", "Projects and apps, system folders, folders that are synced with the cloud, and folders with a name you gave them. The drive that runs the computer is not sorted as a whole."], ["Does anything leave this computer?", "No. There is no account and no upload."]];
   const steps = inWork ? code : own, key = (k, what) => h("li", {}, h("kbd", {}, k), h("span", {}, what));
   const d = dialog(h("div", { className: "row between" }, h("h2", {}, inWork ? "How work mode works" : "How it works"), h("button", { onclick: () => d.close() }, "Close")),
-    inWork && h("p", {}, "Add a repository, or a folder with some in it. Only what was committed is read. Then there are four tabs:"),
+    inWork && h("p", {}, "Add a repository, or a folder with some in it. Only what was committed is read. Then there are five tabs:"),
     h("ol", { className: "guide" }, steps.map(([, name, text]) => h("li", {}, h("b", {}, name), h("span", {}, text)))),
     !inWork && h("div", {}, h("h3", {}, "The folders it makes on your drive"), h("dl", { className: "folders" }, names.map(([name, text]) => h("div", {}, h("dt", {}, CALLED[name] ?? "The list", h("code", {}, name)), h("dd", {}, text))))),
     h("div", {}, h("h3", {}, "Good to know"), asked.map(([q, a]) => h("details", {}, h("summary", {}, q), h("p", { className: "muted" }, a)))),
-    h("div", {}, h("h3", {}, "Keys"), h("ul", { className: "keys" }, key(inWork ? "Alt 1 to 4" : "Alt 1 to 5", "Go to a tab"), key("Ctrl F", "Find a file, on a page with a search field"), key("F1", "This help"), key("Esc", "Close what is open"))));
+    h("div", {}, h("h3", {}, "Keys"), h("ul", { className: "keys" }, key("Alt 1 to 5", "Go to a tab"), key("Ctrl F", "Find a file, on a page with a search field"), key("F1", "This help"), key("Esc", "Close what is open"))));
   d.classList.add("helps");
 }
 addEventListener("keydown", (e) => {
@@ -630,7 +631,7 @@ async function finished(j) {
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
   if (SPACE.includes(j.name)) { ui.area = "space"; return landed(j); }
   if (j.name === "health") return renderHealth(false, j.state === "done" ? j.result : null);
-  if (j.name === "tools") { ui.area = "tools"; return renderWork(); }
+  if (j.name === "tools" || j.name === "debt") { ui.area = j.name; return renderWork(); }
   if (j.name === "work") { ui.area = "code"; return renderWork(); }
   if (!ui.state.scan) return start();
   await render();
@@ -783,7 +784,7 @@ async function render() {
 
 async function refresh() {
   ui.state = await api("state");
-  if (ui.state.job.state === "running") { const name = ui.state.job.name; ui.work = name === "health" ? "pc" : ["work", "tools"].includes(name) || SPACE.includes(name) ? "code" : ""; return watch(); }
+  if (ui.state.job.state === "running") { const name = ui.state.job.name; ui.work = name === "health" ? "pc" : ["work", "tools", "debt"].includes(name) || SPACE.includes(name) ? "code" : ""; return watch(); }
   if (!ui.state.root) return start();
   if (!ui.state.scan) return start();
   await render();
@@ -1615,13 +1616,14 @@ async function renderHistory() {
 // ---- go ----
 
 /** What to look at in work mode. */
-const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["code", "Repeated code"], ["tools", "Your tools"], ["space", "Free space"]].map(([id, label]) =>
+const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["code", "Repeated code"], ["tools", "Your tools"], ["debt", "Code debt"], ["space", "Free space"]].map(([id, label]) =>
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); main.querySelector(".areas [aria-pressed=true]")?.focus(); }) }, label)));
 const renderCode = workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch });
 const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
 const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
 const { renderTools } = toolsMode({ act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch });
-const renderWork = () => ({ space: renderSpace, tools: renderTools }[ui.area] ?? renderCode)();
+const { renderDebt } = debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, toast, watch });
+const renderWork = () => ({ space: renderSpace, tools: renderTools, debt: renderDebt }[ui.area] ?? renderCode)();
 
 $("home").onclick = act(async (e) => { e.preventDefault(); if ((await api("state")).job.state === "running") return toast("Wait for the current job to finish, or stop it."); await start(); });
 $("another").onclick = act(() => start());

@@ -175,6 +175,18 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 - What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
 - A date in the future counts as no date.
 
+## Code debt
+
+What was left for later, and where does it cost the most? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`.
+
+- **Scripts that did their one job.** Backfills, fixes and migrations that nothing starts any more and that have not changed for two months. It goes by their name and what they say about themselves.
+- **Tests that are switched off,** and a forgotten `.only`, which keeps the other tests of its file from running. A test that waits for a system or a setting is not counted. It knows the tests of JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C#, Rust and Ruby.
+- **Big files that change all the time.** Long, and changed often in the last year, by git. That is where tidying pays.
+- **Notes for later:** TODO, FIXME, HACK and XXX, the ones in long untouched files first.
+- **Checks that were told to be quiet,** such as `eslint-disable`, `@ts-ignore` and `noqa`.
+
+Each list can be copied as a to-do list, for yourself or an agent. When you look again it says whether there is more or less than a month ago. It changes nothing, and it cannot see who starts a script by hand, so ask before one goes.
+
 ## Free space
 
 Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
@@ -199,7 +211,7 @@ With every file you see who uses it (CI, the commands of the project, other file
 
 “Perhaps used” means that another file puts a name together that fits, such as `check-$name.ps1`.
 
-It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “No other file mentions it” is about the files in that repository. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
+It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “No other file mentions it” is about the files in the repositories that you chose: a script that another one of them starts counts as used. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
@@ -246,6 +258,7 @@ gmst mess                 what developer programs left behind, and how it comes 
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
 gmst pc                    how this computer is doing: drives, memory, what starts and what was left running
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
+gmst debt  C:\code        what was left for later: old one-time scripts, tests that are switched off, big files that change all the time
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
 gmst apply E:\ --dry-run  do every check, move nothing

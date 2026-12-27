@@ -395,7 +395,7 @@ def _alike(files: list[dict], cancelled: Callable[[], bool], least: float) -> li
 
 # ---- who uses it ----
 
-_MENTION = re.compile(r"[\w@~$][\w./@~$-]*")
+_MENTION = re.compile(r"(?:\.{1,2}/)*[\w@~$][\w./@~$-]*")
 _CI = re.compile(r"^\.github/|(^|/)(\.gitlab-ci\.yml|azure-pipelines\.yml|Jenkinsfile|bitbucket-pipelines\.yml|codemagic\.yaml)$|^\.circleci/")
 _RUNS = {"package.json", "makefile", "justfile", "taskfile.yml", "pubspec.yaml", "pyproject.toml", "firebase.json", "tox.ini", "lefthook.yml", ".pre-commit-config.yaml", "procfile", "dockerfile", "melos.yaml", "turbo.json"}
 
@@ -439,6 +439,36 @@ def _mentions(path: str, text: str, ext: str, wanted: dict[str, list[str]]) -> s
                 out |= {p for p in wanted.get(name, ()) if p.endswith(f"/{name}.py") or p == f"{name}.py"}
     out.discard(path)
     return out
+
+
+# So many projects have a file of this name that it says nothing about which one is meant.
+EVERYWHERE = {"index", "main", "utils", "util", "helpers", "helper", "common", "constants", "types", "config", "setup", "cli", "run", "shared", "lib", "mod", "app", "test", "conftest", "__init__", "__main__"}
+
+
+class Others:
+    """Which file of another repository does a text name? A bare name is only enough when no two files have it, and none beside the text."""
+
+    def __init__(self, folders: list[str], targets: list[list[str]], names: list[set[str]]):
+        """Of each repository: its folder, the files that count, and the last part of the name of every file."""
+        self.folders, self.names, self.of = [f.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower() for f in folders], names, defaultdict(list)
+        for at, some in enumerate(targets):
+            for p in some:
+                if "." in (last := p.rsplit("/", 1)[-1]):
+                    self.of[last].append((at, p))
+
+    def named(self, at: int, text: str) -> set[tuple[int, str]]:
+        out = set()
+        for m in set(_MENTION.findall(re.sub(r"\\+", "/", text) if "\\" in text else text)):
+            *above, last = m.rstrip(".").split("/")
+            if not (some := self.of.get(last)):
+                continue
+            low = [x.lower() for x in above]
+            sure = [(r, p) for r, p in some if r != at and self.folders[r] != self.folders[at] and self.folders[r] in low and (p.split("/")[-2:-1] or low[-1:]) == above[-1:]]
+            if sure:
+                out |= set(sure)
+            elif len(some) == 1 and some[0][0] != at and last not in self.names[at] and last.split(".")[0].lower() not in EVERYWHERE:
+                out.add(some[0])
+        return out
 
 
 # A name that is put together while the program runs: "check-$name.ps1", `steps/${step}.ts`, f"{kind}_report.py", scripts/checks/*.sh
@@ -586,9 +616,17 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
         raise ValueError("Choose at least one repository first.")
     began, files, left, trees, silent = time.time(), [], Counter(), [], []
     names = _short([r["path"] for r in repos])
+    all_of = []
     for at, repo in enumerate(repos):
         progress(stage=f"Asking git what is in {names[at]}")
-        every = git.files(repo["path"], repo["version"])
+        all_of.append(git.files(repo["path"], repo["version"]))
+    abroad, away = None, Counter()  # how many files of other repositories name it
+    if len(repos) > 1:
+        abroad = Others([r["path"] for r in repos], [[p for p, _, _ in every if os.path.splitext(p)[1].lower() in CODE and (products or role(p) != "product") and not aside(p)] for every in all_of],
+                        [{p.rsplit("/", 1)[-1] for p, _, _ in every} for every in all_of])
+    for at, repo in enumerate(repos):
+        progress(stage=f"Asking git about {names[at]}")
+        every = all_of[at]
         past = git.history(repo["path"], repo["version"])
         others = worktrees(repo["path"])
         trees += [{"repo": at} | t for t in others or []]
@@ -618,6 +656,8 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
                     raise Cancelled
                 progress(stage=f"Reading {names[at]}", done=i, total=len(want), at=path)
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+            if abroad and not aside(path) and _user(path, ext) != "docs":  # a document that names it does not start it
+                away.update(abroad.named(at, text))
             for p in _mentions(path, text, ext, wanted):
                 used[p][("test" if role(path) == "test" else _user(path, ext)) if not aside(path) else "data"] += 1
             if not aside(path) and _user(path, ext) in ("ci", "run", "code"):
@@ -638,6 +678,9 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
         for f in files:
             if f["repo"] == at:
                 f["used"] = dict(used.get(f["path"], {}))
+    for f in files:
+        if n := away[f["repo"], f["path"]]:
+            f["used"]["away"] = n
     files.sort(key=lambda f: (-len(f["words"]), f["repo"], f["path"]))
 
     progress(stage="Comparing the files")
@@ -706,7 +749,7 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
             continue
         # The one to keep: in a file that others already take from, and that is not a test.
         places = sorted(([x[0], x[1], x[2], x[3], round(s, 3)] for x, s in g),
-                        key=lambda p: (files[p[0]]["role"] == "test", -sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test")), -p[4], files[p[0]]["path"]))
+                        key=lambda p: (files[p[0]]["role"] == "test", -sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test", "away")), -p[4], files[p[0]]["path"]))
         # Of the copies of one whole file only one counts here: the others are under “Same code”.
         long = list({family_of.get(p[0], -p[0] - 1): p[3] - p[2] + 1 for p in places}.values())
         called = Counter(p[1] for p in places)

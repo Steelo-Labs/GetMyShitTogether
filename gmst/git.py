@@ -315,8 +315,16 @@ def history(repo: str, version: str) -> dict[str, tuple[int, int]]:
 
 
 def story(repo: str, version: str) -> dict[str, list]:
-    """For each path: when it last changed, in how many commits, and what was said when it was made and when it last changed."""
+    """For each path: when it last changed, in how many commits, what was said when it was made and when it last changed,
+    and how many commits of the last year changed it. One that touched very many files was not about this one, and does not count there."""
     out: dict[str, list] = {}
+    newest, together = 0, []
+
+    def year() -> None:
+        if len(together) <= 60 and when > newest - 366 * 86_400:
+            for path in together:
+                out[path][4] += 1
+        together.clear()
     with _start(repo, "log", "--format=%x01%ct %s", "--name-only", "--no-renames", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
         when, said, rest = 0, "", b""
         while chunk := p.stdout.read(1 << 20):
@@ -328,8 +336,18 @@ def story(repo: str, version: str) -> dict[str, list]:
                     at, _, words = head.decode("utf-8", "replace").partition(" ")
                     if not (at.isdecimal() or not at):  # the name of a file that begins with that letter
                         continue
+                    year()
                     when, said = int(at or 0), words[:160]
+                    newest = max(newest, when)
                 if part:
-                    row = out.setdefault(part.decode("utf-8", "replace"), [when, 0, said, said])
+                    path = part.decode("utf-8", "replace")
+                    row = out.setdefault(path, [when, 0, said, said, 0])
                     row[1], row[2] = row[1] + 1, said
+                    together.append(path)
+        year()
     return out
+
+
+def shallow(repo: str) -> bool:
+    """Whether only the last part of its history is here. Then no date and no count can be trusted."""
+    return (ask(repo, "rev-parse", "--is-shallow-repository") or "").strip() != "false"

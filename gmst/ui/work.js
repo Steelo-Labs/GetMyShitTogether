@@ -14,10 +14,10 @@ export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf,
   const nameOf = (d, i) => { const f = d.files[i]; return (d.repos.length > 1 ? `${d.repos[f.repo].name}: ` : "") + f.path; };
   const keyOf = (d, i) => { const f = d.files[i]; return `${d.repos[f.repo].path}|${f.path}`; };
 
-  const usedBy = (f) => { const u = f.used; return [u.ci && "CI", u.run && "the project's own commands", u.code && many(u.code, "other file"), u.test && f.role !== "test" && many(u.test, "test")].filter(Boolean); };
+  const usedBy = (f) => { const u = f.used; return [u.ci && "CI", u.run && "the project's own commands", u.code && many(u.code, "other file"), u.away && many(u.away, "file in another repository", "files in other repositories"), u.test && f.role !== "test" && many(u.test, "test")].filter(Boolean); };
   /** The one of a set to keep: the one that is in use. Without one, the biggest. */
   const base = (f, s) => {
-    const uses = (i) => { const { ci = 0, run = 0, code = 0, test = 0 } = f.files[i.file].used; return (ci || run ? 1e6 : 0) + (code ? 1e3 : 0) + code + test / 1e3; };
+    const uses = (i) => { const { ci = 0, run = 0, away = 0, test = 0 } = f.files[i.file].used, code = (f.files[i.file].used.code ?? 0) + away; return (ci || run ? 1e6 : 0) + (code ? 1e3 : 0) + code + test / 1e3; };
     return s.items.reduce((best, i) => (uses(i) > uses(best) ? i : best), s.items[0]);
   };
   /** Who uses it, and is it still alive? That is what a person needs to choose. */
@@ -150,7 +150,7 @@ export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf,
     return h("section", { className: "copyset code" },
       h("header", {}, h("div", {}, h("h3", { className: "path" }, x.names.slice(0, 4).join(", ")), h("span", { className: "muted" }, `${n(x.places.length)} copies in ${many(x.files, "file")}. One helper would save ${many(x.again, "line")}`)), note(d, "helpers", x, "these copies")),
       h("ol", { className: "places" }, x.places.slice(0, 12).map((p, i) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(`${nameOf(f, p[0])}:${p[2]}`)),
-        h("small", { className: "muted" }, i === 0 ? (f.files[p[0]].role !== "test" && f.files[p[0]].used.code ? "Others already use this file, so this one could stay" : "Compared with this one") : p[4] >= .995 ? "The same, apart from names" : `${percent(p[4])} the same, apart from names`)),
+        h("small", { className: "muted" }, i === 0 ? (f.files[p[0]].role !== "test" && (f.files[p[0]].used.code || f.files[p[0]].used.away) ? "Others already use this file, so this one could stay" : "Compared with this one") : p[4] >= .995 ? "The same, apart from names" : `${percent(p[4])} the same, apart from names`)),
         i > 0 && h("button", { onclick: act(() => beside(f, first[0], p[0], [[first[2], first[3]], [p[2], p[3]]])), "aria-label": `Compare with line ${p[2]} of ${leaf(f.files[p[0]].path)}` }, "Compare")))),
       x.places.length > 12 && h("p", { className: "muted" }, `And ${n(x.places.length - 12)} more places.`));
   }

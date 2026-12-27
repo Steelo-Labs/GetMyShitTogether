@@ -119,22 +119,52 @@ def _pc(a, line) -> int:
     return 0
 
 
+def _read(folders: list[str], shared: bool, line, how: str) -> bool:
+    """Read the repositories in these folders, or else those that were added on the page."""
+    repos = [{"path": p, "version": (repo.main_line(p) if shared else "") or "HEAD"} for f in folders for p in work.repositories(str(scanner.real(f)))] if folders \
+        else [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]
+    if not repos:
+        print("There is no git repository in there." if folders else f"There is no list yet. Make one first: {how}", file=sys.stderr)
+        return False
+    tools.look(repos, line)
+    line.end()
+    return True
+
+
+def clean(text: str) -> str:
+    return "".join(c if c.isprintable() else "\ufffd" for c in text)
+
+
+def _debt(a, line) -> int:
+    """What was left for later, and where it costs the most."""
+    if (a.path or not work.load("debt")) and not _read(a.path, a.shared, line, "gmst debt C:\\code"):
+        return 2
+    d = work.load("debt")
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return 0
+    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))  # noqa: E731
+    for kind, title, say in (("done", "SCRIPTS THAT DID THEIR ONE JOB", lambda x: f"{x['why']}, changed {day(x['last'])}"),
+                             ("off", "TESTS THAT ARE SWITCHED OFF", lambda x: "; ".join(f"line {n}{': only this one runs' if what == 'only' else ''} {name}".strip() for n, what, name in x["at"][:3])),
+                             ("busy", "BIG FILES THAT CHANGE ALL THE TIME", lambda x: f"changed {x['year']:,} times in a year, {x['lines']:,} lines"),
+                             ("later", "NOTES FOR LATER", lambda x: "; ".join(f"line {n}: {word} {says}".strip() for n, word, says in x["at"][:3])),
+                             ("hush", "CHECKS THAT WERE TOLD TO BE QUIET", lambda x: f"{x['n']:,} times" + (", and one is for the whole file" if x["whole"] else ""))):
+        if d[kind]:
+            print(f"\n{title}: {d['count'][kind]:,}" + (f" in {len(d[kind]):,} files" if len(d[kind]) != d["count"][kind] else ""))
+        for x in d[kind][:a.most]:
+            print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean(f"      {say(x)}"))
+    if cut := [r["name"] for r in d["repos"] if r["shallow"]]:
+        print(clean(f"\nOnly a part of the history of {', '.join(cut)} is here. There, things can be older and can have changed more often than it says."))
+    if d["skipped"]:
+        print(clean(f"\nCould not be read: {', '.join(d['skipped'])}"))
+    print("\nNothing was changed. Somebody may still start a script by hand, so ask before one goes." if any(d["count"].values()) else "Nothing was left for later in these repositories.")
+    return 0
+
+
 def _tools(a, line) -> int:
     """One list of all scripts, tests, hooks and commands, and: do we have this already?"""
-    if a.look or not work.load("tools"):
-        repos = [{"path": p, "version": (repo.main_line(p) if a.shared else "") or "HEAD"} for f in a.look for p in work.repositories(str(scanner.real(f)))] if a.look \
-            else [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]
-        if not repos and a.look:
-            print("There is no git repository in there.", file=sys.stderr)
-            return 2
-        if not repos:
-            print("There is no list yet. Make one first: gmst tools --look C:\\code", file=sys.stderr)
-            return 2
-        tools.look(repos, line)
-        line.end()
-
-    def clean(text: str) -> str:
-        return "".join(c if c.isprintable() else "\ufffd" for c in text)
+    if (a.look or not work.load("tools")) and not _read(a.look, a.shared, line, "gmst tools --look C:\\code"):
+        return 2
     if a.question:
         got = tools.ask(" ".join(a.question), a.kind, a.most)
         if a.json:
@@ -363,6 +393,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("debt", help="what was left for later in your repositories: scripts that did their one job, tests that are switched off, big files that change all the time; changes nothing")
+    s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--most", type=int, default=10, help="how many of each to show")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
     s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
@@ -410,6 +445,8 @@ def main(argv: list[str] | None = None) -> int:
             return _free(a, line)
         if a.cmd == "pc":
             return _pc(a, line)
+        if a.cmd == "debt":
+            return _debt(a, line)
         if a.cmd == "tools":
             return _tools(a, line)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted
