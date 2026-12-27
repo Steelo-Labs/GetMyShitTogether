@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import git
+from gmst import branch, git
 
 SOURCE = Path(__file__).parent.parent / "gmst"
 DELETES = {"remove", "unlink", "rmdir", "removedirs", "rmtree", "truncate", "replace_file", "DeleteFileW",
@@ -18,9 +18,10 @@ CHANGES = {"rename", "renames", "move", "mkdir", "makedirs", "symlink", "link", 
 ALLOWED = {("mover.py", "rename"), ("mover.py", "mkdir"), ("mover.py", "renameat2"), ("mover.py", "renamex_np"),
            ("paths.py", "mkdir"),  # the tool's own folder
            ("table.py", "ShellExecuteExW"),  # starts the helper that reads the list of a drive
-           ("git.py", "Popen")}  # asks git a question, see the test at the end
+           ("git.py", "Popen"),  # asks git a question, see the tests at the end
+           ("branch.py", "Popen")}  # writes a new branch in a new folder, and runs the project's own tests there, see the tests at the end
 OPENS = {("alike.py", "Image"), ("extract.py", "z"), ("server.py", "webbrowser")}  # a picture, a page in a zip file, the browser: all take something else than a mode
-STARTS = {"git.py"}  # the one file that may bring in subprocess
+STARTS = {"git.py", "branch.py"}  # the two files that may bring in subprocess
 
 
 def offences(code: str, file: str) -> list[str]:
@@ -87,3 +88,38 @@ def test_git_is_only_asked_questions():
 def test_git_refuses_everything_else(ask, tmp_path):
     with pytest.raises(ValueError):
         git.ask(str(tmp_path), ask)
+
+
+def test_a_branch_is_all_that_git_may_write():
+    """branch.py starts programs in two places: git, with nothing but the words of STEPS, and a command of the project in the new folder."""
+    tree = ast.parse((SOURCE / "branch.py").read_text("utf-8"))
+    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+    used = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "subprocess"]
+    assert set(used) == {"Popen", "PIPE", "DEVNULL", "STDOUT", "TimeoutExpired"} and used.count("Popen") == 4  # three calls, and what _go says it gives
+
+    def callers(name: str) -> list[str]:
+        return [f.name for f in functions for n in ast.walk(f) if isinstance(n, ast.Call) and name in (getattr(n.func, "id", None), getattr(n.func, "attr", None))]
+    assert callers("Popen") == ["_write", "_go", "_go"]  # _go: one for Windows, one for the others
+    assert (callers("_go"), callers("_run")) == (["_run"], ["attempt"])
+    write = next(f for f in functions if f.name == "_write")
+    assert isinstance(write.body[0], ast.If) and isinstance(write.body[0].body[0], ast.Raise)
+    some, new, words = "[0-9a-f]{40,64}", "gmst-tidy-[0-9]{1,4}", r"[^-\0][^\0]*"
+    assert branch.STEPS == [("config", "--list", "--includes", "--show-scope", "-z"), ("hash-object", "-w", "--stdin"), ("mktree", "-z", "--batch"), ("commit-tree", "-p", some, "-m", words, some),
+                            ("update-ref", f"refs/heads/{new}", some, "0{40,64}"), ("worktree", "add", "--detach", words, some), ("switch", "--no-guess", new), ("switch", "--detach", some)]
+    switched = [ast.unparse(n.args[0]) for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_write" and getattr(n.args[1], "value", "") == "switch"]
+    assert switched == ["folder"] * 3  # never where a person works
+
+
+A = "a" * 40
+
+
+@pytest.mark.parametrize("words", [
+    ("push",), ("merge", "main"), ("worktree", "remove", "x"), ("worktree", "prune"), ("worktree", "add", "--force", "x", A), ("worktree", "add", "--detach", "--force", A),
+    ("switch", "--force", "gmst-tidy-1"), ("switch", "--no-guess", "main"), ("switch", "--discard-changes", "gmst-tidy-1"), ("switch",), ("update-ref", "refs/heads/main", A, "0" * 40),
+    ("update-ref", "refs/heads/gmst-tidy-1", A, A), ("update-ref", "-d", "refs/heads/gmst-tidy-1", A), ("update-ref", "refs/heads/gmst-tidy-1", A), ("update-ref", "refs/heads/gmst-tidy-1\n", A, "0" * 40),
+    ("hash-object", "-w", "--stdin", "x"), ("commit-tree", "-p", A, "-m", "-F", A), ("reset", "--hard"), ("checkout", "."), ("clean", "-fd"), ("stash",), ("gc",), ("config", "a", "b"), ("config", "--list"), ("switch", "--detach", "main"), (), ("-c", "x"),
+])
+def test_git_writes_nothing_else(words, tmp_path, monkeypatch):
+    monkeypatch.setattr(branch.subprocess, "Popen", lambda *a, **k: pytest.fail("git was started"))
+    with pytest.raises(ValueError, match="is not one of the steps"):
+        branch._write(str(tmp_path), *words)

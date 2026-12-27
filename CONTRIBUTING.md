@@ -15,6 +15,7 @@ The page has no build step. Change a file in `gmst/ui` and reload.
 People run this on drives with no backup. A change must never make it possible to lose a file.
 
 - Only `mover.py` touches the user's drive. It creates folders, renames files and whole folders, and adds new lists to `_Duplicates` and `_Moved`.
+- The one exception is `branch.py`: on request it adds a new branch to a repository, in a new folder beside it, and runs the project's own tests there. It never touches the folder that someone works in, and `test_no_delete.py` lists every word that it may say to git.
 - `tests/test_no_delete.py` fails on any call that deletes, overwrites or copies. If it stops your change, the change is wrong, not the test.
 - A bug fix in `mover.py`, `scan.py`, `dupes.py` or `plan.py` comes with a test that failed before it.
 - Tests use made-up files only. Never commit a list of someone's real files.
@@ -38,6 +39,7 @@ People run this on drives with no backup. A change must never make it possible t
 | `tools.py` | Your tools: the list of scripts, tests, hooks and commands, the search in it, and what is worth a look |
 | `mentions.py` | Who names a file, and whether that place is understood. For Tidy code: what is not understood is a stop |
 | `tidy.py` | Tidy code: which scripts could go into folders, and what would have to change with them. A plan: it only reads |
+| `branch.py` | Tries that plan: a new branch in a new folder, with the project's own tests before and after |
 | `work.py`, `git.py` | Work mode. `git.py` may only ask git questions, and a test holds it to that |
 | `words.py`, `words.toml` | The words for things in eleven languages |
 | `where.py` | The lists in `_Moved`, and the search for a file by its old place |

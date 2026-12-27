@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, free, health, mess, mover, plan, recipe, table, tidy, tools, where, work
+from . import __version__, alike, branch, clear, dupes, free, health, mess, mover, plan, recipe, table, tidy, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -135,6 +135,38 @@ def clean(text: str) -> str:
     return "".join(c if c.isprintable() else "\ufffd" for c in text)
 
 
+VERDICTS = {"ready": "READY TO LOOK AT", "broke": "DO NOT USE THIS BRANCH", "unsure": "CANNOT TELL", "untested": "NOT TESTED"}
+
+
+def _attempt(a, repos: list[dict], d: dict, line) -> int:
+    """The plan on a branch of its own, with the tests before and after."""
+    runs = branch.offers(d["repo"], d["commit"])
+    picked = [r for r in runs if (r["say"] in a.run or r["id"] in a.run if a.run else r["on"] and not a.no_run)]
+    if a.run and (bad := [x for x in a.run if not any(x in (r["say"], r["id"]) for r in runs)]):
+        print(clean(f"This repository has no {bad[0]}. It has: {', '.join(r['id'].removeprefix(': ') for r in runs) or 'no tests that were found'}"), file=sys.stderr)
+        return 2
+    print("\nA new branch, in a new folder beside the project. The folder you work in is not touched, and nothing is merged or pushed.")
+    firsts = dict.fromkeys((r["first"]["say"], r["first"]["folder"]) for r in picked if r["first"] and not a.no_setup)
+    for say, folder in [*firsts, *((r["say"], r["folder"]) for r in picked)]:
+        print(clean(f"  runs there, before and with the change: {say}" + (f" (in {folder})" if folder else "")))
+    if not picked:
+        print("  no tests run")
+    if not _sure(f"Move {len(d['moves']):,} there?", len(d["moves"])):
+        return 0
+    got = branch.attempt(repos, d["repo"], [r["id"] for r in picked], not a.no_setup, line)
+    line.end()
+    print("\n" + clean(f"{VERDICTS[got['verdict']]}: {got['why']}") + "\n" + clean(f"  branch {got['branch']} in {got['folder']}"))
+    for s, said in zip(got["steps"], got["said"]):
+        print(clean(f"  {s['say']}: {s['before'] or 'did not run'} before, {s['after'] or 'did not run'} with the change"))
+        for x in said.split("\n")[-15:] if said else []:
+            print(clean(f"    | {x}"))
+    if got["changed"]:
+        print(f"While the commands ran, something else changed in your own repository: {', '.join(got['changed'])}. If that was not you, one of the commands did it.")
+    if got["show"]:
+        print(f"Every changed line: {got['show']}")
+    return 0 if got["verdict"] in ("ready", "untested") else 1
+
+
 def _tidy(a, line) -> int:
     """Which scripts could go into folders, and every line that would change with them."""
     folder = str(scanner.real(a.path))
@@ -150,7 +182,8 @@ def _tidy(a, line) -> int:
             print(f"Write it as FROM=TO, such as scripts/a.py=scripts/check/a.py. This is not: {bad[0]}", file=sys.stderr)
             return 2
         moves = dict(m.replace("\\", "/").split("=") for m in a.wish)
-    tidy.look([{"path": own[0], "version": version}, *({"path": r["path"], "version": r["version"]} for r in others)], own[0], moves, line)
+    repos = [{"path": own[0], "version": version}, *({"path": r["path"], "version": r["version"]} for r in others)]
+    tidy.look(repos, own[0], moves, line)
     line.end()
     d = work.load("tidy")
     if a.json:
@@ -165,7 +198,7 @@ def _tidy(a, line) -> int:
     for e in d["edits"]:
         print(clean(f"  {e['path']}"))
         for n, was, new in e["lines"][:None if a.all else 3]:
-            print(clean(f"    {n}: - {was.strip()}\n    {' ' * len(str(n))}  + {new.strip()}"))
+            print(clean(f"    {n}: - {was.strip()}") + "\n" + clean(f"    {' ' * len(str(n))}  + {new.strip()}"))
         if len(e["lines"]) > 3 and not a.all:
             print(f"    … and {len(e['lines']) - 3:,} more. --all shows them.")
     if d["stays"]:
@@ -173,8 +206,10 @@ def _tidy(a, line) -> int:
     for x in d["stays"]:
         print(clean(f"  {x['path']}: it {x['why']}" + (f" ({x['by']}{':' + str(x['line']) if x['line'] else ''})" if x["by"] else "")))
     if d["moves"] and (some := d.get("unread")):
-        print(clean(f"\nNOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
-    print("\nThis is a plan. Nothing was changed." if d["moves"] or d["stays"] else "\nNo folder here has so many loose scripts that more folders would help. To plan your own move: --move FROM=TO")
+        print("\n" + clean(f"NOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
+    if a.attempt and d["moves"]:
+        return _attempt(a, repos, d, line)
+    print("\nThis is a plan. Nothing was changed. To try it on a branch of its own: --try" if d["moves"] else "\nThis is a plan. Nothing was changed." if d["moves"] or d["stays"] else "\nNo folder here has so many loose scripts that more folders would help. To plan your own move: --move FROM=TO")
     return 0
 
 
@@ -197,9 +232,9 @@ def _debt(a, line) -> int:
         for x in d[kind][:a.most]:
             print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean(f"      {say(x)}"))
     if cut := [r["name"] for r in d["repos"] if r["shallow"]]:
-        print(clean(f"\nOnly a part of the history of {', '.join(cut)} is here. There, things can be older and can have changed more often than it says."))
+        print("\n" + clean(f"Only a part of the history of {', '.join(cut)} is here. There, things can be older and can have changed more often than it says."))
     if d["skipped"]:
-        print(clean(f"\nCould not be read: {', '.join(d['skipped'])}"))
+        print("\n" + clean(f"Could not be read: {', '.join(d['skipped'])}"))
     print("\nNothing was changed. Somebody may still start a script by hand, so ask before one goes." if any(d["count"].values()) else "Nothing was left for later in these repositories.")
     return 0
 
@@ -441,11 +476,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--most", type=int, default=10, help="how many of each to show")
     s.add_argument("--json", action="store_true")
-    s = sub.add_parser("tidy", help="which scripts of a repository could go into folders, and every line that would change with them; a plan, and it changes nothing")
+    s = sub.add_parser("tidy", help="which scripts of a repository could go into folders, and every line that would change with them; a plan, and with --try a new branch that has it")
     s.add_argument("path", help="the repository")
     s.add_argument("--move", dest="wish", action="append", metavar="FROM=TO", default=[], help="plan this move instead, such as scripts/a.py=scripts/check/a.py. May be given more than once")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--all", action="store_true", help="show every line that would change")
+    s.add_argument("--try", dest="attempt", action="store_true", help="make a new branch with the plan, in a new folder beside the project, and run the project's tests there before and after. The folder you work in is not touched")
+    s.add_argument("--run", action="append", metavar="COMMAND", default=[], help="with --try: run this command of the project, such as \"npm run lint\", and not the ones it picks itself. May be given more than once")
+    s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
+    s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")

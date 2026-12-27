@@ -1,4 +1,4 @@
-// Tidy my code: which scripts could go into folders by what they do, and every line that would change with them. It is a plan.
+// Tidy my code: which scripts could go into folders by what they do, and every line that would change with them. It is a plan, until you try it on a branch of its own.
 // app.js gives it what the rest of the page uses too.
 
 export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, toast, watch }) {
@@ -34,6 +34,48 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     });
   }
 
+  const VERDICTS = { ready: "The tests pass with the change", broke: "Do not use this branch", unsure: "It cannot tell whether this works", untested: "The branch is there, not tested", stopped: "Stopped half way" };
+  const STATES = { passed: "passed", failed: "failed", slow: "took too long", missing: "could not start", shaky: "not the same each time", "": "did not run" };
+  const within = (folder) => (folder ? ` in ${folder}` : "");
+
+  /** What came of the last try. */
+  function came(t, f) {
+    if (!t || t.repo !== f.repo) return null;
+    const place = h("p", {}, t.branch ? h("span", {}, "The branch ", h("b", {}, t.branch), " is in ") : "The folder is ", h("span", { className: "path" }, soft(t.folder)), ".");
+    const other = t.changed?.length > 0 && h("p", { className: "stale" }, `While the commands ran, something else changed in your own repository: ${t.changed.join(", ")}. If that was not you, one of the commands did it.`);
+    if (t.plan !== f.at) return h("details", { className: "copyset code debt" }, h("summary", {}, h("b", {}, "You tried an earlier plan")), place);
+    return h("div", { className: `copyset code tried ${t.verdict}`, role: "status" }, h("h2", {}, VERDICTS[t.verdict]), h("p", {}, t.why), other, place,
+      t.steps.length > 0 && h("table", { className: "steps" }, h("thead", {}, h("tr", {}, ["Command", "Before", "With the change"].map((x) => h("th", { scope: "col" }, x)))),
+        h("tbody", {}, t.steps.map((s) => h("tr", {}, h("th", { scope: "row" }, h("code", {}, s.say), within(s.folder)), ...[s.before, s.after].map((x) => h("td", { className: x }, STATES[x])))))),
+      ...t.steps.map((s, i) => t.said?.[i] && h("details", {}, h("summary", {}, "The last lines of ", h("code", {}, s.say)), h("pre", { tabIndex: 0 }, t.said[i]))),
+      ["ready", "untested"].includes(t.verdict) && h("p", { className: "muted" }, "A test says nothing about a script that it does not run. So look through the change, and merge it the way you always do."),
+      h("p", { className: "muted" }, "It wrote nothing in the folder you work in, and merged or pushed nothing. The branch and its folder stay until you remove them."),
+      t.branch && t.show && h("div", { className: "row" }, h("button", { onclick: act(async () => { await copy(t.show); toast("Copied. Paste it in a terminal to see every changed line."); }) }, "Copy the command that shows the change")));
+  }
+
+  /** Asks which tests to run, and then makes the branch. */
+  async function ask(f, at, from) {
+    const { runs } = await api("try"), on = new Set(runs.filter((r) => r.on).map((r) => r.id));
+    const first = h("input", { type: "checkbox", checked: true }), says = h("span", {}), setUp = h("label", { className: "path" }, h("div", {}, first, " ", says));
+    const tell = () => {
+      const all = [...new Set(runs.filter((r) => on.has(r.id) && r.first).map((r) => r.first.say + within(r.first.folder)))];
+      setUp.hidden = !all.length;
+      says.replaceChildren("Set up the new folder first: ", ...all.flatMap((x, i) => [i ? ", then " : "", h("code", {}, x)]));
+      start.textContent = on.size ? "Make the branch and run them" : "Make the branch without a test";
+    };
+    const start = h("button", { className: "act", onclick: act(async () => { await api("try", { repo: f.repo, runs: [...on], setup: first.checked }); await watch(); }) });
+    tell();
+    at.replaceChildren(h("div", { className: "copyset code" }, h("h2", { tabIndex: -1 }, "Try it on a new branch"),
+      h("p", {}, "It makes a new branch, in a new folder beside your project. The folder you work in is not touched, and nothing is merged or pushed."),
+      runs.length ? h("fieldset", {}, h("legend", {}, "Run these there, before and with the change:"), h("ul", { className: "places toolset" }, runs.map((r) => h("li", {}, h("label", { className: "path" },
+        h("div", {}, h("input", { type: "checkbox", checked: r.on, onchange: (e) => { on[e.target.checked ? "add" : "delete"](r.id); tell(); } }), " ", h("code", {}, r.say), within(r.folder)))))), setUp)
+        : h("p", {}, "No tests were found in this repository. You still get the branch, to look at yourself."),
+      runs.length > 0 && h("p", { className: "muted" }, "They run as if you typed them, with your own accounts and settings. Pick none that changes something live."),
+      h("div", { className: "row" }, start, h("button", { onclick: () => { at.hidden = true; from.hidden = false; from.focus(); } }, "Not now"))));
+    [at.hidden, from.hidden] = [false, true];
+    at.querySelector("h2").focus();
+  }
+
   async function renderTidy() {
     const d = await api("tidy"), f = d.found && d.known.some((r) => r.path === d.found.repo) ? d.found : null;
     document.title = "Tidy code · GetMyShitTogether";
@@ -49,14 +91,15 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const lines = f.edits.reduce((a, e) => a + e.lines.length, 0), on = new Map(f.moves.map((m) => [m.from, { on: true, to: m.to }]));
     const again = h("button", { className: "act", hidden: true, onclick: act(() => look(f.repo, [...on].filter(([, m]) => m.on).map(([from, m]) => ({ from, to: m.to })))) }, "Work out this plan");
     const stale = h("p", { className: "stale", hidden: true }, "You changed the plan. The lines below are those of the plan before.");
-    const changed = () => { again.hidden = ![...on.values()].some((m) => m.on); stale.hidden = false; };
+    const done = d.tried?.repo === f.repo && d.tried.plan === f.at, asked = h("div", { hidden: true }), attempt = h("button", { className: done ? "" : "act", onclick: act(() => ask(f, asked, attempt)) }, done ? "Try it again" : "Try it on a branch");
+    const changed = () => { again.hidden = ![...on.values()].some((m) => m.on); stale.hidden = false; attempt.hidden = asked.hidden = true; };
     const text = () => [`Move these scripts in ${f.name}, and change every line that names them. The plan was made for commit ${f.commit.slice(0, 12)}. Run the tests before and after.`, "",
       ...f.moves.map((m) => `- [ ] ${m.from} → ${m.to}`), "", "Lines to change (… stands for the rest of a long line, which stays as it is):", ...f.edits.flatMap((e) => e.lines.map(([line, was, now]) => `- ${e.path}:${line}\n  - before: ${was.trim()}\n  - after:  ${now.trim()}`)), ""].join("\n");
     const title = f.moves.length ? `${many(f.moves.length, "script")} could move` : f.stays.length ? "Nothing can move safely" : "Nothing is crowded here";
     main.replaceChildren(bar(which, go("Look again")), sheet(
       head(title, f.moves.length ? `In ${f.name}, ${many(lines, "line")} in ${many(f.edits.length, "file")} would change with them. This is a plan for what was committed at ${f.commit.slice(0, 8)}, and nothing was changed.`
         : f.stays.length ? "Each script below is named somewhere in a way that cannot be followed for certain." : `No folder in ${f.name} has so many loose scripts that more folders would help.`),
-      f.moves.length > 0 && h("div", { className: "row" }, again, h("button", { onclick: act(async () => { await copy(text()); toast("Copied. Give it to whoever does the work."); }) }, "Copy the plan")), stale,
+      f.moves.length > 0 && h("div", { className: "row" }, again, attempt, h("button", { onclick: act(async () => { await copy(text()); toast("Copied. Give it to whoever does the work."); }) }, "Copy the plan")), stale, asked, came(d.tried, f),
       ...movesOf(f, on, changed),
       f.edits.length > 0 && h("details", { className: "copyset code debt", open: true }, h("summary", {}, h("b", {}, "What would change with them"), " ", h("span", { className: "num muted" }, many(lines, "line"))),
         h("p", { className: "muted" }, "Only the path in the line. Documents and comments are kept right too."),

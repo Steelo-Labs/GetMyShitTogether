@@ -1,7 +1,7 @@
 """Reads a repository through git, and only reads it.
 
-This is the one file that starts another program for that, and it can only ask the questions in ASKS. What it reads
-is what was committed, so a file that is being edited does not matter, and nothing is written, not even git's own index.
+This is the one file that starts git to read, and it can only ask the questions in ASKS. What it reads
+is what was committed, so a file that is being edited does not matter, and nothing is written, not even git's own index. What writes is in branch.py.
 """
 
 from __future__ import annotations

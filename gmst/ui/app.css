@@ -584,3 +584,10 @@ kbd { font: 600 13px/1.6 var(--body); background: var(--well-2); border-radius: 
 .change ins { text-decoration: none; font-weight: 700; color: var(--act); }
 .change del { color: var(--warn); margin-inline-end: 3px; }
 .copyset .row > input[type=text] { flex: 1 1 16em; min-width: 0; font-weight: 700; }
+.steps { display: table; width: auto; margin-block: 6px; }
+.steps th, .steps td { text-align: start; padding: 5px 18px 5px 0; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+.steps thead th { font-size: 13px; }
+.steps .passed { font-weight: 700; }
+.steps :is(.failed, .slow, .missing, .shaky) { color: var(--warn); font-weight: 700; }
+.tried pre { overflow: auto; max-height: 22em; background: var(--well); border-radius: var(--r); padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.copyset fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
