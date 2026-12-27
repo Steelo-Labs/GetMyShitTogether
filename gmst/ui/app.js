@@ -1,6 +1,7 @@
 // The page. No framework and no build step: edit, reload, done.
 import { drawFlow } from "./flow.js";
 import { layout } from "./treemap.js";
+import { healthMode } from "./health.js";
 import { spaceMode } from "./space.js";
 import { toolsMode } from "./tools.js";
 import { workMode } from "./work.js";
@@ -144,22 +145,30 @@ function decide(name, pick, away = "Set aside") {
 
 /** What is on the page behind “Help”. One for the files of a person, one for code. */
 function help() {
+  const inWork = ui.work === "code";
+  if (ui.work === "pc") {
+    const d = dialog(h("div", { className: "row between" }, h("h2", {}, "How this page works"), h("button", { onclick: () => d.close() }, "Close")),
+      h("p", {}, "It asks this computer how it is: the room and health of its drives, its memory, what starts with it, what was left running, updates, protection, and where a terminal finds its commands."),
+      h("p", {}, "It only looks. It ends no program and changes no setting, and nothing leaves this computer. It notes the free room once a day, to see how fast a drive fills up."));
+    d.classList.add("helps");
+    return;
+  }
   const own = [["1", "Map", "See what is in the drive, and which of it is there twice."], ["2", "Duplicates", "One copy of each file is kept. Change which one, if you like. Photos that only look the same are under “Similar photos”."],
     ["3", "Clear out", "Old installers, leftovers and folders you have not touched for years. You say what may go."], ["4", "Plan", "Every move, before it happens. Change what you do not like, then press “Move”."], ["5", "History", "Put everything back, or find where a file went."]];
   const code = [["1", "Same code", "Files that have a part in common. Press Compare to read both side by side."],
     ["2", "Could be one helper", "A function that was written again in other files."], ["3", "Might do the same job", "Different code about the same thing. This is a guess."], ["4", "Worktrees", "The other folders of a repository, and which of them end in a commit that is only on this computer."], ["5", "Your list", "Put there what you want to change, and copy it for whoever does the work."]];
   const names = [[DUPES, "The same file as one that is kept, byte for byte."], [REVIEW, "Loose files that nothing could place with confidence."], [CLEAR, "Only what you set aside yourself."], [LOG, "A list of every move: where a file was, and where it is now."]];
-  const asked = ui.work ? [["Does it change my code?", "No. It only reads your code. Free space moves folders that tools made, such as node_modules, and only those you pick."], ["What does the percentage mean?", "How much of one file is also in the other. Other names for variables and other texts do not count as a difference."],
+  const asked = inWork ? [["Does it change my code?", "No. It only reads your code. Free space moves folders that tools made, such as node_modules, and only those you pick."], ["What does the percentage mean?", "How much of one file is also in the other. Other names for variables and other texts do not count as a difference."],
     ["What does Free space do?", "It lists what your tools can make again, such as installed packages, builds and caches. What you pick goes to _SetAside in one piece. The space comes back when you empty that folder, and until then you can put it all back."], ["What does Your tools do?", "It is one list of your scripts, tests, hooks and commands. Ask it whether you have something already, before you write it again. It goes by what each one says about itself, and it starts none of them."], ["Which one do I keep?", "The page says who uses each file and when it last changed. Keep the one that others use, and check before you remove the other."]]
     : [["Can it delete a file?", "No. It only moves files, and it never overwrites one. You empty the folders above yourself, when you are sure."], ["Can I take it back?", "Yes. Open History and press “Put … back”. Each file goes to the place it had."],
       ["What does it leave alone?", "Projects and apps, system folders, folders that are synced with the cloud, and folders with a name you gave them. The drive that runs the computer is not sorted as a whole."], ["Does anything leave this computer?", "No. There is no account and no upload."]];
-  const steps = ui.work ? code : own, key = (k, what) => h("li", {}, h("kbd", {}, k), h("span", {}, what));
-  const d = dialog(h("div", { className: "row between" }, h("h2", {}, ui.work ? "How work mode works" : "How it works"), h("button", { onclick: () => d.close() }, "Close")),
-    ui.work && h("p", {}, "Add a repository, or a folder with some in it. Only what was committed is read. Then there are four tabs:"),
+  const steps = inWork ? code : own, key = (k, what) => h("li", {}, h("kbd", {}, k), h("span", {}, what));
+  const d = dialog(h("div", { className: "row between" }, h("h2", {}, inWork ? "How work mode works" : "How it works"), h("button", { onclick: () => d.close() }, "Close")),
+    inWork && h("p", {}, "Add a repository, or a folder with some in it. Only what was committed is read. Then there are four tabs:"),
     h("ol", { className: "guide" }, steps.map(([, name, text]) => h("li", {}, h("b", {}, name), h("span", {}, text)))),
-    !ui.work && h("div", {}, h("h3", {}, "The folders it makes on your drive"), h("dl", { className: "folders" }, names.map(([name, text]) => h("div", {}, h("dt", {}, CALLED[name] ?? "The list", h("code", {}, name)), h("dd", {}, text))))),
+    !inWork && h("div", {}, h("h3", {}, "The folders it makes on your drive"), h("dl", { className: "folders" }, names.map(([name, text]) => h("div", {}, h("dt", {}, CALLED[name] ?? "The list", h("code", {}, name)), h("dd", {}, text))))),
     h("div", {}, h("h3", {}, "Good to know"), asked.map(([q, a]) => h("details", {}, h("summary", {}, q), h("p", { className: "muted" }, a)))),
-    h("div", {}, h("h3", {}, "Keys"), h("ul", { className: "keys" }, key(ui.work ? "Alt 1 to 4" : "Alt 1 to 5", "Go to a tab"), key("Ctrl F", "Find a file, on a page with a search field"), key("F1", "This help"), key("Esc", "Close what is open"))));
+    h("div", {}, h("h3", {}, "Keys"), h("ul", { className: "keys" }, key(inWork ? "Alt 1 to 4" : "Alt 1 to 5", "Go to a tab"), key("Ctrl F", "Find a file, on a page with a search field"), key("F1", "This help"), key("Esc", "Close what is open"))));
   d.classList.add("helps");
 }
 addEventListener("keydown", (e) => {
@@ -294,12 +303,12 @@ async function instead(title) {
     places.drives.some((d) => !d.system) && h("div", { className: "row chips" }, places.drives.filter((d) => !d.system).map((d) => h("button", { onclick: act(() => openPlace(d.path, d.quick)) }, h("b", {}, d.path), h("span", { className: "num muted" }, ` ${size(d.used)}`)))));
 }
 
-/** Two sides of one tool: the files of a person, and the scripts, tools and tests of a developer. */
-const swap = () => h("div", { className: "switch modes", role: "group", "aria-label": "What to tidy" }, [[false, "Personal files"], [true, "Work: code"]].map(([work, label]) =>
-  h("button", { "aria-pressed": String(Boolean(ui.work) === work), onclick: act(async () => { if (Boolean(ui.work) === work) return; ui.work = work; await (work ? renderWork() : start()); }) }, label)));
+/** Three sides of one tool: the files of a person, the scripts, tools and tests of a developer, and the computer under them. */
+const swap = () => h("div", { className: "switch modes", role: "group", "aria-label": "What to tidy" }, [["", "Personal files"], ["code", "Work: code"], ["pc", "This computer"]].map(([work, label]) =>
+  h("button", { "aria-pressed": String((ui.work || "") === work), onclick: act(async () => { if ((ui.work || "") === work) return; ui.work = work; await (work === "pc" ? renderHealth() : work ? renderWork() : start()); main.querySelector(".modes [aria-pressed=true]")?.focus(); }) }, label)));
 
 async function start() {
-  ui.work = false;
+  ui.work = "";
   $("where").hidden = true;
   tidy(false);
   document.title = "GetMyShitTogether";
@@ -620,6 +629,7 @@ async function finished(j) {
   if (j.result && (j.name === "apply" || j.name === "undo")) return result(j);
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
   if (SPACE.includes(j.name)) { ui.area = "space"; return landed(j); }
+  if (j.name === "health") return renderHealth();
   if (j.name === "tools") { ui.area = "tools"; return renderWork(); }
   if (j.name === "work") { ui.area = "code"; return renderWork(); }
   if (!ui.state.scan) return start();
@@ -773,7 +783,7 @@ async function render() {
 
 async function refresh() {
   ui.state = await api("state");
-  if (ui.state.job.state === "running") { ui.work = ["work", "tools"].includes(ui.state.job.name) || SPACE.includes(ui.state.job.name); return watch(); }
+  if (ui.state.job.state === "running") { const name = ui.state.job.name; ui.work = name === "health" ? "pc" : ["work", "tools"].includes(name) || SPACE.includes(name) ? "code" : ""; return watch(); }
   if (!ui.state.root) return start();
   if (!ui.state.scan) return start();
   await render();
@@ -1609,6 +1619,7 @@ const area = (now) => h("div", { className: "switch areas", role: "group", "aria
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); main.querySelector(".areas [aria-pressed=true]")?.focus(); }) }, label)));
 const renderCode = workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch });
 const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
+const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
 const { renderTools } = toolsMode({ act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch });
 const renderWork = () => ({ space: renderSpace, tools: renderTools }[ui.area] ?? renderCode)();
 

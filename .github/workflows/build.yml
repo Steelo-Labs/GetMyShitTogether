@@ -36,6 +36,7 @@ jobs:
           [ "$("$G" --version 2>&1 | wc -l)" -eq 1 ]  # nothing but the version: no warnings from the packing
           "$G" scan "$RUNNER_TEMP/demo"
           "$G" plan "$RUNNER_TEMP/demo"
+          "$G" pc
       - name: It finds a tool by what it means, without help from the internet
         shell: bash
         env:

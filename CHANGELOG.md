@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- **This computer**, and `gmst pc`: is a drive full, worn out or failing, is the memory running out, what was left running, what starts with the computer, and does an update wait for a restart. It only looks, and says what to do.
 - **Your tools** in work mode, and `gmst tools`: one list of every script, test, hook and command in your repositories. Ask it in your own words whether you have something already. It also shows broken commands, copies that went their own way, tools that seem to do the same job, and what runs by itself. It finds a tool by what you mean, not only by its words, with a small language model on your computer.
 - **Free space** in work mode, and `gmst free`: finds the packages, builds and caches that your tools can make again, in all your projects and their worktrees. You pick, it sets them aside in one piece, and you can put them back. It leaves alone what is in use or may be your only copy.
 - **Scans and photos of papers** are read, on your computer, and go where their words say: the invoice that is called IMG_4031.jpg goes to your invoices. The first plan does not wait for it, and you can skip the rest at any time. On by default; turn it off under “How to sort” or with `--no-scans`. The downloads are bigger for this and for the language model: about 150 MB.
