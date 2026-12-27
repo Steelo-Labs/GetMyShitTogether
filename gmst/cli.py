@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, free, health, mess, mover, plan, recipe, table, tools, where, work
+from . import __version__, alike, clear, dupes, free, health, mess, mover, plan, recipe, table, tidy, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -133,6 +133,49 @@ def _read(folders: list[str], shared: bool, line, how: str) -> bool:
 
 def clean(text: str) -> str:
     return "".join(c if c.isprintable() else "\ufffd" for c in text)
+
+
+def _tidy(a, line) -> int:
+    """Which scripts could go into folders, and every line that would change with them."""
+    folder = str(scanner.real(a.path))
+    own = work.repositories(folder)
+    if len(own) != 1:
+        print("Give the folder of one repository." if own else "There is no git repository in there.", file=sys.stderr)
+        return 2
+    version = (repo.main_line(own[0]) if a.shared else "") or "HEAD"
+    others = [r for r in work.load("repos", []) if r["on"] and r["path"] != own[0] and Path(r["path"]).is_dir()]
+    moves = None
+    if a.wish:
+        if bad := [m for m in a.wish if m.count("=") != 1]:
+            print(f"Write it as FROM=TO, such as scripts/a.py=scripts/check/a.py. This is not: {bad[0]}", file=sys.stderr)
+            return 2
+        moves = dict(m.replace("\\", "/").split("=") for m in a.wish)
+    tidy.look([{"path": own[0], "version": version}, *({"path": r["path"], "version": r["version"]} for r in others)], own[0], moves, line)
+    line.end()
+    d = work.load("tidy")
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return 0
+    if d["moves"]:
+        print(f"\nCOULD MOVE: {len(d['moves']):,}")
+    for m in d["moves"]:
+        print(clean(f"  {m['from']}  ->  {m['to']}"))
+    if d["edits"]:
+        print(f"\nLINES THAT WOULD CHANGE WITH THEM: {sum(len(e['lines']) for e in d['edits']):,}")
+    for e in d["edits"]:
+        print(clean(f"  {e['path']}"))
+        for n, was, new in e["lines"][:None if a.all else 3]:
+            print(clean(f"    {n}: - {was.strip()}\n    {' ' * len(str(n))}  + {new.strip()}"))
+        if len(e["lines"]) > 3 and not a.all:
+            print(f"    … and {len(e['lines']) - 3:,} more. --all shows them.")
+    if d["stays"]:
+        print(f"\nSTAY WHERE THEY ARE: {len(d['stays']):,}")
+    for x in d["stays"]:
+        print(clean(f"  {x['path']}: it {x['why']}" + (f" ({x['by']}{':' + str(x['line']) if x['line'] else ''})" if x["by"] else "")))
+    if d["moves"] and (some := d.get("unread")):
+        print(clean(f"\nNOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
+    print("\nThis is a plan. Nothing was changed." if d["moves"] or d["stays"] else "\nNo folder here has so many loose scripts that more folders would help. To plan your own move: --move FROM=TO")
+    return 0
 
 
 def _debt(a, line) -> int:
@@ -398,6 +441,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--most", type=int, default=10, help="how many of each to show")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("tidy", help="which scripts of a repository could go into folders, and every line that would change with them; a plan, and it changes nothing")
+    s.add_argument("path", help="the repository")
+    s.add_argument("--move", dest="wish", action="append", metavar="FROM=TO", default=[], help="plan this move instead, such as scripts/a.py=scripts/check/a.py. May be given more than once")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--all", action="store_true", help="show every line that would change")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
     s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
@@ -447,6 +496,8 @@ def main(argv: list[str] | None = None) -> int:
             return _pc(a, line)
         if a.cmd == "debt":
             return _debt(a, line)
+        if a.cmd == "tidy":
+            return _tidy(a, line)
         if a.cmd == "tools":
             return _tools(a, line)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted

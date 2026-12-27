@@ -577,3 +577,10 @@ kbd { font: 600 13px/1.6 var(--body); background: var(--well-2); border-radius: 
 .debt .line { display: block; }
 .debt .line span { font-size: 13px; }
 @media (max-width: 560px) { .debt .places li { grid-template-columns: minmax(0, 1fr); flex-wrap: wrap; } .debt .places li > button { justify-self: start; } }
+
+/* Tidy code: one line that would change */
+.change { display: grid; gap: 1px; padding: 3px 0; }
+.change code { background: var(--well); border-radius: var(--r); padding: 3px 7px; overflow-wrap: anywhere; }
+.change ins { text-decoration: none; font-weight: 700; color: var(--act); }
+.change del { color: var(--warn); margin-inline-end: 3px; }
+.copyset .row > input[type=text] { flex: 1 1 16em; min-width: 0; font-weight: 700; }
