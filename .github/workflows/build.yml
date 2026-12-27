@@ -64,6 +64,27 @@ jobs:
           "$G" scan "$RUNNER_TEMP/paper"
           "$G" plan "$RUNNER_TEMP/paper" --full | tee paper.txt
           grep -i "invoice" paper.txt
+      - name: It knows a letter from a recipe by what they mean, without help from the internet
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home5
+          PYTHONUTF8: "1"
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          mkdir -p "$RUNNER_TEMP/letters/Downloads" && cd "$RUNNER_TEMP/letters/Downloads"
+          echo "Dear Mrs Pell, thank you for coming to see me about your knee. The swelling has gone down and you can bend it further than in spring. Keep up the stretches every morning, take the tablets only when it hurts, and I would like to look at it again in six weeks." > 0001.txt
+          echo "Heat the oven. Rub the butter into the flour, stir in the sugar and the egg, and press it into a tin. Spread the plums on top and bake until the edge is golden. Good with cream while it is still warm." > 0002.txt
+          cd - && G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          "$G" scan "$RUNNER_TEMP/letters"
+          "$G" plan "$RUNNER_TEMP/letters" --full | tee letters.txt
+          grep "0001.txt.*Health.*reads like other papers" letters.txt && grep "0002.txt.*_Review" letters.txt
+      - name: It tries a plan for code on a branch, with the npm and the Python of the project
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          python packaging/try_it.py "$RUNNER_TEMP/try" "$G"
       - name: The app with its own window opens and stays open
         shell: bash
         env:
