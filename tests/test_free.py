@@ -221,7 +221,7 @@ def test_without_a_way_to_see_programs_nothing_moves(shelf, monkeypatch):
     assert (shelf.root / "shop/node_modules/a.js").is_file()
 
 
-@pytest.mark.parametrize("name", [".env", ".env.local", "release.jks", "app-release.apk", "data.sqlite", "client_secret.json", "server.pem", "Setup.msi", "shop.mdf", "books.accdb", "installer.iss", "Shop.xcarchive/Info.plist"])
+@pytest.mark.parametrize("name", [".env", ".env.local", "release.jks", "app-release.apk", "data.sqlite", "client_secret.json", "server.pem", "Setup.msi", "shop.mdf", "books.accdb", "prod.env", "a.realm", "AuthKey.p8", "installer.iss", "Shop.xcarchive/Info.plist"])
 def test_a_build_folder_with_what_may_be_the_only_copy_stays(shelf, name):
     shelf.put("phone/pubspec.yaml", "x")
     shelf.put("phone/build/out.bin")
@@ -400,7 +400,8 @@ def test_a_repository_in_a_made_folder_keeps_it_in_place(shelf):
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
-@pytest.mark.parametrize("rules, goes", [("", False), ("build/\n", True), ("/phone/build\n", True), ("**/build/**\n", True), ("build/\n!phone/build/\n", False), ("# build\n", False), ("other/build\n", False), ("bu*d\n", True)])
+@pytest.mark.parametrize("rules, goes", [("", False), ("build/\n", True), ("/phone/build\n", True), ("**/build/**\n", True), ("build/\n!phone/build/\n", False), ("# build\n", False), ("other/build\n", False), ("bu*d\n", True),
+    ("build/*\n", False), ("/phone/build/*\n", True), ("/phone/build/*\n!/phone/build/own/\n", False), ("/phone/build/*\n!.gitkeep\n", False), ("a/*/build\n*/x/build\n", False), ("/*/build\n", True), ("**/phone/build\n", True), ("**/other/build\n", False), ("/phone/build/*/\n", False)])
 def test_a_plain_name_that_git_does_not_ignore_may_be_own_work(shelf, rules, goes):
     shelf.put("repo/phone/pubspec.yaml", "x")
     shelf.put("repo/phone/build/a.bin")
@@ -471,3 +472,17 @@ def test_it_does_not_set_itself_aside(shelf, monkeypatch):
     monkeypatch.setattr(sys, "prefix", str(shelf.root / "api/.venv"))
     found, left, _ = look(shelf)
     assert not found and "itself" in left["api/.venv"]
+
+
+def test_a_program_that_starts_during_the_last_check_is_seen(shelf, monkeypatch):
+    at = shop(shelf)
+    key = look(shelf)[0][at]["key"]
+    real, now = free._changed, []
+
+    def slow(*a):
+        now.append(running.Program(1, "node", running.plain(str(shelf.root / "shop")) + "/"))
+        return real(*a)
+    monkeypatch.setattr(free, "_changed", slow)
+    monkeypatch.setattr(running, "programs", lambda: list(now))
+    r = free.set_aside([key])
+    assert not r["folders"] and "node" in r["skipped"][0]["why"]

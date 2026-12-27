@@ -66,7 +66,7 @@ MADE: dict[str, tuple[str, tuple[str, ...], str, str]] = {
 PLAIN = {"build", "target", "bin", "obj", "venv", "pods"}  # a person gives a folder such a name too, and then it is looked through like any other
 OPEN = {".github", ".claude", ".config"}  # hidden, and still full of a person's own work
 # In a folder of a build, these may be the only copy: keys, settings, data, and what was given to people.
-ONLY = re.compile(r"^\.env|\.(jks|keystore|p12|pfx|pem|key|kdbx|sqlite3?|db|mdb|mdf|ldf|accdb|iss|nsi|wxs|docx?|xlsx?|pptx?|psd|xcarchive|apk|aab|ipa|dmg|msi|msix|appx|pkg|deb|rpm)$|(^|[-_.])(secrets?|credentials?)([-_.]|$)", re.I)
+ONLY = re.compile(r"^\.env|\.(env|jks|keystore|p12|pfx|pem|p8|key|kdbx|sqlite3?|db3?|realm|mdb|mdf|ldf|accdb|iss|nsi|wxs|docx?|xlsx?|pptx?|psd|xcarchive|apk|aab|ipa|dmg|msi|msix|appx|pkg|deb|rpm)$|(^|[-_.])(secrets?|credentials?)([-_.]|$)", re.I)
 # Names like that which every build makes again: an app for trying out, signed with a key that is for that only, a list of its own steps, and compiled code.
 MADE_TOO = re.compile(r"(^|[-_])(debug|debug-androidtest)(-unsigned)?\.(apk|aab)$|^build\.db$|(secrets?|credentials?).*\.(class|jar|dex|o|obj|js|map|dill|pyc|flat|rmeta|rlib|d|snapshot|html|timestamp|stamp)$", re.I)
 STEPS = re.compile(r"[\\/]build[\\/]([^\\/]+[\\/])?intermediates[\\/]", re.I)  # where Gradle keeps its own copies between two steps
@@ -316,11 +316,20 @@ def _blank(repo: str) -> bool:
     return bool(at) and not os.path.lexists(os.path.join(repo, at.rstrip("\r\n")))
 
 
+def _fits(rule: list[str], parts: list[str]) -> bool:
+    if not rule or not parts:
+        return not parts and all(r == "**" for r in rule)
+    if rule[0] == "**":
+        return _fits(rule[1:], parts) or _fits(rule, parts[1:])
+    return fnmatchcase(parts[0], rule[0]) and _fits(rule[1:], parts[1:])
+
+
 def _ignored(repo: str, path: str) -> bool:
     """Do the .gitignore files say that this folder is none of the project's own work? In doubt: no."""
-    parts, said = os.path.relpath(path, repo).replace(os.sep, "/").lower().split("/"), False
-    for k in range(len(parts) + 1):
-        here = os.path.join(repo, *os.path.relpath(path, repo).split(os.sep)[:k])
+    rel = os.path.relpath(path, repo).split(os.sep)
+    said, by_content = False, False
+    for k in range(len(rel) + 1):
+        here, rest = os.path.join(repo, *rel[:k]), [p.lower() for p in rel[k:]]
         for note in ([os.path.join(here, ".git", "info", "exclude")] if not k else []) + [os.path.join(here, ".gitignore")]:
             try:
                 if not git._own(note):
@@ -329,16 +338,26 @@ def _ignored(repo: str, path: str) -> bool:
                     lines = f.read(1 << 20).lower().splitlines()
             except OSError:
                 continue
-            for line in lines:
-                line = line.strip()
-                rule = re.sub(r"(/\*{1,2})?/?$", "", line.lstrip("!")).removeprefix("**/")
-                if line.startswith("#") or not rule and line != "/*":
+            for line in map(str.strip, lines):
+                back, body = line.startswith("!"), line.removeprefix("!").rstrip("/")
+                if not body or line.startswith("#"):
                     continue
-                rest = parts[k:]
-                fits = rule == "*" if not rest else any(fnmatchcase("/".join(rest[:n]), rule.lstrip("/")) for n in range(1, len(rest) + 1)) if "/" in rule and not line.startswith("**/") \
-                    else any(fnmatchcase(p, rule) for p in rest)
+                rule = body.lstrip("/").split("/")
+                if "/" not in body:  # without one inside, it counts at any depth
+                    rule = ["**", *rule]
+                if back:  # something in the folder may be work after all
+                    if by_content and rule[0] == "**" or any(_fits(rule[:n], rest) for n in range(1, len(rule) + 1)) or any(_fits(rule, rest[:n]) for n in range(1, len(rest) + 1)):
+                        said = False
+                    continue
+                content = rule[-1] in ("*", "**") and len(rule) > 1
+                if content and line.endswith("/"):  # only the folders in it, not the files
+                    continue
+                if not rest:
+                    fits = rule[-1] == "*"
+                else:
+                    fits = any(_fits(r, rest[:n]) for r in ([rule, rule[:-1]] if content and rule != ["**", "*"] else [rule]) for n in range(1, len(rest) + 1))
                 if fits:
-                    said = not line.startswith("!")
+                    said, by_content = True, content
     return said
 
 
@@ -530,6 +549,7 @@ def set_aside(keys: list[str], progress: Progress = lambda **_: None, cancelled:
     skipped: list[dict] = []
     by: dict[str, list[dict]] = {}
     changed = _changed(chosen, progress, cancelled)
+    active = running.programs() or active  # that took a while, and a program can have started since
     for x in chosen:
         if why := changed.get(x["path"]) or _busy(active, x):
             skipped.append({"path": x["path"], "why": why})
