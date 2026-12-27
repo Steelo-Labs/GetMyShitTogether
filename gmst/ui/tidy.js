@@ -95,6 +95,7 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const changed = () => { again.hidden = ![...on.values()].some((m) => m.on); stale.hidden = false; attempt.hidden = asked.hidden = true; };
     const text = () => [`Move these scripts in ${f.name}, and change every line that names them. The plan was made for commit ${f.commit.slice(0, 12)}. Run the tests before and after.`, "",
       ...f.moves.map((m) => `- [ ] ${m.from} → ${m.to}`), "", "Lines to change (… stands for the rest of a long line, which stays as it is):", ...f.edits.flatMap((e) => e.lines.map(([line, was, now]) => `- ${e.path}:${line}\n  - before: ${was.trim()}\n  - after:  ${now.trim()}`)), ""].join("\n");
+    const held = f.held ?? f.stays.map((x) => ({ ...x, paths: [x.path] })), at = (x) => `${x.by}${x.line ? `, line ${n(x.line)}` : ""}`, most = held[0]?.by && held[0].paths.length > 4 && held[0].paths.length * 2 > f.stays.length && held[0];
     const title = f.moves.length ? `${many(f.moves.length, "script")} could move` : f.stays.length ? "Nothing can move safely" : "Nothing is crowded here";
     main.replaceChildren(bar(which, go("Look again")), sheet(
       head(title, f.moves.length ? `In ${f.name}, ${many(lines, "line")} in ${many(f.edits.length, "file")} would change with them. This is a plan for what was committed at ${f.commit.slice(0, 8)}, and nothing was changed.`
@@ -108,7 +109,9 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       f.moves.length > 0 && f.unread?.length > 0 && h("p", { className: "muted" }, `${many(f.unread.length, "file")} ${f.unread.length === 1 ? "was" : "were"} not read, such as ${f.unread.slice(0, 3).join(", ")}. Look yourself whether they name one of these scripts.`),
       f.stays.length > 0 && h("details", { className: "copyset code debt", open: !f.moves.length }, h("summary", {}, h("b", {}, "What stays, and why"), " ", h("span", { className: "num muted" }, n(f.stays.length))),
         h("p", { className: "muted" }, "A script moves only when every place that names it is understood. For these, one was not."),
-        h("ul", { className: "places toolset" }, f.stays.map((x) => h("li", {}, h("div", { className: "path" }, h("b", {}, leaf(x.path)), h("div", {}, `It ${x.why}`), h("small", { className: "muted" }, soft(x.by ? `${x.by}${x.line ? `, line ${n(x.line)}` : ""}` : x.path))))))),
+        most && h("p", {}, h("b", {}, `One place holds back ${n(most.paths.length)} of them: `), h("span", { className: "path" }, soft(at(most))), ". Look at that one first. There may be more behind it."),
+        h("ul", { className: "places toolset" }, held.map((x) => h("li", {}, h("div", { className: "path" }, h("b", {}, x.paths.length > 1 ? many(x.paths.length, "script") : leaf(x.paths[0])), h("div", {}, `${x.paths.length > 1 ? "Each" : "It"} ${x.why}`), h("small", { className: "muted" }, soft(x.by ? at(x) : x.paths.length === 1 ? x.paths[0] : new Set(x.paths.map(folder)).size === 1 ? folder(x.paths[0]) : "")),
+          x.paths.length > 1 && h("details", {}, h("summary", {}, "Which ones"), h("ul", { className: "plain" }, x.paths.map((p) => h("li", {}, soft(p)))))))))),
       !f.moves.length && !f.stays.length && blank("Nothing to tidy", "Eight or more scripts right in one folder count as crowded.")));
   }
   return { renderTidy };

@@ -457,6 +457,14 @@ def suggest(items: list[dict], tree: Tree, now: float, twins: set[str] = frozens
     return out
 
 
+def held(stays: list[dict]) -> list[dict]:
+    """What keeps scripts where they are, the place that holds back the most first. One line can hold back a whole folder, and then that is the one to look at."""
+    by: dict[tuple, list[str]] = defaultdict(list)
+    for s in stays:
+        by[s["why"], s["by"], s["line"]].append(s["path"])
+    return [{"why": why, "by": path, "line": line, "paths": paths} for (why, path, line), paths in sorted(by.items(), key=lambda x: -len(x[1]))]
+
+
 def look(repos: list[dict], repo: str, moves: dict[str, str] | None = None, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
     """The plan for one of these repositories, and it is kept for the page. moves: what a person chose. Without it: what this suggests."""
     if not (this := next((r for r in repos if r["path"] == repo), None)):
@@ -479,7 +487,7 @@ def look(repos: list[dict], repo: str, moves: dict[str, str] | None = None, prog
     got = plan(repo, at, moves, [r for r in repos if r["path"] != repo], progress, cancelled, tree)
     del got["texts"]
     of = Counter(posixpath.dirname(p) for p in tree.files)
-    out = got | {"at": time.time(), "version": this["version"], "name": os.path.basename(repo.rstrip("/\\")), "all": list(why.values()),
+    out = got | {"held": held(got["stays"]), "at": time.time(), "version": this["version"], "name": os.path.basename(repo.rstrip("/\\")), "all": list(why.values()),
                  "moves": [m | {"why": why.get(m["from"], {}).get("why", ""), "does": why.get(m["from"], {}).get("does", "")} for m in got["moves"]],
                  "before": {d: of[d] for d in sorted({posixpath.dirname(m["from"]) for m in got["moves"]})}}
     work.save("tidy", out)
