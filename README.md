@@ -207,11 +207,11 @@ It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C,
 
 Is something wrong with this computer? Press **This computer** at the top, or run `gmst pc`. It says what needs you now, what is worth a look and what is fine, each with what to do about it.
 
-- **Room:** drives that are nearly full. It notes the free room once a day when you look, so after some days it can say when a drive will be full.
+- **Room:** drives that are nearly full. It notes the free room once a day when you look. With three notes over five days it can say when a drive will be full.
 - **Drives:** what each drive says of its own health: failing, lost data, worn out, too hot. On Windows this needs no administrator. On a Mac or Linux it does, so there the page only says where to look.
-- **Memory:** what is free, and which programs use the most. On Windows also how much it has promised to programs, as new ones fail to start when that runs out.
-- **Programs:** developer programs, such as `node` or `python`, that have run for over six hours though what started them has ended.
-- **Start, updates, protection:** what starts with the computer, updates that wait for a restart, and on Windows whether the virus protection and the firewall are on.
+- **Memory:** what is free, and which programs use the most. On Windows also how much it has promised to programs, as new ones fail to start when that runs out. It counts what the page file can still grow.
+- **Programs:** developer programs, such as `node` or `python`, that have run for over six hours though what started them has ended. It leaves out services that the system itself starts.
+- **Start, updates, protection:** what starts with the computer (on a Mac only the background helpers, not your login items), updates that wait for a restart, and on Windows whether the virus protection and the firewall are on.
 - **Terminal:** folders in PATH that are gone, and commands that you have several of.
 
 It only looks. It ends no program and changes no setting.

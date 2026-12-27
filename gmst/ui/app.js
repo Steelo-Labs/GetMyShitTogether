@@ -283,7 +283,7 @@ async function openBlock(b, { mode, from, into, planned }) {
 
 async function openPlace(path, quick = false) {
   ui.state = await api("open", { path });
-  Object.assign(ui, { tab: "map", mode: "now", at: "", folder: null, find: "" });
+  Object.assign(ui, { work: "", tab: "map", mode: "now", at: "", folder: null, find: "" });
   if (!ui.state.scan) await api("scan", { quick });
   await refresh();
 }
@@ -305,7 +305,7 @@ async function instead(title) {
 
 /** Three sides of one tool: the files of a person, the scripts, tools and tests of a developer, and the computer under them. */
 const swap = () => h("div", { className: "switch modes", role: "group", "aria-label": "What to tidy" }, [["", "Personal files"], ["code", "Work: code"], ["pc", "This computer"]].map(([work, label]) =>
-  h("button", { "aria-pressed": String((ui.work || "") === work), onclick: act(async () => { if ((ui.work || "") === work) return; ui.work = work; await (work === "pc" ? renderHealth() : work ? renderWork() : start()); main.querySelector(".modes [aria-pressed=true]")?.focus(); }) }, label)));
+  h("button", { "aria-pressed": String((ui.work || "") === work), onclick: act(async () => { if ((ui.work || "") === work) return; ui.work = work; await (work === "pc" ? renderHealth(true) : work ? renderWork() : start()); main.querySelector(".modes [aria-pressed=true]")?.focus(); }) }, label)));
 
 async function start() {
   ui.work = "";
@@ -629,7 +629,7 @@ async function finished(j) {
   if (j.result && (j.name === "apply" || j.name === "undo")) return result(j);
   if (j.state === "done" && j.name === "suggest") { await render(); return ideas(j.result.ideas); }
   if (SPACE.includes(j.name)) { ui.area = "space"; return landed(j); }
-  if (j.name === "health") return renderHealth();
+  if (j.name === "health") return renderHealth(false, j.state === "done" ? j.result : null);
   if (j.name === "tools") { ui.area = "tools"; return renderWork(); }
   if (j.name === "work") { ui.area = "code"; return renderWork(); }
   if (!ui.state.scan) return start();

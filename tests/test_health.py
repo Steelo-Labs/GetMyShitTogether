@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -38,7 +39,7 @@ def test_a_computer_that_is_well():
     assert set(level().values()) == {"good"}
 
 
-@pytest.mark.parametrize("other, says", [({"failing": True}, "act"), ({"spare": 5}, "act"), ({"errors": 2}, "act"), ({"used": 85}, "look"), ({"heat": 80}, "look"), ({"used": 60}, "good")])
+@pytest.mark.parametrize("other, says", [({"failing": True}, "act"), ({"spare": 5}, "act"), ({"errors": 2}, "look"), ({"used": 85}, "look"), ({"heat": 80}, "look"), ({"used": 60}, "good")])
 def test_a_drive_that_wears_out(other, says):
     assert disk(**other) == says
 
@@ -56,17 +57,23 @@ def test_the_health_page_of_a_drive():
     assert not health.smart(bytes(page_))["failing"]
 
 
-@pytest.mark.parametrize("free, total, main, says", [(30, 1000, False, "act"), (8, 60, True, "act"), (8, 60, False, "good"), (60, 1000, False, "look"), (300, 4000, False, "good"), (400, 1000, True, "good")])
+@pytest.mark.parametrize("free, total, main, says", [(30, 1000, False, "act"), (8, 60, True, "act"), (9, 20, True, "good"), (8, 60, False, "good"), (60, 1000, False, "look"), (300, 4000, False, "good"), (400, 1000, True, "good")])
 def test_room(free, total, main, says):
     assert drive(free, total, main) == says
 
 
+def notes(*free, total=1000) -> list[dict]:
+    """One note every other day, the last one two days ago."""
+    return [{"day": str(n), "at": 1e9 - 2 * DAY * n, "free": {f"C:\\ {total * GB}": x * GB}} for n, x in zip(range(len(free), 0, -1), free)]
+
+
 def test_a_drive_that_fills_up_fast_says_when():
-    before = [{"day": "x", "at": 1e9 - 10 * DAY, "free": {"C:\\": 600 * GB}}]
+    before = notes(650, 600, 550, 500, 450)
     [x] = [x for x in health.judge(WELL | {"before": before}) if x["area"] == "Room"]
     assert x["level"] == "look" and "in the last 10 days, it is full in about 20 days" in x["says"]
-    for calm in ([{"day": "x", "at": 1e9 - 2 * DAY, "free": {"C:\\": 600 * GB}}], [{"day": "x", "at": 1e9 - 10 * DAY, "free": {"C:\\": 300 * GB}}], [{"day": "x", "at": 1e9 - 10 * DAY, "free": {}}]):
-        assert drive(400, before=calm) == "good"
+    calm = notes(400, 400, 400, 700, 700), notes(600, 500), notes(650, 600, 550, 500, 450, total=4000), notes(300, 300, 350, 400, 400)  # one big copy, too few notes, another drive, more room
+    assert [drive(400, before=b) for b in calm] == ["good"] * 4
+    assert drive(800, before=notes(990, 950, 910, 870, 830)) == "good"  # much is free
 
 
 def test_memory():
@@ -91,7 +98,10 @@ def test_startup():
 
 def test_restart_and_protection():
     assert level(restart={"up": DAY, "wanted": True})["Updates"] == "look" and level(restart={"up": 40 * DAY})["Updates"] == "look" and level(restart=None)["Updates"] == "unknown"
-    assert level(guards={"Virus protection": "poor"})["Protection"] == "act" and "Protection" not in level(guards=None)
+    assert level(guards={"Virus protection": "poor"})["Protection"] == "act"
+    for silent in (None, {"Virus protection": "unknown", "The firewall": "good"}):
+        assert "unknown" in [x["level"] for x in health.judge(WELL | {"guards": silent}) if x["area"] == "Protection"]
+    assert "Protection" not in level(guards=None, system="linux")
 
 
 def test_what_needs_doing_comes_first():
@@ -138,12 +148,67 @@ def test_a_question_that_fails_does_not_hide_the_others(pc, monkeypatch):
 
 
 def test_it_notes_the_room_once_a_day(pc):
-    old = [{"day": "2001-01-01", "at": 1.0, "free": {}}, {"day": "x", "at": time.time() - 9 * DAY, "free": {"C:\\": 900 * GB}}]
+    old = [{"day": "2001-01-01", "at": 1.0, "free": {}}, *({"day": f"x{n}", "at": time.time() - n * DAY, "free": {f"C:\\ {1000 * GB}": (400 + 40 * n) * GB}} for n in (9, 6, 3))]
     work.save("health-past", old)
     health.look()
     found = health.look()["found"]
     past = work.load("health-past")
-    assert [x["day"] for x in past] == ["x", time.strftime("%Y-%m-%d")] and "it is full in about" in next(x for x in found if x["area"] == "Room")["says"]
+    assert [x["day"] for x in past] == ["x9", "x6", "x3", time.strftime("%Y-%m-%d")] and "it is full in about" in next(x for x in found if x["area"] == "Room")["says"]
+
+
+def test_a_full_drive_still_gets_its_answer(pc, monkeypatch, capsys):
+    def full(*_):
+        raise OSError("database or disk is full")
+    monkeypatch.setattr(work, "save", full)
+    assert cli.main(["pc"]) == 0 and "Quick SSD reports no problem" in capsys.readouterr().out
+
+
+def test_an_old_read_error_is_no_news():
+    disks = [WELL["disks"][0] | {"errors": 3}]
+    assert level(disks=disks, before=[{"at": 1, "free": {}, "errors": {"Quick SSD": 3}}])["Drives"] == "look"
+    assert level(disks=disks, before=[{"at": 1, "free": {}, "errors": {"Quick SSD": 1}}])["Drives"] == "act"
+
+
+@pytest.mark.parametrize("line, gb", [("C:\\pagefile.sys 8192 40960", 40), ("?:\\pagefile.sys", 24), ("C:\\pagefile.sys 0 0", 24), ("C:\\pagefile.sys 1024 999999", 101), ("", 0)])
+def test_the_page_file_grows(line, gb):
+    room = type("Room", (), {"total": 1000 * GB, "free": 100 * GB})
+    assert round(health._grows(line, 8 * GB, lambda _: room) / GB) == gb
+
+
+@pytest.mark.parametrize("mounts, sealed", [("/dev/sda2 / ext4 rw,relatime 0 0", False), ("composefs / overlay ro,relatime 0 0", True), ("none / composefs ro 0 0", True), ("rootfs / rootfs rw 0 0\n/dev/sda2 / btrfs rw 0 0", False), ("/dev/sda2 / btrfs ro 0 0", True), ("", False)])
+def test_a_system_that_runs_from_a_picture(tmp_path, mounts, sealed):
+    (tmp_path / "mounts").write_text(mounts + "\n/dev/sdb1 /home ext4 ro 0 0\n")
+    assert health._sealed(str(tmp_path / "mounts")) is sealed and not health._sealed(str(tmp_path / "none"))
+
+
+@pytest.mark.parametrize("group, wanted", [("0::/system.slice/shop.service", True), ("0::/user.slice/user-1000.slice/user@1000.service/app.slice/shop.service", True), ("0::/user.slice/user-1000.slice/session-2.scope", False),
+                                           ("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.gnome.Terminal.slice/vte-spawn-1.scope", False), ("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-code@1.service", False), ("0::/", False)])
+def test_a_service_was_not_forgotten(group, wanted):
+    assert health._service(group) is wanted
+
+
+def test_a_mac_helper_was_not_forgotten():
+    assert health._agent("org.example.shop") and not any(map(health._agent, ("", "0", "application.com.apple.Terminal.1.2")))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows starts and ends programs another way")
+def test_one_whose_starter_ended_is_found(monkeypatch):
+    psutil = pytest.importorskip("psutil")
+    pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True).stdout)
+    p = psutil.Process(pid)
+    try:
+        for service in (False, True):  # the test itself may run in a service
+            for ask in ("_service", "_agent"):
+                monkeypatch.setattr(health, ask, lambda _, service=service: service)
+            assert health._alone(p) is not service
+        assert not health._alone(psutil.Process())  # what started this one is still there
+    finally:
+        p.kill()
+
+
+def test_a_mac_says_what_it_does_not_count():
+    [x] = [x for x in health.judge(WELL | {"system": "darwin"}) if x["area"] == "Start"]
+    assert x["title"] == "1 background helper starts with the computer" and "are not counted" in x["says"]
 
 
 def test_the_command(pc, capsys):

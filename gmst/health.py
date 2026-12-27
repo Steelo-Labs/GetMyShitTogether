@@ -47,9 +47,15 @@ def look(progress: Callable[..., None] = lambda **_: None, cancelled: Callable[[
             facts[name] = ask()
         except Exception:  # one question that this computer cannot answer must not hide the others
             facts[name] = None
-    facts["before"] = _remember(facts)
+    try:
+        facts["before"] = _remember(facts)
+    except Exception:  # a drive without any room cannot take a note, and that is when the answer matters most
+        facts["before"] = []
     result = {"at": facts["at"], "found": judge(facts)}
-    work.save("health", result)
+    try:
+        work.save("health", result)
+    except Exception:
+        pass
     return result
 
 
@@ -57,7 +63,8 @@ def _remember(facts: dict) -> list[dict]:
     """How much was free on earlier days, one note a day, for three months."""
     past = work.load("health-past", [])
     today = time.strftime("%Y-%m-%d", time.localtime(facts["at"]))
-    now = {"day": today, "at": facts["at"], "free": {d["path"]: d["free"] for d in facts["drives"] or []}}
+    now = {"day": today, "at": facts["at"], "free": {f"{d['path']} {d['total']}": d["free"] for d in facts["drives"] or []},  # with its size, as another drive may get its letter
+           "errors": {d["name"]: max(o.get("errors", 0) for o in facts["disks"] if o["name"] == d["name"]) for d in facts["disks"] or [] if "errors" in d}}  # two may have one name
     past = [x for x in past if x["day"] != today and x["at"] > facts["at"] - 92 * DAY]
     work.save("health-past", [*past, now])
     return past
@@ -72,8 +79,9 @@ def _drives() -> list[dict]:
         places = [f"{c}:\\" for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ") if there >> i & 1 and k.GetDriveTypeW(f"{c}:\\") == 3]
         main = os.environ.get("SystemDrive", "C:").lower() + "\\"
     else:
-        places, main = ["/"], "/"
-        if os.stat(Path.home()).st_dev != os.stat("/").st_dev and sys.platform != "darwin":  # a Mac shows its one drive as several
+        main = next((p for p in ("/home", "/var") if os.path.isdir(p)), "/") if _sealed() else "/"
+        places = [main]
+        if os.stat(Path.home()).st_dev != os.stat(main).st_dev and sys.platform != "darwin":  # a Mac shows its one drive as several
             places.append(str(Path.home()))
     out = []
     for p in places:
@@ -81,9 +89,19 @@ def _drives() -> list[dict]:
             u = shutil.disk_usage(p)
         except OSError:
             continue
-        if u.total:
+        if u.total and not any(u.total == o["total"] and abs(u.free - o["free"]) < 1 << 26 for o in out if not P.WINDOWS):  # / and /home may be two names for one place
             out.append({"path": p, "free": u.free, "total": u.total, "main": p.lower() == main})
     return out
+
+
+def _sealed(mounts: str = "/proc/mounts") -> bool:
+    """Some Linuxes, such as Fedora Silverblue, run from a picture of a drive that is always full, or from one that only updates may write to. What a person has is elsewhere then."""
+    try:
+        with open(mounts, encoding="utf-8", errors="replace") as f:
+            root = [(p[2], p[3].split(",")) for p in (line.split() for line in f) if len(p) > 3 and p[1] == "/"]
+    except OSError:
+        return False
+    return bool(root) and (root[-1][0] in ("composefs", "erofs", "squashfs") or "ro" in root[-1][1] or root[-1][0] == "overlay" and os.path.isdir("/ostree"))
 
 
 def _disks() -> list[dict] | None:
@@ -113,8 +131,8 @@ def _disks() -> list[dict] | None:
             if len(says) >= 4:
                 disk["failing"] = says[:4] != bytes(4)
             page = ask(h, 0x2D1400, struct.pack("<12I", 50, 0, 3, 2, 2, 0, 40, 512, 0, 0, 0, 0), 560) if bus == 17 else b""  # an SSD on the NVMe bus keeps a page about itself
-            if len(page) >= 560:
-                disk |= smart(page[48:]) | ({"failing": True} if disk.get("failing") else {})
+            if len(page) >= 560 and any(page[48:]):  # its own page says more than the warning, which may only mean that it is hot
+                disk |= smart(page[48:])
             out.append(disk)
         finally:
             k.CloseHandle(ctypes.c_void_p(h))
@@ -137,11 +155,37 @@ def _memory() -> dict:
         box = (ctypes.c_size_t * 14)()  # its size, promised, the limit, the most ever, and in the eleventh place how big a page is
         box[0] = ctypes.sizeof(box)
         if ctypes.WinDLL("psapi").GetPerformanceInfo(box, ctypes.sizeof(box)):
-            out |= {"promised": box[1] * box[10], "limit": box[2] * box[10]}
+            out |= {"promised": box[1] * box[10], "limit": max(box[2] * box[10], m.total + _page_file(m.total))}
     else:
         s = psutil.swap_memory()
         out |= {"swap": s.used}
     return out
+
+
+def _page_file(memory: int) -> int:
+    """How big Windows may make the file that it uses as more memory. It grows when needed, so the limit of this moment is not the end."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management") as k:
+            lines = winreg.QueryValueEx(k, "PagingFiles")[0]
+    except OSError:
+        return 0
+    return sum(_grows(line, memory, shutil.disk_usage) for line in ([lines] if isinstance(lines, str) else lines) if line.strip())
+
+
+def _grows(line: str, memory: int, room: Callable) -> int:
+    """A line such as "C:\\pagefile.sys 8192 40960": the least and the most, in MB. Without them, or with 0, Windows chooses: up to three times the memory, and an eighth of the drive."""
+    m = re.match(r"(?i)\s*(.*?\.sys)\s*(\d+)?\s*(\d+)?\s*$", line)
+    if not m:
+        return 0
+    drive = (os.environ.get("SystemDrive", "C:") if m[1].startswith("?") else os.path.splitdrive(m[1])[0]) + "\\"
+    try:
+        u = room(drive)
+    except OSError:
+        return 0
+    have = int(m[2] or 0) << 20
+    most = int(m[3] or 0) << 20 or min(max(3 * memory, 4 * GB), u.total // 8)
+    return min(most, have + u.free)
 
 
 def _programs() -> list[dict]:
@@ -153,15 +197,57 @@ def _programs() -> list[dict]:
         if not i["name"]:
             continue
         name = i["name"][:-4] if i["name"].lower().endswith(".exe") else i["name"]
+        if name == "MainThread":  # what newer versions of Node call themselves on Linux
+            try:
+                name = os.path.basename(p.exe()) or name
+            except (psutil.Error, OSError):
+                pass
         e = {"pid": p.pid, "name": name, "memory": i["memory_info"].rss if i["memory_info"] else 0, "age": now - (i["create_time"] or now)}
         if name.lower() in LEFT and e["age"] > FORGOTTEN and p.pid != os.getpid():
             try:
-                e["alone"] = p.parent() is None if P.WINDOWS else p.ppid() == 1  # psutil sees when a newer program got the number of the parent
+                e["alone"] = _alone(p)
                 e["folder"] = p.cwd()
             except (psutil.Error, OSError):
                 pass
         out.append(e)
     return out
+
+
+def _alone(p) -> bool:
+    """Has what started it ended, and is it no service that somebody wanted?"""
+    parent = p.parent()  # psutil sees when a newer program got the number of the parent
+    if P.WINDOWS:
+        return parent is None
+    if parent is not None and parent.pid != 1 and parent.name() != "systemd":  # who takes in the ones that lost theirs
+        return False
+    if sys.platform == "darwin":
+        return not _agent(p.environ().get("XPC_SERVICE_NAME", ""))
+    try:
+        with open(f"/proc/{p.pid}/cgroup", encoding="utf-8", errors="replace") as f:
+            return not _service(f.read())
+    except OSError:
+        return True
+
+
+def _agent(name: str) -> bool:
+    """Mac: what the system starts by itself is told its own name. What comes from a terminal or an app is told 0, or that app."""
+    return name not in ("", "0") and not name.startswith("application.")
+
+
+def _service(groups: str) -> bool:
+    """Linux: a program of a service is under name.service, and one from a terminal or the desktop under name.scope."""
+    units = [x for line in groups.splitlines() for x in line.rsplit(":", 1)[-1].split("/") if x.endswith((".service", ".scope"))]
+    return bool(units) and units[-1].endswith(".service") and not units[-1].startswith(("user@", "app-", "vte-", "gnome-terminal", "konsole"))
+
+
+def _far(path: str) -> bool:
+    """On a share, which can take long to answer or not be there now."""
+    if path.startswith(("\\\\", "//")):
+        return True
+    if not P.WINDOWS or path[1:2] != ":":
+        return False
+    import ctypes
+    return ctypes.WinDLL("kernel32").GetDriveTypeW(path[:2] + "\\") == 4
 
 
 def _target(command: str) -> str:
@@ -175,7 +261,7 @@ def _target(command: str) -> str:
 
 def _gone(program: str) -> bool:
     """Only when it is surely not there: a share that does not answer says nothing."""
-    return os.path.isabs(program) and not program.startswith(("\\\\", "//")) and "%" not in program and not os.path.exists(program) and os.path.exists(os.path.splitdrive(program)[0] + os.sep)
+    return os.path.isabs(program) and not _far(program) and "%" not in program and not os.path.exists(program) and os.path.exists(os.path.splitdrive(program)[0] + os.sep)
 
 
 def _starts() -> list[dict]:
@@ -189,6 +275,8 @@ def _starts() -> list[dict]:
             for f in sorted(folder.glob("*.plist")) if folder.is_dir() else []:
                 try:
                     d = plistlib.loads(f.read_bytes())
+                    if not d.get("RunAtLoad") and not d.get("KeepAlive"):  # it waits for a time or for something to happen
+                        continue
                     out.append({"name": str(d.get("Label") or f.stem), "on": not d.get("Disabled"), "gone": _gone(str(d.get("Program") or next(iter(d.get("ProgramArguments") or []), "")))})
                 except Exception:  # not a list that can be read
                     continue
@@ -200,7 +288,7 @@ def _starts() -> list[dict]:
             program = next(iter(shlex.split(said.get("Exec", ""))), "")
         except ValueError:
             program = ""
-        out.append({"name": said.get("Name", f.stem), "on": said.get("Hidden", "").strip().lower() != "true", "gone": _gone(program)})
+        out.append({"name": said.get("Name", f.stem), "on": said.get("Hidden", "").strip().lower() != "true" and said.get("X-GNOME-Autostart-enabled", "").strip().lower() != "false", "gone": _gone(program)})
     return out
 
 
@@ -227,6 +315,18 @@ def _starts_windows() -> list[dict]:
         if base and folder.is_dir():
             said = values(root, rf"{state}\StartupFolder")
             out += [{"name": f.stem, "on": on(said, f.name), "gone": False} for f in sorted(folder.iterdir()) if f.name.lower() != "desktop.ini"]
+    apps = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData"  # those from the store
+
+    def under(key: str) -> list[str]:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                return [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+        except OSError:
+            return []
+    for app in under(apps):  # one app may have several of them
+        states = [s for task in under(rf"{apps}\{app}") if (s := values(winreg.HKEY_CURRENT_USER, rf"{apps}\{app}\{task}").get("State")) is not None]
+        if states:
+            out.append({"name": app.split("_")[0].split(".", 1)[-1], "on": bool({2, 4} & set(states)), "gone": False})
     return out
 
 
@@ -269,7 +369,7 @@ def _path(env: Mapping[str, str] | None = None) -> dict:
     packed = getattr(sys, "_MEIPASS", None)  # the tool's own folder while it runs
     for folder in listed:
         key = running.plain(os.path.normpath(folder))
-        if key in seen or packed and key.startswith(running.plain(packed)) or folder.startswith(("\\\\", "//")):  # a share can take long to answer
+        if key in seen or packed and key.startswith(running.plain(packed)) or _far(folder):
             continue
         seen.add(key)
         if not os.path.isdir(folder):
@@ -308,7 +408,7 @@ def judge(f: dict) -> list[dict]:
     _wear(f, say, windows, mac)
     _use(f, say, manager)
     _forgotten(f, say, manager)
-    _startup(f, say, "Settings, Apps, Startup" if windows else "System Settings, General, Login Items" if mac else "your system's list of startup programs")
+    _startup(f, say, mac, "Settings, Apps, Startup" if windows else "System Settings, General, Login Items" if mac else "your system's list of startup programs")
 
     r = f.get("restart") or {}
     if r.get("wanted"):
@@ -320,11 +420,15 @@ def judge(f: dict) -> list[dict]:
     else:
         say("Updates", "unknown", "The last restart could not be read")
 
+    if windows and not f.get("guards"):
+        say("Protection", "unknown", "Windows Security did not say whether the protection is on", "", "Open Windows Security to see it.")
     for name, state in (f.get("guards") or {}).items():
         if state in ("poor", "snooze"):
             say("Protection", "act", f"{name} {'needs you' if state == 'poor' else 'is switched off for now'}", "", "Open Windows Security and follow what it says.")
         elif state == "good":
             say("Protection", "good", f"{name} is on")
+        else:
+            say("Protection", "unknown", f"{name}: Windows Security does not say", "", "Open Windows Security to see it.")
 
     if p := f.get("path"):
         if p["gone"]:
@@ -343,10 +447,13 @@ def _room(f: dict, say: Callable) -> None:
         say("Room", "unknown", "The room on the drives could not be read")
     for d in f.get("drives") or []:
         share, name, soon = d["free"] / d["total"], d["path"].rstrip("\\") or "/", ""
-        past = sorted((x["at"], x["free"][d["path"]]) for x in f.get("before") or [] if d["path"] in x["free"])
-        if past and (over := f["at"] - past[0][0]) >= 5 * DAY and (lost := past[0][1] - d["free"]) > GB and (days := d["free"] / lost * over / DAY) < 60:
-            soon = f" If it goes on as in the last {_span(over)}, it is full in about {many(max(1, round(days)), 'day')}."
-        tight = share < .05 and d["free"] < 50 * GB or d["main"] and d["free"] < 10 * GB
+        past = sorted((x["at"], x["free"][key]) for x in f.get("before") or [] if (key := f"{d['path']} {d['total']}") in x["free"])
+        if len(past) >= 3 and (over := f["at"] - past[0][0]) >= 5 * DAY and share < .5:
+            steps = [a - b for (_, a), (_, b) in zip(past, [*past[1:], (0, d["free"])])]
+            lost = sum(steps) - max(steps)  # without the biggest one: a film that was copied once says nothing about tomorrow
+            if lost > GB and (days := d["free"] / lost * over / DAY) < 60:
+                soon = f" If it goes on as in the last {_span(over)}, it is full in about {many(max(1, round(days)), 'day')}."
+        tight = share < .05 and d["free"] < 50 * GB or d["main"] and d["free"] < 10 * GB and share < .15
         low = tight or share < .1 and d["free"] < 100 * GB or bool(soon)
         say("Room", "act" if tight else "look" if low else "good", f"{name} {'is nearly full' if tight else 'is getting full' if low else 'has room'}",
             f"{size(d['free'])} of {size(d['total'])} is free.{soon}" + (" Updates and programs need room to work on this one." if low and d["main"] else ""),
@@ -363,7 +470,10 @@ def _wear(f: dict, say: Callable, windows: bool, mac: bool) -> None:
         if d.get("failing") or d.get("spare", 100) < d.get("least", 0):
             say("Drives", "act", f"{d['name']} says that it is failing", says, "Copy what matters to another drive today, before anything else. Then replace it.")
         elif d.get("errors"):
-            say("Drives", "act", f"{d['name']} lost data {many(d['errors'], 'time')}", says, "Make sure that everything on it is also somewhere else. If the number grows, replace it.")
+            earlier = [x["errors"][d["name"]] for x in f.get("before") or [] if d["name"] in x.get("errors", {})]
+            more = bool(earlier) and d["errors"] > min(earlier)  # the number never goes down, so an old one is no news
+            say("Drives", "act" if more else "look", f"{d['name']} lost data {many(d['errors'], 'time')}" + (f", and it was {min(earlier)} before" if more else ""), says,
+                "Make sure that everything on it is also somewhere else" + (", and replace it." if more else ". If the number grows, replace it."))
         elif d.get("used", 0) >= 80:
             say("Drives", "look", f"{d['name']} is nearly worn out", says, "It still works. Plan to replace it, and keep a copy of what matters.")
         elif d.get("heat", 0) >= 75:
@@ -402,11 +512,11 @@ def _forgotten(f: dict, say: Callable, manager: str) -> None:
         [f"{p['name']} ({p['pid']}), {_span(p['age'])}, {size(p['memory'])}" + (f", in {p['folder']}" if p.get("folder") else "") for p in left[:12]] + ([f"and {len(left) - 12} more"] if len(left) > 12 else []))
 
 
-def _startup(f: dict, say: Callable, place: str) -> None:
+def _startup(f: dict, say: Callable, mac: bool, place: str) -> None:
     if (starts := f.get("starts")) is None:
         return say("Start", "unknown", "What starts with the computer could not be read")
     on = sorted({s["name"] for s in starts if s["on"] and not s["gone"]}, key=str.lower)
     if gone := sorted({s["name"] for s in starts if s["on"] and s["gone"]}, key=str.lower):
         say("Start", "look", f"{many(len(gone), 'program')} should start with the computer, but {'is' if len(gone) == 1 else 'are'} gone", "", f"Turn {'it' if len(gone) == 1 else 'them'} off: {place}.", gone[:12])
-    say("Start", "look" if len(on) > 12 else "good", f"{many(len(on), 'program')} {'starts' if len(on) == 1 else 'start'} with the computer", "Each one makes the start slower and stays in memory." if len(on) > 12 else "",
+    say("Start", "look" if len(on) > 12 else "good", f"{many(len(on), 'background helper' if mac else 'program')} {'starts' if len(on) == 1 else 'start'} with the computer", ("Each one makes the start slower and stays in memory." if len(on) > 12 else "") + (f"{' ' * (len(on) > 12)}The apps that open when you sign in are not counted, as a Mac does not tell. You find them in {place}." if mac else ""),
         f"Turn off the ones that you do not need at once: {place}." if len(on) > 12 else "", on[:30])
