@@ -169,7 +169,7 @@ Under **Work: code**, press **Free space**. It finds what your tools can make ag
 
 - **Find my projects** looks for repositories on every drive, so you do not have to know where they are. You can also add a folder.
 - It goes by the file beside a folder, not by its name alone: `build` counts beside a `pubspec.yaml` or a Gradle file, and not beside your notes.
-- It leaves alone what changed in the last week, what a running program works in, what git keeps, and a build folder with something that may be your only copy, such as a release app, a key, a database or a `.env`. The page says why for each.
+- It leaves alone what changed in the last week, what a running program works in, what git keeps, a `build`, `bin`, `obj` or `target` that git does not ignore, a folder with a repository in it, and a build with something that may be your only copy, such as a release app, a key, a database or a `.env`. The page says why for each, and it checks all of it again just before it moves anything.
 - You pick, and each folder goes to `_SetAside` on its own drive in one piece. **That frees no space yet.** The space comes back when you empty `_SetAside`. Until then, **Put back** returns it.
 - The sizes count what really comes free. Files that pnpm or uv share between projects do not count until the last one goes.
 
