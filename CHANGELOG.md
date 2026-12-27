@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- **Your tools** in work mode, and `gmst tools`: one list of every script, test, hook and command in your repositories. Ask it in your own words whether you have something already. It also shows broken commands, copies that went their own way, tools that seem to do the same job, and what runs by itself.
 - **Free space** in work mode, and `gmst free`: finds the packages, builds and caches that your tools can make again, in all your projects and their worktrees. You pick, it sets them aside in one piece, and you can put them back. It leaves alone what is in use or may be your only copy.
 - **Dev mess** also finds the caches of Go, the JetBrains editors and Android Studio.
 - **Worktrees** in work mode: the other folders of your repositories, and which of them end in a commit that is only on this computer.

@@ -191,6 +191,19 @@ It reads what was committed, through git, and changes nothing in a repository: i
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
+## Your tools
+
+Is there a script for this already? Under **Work: code**, press **Your tools**. It makes one list of every script, test, hook and command in your repositories: what each one says it does, what starts it, and when it last changed.
+
+- **Do we have this?** Say what it should do, in your own words, before you or an agent writes it again. It knows that “delete” and “clean up” are the same job, and forgives a typing mistake. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents. One that says nothing is hard to find, and a question in quite other words can miss.
+- **All of them**, grouped by the work they do.
+- **Worth a look:** commands that start something that is not there, two commands with one name, copies that went their own way, tools that seem to do the same job, and tools that nothing starts.
+- **Hooks:** what runs by itself, at which moment and in which order, and which two say nearly the same. It reads those of Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky and git.
+
+It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. Files that say a program made them are left out, and it tells you how many. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
+
+For an agent, put this in its instructions: “Before you write a script, run `gmst tools "what it should do" --json`.”
+
 **Help**, at the top or with F1, explains each page and lists the keys.
 
 ## Command line
@@ -207,6 +220,8 @@ gmst clear E:\            what you may not need: keep it or set it aside
 gmst mess                 what developer programs left behind, and how it comes back
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
+gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
+gmst tools --look C:\code  make that list, or make it again
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files
 gmst undo  E:\            put the last run back

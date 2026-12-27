@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, free, mess, mover, plan, recipe, table, where, work
+from . import __version__, alike, clear, dupes, free, mess, mover, plan, recipe, table, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -97,6 +97,64 @@ def _code(a, line) -> int:
     if r["silent"]:
         print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
     print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
+    return 0
+
+
+def _tools(a, line) -> int:
+    """One list of all scripts, tests, hooks and commands, and: do we have this already?"""
+    if a.look or not work.load("tools"):
+        repos = [{"path": p, "version": (repo.main_line(p) if a.shared else "") or "HEAD"} for f in a.look for p in work.repositories(str(scanner.real(f)))] if a.look \
+            else [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]
+        if not repos and a.look:
+            print("There is no git repository in there.", file=sys.stderr)
+            return 2
+        if not repos:
+            print("There is no list yet. Make one first: gmst tools --look C:\\code", file=sys.stderr)
+            return 2
+        tools.look(repos, line)
+        line.end()
+
+    def clean(text: str) -> str:
+        return "".join(c if c.isprintable() else "\ufffd" for c in text)
+    if a.question:
+        got = tools.ask(" ".join(a.question), a.kind, a.most)
+        if a.json:
+            print(json.dumps(got, ensure_ascii=False, indent=1))
+            return 0
+        for e in got["items"]:
+            print(clean(f"{got['repos'][e['repo']]['name']}: {e['path']}" + (f"  [{e['name']}]" if e["kind"] == "command" else "")))
+            print(clean(f"    {tools.BY.get(e.get('by', ''), '')}{e['does'] or 'It does not say what it does.'}"))
+            if e["calls"]:
+                print(clean(f"    start it with: {e['calls'][0]}"))
+        print(f"\nBest first, by what each one says about itself. From {time.strftime('%Y-%m-%d', time.localtime(got['at']))}; --look makes the list again." if got["items"] else "Nothing here says it does that.")
+        return 0
+    d = tools.page()
+    if a.json:
+        some = [e for g in tools.listing(a.kind)["groups"] for e in g["items"]]
+        print(json.dumps({"repos": d["repos"], "at": d["at"], "counts": d["counts"], "worth": {k: v[:a.most] for k, v in d["worth"].items()}, "items": some[:a.most]}, ensure_ascii=False, indent=1))
+        return 0
+
+    def name(e: dict) -> str:
+        return clean(f"{d['repos'][e['repo']]['name']}: {e['path']}")
+    print(", ".join(f"{d['counts'].get(k, 0):,} {k}s" for k in ("tool", "test", "hook", "command")) + ".")
+    if d["left"]:
+        print(f"{d['left']:,} files are not in the list, as they say that a program made them.")
+    for r in d["skipped"]:
+        print(clean(f"{r['path']} could not be read: perhaps nothing was committed in it yet."))
+    w = d["worth"]
+    for title, some in (("STARTS SOMETHING THAT IS NOT THERE", w["gone"]), ("TWO COMMANDS WITH ONE NAME", w["two"])):
+        if some:
+            print(f"\n{title}: {len(some):,}")
+        for x in some[:a.most]:
+            print(f"  {name(x)}, {clean(x['name'])}: {clean(x['text'])}")
+    for title, some in (("SAME NAME, OTHER CONTENT", w["drift"]), ("SEEM TO DO THE SAME JOB", w["twins"])):
+        if some:
+            print(f"\n{title}: {len(some):,}")
+        for g in some[:a.most]:
+            print("\n" + "\n".join(f"  {name(e)}\n      {clean(e['does'])}" for e in g["items"]))
+    if w["alone"]:
+        print(f"\nNOTHING STARTS THESE: {len(w['alone']):,}\n" + "\n".join(f"  {name(e)}" for e in w["alone"][:a.most]))
+    print('\nNothing was changed. To ask it something: gmst tools "remove old test accounts"')
     return 0
 
 
@@ -282,6 +340,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
+    s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
+    s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
+    s.add_argument("--shared", action="store_true", help="with --look: read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--kind", choices=["tool", "test", "hook", "command"], default="", help="only these. Without it, a question leaves out the tests")
+    s.add_argument("--most", type=int, default=10, help="how many to show")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
     s.add_argument("--json", action="store_true")
@@ -320,6 +385,8 @@ def main(argv: list[str] | None = None) -> int:
             return _code(a, line)
         if a.cmd == "free":
             return _free(a, line)
+        if a.cmd == "tools":
+            return _tools(a, line)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted
             return _mess(mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line)
         store = Store(scanner.check_root(a.path))

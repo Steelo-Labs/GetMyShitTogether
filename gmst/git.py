@@ -268,6 +268,12 @@ def files(repo: str, version: str) -> list[tuple[str, str, int]]:
     return out
 
 
+def elsewhere(repo: str, version: str) -> list[str]:
+    """The links in it, and the places of the repositories inside it: what files() leaves out."""
+    got = ask(repo, "ls-tree", "-r", "-z", "--full-tree", _named(version)) or ""
+    return [line.partition("\t")[2] for line in got.split("\0") if line.startswith(("120000 ", "160000 "))]
+
+
 def read(repo: str, ids: list[str]) -> Iterator[bytes]:
     """What is in these files, in that order."""
     with _start(repo, "cat-file", "--batch", stdin=subprocess.PIPE) as p:
@@ -305,4 +311,25 @@ def history(repo: str, version: str) -> dict[str, tuple[int, int]]:
                     path = part.decode("utf-8", "replace")
                     last, n = out.get(path, (when, 0))
                     out[path] = (max(last, when), n + 1)
+    return out
+
+
+def story(repo: str, version: str) -> dict[str, list]:
+    """For each path: when it last changed, in how many commits, and what was said when it was made and when it last changed."""
+    out: dict[str, list] = {}
+    with _start(repo, "log", "--format=%x01%ct %s", "--name-only", "--no-renames", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
+        when, said, rest = 0, "", b""
+        while chunk := p.stdout.read(1 << 20):
+            *whole, rest = (rest + chunk).split(b"\0")
+            for part in whole:
+                part = part.strip(b"\n")
+                if part.startswith(b"\x01"):
+                    head, _, part = part[1:].partition(b"\n")
+                    at, _, words = head.decode("utf-8", "replace").partition(" ")
+                    if not (at.isdecimal() or not at):  # the name of a file that begins with that letter
+                        continue
+                    when, said = int(at or 0), words[:160]
+                if part:
+                    row = out.setdefault(part.decode("utf-8", "replace"), [when, 0, said, said])
+                    row[1], row[2] = row[1] + 1, said
     return out
