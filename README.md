@@ -86,9 +86,11 @@ A small helper gets that permission, not the tool. It opens the drive for readin
 
 ## How similar photos are found
 
-Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found, and 95% of those made a little brighter. Of 200 that were made much brighter, 84% were found, and of 200 made much darker, 98%. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
+Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
 
-It also finds black and white versions and copies with their edges cut off. In a test with 60 real photos it found all of the black and white ones and all that were cut to a square or to 16:9, and about half of those that were cropped freely.
+Each photo also gives its sharpest corners, up to 300 of them. Photos that share enough corners in the same arrangement are opened again and laid over each other, and only what fits everywhere counts. So any part of a photo is found, whatever its shape. In a test with 900 real photos at a time, three times over, with 300 changed copies among them each time, it found 95% of the free crops, 97% of those that were also black and white, all that were cut to a square, 99% of the copies that were made much darker (to 45%) and 97% of those made much brighter (to 160%).
+
+Shots of one moment share most of their corners too. They are told apart by the one thing that moved, if it is big enough: in a test, a piece of a fifth of the height that lay elsewhere was seen in 97 of 100 photos, one of a tenth in 64 of 100. Two invoices from one shop look the same as well. Once both were read, their numbers tell them apart.
 
 Films are compared when you tick **Look at the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
 
