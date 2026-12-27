@@ -21,7 +21,7 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
     if (u.ci) said.push("CI uses it");
     if (u.away) said.push(`${many(u.away, "file")} in another repository ${u.away === 1 ? "names" : "name"} it`);
     if (!said.length && u.test) said.push("only tests name it");
-    if (!said.length && u.docs) said.push("only documents name it");
+    if (!said.length && (u.docs || u.told)) said.push("only documents name it");
     if (!said.length && e.alone) said.push("no other file names it");
     return said.join("; ");
   }

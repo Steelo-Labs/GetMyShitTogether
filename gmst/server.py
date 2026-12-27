@@ -245,6 +245,12 @@ class App:
     def post_devtools(self, b) -> dict:
         return self.run("tools", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
 
+    def get_debt(self, q) -> dict:
+        return {"found": work.load("debt"), "known": self._repos()}
+
+    def post_debt(self, b) -> dict:
+        return self.run("debt", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
+
     # ---- how this computer is doing ----
 
     def get_health(self, q) -> dict:

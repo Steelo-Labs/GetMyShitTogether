@@ -240,11 +240,11 @@ def test_overlap(a, b, same):
 def test_what_starts_a_tool(repo, tmp_path):
     other = Repo(tmp_path / "shop")
     repo.write({"scripts/sweep.py": SWEEP, "scripts/publish.sh": DEPLOY, "scripts/prices.py": PRICE, "package.json": '{"scripts": {"sweep": "python scripts/sweep.py"}}', ".github/workflows/night.yml": "name: Night\njobs:\n  a:\n    steps:\n      - run: sh scripts/publish.sh\n"})
-    other.write({"deploy.md": "Then run `prices.py` of the garden.\n"})
+    other.write({"deploy.md": "Then run `prices.py` of the garden.\n", "nightly.sh": "#!/bin/sh\n# Compare prices at night\npython ../garden/scripts/prices.py\n"})
     e = look(repo, other)
     assert e["scripts/sweep.py"]["calls"] == ["npm run sweep"] and not e["scripts/sweep.py"].get("alone")
     assert e["scripts/publish.sh"]["used"]["ci"] == 1
-    assert e["scripts/prices.py"]["used"] == {"away": 1} and not e["scripts/prices.py"].get("alone")
+    assert e["scripts/prices.py"]["used"] == {"away": 1, "told": 1} and not e["scripts/prices.py"].get("alone")
 
 
 SAY = "#!/bin/sh\n# {}\nls everything here\n"

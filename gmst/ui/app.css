@@ -143,7 +143,7 @@ main { flex: 1; display: flex; flex-direction: column; padding: 0 clamp(16px, 3v
 .headline p { max-width: 68ch; margin-top: 6px; }
 
 /* ---- map ---- */
-.switch { display: inline-flex; background: var(--well-2); border-radius: 6px; padding: 4px; }
+.switch { display: inline-flex; flex-wrap: wrap; max-width: 100%; background: var(--well-2); border-radius: 6px; padding: 4px; }
 .switch button { border: 0; background: none; border-radius: 3px; min-height: 36px; padding: 4px 20px; font: 700 16px/1 var(--label); color: var(--ink-2); }
 .switch button[aria-pressed=true] { background: var(--ink); color: var(--sheet); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 38px; }
@@ -571,3 +571,9 @@ kbd { font: 600 13px/1.6 var(--body); background: var(--well-2); border-radius: 
 .findings .facts { margin: 6px 0 0; padding-inline-start: 18px; }
 .health > section, .health > details { margin-top: 22px; }
 @media (max-width: 640px) { .findings > li { grid-template-columns: minmax(0, 1fr); } }
+
+/* code debt */
+.debt[open] > :not(summary) { margin-top: 10px; }
+.debt .line { display: block; }
+.debt .line span { font-size: 13px; }
+@media (max-width: 560px) { .debt .places li { grid-template-columns: minmax(0, 1fr); flex-wrap: wrap; } .debt .places li > button { justify-self: start; } }

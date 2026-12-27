@@ -50,6 +50,7 @@ jobs:
           git add . && git -c user.name=a -c user.email=a@b.c commit -qm "Two tools"
           cd - && G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
           "$G" tools --look "$RUNNER_TEMP/code"
+          "$G" debt
           "$G" tools "throw away dried out greenery" --most 1 > "$RUNNER_TEMP/said"; cat "$RUNNER_TEMP/said"; grep -q sweep.py "$RUNNER_TEMP/said"
       - name: It reads a scan without help from the internet
         shell: bash

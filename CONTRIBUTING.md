@@ -34,6 +34,7 @@ People run this on drives with no backup. A change must never make it possible t
 | `health.py` | This computer: `look` gathers the facts, `judge` says what they mean. Only looks |
 | `running.py` | Which programs are running, and in which folder |
 | `meaning.py` | The language model that finds a tool by what it means. Without it the search goes by words |
+| `debt.py` | Code debt: what each file has of it, and which of it is worth a look. `tools.py` reads the files |
 | `tools.py` | Your tools: the list of scripts, tests, hooks and commands, the search in it, and what is worth a look |
 | `work.py`, `git.py` | Work mode. `git.py` may only ask git questions, and a test holds it to that |
 | `words.py`, `words.toml` | The words for things in eleven languages |
