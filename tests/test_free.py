@@ -221,16 +221,16 @@ def test_without_a_way_to_see_programs_nothing_moves(shelf, monkeypatch):
     assert (shelf.root / "shop/node_modules/a.js").is_file()
 
 
-@pytest.mark.parametrize("name", [".env", ".env.local", "release.jks", "app-release.apk", "data.sqlite", "client_secret.json", "server.pem", "Setup.msi"])
+@pytest.mark.parametrize("name", [".env", ".env.local", "release.jks", "app-release.apk", "data.sqlite", "client_secret.json", "server.pem", "Setup.msi", "shop.mdf", "books.accdb", "installer.iss", "Shop.xcarchive/Info.plist"])
 def test_a_build_folder_with_what_may_be_the_only_copy_stays(shelf, name):
     shelf.put("phone/pubspec.yaml", "x")
     shelf.put("phone/build/out.bin")
     shelf.put(f"phone/build/deep/{name}", "x")
     found, left, _ = look(shelf)
-    assert not found and name in left["phone/build"]
+    assert not found and name.split("/")[0] in left["phone/build"]
 
 
-@pytest.mark.parametrize("name", ["app-debug.apk", "app-debug-androidTest.apk", "build.db", "SecretsKt.class", "credentials.dart.js.map"])
+@pytest.mark.parametrize("name", ["app-debug.apk", "app-debug-androidTest.apk", "build.db", "SecretsKt.class", "credentials.dart.js.map", "../app/intermediates/assets/public.pem"])
 def test_what_every_build_makes_again_does_not_hold_it_back(shelf, name):
     shelf.put("phone/pubspec.yaml", "x")
     shelf.put("phone/build/out.bin")
@@ -359,3 +359,115 @@ def test_the_command_line_shows_moves_and_puts_back(shelf, capsys, monkeypatch):
     capsys.readouterr()
     assert cli.main(["free", str(shelf.root), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["items"][0]["id"] == "node_modules"
+
+
+# ---- what an independent review found ----
+
+def _git(folder, *args):
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=a", "-c", "user.email=a@example.com", *args], check=True, capture_output=True)
+
+
+def shop(shelf, name="shop"):
+    shelf.put(f"{name}/package.json", "{}")
+    shelf.put(f"{name}/node_modules/a.js")
+    return f"{name}/node_modules"
+
+
+def test_an_emptied_folder_takes_no_room_any_more(shelf):
+    at = shop(shelf)
+    free.set_aside([look(shelf)[0][at]["key"]])
+    shutil.rmtree(shelf.root / "_SetAside/shop")
+    assert not free.waiting() and not free.last()
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+def test_git_is_asked_from_a_folder_within_a_repository_too(shelf):
+    shelf.put("mono/packages/app/pubspec.yaml", "x")
+    shelf.put("mono/packages/app/build/a.bin")
+    _git(shelf.root / "mono", "init", "-q")
+    _git(shelf.root / "mono", "add", "-A")
+    _git(shelf.root / "mono", "commit", "-qm", "x")
+    found, left, _ = look(shelf, shelf.root / "mono/packages/app", shelf.root / "mono")
+    assert not found and "git keeps it" in left["mono/packages/app/build"]
+
+
+def test_a_repository_in_a_made_folder_keeps_it_in_place(shelf):
+    shelf.put("api/pyproject.toml", "x")
+    shelf.put("api/.venv/pyvenv.cfg", "x")
+    shelf.put("api/.venv/src/mine/.git/HEAD")
+    found, left, _ = look(shelf)
+    assert not found and "“mine”" in left["api/.venv"]
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+@pytest.mark.parametrize("rules, goes", [("", False), ("build/\n", True), ("/phone/build\n", True), ("**/build/**\n", True), ("build/\n!phone/build/\n", False), ("# build\n", False), ("other/build\n", False), ("bu*d\n", True)])
+def test_a_plain_name_that_git_does_not_ignore_may_be_own_work(shelf, rules, goes):
+    shelf.put("repo/phone/pubspec.yaml", "x")
+    shelf.put("repo/phone/build/a.bin")
+    shelf.put("repo/.gitignore", rules)
+    _git(shelf.root / "repo", "init", "-q")
+    _git(shelf.root / "repo", "add", ".gitignore", "phone/pubspec.yaml")
+    _git(shelf.root / "repo", "commit", "-qm", "x")
+    for p in ("HEAD", "logs/HEAD"):
+        os.utime(shelf.root / "repo/.git" / p, (OLD, OLD))
+    found, left, _ = look(shelf)
+    assert set(found) == ({"repo/phone/build"} if goes else set()) and (goes or "does not ignore" in left["repo/phone/build"])
+
+
+def test_a_project_that_was_not_seen_whole_stays(shelf, monkeypatch):
+    shop(shelf)
+    shelf.put("shop/src/deep/er/new.js", "x")
+    real, told = free._list, []
+
+    def slow(folder, now):
+        if folder.endswith("deep"):
+            told.append(folder)
+            monkeypatch.setattr(free, "FIND", -1)
+            time.sleep(0.3)
+        return real(folder, now)
+    monkeypatch.setattr(free, "_list", slow)
+    monkeypatch.setattr(free, "FIND", 0.15)
+    found, left, r = look(shelf)
+    assert told and not r["all"] and not found and "Time ran out" in left["shop/node_modules"]
+
+
+@pytest.mark.parametrize("change, why", [("shop/src/new.js", "project changed"), ("shop/node_modules/mine.txt", "Something in it changed")])
+def test_what_changed_after_the_look_stays_even_with_a_date_in_the_future(shelf, change, why):
+    at = shop(shelf)
+    look(shelf)
+    shelf.put(f"{at}/odd.js", "x", NOW + 9 * 86400)
+    key = free.find([str(shelf.root)], caches=False)["items"][0]["key"]
+    shelf.put(change, "mine", int(time.time()) - 5)
+    r = free.set_aside([key])
+    assert not r["folders"] and why in r["skipped"][0]["why"] and (shelf.root / at).is_dir()
+
+
+def test_the_numbers_stay_when_one_has_gone(shelf, monkeypatch):
+    monkeypatch.setattr(free, "_caches", list)
+    for k, name in enumerate("abc"):
+        shop(shelf, name)
+        shelf.put(f"{name}/node_modules/b.js", bytes(300_000 * (3 - k)))
+    shelf.calm()
+    assert cli.main(["free", str(shelf.root)]) == 0
+    assert cli.main(["free", "--move", "1", "--folders", "1"]) == cli.main(["free", "--move", "2", "--folders", "1"]) == 0
+    assert (shelf.root / "c/node_modules").is_dir() and not (shelf.root / "b/node_modules").exists()
+    shelf.put("b/node_modules/again.js")  # installed again, so this one cannot go back
+    assert cli.main(["free", "--back"]) == 1 and not (shelf.root / "a/node_modules").exists()
+    assert cli.main(["free", "--back", "all"]) == 1 and (shelf.root / "a/node_modules").is_dir()
+
+
+def test_two_names_of_one_file_in_a_build_count_once(shelf):
+    shelf.put("engine/Cargo.toml", "x")
+    one = shelf.put("engine/target/debug/e.exe")
+    os.link(one, shelf.root / "engine/target/debug/deps_e.exe")
+    x = look(shelf)[0]["engine/target"]
+    assert len(BIG) <= x["frees"] < 1.5 * len(BIG)
+
+
+def test_it_does_not_set_itself_aside(shelf, monkeypatch):
+    shelf.put("api/pyproject.toml", "x")
+    shelf.put("api/.venv/pyvenv.cfg", "x")
+    shelf.put("api/.venv/lib/a.py")
+    monkeypatch.setattr(sys, "prefix", str(shelf.root / "api/.venv"))
+    found, left, _ = look(shelf)
+    assert not found and "itself" in left["api/.venv"]

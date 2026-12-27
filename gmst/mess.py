@@ -154,10 +154,9 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     add("cargo", "Rust: downloaded packages", "again", home / ".cargo", "The next build fetches what it needs.", var="CARGO_HOME", tail="registry")
     add("go", "Go: what it built", "again", cache / "go-build", "The next build makes it again, and takes longer.", var="GOCACHE", command="go clean -cache", only_in_use=True)
     add("go-mod", "Go: downloaded modules", "again", Path(env.get("GOPATH") or home / "go") / "pkg/mod", "The next build fetches what it needs.", var="GOMODCACHE", command="go clean -modcache", only_in_use=True)
-    for maker, which in (("JetBrains", ""), ("Google", "AndroidStudio")):  # only these two folders: beside them is the local history of a person's own files
-        for spot in _inside(cache / maker, which):
-            for part in ("caches", "index"):
-                add("jetbrains", f"{spot.name}: {'what it noted about your code' if part == 'index' else 'cache'}", "again", spot / part, "It makes this again the next time you open a project, and that takes a while. Close it first.")
+    for maker, which in (("JetBrains", ""), ("Google", "AndroidStudio")):
+        for spot in _inside(cache / maker, which):  # only the index: “caches” beside it goes with the local history of a person's own files, which cannot do without it
+            add("jetbrains", f"{spot.name}: what it noted about your code", "again", spot / "index", "It makes this again the next time you open a project, and that takes a while. Close it first.")
     add("electron", "Electron: downloads", "again", cache / "electron" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="electron_config_cache")
     add("electron-builder", "Electron Builder: downloads", "again", cache / "electron-builder" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="ELECTRON_BUILDER_CACHE")
     add("node-gyp", "node-gyp: files to build with", "again", cache / "node-gyp" / ("Cache" if win else ""), "The next build fetches what it needs.")

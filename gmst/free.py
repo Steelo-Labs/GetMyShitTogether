@@ -14,10 +14,12 @@ import hashlib
 import os
 import re
 import stat
+import sys
 import time
 from collections import Counter, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from . import git, mess, mover, running, work
@@ -64,11 +66,12 @@ MADE: dict[str, tuple[str, tuple[str, ...], str, str]] = {
 PLAIN = {"build", "target", "bin", "obj", "venv", "pods"}  # a person gives a folder such a name too, and then it is looked through like any other
 OPEN = {".github", ".claude", ".config"}  # hidden, and still full of a person's own work
 # In a folder of a build, these may be the only copy: keys, settings, data, and what was given to people.
-ONLY = re.compile(r"^\.env|\.(jks|keystore|p12|pfx|pem|key|kdbx|sqlite3?|db|mdb|apk|aab|ipa|dmg|msi|msix|appx|pkg|deb|rpm)$|(^|[-_.])(secrets?|credentials?)([-_.]|$)", re.I)
+ONLY = re.compile(r"^\.env|\.(jks|keystore|p12|pfx|pem|key|kdbx|sqlite3?|db|mdb|mdf|ldf|accdb|iss|nsi|wxs|docx?|xlsx?|pptx?|psd|xcarchive|apk|aab|ipa|dmg|msi|msix|appx|pkg|deb|rpm)$|(^|[-_.])(secrets?|credentials?)([-_.]|$)", re.I)
 # Names like that which every build makes again: an app for trying out, signed with a key that is for that only, a list of its own steps, and compiled code.
 MADE_TOO = re.compile(r"(^|[-_])(debug|debug-androidtest)(-unsigned)?\.(apk|aab)$|^build\.db$|(secrets?|credentials?).*\.(class|jar|dex|o|obj|js|map|dill|pyc|flat|rmeta|rlib|d|snapshot|html|timestamp|stamp)$", re.I)
+STEPS = re.compile(r"[\\/]build[\\/]([^\\/]+[\\/])?intermediates[\\/]", re.I)  # where Gradle keeps its own copies between two steps
 PACKED = {"node_modules", "bower_components", ".venv", "venv", "pods", ".tox", ".nox"}  # full of files of others, with names like that
-SHARED = {"node_modules", ".venv", "venv", "pnpm", "uv", "bun"}  # their files can have a second name in another folder
+SHARED = {"target", "node_modules", ".venv", "venv", "pnpm", "uv", "bun"}  # their files can have a second name in another folder
 PROJECT = (".git", "package.json", "pubspec.yaml", "cargo.toml", "pom.xml", "podfile", "bower.json", "cmakelists.txt", *PYTHON, *GRADLE, *NET, ".xcodeproj")
 
 
@@ -128,6 +131,7 @@ def _enter(e: os.DirEntry, folder: str, names: set[str]) -> bool:
 class _Project:
     def __init__(self, path: str, repo: bool):
         self.path, self.repo, self.newest = path, repo, 0
+        self.whole = True  # was every folder of it seen?
 
 
 def _touched(repo: str) -> int:
@@ -146,6 +150,18 @@ def _touched(repo: str) -> int:
         except OSError:
             pass
     return last
+
+
+def _above(folder: str) -> _Project | None:
+    """The repository that this folder lies in, when it is not the top of one."""
+    at = os.path.dirname(folder)
+    while not os.path.lexists(os.path.join(folder, ".git")) and at != os.path.dirname(at):
+        if os.path.lexists(os.path.join(at, ".git")):
+            project = _Project(at, True)
+            project.newest = _touched(at)
+            return project
+        at = os.path.dirname(at)
+    return None
 
 
 def _list(folder: str, now: int) -> tuple[set[str], list[os.DirEntry], int, int]:
@@ -171,7 +187,7 @@ def _list(folder: str, now: int) -> tuple[set[str], list[os.DirEntry], int, int]
 def _walk(starts: list[str], now: int, progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], bool]:
     """Every folder in these that a tool made, with the project it belongs to. And: was all of it looked at?"""
     until, out, seen, files = time.monotonic() + FIND, [], set(), 0
-    todo: list[tuple[str, _Project | None]] = [(s, None) for s in reversed(starts)]
+    todo: list[tuple[str, _Project | None]] = [(s, _above(s)) for s in reversed(starts) if not (P.is_synced(s) or P.WINDOWS and P.leads_away(s))]
     asked: deque = deque()  # a drive answers several questions at once much faster than one after the other
     with ThreadPoolExecutor(8) as pool:
         while todo or asked:
@@ -179,6 +195,9 @@ def _walk(starts: list[str], now: int, progress: Progress, cancelled: Callable[[
                 pool.shutdown(wait=False, cancel_futures=True)
                 if cancelled():
                     raise Cancelled
+                for _, project, *_ in [*todo, *asked]:
+                    if project:
+                        project.whole = False
                 return out, False
             while todo and len(asked) < 64:
                 folder, project = todo.pop()
@@ -210,7 +229,7 @@ def _walk(starts: list[str], now: int, progress: Progress, cancelled: Callable[[
     return out, True
 
 
-def _weigh(folder: str, packed: bool, shared: bool, until: float, cancelled: Callable[[], bool]) -> dict:
+def _weigh(folder: str, packed: bool, shared: bool, cache: bool, until: float, cancelled: Callable[[], bool]) -> dict:
     """What it takes, what would come free with it, its last change, and what speaks against moving it.
 
     Some tools give a file several names, in a store and in each project. It only frees space when the last name goes."""
@@ -237,16 +256,20 @@ def _weigh(folder: str, packed: bool, shared: bool, until: float, cancelled: Cal
                             continue
                         if newest < st.st_mtime_ns <= now:
                             newest = st.st_mtime_ns
+                        if not cache and not why and e.name.lower() == ".git":
+                            why = f"“{os.path.basename(os.path.dirname(e.path))}” in it is a repository, and may hold work that is nowhere else."
+                        if not packed and not why and e.name.lower().endswith(".xcarchive"):
+                            why = f"“{e.name}” is in it, and that may be your only copy."
                         if e.is_dir(follow_symlinks=False):
                             todo.append(e.path)
                             continue
                         takes = mess._takes(st)
                         n, size = n + 1, size + takes
-                        if not packed and not why and ONLY.search(e.name) and not MADE_TOO.search(e.name):
+                        if not packed and not why and ONLY.search(e.name) and not MADE_TOO.search(e.name) and not STEPS.search(e.path):
                             why = f"“{e.name}” is in it, and that may be your only copy."
-                        if shared and P.WINDOWS:  # the listing itself does not know how many names a file has
+                        if shared and P.WINDOWS:  # elsewhere it costs nothing to know. The listing itself does not know how many names a file has
                             st = os.lstat(e.path)
-                        if shared and st.st_nlink > 1:
+                        if st.st_nlink > 1:
                             cell = names.setdefault((st.st_dev, st.st_ino), [0, st.st_nlink, takes])
                             cell[0] += 1
                         else:
@@ -293,6 +316,32 @@ def _blank(repo: str) -> bool:
     return bool(at) and not os.path.lexists(os.path.join(repo, at.rstrip("\r\n")))
 
 
+def _ignored(repo: str, path: str) -> bool:
+    """Do the .gitignore files say that this folder is none of the project's own work? In doubt: no."""
+    parts, said = os.path.relpath(path, repo).replace(os.sep, "/").lower().split("/"), False
+    for k in range(len(parts) + 1):
+        here = os.path.join(repo, *os.path.relpath(path, repo).split(os.sep)[:k])
+        for note in ([os.path.join(here, ".git", "info", "exclude")] if not k else []) + [os.path.join(here, ".gitignore")]:
+            try:
+                if not git._own(note):
+                    continue
+                with open(note, encoding="utf-8", errors="replace") as f:
+                    lines = f.read(1 << 20).lower().splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                line = line.strip()
+                rule = re.sub(r"(/\*{1,2})?/?$", "", line.lstrip("!")).removeprefix("**/")
+                if line.startswith("#") or not rule and line != "/*":
+                    continue
+                rest = parts[k:]
+                fits = rule == "*" if not rest else any(fnmatchcase("/".join(rest[:n]), rule.lstrip("/")) for n in range(1, len(rest) + 1)) if "/" in rule and not line.startswith("**/") \
+                    else any(fnmatchcase(p, rule) for p in rest)
+                if fits:
+                    said = not line.startswith("!")
+    return said
+
+
 def _kept(items: list[dict]) -> dict[str, str]:
     """What git keeps a copy of was not only made by a tool. {path: why it stays}"""
     out: dict[str, str] = {}
@@ -313,6 +362,9 @@ def _kept(items: list[dict]) -> dict[str, str]:
                 out |= {rel[p]: "Git did not say if this is part of the project." for p in part}
             else:
                 out |= {rel[p]: "It is part of the project: git keeps it." for p in got.split("\0") if p in rel}
+        for x in some:
+            if x["id"] in PLAIN - PACKED and x["path"] not in out and not _ignored(repo, x["path"]):
+                out[x["path"]] = "Git does not ignore it, so it may hold work of yours."
     return out
 
 
@@ -322,6 +374,8 @@ def _ago(now: int, then: int) -> str:
 
 
 def _busy(active: list[running.Program], x: dict) -> str:
+    if any(_within(at, x["path"]) for at in (sys.prefix, sys.executable, __file__)):
+        return "This tool itself runs from it."
     who = running.user(active, x["path"]) or (running.user(active, x["home"]) if x["home"] else "")
     return f"“{who}” is running there now." if who else ""
 
@@ -366,7 +420,7 @@ def find(folders: list[str], progress: Progress = lambda **_: None, cancelled: C
         return not x["project"] or now - x["project"].newest >= QUIET * DAY
 
     def one(x: dict) -> dict:  # what stays anyway needs no answer to the slow question: how many names has each file?
-        return _weigh(x["path"], x["project"] is None or x["id"] in PACKED, x["id"] in SHARED and quiet(x), until, cancelled)
+        return _weigh(x["path"], x["project"] is None or x["id"] in PACKED, x["id"] in SHARED and quiet(x), x["project"] is None, until, cancelled)
     items.sort(key=quiet, reverse=True)  # if time runs out, then not on these
     out, left, small = [], [], [0, 0]
     with ThreadPoolExecutor(8) as pool:
@@ -381,6 +435,8 @@ def find(folders: list[str], progress: Progress = lambda **_: None, cancelled: C
             why = kept.get(x["path"]) or _busy(active or [], x) or w["why"]
             if not why and not w["whole"]:
                 why = "Not all of it could be checked."
+            if not why and project and not project.whole:
+                why = "Time ran out before all of its project was seen."
             if not why and x["calm"] and not x["touched"]:
                 why = "Its dates lie in the future, so there is no telling when it was last used."
             if not why and now - x["touched"] < x["calm"] * DAY:
@@ -393,6 +449,8 @@ def find(folders: list[str], progress: Progress = lambda **_: None, cancelled: C
         raise Cancelled
     out.sort(key=lambda x: (-x["frees"], x["path"]))
     left.sort(key=lambda x: (-x["size"], x["path"]))
+    for k, x in enumerate(out):
+        x["no"] = k + 1  # it keeps this number when others on the list have gone
     found = {"at": now // 10**9, "folders": folders, "items": out, "left": left, "small": small, "all": every, "sure": active is not None}
     work.save("free", found)
     return found
@@ -434,6 +492,32 @@ def _rel(path: str, root: str) -> str:
     return os.path.relpath(path, root).replace(os.sep, "/")
 
 
+def _changed(chosen: list[dict], progress: Progress, cancelled: Callable[[], bool]) -> dict[str, str]:
+    """Everything the look went by, asked again: the list can be old by now. {path: why it stays}"""
+    now, out = time.time_ns(), {}
+    items, _ = _walk([h for h in dict.fromkeys(x["home"] for x in chosen) if h and os.path.isdir(h)], now, progress, cancelled)
+    there = {x["path"]: x for x in items}
+    kept = _kept([there[x["path"]] for x in chosen if x["path"] in there])
+    until = time.monotonic() + WEIGH
+    for k, x in enumerate(chosen):
+        progress(stage="Checking once more", done=k + 1, total=len(chosen), at=x["path"])
+        why, project = kept.get(x["path"], ""), there[x["path"]]["project"] if x["path"] in there else None
+        if x["home"] and not project:
+            why = "Its project is not as it was when you looked."
+        elif project and not project.whole:
+            why = "Time ran out before all of its project was seen."
+        elif project and now - project.newest < QUIET * DAY:
+            why = "The project changed, so it may be in use again."
+        if not why:
+            w = _weigh(x["path"], not x["home"] or x["id"] in PACKED, False, not x["home"], until, cancelled)
+            why = w["why"] or ("Not all of it could be checked." if not w["whole"] else "" if all(w[a] == x[a] for a in ("n", "newest", "last")) else "Something in it changed since you looked.")
+        if why:
+            out[x["path"]] = why
+    if cancelled():
+        raise Cancelled
+    return out
+
+
 def set_aside(keys: list[str], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
     """Put these in _SetAside, each in one piece. Every check there is runs again just before."""
     found = work.load("free") or {"items": []}
@@ -445,8 +529,9 @@ def set_aside(keys: list[str], progress: Progress = lambda **_: None, cancelled:
         raise ValueError("Without psutil there is no telling which programs are running, so nothing moves. To install it: pip install psutil")
     skipped: list[dict] = []
     by: dict[str, list[dict]] = {}
+    changed = _changed(chosen, progress, cancelled)
     for x in chosen:
-        if why := _busy(active, x):
+        if why := changed.get(x["path"]) or _busy(active, x):
             skipped.append({"path": x["path"], "why": why})
         elif root := base(x["path"]):
             by.setdefault(root, []).append(x)
@@ -479,6 +564,8 @@ def set_aside(keys: list[str], progress: Progress = lambda **_: None, cancelled:
             out.append({"root": root, "to": os.path.join(root, P.CLEAR), "run": r["run"], "folders": len(here), "size": sum(x["size"] for x in here), "frees": sum(x["frees"] for x in here)})
     found["items"] = [x for x in found["items"] if x["key"] not in gone]
     work.save("free", found)
+    if out:
+        work.save("free-last", [[p["root"], p["run"]] for p in out])
     return {"places": out, "folders": len(gone), "frees": sum(p["frees"] for p in out), "skipped": skipped}
 
 
@@ -496,7 +583,7 @@ def waiting() -> list[dict]:
         try:
             seen: set[str] = set()  # what went back and was then set aside again belongs to the last run only
             for path in reversed(_runs(store)):
-                back_ = [b for b in mover.to_undo(store, path.stem) if b[0] not in seen]
+                back_ = [b for b in mover.to_undo(store, path.stem) if b[0] not in seen and os.path.lexists(os.path.join(P.native(root), *b[0].split("/")))]
                 seen |= {b[0] for b in back_}
                 if back_:
                     out.append({"root": root, "to": os.path.join(root, P.CLEAR), "run": path.stem, "at": int(mover.read_journal(path)[0].get("at") or 0), "folders": len(back_),
@@ -504,6 +591,12 @@ def waiting() -> list[dict]:
         finally:
             store.close()
     return sorted(out, key=lambda w: -w["at"])
+
+
+def last() -> list[dict]:
+    """The runs of the last move, one for each drive it was on. When all of those are back: the run before."""
+    there, those = waiting(), work.load("free-last", [])
+    return [w for w in there if [w["root"], w["run"]] in those] or there[:1]
 
 
 def back(root: str, run: str, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:

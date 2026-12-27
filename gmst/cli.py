@@ -125,18 +125,24 @@ def _mess(r: dict, as_json: bool, line) -> int:
 def _free(a, line) -> int:
     """What developer tools can make again: show it, set it aside, or put it back."""
     if a.back:
-        there = free.waiting()
-        r = free.back(there[0]["root"], there[0]["run"], line) if there else {"folders": 0, "skipped": []}
+        there = free.waiting() if a.back == "all" else free.last()
+        r: dict = {"folders": 0, "skipped": []}
+        for w in there:
+            one = free.back(w["root"], w["run"], line)
+            r = {"folders": r["folders"] + one["folders"], "skipped": r["skipped"] + one["skipped"]}
         line.end()
         print(f"Put back {r['folders']:,} {'folder' if r['folders'] == 1 else 'folders'}." if there else "Nothing to put back.")
         for s in r["skipped"]:
             print(f"  left alone: {s['path']} ({s['why']})")
+        if r["skipped"] and a.back != "all":
+            print("To put back what earlier moves set aside too: gmst free --back all")
         return 1 if r["skipped"] else 0
     if a.picked:
         found = work.load("free") or {"items": []}
+        by = {x["no"]: x for x in found["items"]}
         try:
-            picked = found["items"] if a.picked == ["all"] else [found["items"][int(k) - 1] for part in a.picked for k in part.split(",") if k and int(k) > 0]
-        except (ValueError, IndexError):
+            picked = found["items"] if a.picked == ["all"] else [by[int(k)] for part in a.picked for k in part.split(",") if k]
+        except (ValueError, KeyError):
             print("There is no such number on the list. Look again with: gmst free", file=sys.stderr)
             return 2
         picked = list({x["key"]: x for x in picked}.values())
@@ -170,12 +176,12 @@ def _free(a, line) -> int:
     if a.json:
         print(json.dumps(found, ensure_ascii=False, indent=1))
         return 0
-    sums, number = free.summary(found), {x["key"]: k + 1 for k, x in enumerate(found["items"])}
+    sums = free.summary(found)
     for g in sums["groups"]:
         some = [x for x in found["items"] if x["group"] == g["id"]]
         print(f"\n{g['title']}: {size(g['frees'])}\n{g['about']}")
         for x in some[:a.most]:
-            print(f"  {number[x['key']]:>4}  {size(x['frees']):>9}  {x['path']}" + (f"  (not touched for {x['days']:,} days)" if x["days"] else ""))
+            print(f"  {x['no']:>4}  {size(x['frees']):>9}  {x['path']}" + (f"  (not touched for {x['days']:,} days)" if x["days"] else ""))
         if len(some) > a.most:
             print(f"        and {len(some) - a.most:,} more. --most {len(some)} shows them all.")
     if found["left"]:
@@ -261,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path", nargs="*", help="folders with your projects. Without one it looks for repositories on every drive")
     s.add_argument("--move", dest="picked", nargs="+", metavar="N", help="the numbers from the last look, or: all")
     s.add_argument("--folders", type=int, help="how many folders that is, to go ahead without being asked")
-    s.add_argument("--back", action="store_true", help="put back what the last move set aside")
+    s.add_argument("--back", nargs="?", const="last", choices=["last", "all"], help="put back what the last move set aside, or: all")
     s.add_argument("--most", type=int, default=15, help="how many to show of each kind")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
