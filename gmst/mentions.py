@@ -646,6 +646,8 @@ def _speaks_of(t: Text) -> set[str]:
 def _goes_through(t: Text, d: str, folder: str, name: str, calls: dict[tuple[str, str], int], words: Callable[[], set[str]]) -> int:
     """Where it goes through this folder, or -1."""
     for (rest, word), at in calls.items():
+        if word in ("glob", "iglob", "globsync", "fg") and (only := re.search(r"/([\w@-]{1,100}\.\w{1,8})['\"`]\s{0,9}$", rest)) and only[1] != name:
+            continue  # root.glob(depth + "/train.log"): whatever comes before, it looks for this one name
         said = [x or y for x, y in re.findall(r"""['"`]([^'"`\n]{0,200})['"`]|((?:[\w@~.*{}\[\]?-]*/)+[\w@~.*{}\[\]?-]*)""", rest)]
         said = [x for x in said if re.fullmatch(r"[\w@~./\\*{},\[\]?$()-]+", x) and not re.fullmatch(r"utf-?8|\.{1,2}/?|-+\w*", x, re.I)]
         stars = [x for x in said if "*" in x.replace("\\", "/").rsplit("/", 1)[-1]]

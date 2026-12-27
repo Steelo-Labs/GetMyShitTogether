@@ -203,8 +203,16 @@ def _tidy(a, line) -> int:
             print(f"    … and {len(e['lines']) - 3:,} more. --all shows them.")
     if d["stays"]:
         print(f"\nSTAY WHERE THEY ARE: {len(d['stays']):,}")
-    for x in d["stays"]:
-        print(clean(f"  {x['path']}: it {x['why']}" + (f" ({x['by']}{':' + str(x['line']) if x['line'] else ''})" if x["by"] else "")))
+    for x in d["held"]:
+        where = f" ({x['by']}{':' + str(x['line']) if x['line'] else ''})" if x["by"] else ""
+        if len(x["paths"]) == 1:
+            print(clean(f"  {x['paths'][0]}: it {x['why']}{where}"))
+            continue
+        print(clean(f"  {len(x['paths']):,} scripts. Each {x['why']}{where}"))
+        for p in x["paths"][:None if a.all else 3]:
+            print(clean(f"    {p}"))
+        if len(x["paths"]) > 3 and not a.all:
+            print(f"    … and {len(x['paths']) - 3:,} more. --all shows them.")
     if d["moves"] and (some := d.get("unread")):
         print("\n" + clean(f"NOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
     if a.attempt and d["moves"]:
@@ -480,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("path", help="the repository")
     s.add_argument("--move", dest="wish", action="append", metavar="FROM=TO", default=[], help="plan this move instead, such as scripts/a.py=scripts/check/a.py. May be given more than once")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
-    s.add_argument("--all", action="store_true", help="show every line that would change")
+    s.add_argument("--all", action="store_true", help="show every line that would change, and every script that stays")
     s.add_argument("--try", dest="attempt", action="store_true", help="make a new branch with the plan, in a new folder beside the project, and run the project's tests there before and after. The folder you work in is not touched")
     s.add_argument("--run", action="append", metavar="COMMAND", default=[], help="with --try: run this command of the project, such as \"npm run lint\", and not the ones it picks itself. May be given more than once")
     s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")

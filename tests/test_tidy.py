@@ -431,3 +431,24 @@ def test_it_can_be_stopped_inside_a_big_file():
     asked = []
     with pytest.raises(tidy.Cancelled):
         tidy.plan("x", "y", {C: D}, tree=tidy.Tree({p: ("100644", "") for p in files}, files, {}, {}), cancelled=lambda: asked.append(1) or len(asked) > 2)
+
+
+def test_what_holds_back_the_most_comes_first():
+    stays = [{"path": f"scripts/{n}.py", "to": "", "why": why, "by": by, "line": line} for n, why, by, line in [("a", "x", "one.py", 3), ("b", "y", "", 0), ("c", "x", "one.py", 9), ("d", "y", "", 0), ("e", "y", "", 0), ("f", "x", "one.py", 3)]]
+    assert [(h["why"], h["by"], h["line"], [p[8] for p in h["paths"]]) for h in tidy.held(stays)] == [("y", "", 0, ["b", "d", "e"]), ("x", "one.py", 3, ["a", "f"]), ("x", "one.py", 9, ["c"])]
+
+
+def test_what_holds_back_on_the_command_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    repo = make(tmp_path, {f"scripts/check_{i}.py": f'"""Checks that shelf {i} is full."""\nimport sys\nprint(sys.argv)\n' for i in range(9)} | {"run.py": "import os\nfor f in os.listdir('scripts'):\n    print(f)\n"})
+    assert cli.main(["tidy", repo]) == 0
+    out = capsys.readouterr().out
+    assert "9 scripts. Each is in a folder that a program goes through (run.py:2)" in out and "… and 6 more. --all" in out
+    assert cli.main(["tidy", repo, "--all"]) == 0
+    assert "    scripts/check_8.py\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("call, stays", [('root.glob(depth + "/train.log")', False), ('root.glob(depth + "/a-check.py")', True), ('root.glob(depth + ".py")', True), ('root.glob(depth + "/*.py")', True), ('root.glob("train.log" if depth else depth)', True)])
+def test_a_search_for_one_name(tmp_path, call, stays):
+    got, _ = tidied(tmp_path, {"scripts/a-check.py": "print(1)\n", "scripts/logs.py": f"from pathlib import Path\nroot = Path('scripts')\nfor depth in ('*', '*/*'):\n    print(list(p for d in ('*', '*/*') for p in {call}))\n"}, {"scripts/a-check.py": "scripts/check/a-check.py"})
+    assert bool(got["stays"]) == stays, got["stays"]
