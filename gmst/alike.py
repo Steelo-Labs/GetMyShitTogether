@@ -26,6 +26,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from functools import lru_cache
 
 from . import dupes, films, points
 from . import paths as P
@@ -40,7 +41,7 @@ LEAST = 20 * 1024    # bytes. Below that it is an icon, not a photo
 SIDE, HUES = 32, 8   # the grey square and the coloured one
 NEAR = 12            # of the 128 bits, how many may differ
 NEAR_PART = 22       # the same for a part: its edges are never quite those of the crop
-TRIES = 4            # of the bigger photos, how many a possible crop is laid over
+TRIES = 8            # of the bigger photos, how many a possible crop is laid over. A burst may hold ten that nearly fit
 LONGER = 250         # thousandths of a second that the length of a film may differ after it was saved again
 MOMENT = 60          # seconds between shots that count as one moment
 
@@ -148,15 +149,16 @@ def is_part(whole: str, part: str) -> bool:
         return False
 
 
-def _covers(whole: str, part: str) -> float:
-    """How much of the whole the part shows, or 0 if it is not a part of it."""
-    if points.ready():
+def _covers(whole: str, part: str, seen: Callable | None, likely: bool) -> float:
+    """How much of the whole the part shows, or 0 if it is not a part of it. likely: the hashes say that it may be one."""
+    if seen:
         try:
-            if share := points.lies_in(*(open_picture(p, points.SIDE)[0] for p in (part, whole))):
-                return share
+            share = points.lies_in(seen(part), seen(whole))
         except Exception:  # gone or broken since it was looked at
             return 0
-    return .5 if is_part(whole, part) else 0
+        if share is not None:  # laid over each other, so that is the answer
+            return share
+    return .5 if likely and is_part(whole, part) else 0
 
 
 def _shared(store: Store, rows: list, firsts: list[int], progress: Progress, cancelled: Callable[[], bool]) -> list[tuple[int, int, int]]:
@@ -406,7 +408,7 @@ def _match(store: Store, paths: set[str], progress: Progress, cancelled: Callabl
     # Cropped copies. Only photos that have no match yet are tried, each against the bigger ones.
     of = {s[0]["path"]: s for s in sets}
     alone = {i for i in firsts if rows[i]["path"] not in of and rows[i]["ms"] is None}
-    parts: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    parts: dict[int, list[tuple[int, int, bool]]] = defaultdict(list)
     for k, i in enumerate(firsts):
         if cancelled():
             raise Cancelled
@@ -420,36 +422,50 @@ def _match(store: Store, paths: set[str], progress: Progress, cancelled: Callabl
                     if j > i and j in alone and (d := (b ^ bits[j]).bit_count()) <= NEAR_PART and d < near.get(j, 99):
                         near[j] = d
         for j, d in near.items():
-            parts[j].append((d, i))
+            parts[j].append((d, i, True))
+    seen = None
     if points.ready():
+        seen = lru_cache(256)(lambda path: points.seen(open_picture(path, points.SIDE)[0]))
         for n, i, j in _shared(store, rows, firsts, progress, cancelled):
-            if j in alone:
-                parts[j] = [t for t in parts[j] if t[1] != i]
-                parts[j].append((-n, i))  # before the others, as they agree on where it lies
-    cut, copies = set(), set()
-    for k, (j, tries) in enumerate(sorted(parts.items(), reverse=True)):  # the smallest first, as it cannot hold another
-        progress(stage="Comparing cropped copies", done=k, total=len(parts))
-        for _, i in sorted(tries)[:TRIES]:
+            if j in alone:  # before the others, as they agree on where it lies
+                parts[j] = [(-n, i, any(t[1] == i for t in parts[j])), *(t for t in parts[j] if t[1] != i)]
+    real = [os.path.join(root, *r["path"].split("/")) for r in rows]
+    cut = set()
+    todo = [(j, sorted(tries)[:TRIES]) for j, tries in sorted(parts.items(), reverse=True)]  # the smallest first, as it cannot hold another
+    with ThreadPoolExecutor(min(6, os.cpu_count() or 4)) as pool:
+        for at in range(0, len(todo), 24):
             if cancelled():
                 raise Cancelled
-            # The first of a set may be the one that was made brighter, so two others of it are tried as well.
-            wholes = [m["path"] for m in of.get(rows[i]["path"], [rows[i]])[:3]]
-            if i in cut or i in copies or _other_paper(rows[i], rows[j]):
-                continue
-            share = max(_covers(*(os.path.join(root, *p.split("/")) for p in (whole, rows[j]["path"]))) for whole in wholes)
-            if share:
-                (copies if share > .97 else cut).add(j)
-                home = of.get(rows[i]["path"])
-                if home is None:
-                    home = of[rows[i]["path"]] = [rows[i]]
-                    sets.append(home)
-                home += of.pop(rows[j]["path"], [rows[j]])  # with what was cut out of this one before
-                break
+            progress(stage="Comparing cropped copies", done=at, total=len(todo))
+            some = [(i, j, likely) for j, tries in todo[at:at + 24] for _, i, likely in tries if not _other_paper(rows[i], rows[j])]
+            shares = dict(zip(((i, j) for i, j, _ in some), pool.map(lambda t: 0 if cancelled() else _covers(real[t[0]], real[t[1]], seen, t[2]), some)))
+            for j, tries in todo[at:at + 24]:
+                for _, i, likely in tries:
+                    if (i, j) not in shares:
+                        continue
+                    if cancelled():
+                        raise Cancelled
+                    # The first of a set may be the one that was made brighter, so two others of it are tried as well.
+                    home = of.get(rows[i]["path"], [rows[i]])
+                    fits, share = rows[i]["path"], shares[i, j]
+                    for other in home[1:3]:
+                        if share:
+                            break
+                        fits, share = other["path"], _covers(os.path.join(root, *other["path"].split("/")), real[j], seen, likely)
+                    if not share:
+                        continue
+                    if rows[i]["path"] not in of:
+                        of[rows[i]["path"]] = home
+                        sets.append(home)
+                    mine = of.pop(rows[j]["path"], [rows[j]])  # with what was found to be like this one before
+                    if share <= .97 or fits in cut:
+                        cut.update(m["path"] for m in mine)
+                    home += mine
+                    break
     sets = [s for s in sets if of.get(s[0]["path"]) is s]
-    crops = {rows[j]["path"] for j in cut}
     with store.db:
         store.db.execute("DELETE FROM alike")
-        store.db.executemany("INSERT INTO alike(path,grp,rank,how) VALUES(?,?,?,?)", [(m["path"], n, k, "crop" if m["path"] in crops else None) for n, s in enumerate(sets) for k, m in enumerate(s)])
+        store.db.executemany("INSERT INTO alike(path,grp,rank,how) VALUES(?,?,?,?)", [(m["path"], n, k, "crop" if m["path"] in cut else None) for n, s in enumerate(sets) for k, m in enumerate(s)])
     store.set("alike", {"at": time.time_ns(), "photos": sum(r["ms"] is None for r in rows), "films": sum(r["ms"] is not None for r in rows), "sets": len(sets), "more": sum(len(s) - 1 for s in sets)})
     return store.get("alike")
 

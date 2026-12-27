@@ -1,5 +1,6 @@
 """Photos found again in any part of them, and what must not be taken for one."""
 
+import os
 import random
 
 import pytest
@@ -23,6 +24,10 @@ def paper(number: str, total: str, side: int = 1000):
     for n, line in enumerate(lines):
         draw.text((80, 80 + n * 90), line, "black", font)
     return im
+
+
+def lies(part, whole):
+    return points.lies_in(points.seen(part), points.seen(whole))
 
 
 def sets(drive) -> list[list[str]]:
@@ -65,7 +70,7 @@ def test_a_copy_that_was_made_far_too_bright_is_found_whichever_is_the_better_on
     ramp = Image.linear_gradient("L").rotate(90).resize((900, 675)).convert("RGB")
     im = Image.blend(scene(5), ramp, .5).convert("L").convert("RGB")
     bright = ImageEnhance.Brightness(im).enhance(1.8)
-    assert points.lies_in(bright, im) > .97 and points.lies_in(im, bright) > .97
+    assert lies(bright, im) > .97 and lies(im, bright) > .97
 
 
 @needs
@@ -108,9 +113,87 @@ def test_photos_without_corners_and_a_stop(drive):
     assert points.pairs([]) == points.pairs([flat, None, b""]) == []
     assert [(i, j) for _, i, j in points.pairs([notes[0], flat, None, notes[1], notes[0]])] == [(0, 4)]
     assert points.pairs([notes[0], notes[0]], cancelled=lambda: True) == []
-    assert points.lies_in(Image.new("RGB", (500, 400), "grey"), scene(1, 500)) == 0
+    assert lies(Image.new("RGB", (500, 400), "grey"), scene(1, 500)) is None
 
 
 @needs
 def test_with_very_many_photos_each_one_keeps_fewer_corners():
     assert len(points.note(scene(1), 80)) <= 80 * points._NOTE < len(points.note(scene(1)))
+
+
+@needs
+def test_a_photo_is_never_laid_on_a_single_point_of_another_one():
+    """In screens of text many corners look like the same few of another one. Squeezed into a point, everything fits."""
+    import numpy as np
+    grey, corners = points.seen(scene(5, 500))
+    point = (np.random.RandomState(1).rand(*corners[0].shape) / 100 + 200).astype("f4")
+    assert points.lies_in((grey, corners), (points.seen(scene(6, 500))[0], (point, corners[1]))) is None
+
+
+@needs
+def test_a_dark_figure_that_moved_before_a_plain_sky_makes_another_photo(drive):
+    def shot(x):
+        im = scene(7)
+        draw = ImageDraw.Draw(im)
+        for y in range(330):
+            draw.line((0, y, 900, y), (150 + y // 8, 180 + y // 8, 215 + y // 10))
+        draw.ellipse((x, 90, x + 90, 230), (12, 12, 14))
+        return im
+    drive.put("Trips/first.jpg", jpeg(shot(180)))
+    drive.put("Trips/second.jpg", jpeg(shot(600), 85))
+    drive.put("Trips/none.jpg", jpeg(shot(2000), 85))
+    assert sets(drive) == []
+
+
+@needs
+def test_what_was_laid_over_and_is_different_is_not_asked_about_in_another_way(monkeypatch):
+    monkeypatch.setattr(alike, "is_part", lambda *_: True)
+    assert alike._covers("a", "b", lambda path: points.seen(scene(1 if path == "a" else 2, 500)), True) == .5  # nothing to go by
+    assert alike._covers("a", "b", lambda path: points.seen(scene(1 if path == "a" else 2, 500)), False) == 0
+    monkeypatch.setattr(points, "lies_in", lambda *_: 0)
+    assert alike._covers("a", "b", lambda path: None, True) == 0
+
+
+@needs
+@pytest.mark.parametrize("side", [1, .7])
+def test_a_darker_copy_of_a_part_is_a_part_too(drive, side):
+    im = scene(8)
+    part = im.crop((100, 60, 760, 560))
+    dark = ImageEnhance.Brightness(part).enhance(.4)
+    drive.put("Trips/a.jpg", jpeg(im))
+    drive.put("Downloads/part.jpg", jpeg(part, 92))
+    drive.put("Downloads/dark.jpg", jpeg(dark.resize((int(660 * side), int(500 * side))), 92))
+    assert sets(drive) == [["a.jpg", "dark.jpg", "part.jpg"]]
+    assert [i["crop"] for i in alike.groups(drive.store)[0]["items"]] == [False, True, True]
+
+
+@needs
+def test_what_fits_only_a_part_is_a_part_too(drive, monkeypatch):
+    """The whole one may be too different by now to see that it holds this one."""
+    share = {("a", "part"): .5, ("a", "dark"): 0, ("part", "dark"): 1}
+    monkeypatch.setattr(alike, "same", lambda *_: False)
+    monkeypatch.setattr(alike, "_covers", lambda whole, part, *_: share[tuple(os.path.basename(p)[:-4] for p in (whole, part))])
+    monkeypatch.setattr(alike, "_shared", lambda *_: [(20, 0, 2), (9, 0, 1)])
+    for name, side in (("dark", 660), ("part", 640), ("a", 900)):
+        drive.put(f"Trips/{name}.jpg", jpeg(scene(8, side)))
+    assert sets(drive) == [["a.jpg", "dark.jpg", "part.jpg"]]
+    assert [i["crop"] for i in alike.groups(drive.store)[0]["items"]] == [False, True, True]
+
+
+def test_an_opencv_that_does_not_start_leaves_the_search_as_it_was(drive, monkeypatch):
+    def broken():
+        raise ImportError("a library is missing")
+    drive.put("Trips/a.jpg", jpeg(scene(1)))
+    drive.put("Downloads/small.jpg", jpeg(scene(1).resize((600, 450)), 80))
+    monkeypatch.setattr(points, "_cv", broken)
+    points.ready.cache_clear()
+    try:
+        assert sets(drive) == [["a.jpg", "small.jpg"]]
+    finally:
+        monkeypatch.undo()
+        points.ready.cache_clear()
+
+
+@needs
+def test_a_picture_that_is_almost_a_line_is_no_trouble():
+    assert points.note(Image.effect_noise((9000, 210), 90).crop((0, 0, 9000, 12))) == b""

@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
-from importlib.util import find_spec
 
 SIDE = 512     # the longest side of what is looked at
 KEEP, ALL = 300, 8_000_000  # corners kept of each photo, and of all together: with very many photos each one keeps fewer
@@ -19,12 +18,19 @@ RARE, ROOM = 5, 4_000_000  # a corner that more photos have, such as one of gras
 LEAST = 1.5    # what has to speak for a pair. Among 12,700 photos this keeps nearly all the right ones and leaves a second or two of work for each thousand
 AGREE, SURE = 8, 12   # corners that must be in the same arrangement: in what was kept, and in the photos themselves
 ALIKE = .6     # of 1, for the worst square of a photo
+PART = .05     # of the whole. A smaller part has too little in it to be sure of
 _NOTE = 36     # bytes for each corner: 32 for its looks, 2 for each side of its place
 
 
 @lru_cache
 def ready() -> bool:
-    return bool(find_spec("cv2") and find_spec("numpy"))
+    """Is OpenCV there, and does it start? A broken one must not stop the search that works without it."""
+    try:
+        _cv()
+        import numpy  # noqa: F401
+    except Exception:
+        return False
+    return True
 
 
 @lru_cache
@@ -45,6 +51,8 @@ def _grey(im):
 def _corners(grey, many: int):
     """(places, looks)"""
     import numpy as np
+    if min(grey.shape) < 32:  # OpenCV cannot look at a mere line
+        return np.zeros((0, 2), "f4"), np.zeros((0, 32), "u1")
     cv2 = _cv()
     even = cv2.createCLAHE(2.0, (8, 8)).apply(grey)  # so that a dark copy has the same corners
     k, looks = cv2.ORB_create(many, 1.2, 8, fastThreshold=8).detectAndCompute(even, None)
@@ -106,7 +114,7 @@ def _often(looks, owner, count: int, cancelled: Callable[[], bool]):
             first = np.flatnonzero(np.r_[True, codes[1:] != codes[:-1]])
             codes, score = codes[first], np.add.reduceat(score, first)
         if len(codes) > ROOM:  # the ones that hardly anything speaks for so far
-            stay = score > np.partition(score, len(score) // 2)[len(score) // 2]
+            stay = np.sort(np.argpartition(-score, ROOM // 2)[:ROOM // 2])
             codes, score = codes[stay], score[stay]
     # The best of each photo, seen from both sides.
     codes, score = codes[score >= LEAST], score[score >= LEAST]
@@ -142,20 +150,28 @@ def pairs(notes: list[bytes], progress: Callable[[int, int], None] = lambda *_: 
     return out
 
 
-def lies_in(part, whole) -> float:
-    """How much of the whole the part covers, when all of it lies in there and looks the same everywhere. Else 0. Both are pictures."""
+def seen(im) -> tuple:
+    """What lies_in needs of a picture: (its greys, its corners)."""
+    grey = _grey(im)
+    return grey, _corners(grey, 800)
+
+
+def lies_in(part, whole) -> float | None:
+    """How much of the whole the part covers, when all of it lies in there and looks the same everywhere. 0: it lies there
+    and something in it is different. None: that cannot be told, as they share too little. Both come from seen."""
     import numpy as np
     cv2 = _cv()
-    a, b = _grey(part), _grey(whole)
-    n, lay = _arranged(_corners(a, 800), _corners(b, 800))
-    if n < SURE:
-        return 0
+    (a, corners), (b, others) = part, whole
+    n, lay = _arranged(corners, others)
     h, w = a.shape
+    share = abs(np.linalg.det(lay[:, :2])) * h * w / (b.shape[0] * b.shape[1]) if n >= SURE else 0
+    if share < PART:
+        return None
     under = cv2.warpAffine(b, lay, (w, h), flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP)
     on = cv2.warpAffine(np.full_like(b, 255), lay, (w, h), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
-    if on.mean() < .95 or worst(a, under, on) < ALIKE:
-        return 0
-    return float(min(1, abs(np.linalg.det(lay[:, :2])) * h * w / (b.shape[0] * b.shape[1])))
+    if on.mean() < .95:
+        return None
+    return float(min(1, share)) if worst(a, under, on) >= ALIKE else 0
 
 
 def worst(a, b, on) -> float:
@@ -166,14 +182,14 @@ def worst(a, b, on) -> float:
     # A copy that was made much brighter has white where the other has detail. So each is also given the greys of the other.
     # Something white that moved stays as odd as it was.
     tries = [(x.astype("f4"), y.astype("f4")) for x, y in ((a, b), (a, _greys(b, a, on)), (_greys(a, b, on), b))]
-    least = 1.0
+    least = [1.0] * len(tries)  # one of the ways must do for all squares: else a dark thing before a pale sky is lost in one of them
     for r in np.array_split(np.arange(a.shape[0]), 8):
         for c in np.array_split(np.arange(a.shape[1]), 8):
             box = slice(r[0], r[-1] + 1), slice(c[0], c[-1] + 1)
             if on[box].mean() < .98:
                 continue
-            least = min(least, max(_like(x[box], y[box]) for x, y in tries))
-    return least
+            least = [min(so_far, _like(x[box], y[box])) for so_far, (x, y) in zip(least, tries)]
+    return max(least)
 
 
 def _greys(a, b, on):
