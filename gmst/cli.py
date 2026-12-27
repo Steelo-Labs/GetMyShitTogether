@@ -162,8 +162,8 @@ def _attempt(a, repos: list[dict], d: dict, line) -> int:
             print(clean(f"    | {x}"))
     if got["changed"]:
         print(f"While the commands ran, something else changed in your own repository: {', '.join(got['changed'])}. If that was not you, one of the commands did it.")
-    if not set(got["folder"]) & set('"$`%!'):  # a terminal does something else with these
-        print(clean(f"Every changed line: git -C \"{got['folder']}\" show"))
+    if got["show"]:
+        print(f"Every changed line: {got['show']}")
     return 0 if got["verdict"] in ("ready", "untested") else 1
 
 

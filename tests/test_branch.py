@@ -99,6 +99,7 @@ def test_what_you_work_in_stays_as_it_is(shop):
 @pytest.mark.parametrize("setting", [
     '[filter "a"]\n\tsmudge = touch ran; cat\n', '[filter "a"] process = touch ran\n', '[filter "a"]\n\tSmudge = \\\ntouch ran\n', '[filter "a"]\n\tclean = touch ran; cat\n',
     '[filter "a"]\n# a note \\\n\tsmudge = touch ran; cat\n', '[filter "a"]\n\tx = a\\\\\n\tsmudge = touch ran; cat\n', '[filter "lfs"]\n\tsmudge = "git-lfs smudge -- %f; touch ran"\n',
+    '[lfs "extension.a"]\n\tsmudge = touch ran\n', '[lfs "customtransfer.a"]\n\tpath = touch\n', '[lfs]\n\tstandalonetransferagent = a\n',
     '[include]\n\tpath = more\n', '[includeIf "onbranch:gmst-tidy-1"]\n\tpath = more\n', '[hook "a"]\n\tcommand = touch ran\n\tevent = post-checkout\n'])
 def test_what_a_repository_wants_to_start_by_itself(shop, setting):
     (shop / ".gitattributes").write_text("* filter=a\n")
@@ -114,6 +115,8 @@ def test_what_a_repository_wants_to_start_by_itself(shop, setting):
 def test_git_lfs_is_no_reason_to_stop(shop):
     ask(shop, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
     ask(shop, "config", "filter.lfs.process", "git-lfs filter-process")
+    ask(shop, "config", "lfs.repositoryformatversion", "0")
+    ask(shop, "config", "lfs.https://example.org/a.git/info/lfs.access", "basic")
     assert go(shop, picked=())["verdict"] == "untested"
 
 
@@ -164,6 +167,12 @@ def test_other_kinds_of_repositories(tmp_path, monkeypatch, kind):
     got = go(shop)
     assert got["verdict"] == "ready" and got["changed"] == [] and everything(shop) == before
     assert sorted(ask(shop, "diff", "--name-only", "--no-renames", "HEAD", "gmst-tidy-1").split()) == ["README.md", "scripts/check.py", "scripts/check/check.py", "tests/test_it.py"]
+
+
+@pytest.mark.parametrize("sign", ['"', "\u201c", "\u201d", "\u201e", "$", "`", "%", "!", "\n", ";", "&"])
+def test_no_command_for_a_path_that_a_terminal_reads_otherwise(sign):
+    assert branch.shows("C:\\my code (1)\\naïve-tidy-1") == 'git -C "C:\\my code (1)\\naïve-tidy-1" show'
+    assert branch.shows(f"/code/a{sign}b") == ""
 
 
 def test_from_a_worktree(shop):

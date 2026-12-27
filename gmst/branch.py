@@ -42,6 +42,8 @@ STEPS = [("config", "--list", "--includes", "--show-scope", "-z"),
 # The second would make git write a line into the settings of the person's own repository.
 STILL = ["-c", "submodule.recurse=false", "-c", "worktree.useRelativePaths=false"]
 LFS = {"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}
+# What LFS notes in a repository by itself. Its other settings can name programs, so they count as one.
+LFS_NOTES = re.compile(r"lfs\.(repositoryformatversion|url|pushurl|locksverify|fetchinclude|fetchexclude|.*\.(access|locksverify))", re.S)
 LONGEST = 30 * 60  # seconds for one command
 WIDE = 12          # folders of one repository with commands of their own
 CHECKS = re.compile(r"(tests?|check|lint|typecheck|type-check|types|tsc|build|validate|verify|unit)([:._-][\w:.-]*)?")
@@ -83,7 +85,8 @@ def _starts(repo: str) -> str:
         key, _, value = line.partition("\n")
         what = key.lower()
         if scope in ("local", "worktree") and (what.startswith(("hook.", "include.", "includeif."))
-                                               or re.fullmatch(r"filter\..*\.(clean|smudge|process)", what, re.S) and value not in LFS):
+                                               or re.fullmatch(r"filter\..*\.(clean|smudge|process)", what, re.S) and value not in LFS
+                                               or what.startswith("lfs.") and not LFS_NOTES.fullmatch(what)):
             return "".join(c if c.isprintable() else "\ufffd" for c in f"{key} = {value}")[:120]
     return ""
 
@@ -153,6 +156,11 @@ def make(repo: str, at: str, moves: dict[str, str], texts: dict[str, str], said:
     words = ("-p", at, "-m", said, _tree(repo, out))
     nobody = {f"GIT_{who}_{what}": v for who in ("AUTHOR", "COMMITTER") for what, v in (("NAME", "GetMyShitTogether"), ("EMAIL", "gmst@localhost"))}
     return _must(_write(repo, "commit-tree", *words) or _write(repo, "commit-tree", *words, env=nobody), "make the commit")  # who never told git a name gets this one
+
+
+def shows(folder: str) -> str:
+    """The command that shows the change. None for a path with a sign that some terminal may read as more than a path, such as a curly quote in PowerShell."""
+    return f'git -C "{folder}" show' if re.fullmatch(r"[\w .:/\\()+@,-]+", folder) else ""
 
 
 def _place(repo: str) -> tuple[str, str]:
@@ -438,7 +446,7 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     todo = [f["steps"] for f in firsts.values()] + [[o["command"]] for o in tests]
     steps = [{"say": x["say"], "folder": x["folder"], "setup": "steps" in x, "before": "", "after": ""} for x in [*firsts.values(), *tests]]
     said: list[str] = [""] * len(steps)
-    out = {"at": time.time(), "plan": plan["at"], "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "commit": at, "new": new, "branch": "", "folder": folder, "moves": len(moves),
+    out = {"at": time.time(), "plan": plan["at"], "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "commit": at, "new": new, "branch": "", "folder": folder, "show": shows(folder), "moves": len(moves),
            "verdict": "stopped", "why": "It was stopped before the end.", "steps": steps, "changed": []}
     was = _state(repo)
     work.save("tried", out)  # if we are ended half way, the page still knows about the folder
