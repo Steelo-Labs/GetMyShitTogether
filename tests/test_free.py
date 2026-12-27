@@ -48,6 +48,9 @@ def shelf(tmp_path, monkeypatch):
     monkeypatch.setattr(free, "WORTH", 1000)
     monkeypatch.setattr(free, "base", lambda path: str(root))
     monkeypatch.setattr(running, "programs", list)
+    # git tidies up in the background after a commit, and files that come and go upset calm()
+    for k, v in {"COUNT": "2", "KEY_0": "maintenance.auto", "VALUE_0": "false", "KEY_1": "gc.auto", "VALUE_1": "0"}.items():
+        monkeypatch.setenv(f"GIT_CONFIG_{k}", v)
     return Shelf(root)
 
 
