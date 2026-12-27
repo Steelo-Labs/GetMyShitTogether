@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, scans, table, tools, where, work
+from . import alike, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, scans, table, tidy, tools, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -250,6 +250,17 @@ class App:
 
     def post_debt(self, b) -> dict:
         return self.run("debt", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
+
+    # ---- which scripts could go into folders, and what would have to change with them ----
+
+    def get_tidy(self, q) -> dict:
+        return {"found": work.load("tidy"), "known": self._repos()}
+
+    def post_tidy(self, b) -> dict:
+        repos, one, moves = self._repos(), str(b.get("repo", "")), b.get("moves")
+        if moves is not None:
+            moves = {str(m["from"]): str(m["to"]) for m in moves[:2000]}
+        return self.run("tidy", lambda _, progress, stop: tidy.look(repos, one, moves, progress, stop), own=False)
 
     # ---- how this computer is doing ----
 

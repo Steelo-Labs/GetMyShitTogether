@@ -187,6 +187,16 @@ What was left for later, and where does it cost the most? Under **Work: code**, 
 
 Each list can be copied as a to-do list, for yourself or an agent. When you look again it says whether there is more or less than a month ago. It changes nothing, and it cannot see who starts a script by hand, so ask before one goes.
 
+## Tidy code
+
+Forty loose scripts in one folder? Under **Work: code**, press **Tidy code**, or run `gmst tidy C:\code\shop`. It proposes folders by what the scripts do, such as `scripts/check` and `scripts/release`, and uses the ones you have. Then it shows every line that would change with them.
+
+- **What it follows:** imports of JavaScript, TypeScript, Python and Dart, commands in `package.json`, workflows and shell scripts, paths in other files and documents, and what a script knows of its own place, such as `__dirname`, `Path(__file__).parent` and `$(dirname "$0")`. Only the path in a line changes.
+- **What stays:** a script that is named anywhere in a way it cannot follow for certain. That can be a name that is put together while the code runs, a program that goes through the folder, a pattern such as `scripts/*.sh`, or another of your repositories. It says which file and line. Two scripts that seem to do the same job stay as well, for you to choose from.
+- **Your own moves:** change a folder on the page, or run `gmst tidy C:\code\shop --move scripts/a.py=tools/a.py`.
+
+This is a plan for what was committed, and it changes nothing. Copy it for yourself or an agent. It cannot see a script that somebody starts by hand or from another computer.
+
 ## Free space
 
 Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
@@ -259,6 +269,7 @@ gmst code  C:\code        what was written twice in the scripts, tools and tests
 gmst pc                    how this computer is doing: drives, memory, what starts and what was left running
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
 gmst debt  C:\code        what was left for later: old one-time scripts, tests that are switched off, big files that change all the time
+gmst tidy  C:\code\shop   which scripts could go into folders, and what would change with them
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
 gmst apply E:\ --dry-run  do every check, move nothing
