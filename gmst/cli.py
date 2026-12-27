@@ -127,7 +127,8 @@ def _tools(a, line) -> int:
         return 0
     d = tools.page()
     if a.json:
-        print(json.dumps(work.load("tools"), ensure_ascii=False, indent=1))
+        some = [e for g in tools.listing(a.kind)["groups"] for e in g["items"]]
+        print(json.dumps({"repos": d["repos"], "at": d["at"], "counts": d["counts"], "worth": {k: v[:a.most] for k, v in d["worth"].items()}, "items": some[:a.most]}, ensure_ascii=False, indent=1))
         return 0
 
     def name(e: dict) -> str:
@@ -334,9 +335,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
-    s.add_argument("--look", nargs="+", metavar="FOLDER", default=[], help="make the list again, from the repositories in these folders")
+    s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
     s.add_argument("--shared", action="store_true", help="with --look: read the main version that others share (origin/main), not what is checked out here")
-    s.add_argument("--kind", choices=["tool", "test", "hook", "command"], default="", help="only these")
+    s.add_argument("--kind", choices=["tool", "test", "hook", "command"], default="", help="only these. Without it, a question leaves out the tests")
     s.add_argument("--most", type=int, default=10, help="how many to show")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")

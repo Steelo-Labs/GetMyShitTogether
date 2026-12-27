@@ -56,9 +56,9 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
     const field = h("input", { type: "search", id: "ask", placeholder: "For example: remove old test accounts", value: ui.q, oninput: (e) => { ui.q = e.target.value; clearTimeout(timer); timer = setTimeout(act(go), 250); }, onkeydown: (e) => { if (e.key === "Enter") { clearTimeout(timer); act(go)(); } } });
     act(go)();
     return [h("div", { className: "headline" }, h("div", {}, h("h1", {}, "Do we have this already?"), h("p", { className: "muted" }, `Ask before you write a new one. It knows ${n(d.total)} tools, tests, hooks and commands.`))),
-      h("div", { className: "asks" }, h("label", { htmlFor: "ask" }, "What should it do?"), field, kinds(() => act(go)())), said, out];
+      h("div", { className: "asks" }, h("label", { htmlFor: "ask" }, "What should it do?"), field, kinds(() => act(go)(), "All but tests")), said, out];
   }
-  const kinds = (done) => h("select", { "aria-label": "Which kind", onchange: (e) => { ui.kind = e.target.value; done(); } }, Object.entries(KINDS).map(([v, label]) => h("option", { value: v, selected: v === ui.kind }, label)));
+  const kinds = (done, all = KINDS[""]) => h("select", { "aria-label": "Which kind", onchange: (e) => { ui.kind = e.target.value; done(); } }, Object.entries(KINDS).map(([v, label]) => h("option", { value: v, selected: v === ui.kind }, v ? label : all)));
 
   function list(d) {
     const out = h("div", { className: "copies" });
@@ -99,7 +99,7 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
       return main.replaceChildren(bar(), sheet(h("div", { className: "headline" }, h("div", {}, h("h1", {}, "Do we have this already?"), h("p", { className: "muted" }, "One list of all your scripts, tests, hooks and commands: what each one does, what starts it, and when it last changed. Ask it before you write a new one."))),
         d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
     }
-    const tabs = h("nav", { className: "switch views", "aria-label": "Your tools" }, Object.entries(VIEWS).map(([id, label]) => h("button", { "aria-pressed": String(ui.view === id), onclick: act(async () => { ui.view = id; await renderTools(); }) }, label)));
+    const tabs = h("nav", { className: "switch views", "aria-label": "Your tools" }, Object.entries(VIEWS).map(([id, label]) => h("button", { "aria-pressed": String(ui.view === id), onclick: act(async () => { ui.view = id; await renderTools(); main.querySelector(".views [aria-pressed=true]")?.focus(); }) }, label)));
     main.replaceChildren(bar(h("button", { onclick: act(look) }, "Look again")), sheet(tabs, ...{ find, list, look: worth, hooks: events }[ui.view](d).filter(Boolean)));
   }
   return { renderTools };

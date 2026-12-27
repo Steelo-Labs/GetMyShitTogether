@@ -233,6 +233,7 @@ class App:
         return [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"] and os.path.isdir(r["path"])]
 
     def get_devtools(self, q) -> dict:
+        threading.Thread(target=tools.ready, daemon=True).start()
         return (tools.page() or {"repos": []}) | {"known": self._repos()}
 
     def get_ask(self, q) -> dict:
