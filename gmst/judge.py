@@ -147,7 +147,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
 
 
 _EXAMPLE = 500  # letters of a paper that are compared
-_LEANS, _ALONE, _STORY = 0.25, 0.45, 0.8  # how sure it must be of a folder: where the rules lean to it as well, where not, and in a long text to nobody
+_LEANS, _ALONE, _AGAINST = 0.25, 0.6, 0.8  # how sure it must be of a folder: where the rules lean to it as well, where not, and against the rules or in a long text to nobody
 
 
 @lru_cache
@@ -170,10 +170,15 @@ def _examples():
     return fids, middle, apart.T @ np.linalg.solve(apart @ apart.T + 0.6 * np.eye(len(some)), its * weight)
 
 
-def by_meaning(texts: list[str], leans: list[str | None], recipe: dict, progress: Callable[[int, int], None] = lambda *_: None,
+def in_doubt(v: Verdict) -> bool:
+    """The rules did not place it, or by one word in its text. A story is no paper, whatever it is like."""
+    return v.why != STORY and (v.conf < SURE or v.conf <= 0.65 and v.why.endswith("in its text"))
+
+
+def by_meaning(texts: list[str], ruled: list[Verdict], recipe: dict, progress: Callable[[int, int], None] = lambda *_: None,
                cancelled: Callable[[], bool] = lambda: False) -> list[Verdict | None] | None:
-    """A second opinion on papers that the rules cannot place: which made-up papers do they mean much the same as?
-    leans: the folder that the rules thought of, and were not sure. None as a whole when it was stopped or there is no model."""
+    """A second opinion on papers that are in doubt: which made-up papers do they mean much the same as?
+    ruled: what the rules said. None for a paper: that stands. None as a whole: it was stopped, or there is no model."""
     if not meaning.ready() or not (known := _examples()):
         return None
     got = meaning.read([text[:_EXAMPLE] for text in texts], progress, cancelled)
@@ -183,11 +188,16 @@ def by_meaning(texts: list[str], leans: list[str | None], recipe: dict, progress
     fids, middle, ways = known
     here = {words.kind_of(f["id"]): f["id"] for f in reversed(recipe["folders"])}
     out: list[Verdict | None] = []
-    for text, points, lean in zip(texts, (got - middle) @ ways, leans):
+    for text, points, v in zip(texts, (got - middle) @ ways, ruled):
         share = np.exp(5 * (points - points.max()))
-        sure, fid = 1 / share.sum(), here.get(fids[points.argmax()])
-        out.append(Verdict(fid, SURE if sure < 0.6 else 0.7, "it reads like other papers there")
-                   if fid and sure >= (_STORY if _to_nobody(text) else _LEANS if lean == fid else _ALONE) else None)
+        sure, kind = 1 / share.sum(), fids[points.argmax()]
+        fid, placed = here.get(kind), v.conf >= SURE
+        if placed and kind == "unsure" and sure >= _AGAINST:
+            out.append(Verdict(None, 0.3, "it reads like no kind of paper"))
+        elif fid and not (placed and fid == v.folder) and sure >= (_AGAINST if placed or _to_nobody(text) else _LEANS if v.folder == fid else _ALONE):
+            out.append(Verdict(fid, 0.7 if sure >= 0.6 else SURE, "it reads like other papers there"))
+        else:
+            out.append(None)
     return out
 
 

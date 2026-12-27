@@ -45,3 +45,15 @@ unsure|aq.txt|Welcome to our May newsletter. This month: a new face at the front
 unsure|ar.txt|Quote of the week: the best time to plant a tree was twenty years ago. The second best time is now. Pass it on to a friend.
 unsure|as.txt|Die Preise für Butter sind wieder gestiegen. Händler geben dem trockenen Sommer die Schuld, Bauern den hohen Kosten für Futter.
 unsure|at.txt|Los vecinos salieron a la calle para pedir un parque. El alcalde prometió una respuesta antes del verano, según contó un periódico.
+unsure|au.txt|Tired of high rates? Switch to us and earn more on every pound. Ask in a branch or tap here. Terms apply. You received this mail because you once gave us your address.
+unsure|av.txt|Sun, sea and seven nights from 299! Our best beaches are going fast. Book by Sunday and the children go free. Unsubscribe at the bottom of this page.
+unsure|aw.txt|Friends, family, dear guests: when my sister told me about him, I knew at once that this was different. Please raise your glasses to the two of them.
+unsure|ax.txt|Leo: a door opens at work this week, but do not rush. Virgo: an old friend writes. Libra: money is on your mind; wait until the moon is full.
+unsure|ay.txt|What does it mean to be free? If every choice has a cause, can we be blamed for it? Thinkers have argued about this for two thousand years.
+unsure|az.txt|Can't fall asleep? Go to bed at the same time each night, leave the phone in the kitchen and get up if you lie awake for long. Readers share what helps them.
+unsure|ba.txt|Today we read about the lost sheep. Which of us has never been lost? Let us be patient with each other this week, and let us pray.
+unsure|bb.txt|Beginners' running plan: walk a minute, jog a minute, ten times. Do that three times a week. In a month you will jog for ten minutes without a stop.
+unsure|bc.txt|New: the insurance that thinks like you. Get a price in two minutes and a gift card when you join. Millions already trust us. Why not you?
+unsure|bd.txt|What the new rules for renters mean. From spring, owners must give a reason when they want somebody to leave, a charity explains. Critics fear fewer flats.
+unsure|be.txt|Jetzt sparen: nur diese Woche zwanzig Prozent auf alles. Kommen Sie vorbei oder bestellen Sie im Netz. Abmelden können Sie sich jederzeit.
+unsure|bf.txt|Chers amis, merci d'être venus si nombreux ce soir. Je me souviens du jour où ils se sont rencontrés. Levons nos verres à leur bonheur.
