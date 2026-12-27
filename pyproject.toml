@@ -15,8 +15,8 @@ dependencies = []
 app = ["pywebview>=6", "psutil>=7"]
 pdf = ["pypdf>=5"]
 photos = ["pillow>=11", "pi-heif>=1"]
-ocr = ["easyocr>=1.7", "pypdf>=5"]
-dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.14", "pypdf>=5", "pillow>=11", "psutil>=7"]
+scans = ["rapidocr>=3.10", "onnxruntime>=1.20", "pypdfium2>=5", "pypdf>=5", "pillow>=11"]
+dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.14", "pypdf>=5", "pillow>=11", "psutil>=7", "rapidocr>=3.10", "onnxruntime>=1.20", "pypdfium2>=5"]
 
 [project.scripts]
 gmst = "gmst.cli:main"

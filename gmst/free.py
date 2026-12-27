@@ -57,22 +57,51 @@ MADE: dict[str, tuple[str, tuple[str, ...], str, str]] = {
     ".dart_tool": ("built", ("pubspec.yaml",), "Built by Dart or Flutter", AGAIN),
     ".gradle": ("built", GRADLE, "Notes of Gradle", AGAIN),
     ".cxx": ("built", GRADLE, "Built by Gradle", AGAIN),
-    "target": ("built", ("cargo.toml", "pom.xml"), "Built by Rust or Java", AGAIN),
+    "target": ("built", ("cargo.toml", "pom.xml", "build.sbt", "build.properties"), "Built by Rust, Java or Scala", AGAIN),
     "build": ("built", ("pubspec.yaml", "cmakelists.txt", *GRADLE), "Built by the project", AGAIN),
     "deriveddata": ("built", (".xcodeproj", ".xcworkspace"), "Built by Xcode", AGAIN),
     "obj": ("built", NET, "Built by .NET", AGAIN),
     "bin": ("built", NET, "Built by .NET", AGAIN),
+    **{name: ("built", NODE, "Built by the project", AGAIN) for name in (".expo", ".metro", ".astro", ".vite", ".docusaurus", "storybook-static")},
+    **{name: ("built", (*NODE, *PYTHON), "What tests reached", "The next test run makes it again.") for name in ("coverage", ".nyc_output", "htmlcov")},
+    ".hypothesis": ("built", PYTHON, "Notes of a test tool", "The next run makes it again."),
+    "__pypackages__": ("fetch", PYTHON, "Python packages", "Install the project again."),
+    ".pixi": ("fetch", ("pixi.toml", "pyproject.toml"), "Packages of Pixi", "Run “pixi install”."),
+    "vendor": ("fetch", ("composer.json",), "Packages for PHP", "Run “composer install”."),
+    "deps": ("fetch", ("mix.exs",), "Packages for Elixir", "Run “mix deps.get”."),
+    ".terraform": ("fetch", (".terraform.lock.hcl",), "Parts of Terraform", "Run “terraform init”, with the same settings as before."),
+    "_build": ("built", ("mix.exs", "rebar.config", "dune-project", "conf.py"), "Built by the project", AGAIN),
+    **{name: ("built", ("mix.exs",), "Notes of an editor", "The editor makes them again.") for name in (".elixir_ls", ".lexical")},
+    ".stack-work": ("built", ("stack.yaml", "package.yaml", ".cabal"), "Built by Haskell", AGAIN),
+    "dist-newstyle": ("built", ("cabal.project", ".cabal"), "Built by Haskell", AGAIN),
+    ".build": ("built", ("package.swift",), "Built by Swift", AGAIN),
+    **{name: ("built", ("build.zig",), "Built by Zig", AGAIN) for name in ("zig-cache", ".zig-cache", "zig-out")},
+    ".xwin-cache": ("built", ("cargo.toml",), "Files of Windows for Rust", "The next build fetches them again."),
+    ".godot": ("built", ("project.godot",), "Made by Godot", "Godot makes it again when you open the project. That can take long."),
+    **{name: ("built", ("projectsettings",), "Made by Unity", "Unity makes it again when you open the project. That can take long.") for name in ("library", "temp")},
+    **{name: ("built", (".uproject",), "Made by Unreal", "Unreal makes it again when you open the project. That can take long.") for name in ("intermediate", "deriveddatacache")},
+    ".nx": ("built", ("nx.json",), "Notes of a build tool", AGAIN),
+    ".output": ("built", NODE, "Built by the project", AGAIN),
+    "env": ("fetch", PYTHON, "Python packages", "Make the environment again and install the project."),
+    **{name: ("built", ("build.sbt",), "Notes of an editor", "The editor makes them again.") for name in (".bloop", ".metals")},
+    "cmakefiles": ("built", ("cmakecache.txt", "cmake_install.cmake"), "Built by CMake", AGAIN),
+    ".import": ("built", ("project.godot",), "Made by Godot", "Godot makes it again when you open the project. That can take long."),
+    ".cpcache": ("built", ("deps.edn",), "Notes of Clojure", "The next run makes it again."),
+    "elm-stuff": ("built", ("elm.json",), "Built by Elm", AGAIN),
+    "ephemeral": ("built", ("generated_plugins.cmake",), "Built by Flutter", AGAIN),
 }
-PLAIN = {"build", "target", "bin", "obj", "venv", "pods"}  # a person gives a folder such a name too, and then it is looked through like any other
+PLAIN = {"build", "target", "bin", "obj", "venv", "pods", "coverage", "storybook-static", "vendor", "deps", "_build", "zig-out", "library", "temp", "intermediate", "ephemeral", "env"}  # a person gives a folder such a name too, and then it is looked through like any other
+INSIDE = {".venv": "pyvenv.cfg", "venv": "pyvenv.cfg", "env": "pyvenv.cfg", ".output": "nitro.json"}  # and a file in it has to say what it is
 OPEN = {".github", ".claude", ".config"}  # hidden, and still full of a person's own work
 # In a folder of a build, these may be the only copy: keys, settings, data, and what was given to people.
 ONLY = re.compile(r"^\.env|\.(env|jks|keystore|p12|pfx|pem|p8|key|kdbx|sqlite3?|db3?|realm|mdb|mdf|ldf|accdb|iss|nsi|wxs|docx?|xlsx?|pptx?|psd|xcarchive|apk|aab|ipa|dmg|msi|msix|appx|pkg|deb|rpm)$|(^|[-_.])(secrets?|credentials?)([-_.]|$)", re.I)
 # Names like that which every build makes again: an app for trying out, signed with a key that is for that only, a list of its own steps, and compiled code.
 MADE_TOO = re.compile(r"(^|[-_])(debug|debug-androidtest)(-unsigned)?\.(apk|aab)$|^build\.db$|(secrets?|credentials?).*\.(class|jar|dex|o|obj|js|map|dill|pyc|flat|rmeta|rlib|d|snapshot|html|timestamp|stamp)$", re.I)
+CLONED = re.compile(r"[\\/](\.build[\\/]checkouts|\.terraform[\\/]modules)[\\/]", re.I)  # these tools fetch packages as whole repositories, and nobody works in those
 STEPS = re.compile(r"[\\/]build[\\/]([^\\/]+[\\/])?intermediates[\\/]", re.I)  # where Gradle keeps its own copies between two steps
-PACKED = {"node_modules", "bower_components", ".venv", "venv", "pods", ".tox", ".nox"}  # full of files of others, with names like that
+PACKED = {"node_modules", "bower_components", ".venv", "venv", "pods", ".tox", ".nox", "__pypackages__", ".pixi", "vendor", "deps", "env"}  # full of files of others, with names like that
 SHARED = {"target", "node_modules", ".venv", "venv", "pnpm", "uv", "bun"}  # their files can have a second name in another folder
-PROJECT = (".git", "package.json", "pubspec.yaml", "cargo.toml", "pom.xml", "podfile", "bower.json", "cmakelists.txt", *PYTHON, *GRADLE, *NET, ".xcodeproj")
+PROJECT = (".git", "package.json", "pubspec.yaml", "cargo.toml", "pom.xml", "podfile", "bower.json", "cmakelists.txt", "composer.json", "mix.exs", "rebar.config", "dune-project", "package.swift", "build.zig", "build.sbt", "stack.yaml", "cabal.project", "pixi.toml", ".terraform.lock.hcl", "project.godot", "projectsettings", ".uproject", "elm.json", "deps.edn", "package.yaml", ".cabal", *PYTHON, *GRADLE, *NET, ".xcodeproj")
 
 
 def _beside(names: set[str], want: tuple[str, ...]) -> bool:
@@ -109,21 +138,21 @@ def discover(progress: Progress = lambda **_: None, cancelled: Callable[[], bool
             out.append(folder)
         elif level < deep:
             names = {e.name.lower() for e in found}
-            todo += [(os.path.join(folder, e.name), level + 1) for e in sorted(found, key=lambda e: e.name.lower()) if e.name.lower() not in MADE and _enter(e, folder, names)]
+            todo += [(os.path.join(folder, e.name), level + 1) for e in sorted(found, key=lambda e: e.name.lower()) if (e.name.lower() not in MADE or e.name.lower() in PLAIN) and _enter(e, folder, names)]
     return sorted(out, key=str.lower)
 
 
 _OURS = {a.lower() for a in (*P.ASIDE, P.LOG)}
 
 
-def _enter(e: os.DirEntry, folder: str, names: set[str]) -> bool:
-    """May a search for projects go into this folder?"""
+def _enter(e: os.DirEntry, folder: str, names: set[str], project: bool = False) -> bool:
+    """May a search for projects go into this folder? A project for several systems has a folder “windows” of its own."""
     low, path = e.name.lower(), os.path.join(folder, e.name)
     try:
         hidden = P.is_hidden(e.name, e.stat(follow_symlinks=False)) and low not in OPEN
     except OSError:
         return False
-    return not (hidden or low in _OURS or os.path.splitext(low)[1] in P.PACKAGES or P.is_system(e.name, lambda: names, path) or P.is_synced(path))
+    return not (hidden or low in _OURS or os.path.splitext(low)[1] in P.PACKAGES or P.is_system(e.name, lambda: names, path) and not (project and low == "windows") or P.is_synced(path))
 
 
 # ---- what is in them ----
@@ -222,9 +251,9 @@ def _walk(starts: list[str], now: int, progress: Progress, cancelled: Callable[[
             for e in every:
                 low, path = e.name.lower(), os.path.join(folder, e.name)
                 made = MADE.get(low) or (MADE["build"] if low.startswith("cmake-build-") else None)
-                if made and project and _beside(names, made[1]) and (low not in (".venv", "venv") or os.path.isfile(os.path.join(path, "pyvenv.cfg"))):
+                if made and project and _beside(names, made[1]) and (low not in INSIDE or os.path.isfile(os.path.join(path, INSIDE[low]))):
                     out.append({"id": low, "path": path, "project": project, "group": made[0], "name": made[2], "about": made[3], "calm": QUIET})
-                elif (not made or low in PLAIN) and _enter(e, folder, names):
+                elif (not made or low in PLAIN) and _enter(e, folder, names, project is not None and folder != os.path.dirname(folder)):
                     todo.append((path, project))
     return out, True
 
@@ -256,7 +285,7 @@ def _weigh(folder: str, packed: bool, shared: bool, cache: bool, until: float, c
                             continue
                         if newest < st.st_mtime_ns <= now:
                             newest = st.st_mtime_ns
-                        if not cache and not why and e.name.lower() == ".git":
+                        if not cache and not why and e.name.lower() == ".git" and not CLONED.search(e.path):
                             why = f"“{os.path.basename(os.path.dirname(e.path))}” in it is a repository, and may hold work that is nowhere else."
                         if not packed and not why and e.name.lower().endswith(".xcarchive"):
                             why = f"“{e.name}” is in it, and that may be your only copy."
@@ -382,7 +411,7 @@ def _kept(items: list[dict]) -> dict[str, str]:
             else:
                 out |= {rel[p]: "It is part of the project: git keeps it." for p in got.split("\0") if p in rel}
         for x in some:
-            if x["id"] in PLAIN - PACKED and x["path"] not in out and not _ignored(repo, x["path"]):
+            if x["id"] in PLAIN - {"venv", "env", "pods"} and x["path"] not in out and not _ignored(repo, x["path"]):
                 out[x["path"]] = "Git does not ignore it, so it may hold work of yours."
     return out
 

@@ -99,6 +99,38 @@ def test_it_finds_what_tools_made_and_nothing_a_person_made(shelf):
     assert found["shop/node_modules"]["group"] == "fetch" and found["phone/build"]["group"] == "built"
 
 
+# The same for less common tools: the file that says which one, what it made, and what else has to be there.
+RARE = [
+    ("Game/ProjectSettings/ProjectVersion.txt", ["Game/Library/a.bin", "Game/Temp/a.bin"], []), ("Game.uproject", ["Intermediate/a.bin", "DerivedDataCache/a.bin"], []), ("project.godot", [".godot/a.bin", ".import/a.bin"], []),
+    ("composer.json", ["vendor/acme/a.php"], []), ("mix.exs", ["deps/a/a.ex", "_build/dev/a.beam", ".elixir_ls/a"], []), ("Package.swift", [".build/checkouts/a/a.swift"], [".build/checkouts/a/.git/HEAD"]), ("build.zig", ["zig-out/a", ".zig-cache/a"], []),
+    ("stack.yaml", [".stack-work/a"], []), ("cabal.project", ["dist-newstyle/a"], []), ("build.sbt", ["target/a.class", ".bloop/a", ".metals/a"], []), (".terraform.lock.hcl", [".terraform/providers/a"], []), ("pixi.toml", [".pixi/envs/a"], []),
+    ("deps.edn", [".cpcache/a"], []), ("elm.json", ["elm-stuff/a"], []), ("package.json", [".output/server/a.js", "coverage/a.html", ".vite/a"], [".output/nitro.json"]), ("requirements.txt", ["env/lib/a.py", "htmlcov/a.html"], ["env/pyvenv.cfg"]),
+    ("pubspec.yaml", ["windows/flutter/ephemeral/a.dll"], ["windows/flutter/generated_plugins.cmake"]),
+]
+
+
+@pytest.mark.parametrize("mark, made, more", RARE, ids=[r[0] for r in RARE])
+def test_less_common_tools_are_known_too(shelf, mark, made, more):
+    for p in (mark, *more):
+        shelf.put("it/" + p, "[x]")
+    for p in made:
+        shelf.put("it/" + p)
+    top = "it/Game/" if mark.startswith("Game/") else "it/"
+    want = {top + p.removeprefix("Game/").split("/")[0] for p in made} if "windows/" not in made[0] else {"it/windows/flutter/ephemeral"}
+    found, left, _ = look(shelf)
+    assert set(found) == want and not left
+
+
+@pytest.mark.parametrize("path", ["notes/Library/book.txt", "notes/vendor/contract.txt", "notes/deps/list.txt", "notes/coverage/insurance.txt", "notes/Temp/draft.txt", "notes/env/list.txt", "go/vendor/a/a.go",
+                                  "node/src/.output/own.txt", "py/env/settings.py", "party/windows/curtains.txt", "game/Builds/game.exe", "game/Saved/Level.umap"])
+def test_those_names_say_nothing_by_themselves(shelf, path):
+    for mark in ("go/go.mod", "node/package.json", "py/pyproject.toml", "game/Game.uproject"):
+        shelf.put(mark, "[x]")
+    shelf.put(path)
+    found, left, _ = look(shelf)
+    assert not found and not left
+
+
 def test_it_moves_in_one_piece_and_puts_back_every_byte(shelf):
     shelf.put("shop/package.json", "{}")
     shelf.put("shop/node_modules/a/a.js")

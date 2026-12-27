@@ -305,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "plan":
             s.add_argument("--recipe", help="a built-in recipe or a .toml file")
             s.add_argument("--loose-only", action="store_true", default=None, help="only Downloads, Desktop and the like")
-            s.add_argument("--ocr", action="store_true", default=None, help="read text in scans and pictures (slow)")
+            s.add_argument("--scans", "--ocr", action=argparse.BooleanOptionalAction, default=None, help="read what is on scans and photos of papers; it does unless you say --no-scans")
             s.add_argument("--model-url", help="a model server on this computer")
             s.add_argument("--model")
             s.add_argument("--full", action="store_true", help="print every move")
@@ -410,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.recipe:
                 store.set("recipe", recipe.load(a.recipe))
             opts = plan.settings(store)
-            opts |= {k: v for k, v in (("ocr", a.ocr), ("model_url", a.model_url), ("model", a.model),
+            opts |= {k: v for k, v in (("scans", a.scans), ("model_url", a.model_url), ("model", a.model),
                                        ("scope", "loose" if a.loose_only else None)) if v is not None}
             store.set("settings", opts)
             r = plan.make(store, line)
