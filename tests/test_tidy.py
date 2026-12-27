@@ -406,6 +406,7 @@ def test_a_long_line_is_shown_where_it_changes():
     got = tidy.plan("x", "y", {C: D}, tree=tidy.Tree({p: ("100644", "") for p in files}, files, {}, {}))
     (_, was, now), = got["edits"][0]["lines"]
     assert was[0] == was[-1] == "…" and "scripts/a-check.py" in was and D in now and len(now) < 300
+    assert all(len(x) < 2000 for x in tidy._short("a" + "b" * 9000 + "a", "c" + "b" * 9000 + "c"))
 
 
 def test_what_was_not_read_is_listed(tmp_path):
@@ -416,12 +417,12 @@ def test_what_was_not_read_is_listed(tmp_path):
 @pytest.mark.parametrize(("path", "text"), [
     ("a.txt", "." * 400_000), ("a.js", "a('scripts/x-y.js');" * 20_000), ("a.json", "[" + '"scripts/x-y.js",' * 20_000 + "1]"), ("a.ps1", "gci " * 100_000), ("a.sh", "find x " * 60_000), ("a.py", "from a import (\n" * 25_000),
     ("scripts/x-y.js", "process.argv[1];" * 25_000), ("scripts/x-y.js", "new URL(" + " " * 400_000), ("a.json", '"scripts/' + "*-" * 200 + '" ' + " ".join(f'"scripts/{"*-" * 9}{i}"' for i in range(5000))),
-    ("a.sh", "$(" * 200_000), ("a.js", "'a' + " * 60_000), ("a.js", "(a|" * 130_000), (".gitignore", "**/" * 100_000 + "x\n" + "*a" * 100 + "\n"),
+    ("scripts/x-y.js", ("Usage process.argv[1] " * 200 + "\n") * 100), ("scripts/x_y.py", ("# x\nprint('" + "usage " * 700 + "')\n") * 100), ("scripts/x-y.sh", ("dirname [ BASH_SOURCE " * 200 + "\n") * 100), ("a.sh", "$(" * 200_000), ("a.js", "'a' + " * 60_000), ("a.js", "(a|" * 130_000), (".gitignore", "**/" * 100_000 + "x\n" + "*a" * 100 + "\n"),
 ])
 def test_no_text_makes_it_slow(path, text):
     files = {"scripts/x-y.js": "1;\n", "scripts/x_y.py": "1\n"} | {path: text}
     began = time.perf_counter()
-    tidy.plan("x", "y", {p: p.replace("/", "/k/") for p in ("scripts/x-y.js", "scripts/x_y.py")}, tree=tidy.Tree({p: ("100644", "") for p in files}, files, {}, {}))
+    tidy.plan("x", "y", {p: p.replace("/", "/k/") for p in {"scripts/x-y.js", "scripts/x_y.py", path} if p.startswith("scripts/")}, tree=tidy.Tree({p: ("100644", "") for p in files}, files, {}, {}))
     assert time.perf_counter() - began < 10
 
 

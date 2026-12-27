@@ -10,6 +10,7 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   /** One line that would change, piece by piece: what goes is struck out, and what is new is marked. */
   function change([line, was, now]) {
     const cut = (t) => t.trim().split(/([/\s"'`(),;]|\.(?=\/))/).filter(Boolean), x = cut(was), y = cut(now);
+    if (x.length * y.length > 250_000) return h("div", { className: "change" }, h("small", { className: "muted" }, `Line ${n(line)}`), h("code", {}, h("del", {}, was), " ", h("ins", {}, now)));
     const same = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));  // how many pieces both have from here on
     for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) same[i][j] = x[i] === y[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1]);
     const out = [], put = (kind, t) => { if (out.at(-1)?.[0] === kind) out.at(-1)[1] += t; else out.push([kind, t]); };

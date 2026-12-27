@@ -63,6 +63,15 @@ def own(path: str, new: str, text: str, moved: Callable[[str], str]) -> tuple[li
 
     def fine(pattern: str) -> None:
         done.extend(m.span() for m in re.finditer(pattern, text))
+
+    def fine_with(mark: str, *others: str) -> None:
+        """A line that has all of these is fine as a whole. Simple looks, one after the other: one pattern for all could take for ever."""
+        looked = -1
+        for m in re.finditer(mark, text):
+            a, b = t.line(m.start())
+            if a != looked and all(re.search(x, text[a:b]) for x in others):
+                done.append((a, b))
+            looked = a
     if ext in JS:
         for a, (b, spec) in imports(text, ext).items():
             if spec.startswith("."):
@@ -84,7 +93,7 @@ def own(path: str, new: str, text: str, moved: Callable[[str], str]) -> tuple[li
             edit(m.end(), m.end(), f"/{up}", m)
         for m in re.finditer(rf"{here}(?=\s*\+\s*['\"`]/)", text):
             edit(m.end(), m.end(), f' + "/{up}"', m)
-        fine(r"[^\n]*process\.argv\[1\][^\n]*(?:import\.meta\.(?:url|filename)|__filename)[^\n]*|[^\n]*(?:import\.meta\.(?:url|filename)|__filename)[^\n]*process\.argv\[1\][^\n]*")
+        fine_with(r"process\.argv\[1\]", r"import\.meta\.(?:url|filename)|__filename")
         for m in re.finditer(r"(?:(\w+)\s{0,9}=\s{0,9})?createRequire\(\s{0,9}(?:import\.meta\.url|__filename|import\.meta\.filename)\s{0,9}\)(\(?)", text):
             if m[2] or not m[1] or m[1] != "require" and re.search(rf"\b{m[1]}(?:\.resolve)?\(\s{{0,9}}(?!\s{{0,9}}['\"][\w@])", text):
                 return [], "asks where it is itself"
@@ -116,7 +125,8 @@ def own(path: str, new: str, text: str, moved: Callable[[str], str]) -> tuple[li
             else:  # “python a.py” in its folder: there __file__ has no folder to go up from
                 edit(m.start(), m.end(), f"{m[1]}(" * steps + m[0].replace("__file__", f"{m[1].removesuffix('dirname')}abspath(__file__)") + ")" * steps, m)
         fine(r"basename\(\s*__file__|Path\(\s*__file__\s*\)\.(?:name|stem)\b|open\(\s*__file__|Path\(\s*__file__\s*\)\.read_")
-        fine(r"basename\(\s*sys\.argv\[0\]|Path\(\s*sys\.argv\[0\]\s*\)\.(?:name|stem)\b|[^\n]*[Uu]sage[^\n]*sys\.argv\[0\]")
+        fine(r"basename\(\s*sys\.argv\[0\]|Path\(\s*sys\.argv\[0\]\s*\)\.(?:name|stem)\b")
+        fine_with(r"sys\.argv\[0\]", r"[Uu]sage")
         mod = module(text)
         if not mod.good:
             return [], "is Python that cannot be read"
@@ -134,9 +144,13 @@ def own(path: str, new: str, text: str, moved: Callable[[str], str]) -> tuple[li
             edit(m.end(), m.end(), f"/{up}", m)
         if edits and re.search(r"dirname\s+(?:--\s+)?[\"']?\$\{?[A-Za-z_]", text.replace("BASH_SOURCE", "")) and not re.search(rf"cd\s+(?:--\s+)?(?:-P\s+)?[\"']?(?:{form})", text):
             return [], "asks where it is itself"
-        fine(r"\[\[?\s[^\n]*(?:BASH_SOURCE[^\n]*\$\{?0|\$\{?0[^\n]*BASH_SOURCE)[^\n]*\]")
+        fine_with(r"BASH_SOURCE", r"\[\s", r"\$\{?0")
         fine(rf"basename\s+(?:--\s+)?{REAL}")
-        marks = r"BASH_SOURCE|\$\{0(?!\}|##)|\$\{\(%\)|funcsourcetrace|\$0:|\bpath_helper\b|\w+=\"?\$\{?0\b|(?:readlink|realpath)[^\n]*\$\{?0\b|dirname[^\n]*\$\{?0\b"
+        marks = r"BASH_SOURCE|\$\{0(?!\}|##)|\$\{\(%\)|funcsourcetrace|\$0:|\bpath_helper\b|\w{1,60}=\"?\$\{?0\b"
+        for m in re.finditer(r"\$\{?0\b", text):
+            before = text[t.line(m.start())[0]:m.start()]
+            if (k := max(before.rfind(w) for w in ("dirname", "readlink", "realpath"))) >= 0 and ")" not in before[k:] and not any(a <= m.start() < b for a, b in done) and not t.talk(m.start()):
+                return [], "asks where it is itself"
     else:  # PowerShell
         for m in re.finditer(r"(?i)\$(?:PSScriptRoot\b|\{PSScriptRoot\})", text):
             if not steps:
@@ -219,7 +233,8 @@ def _short(a: str, b: str) -> tuple[str, str]:
     n = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
     k = next((i for i, (x, y) in enumerate(zip(reversed(a[n:]), reversed(b[n:]))) if x != y), min(len(a), len(b)) - n)
     first, last = max(0, n - 60), max(0, k - 60)
-    return tuple(("…" if first else "") + x[first:len(x) - last] + ("…" if last else "") for x in (a, b))
+    out = (("…" if first else "") + x[first:len(x) - last] + ("…" if last else "") for x in (a, b))
+    return tuple(x if len(x) <= 2000 else f"{x[:900]} … more changes in between … {x[-900:]}" for x in out)
 
 
 def _rewrite(hit: Hit, text: str, moves: dict[str, str]) -> tuple[int, int, str] | None:
