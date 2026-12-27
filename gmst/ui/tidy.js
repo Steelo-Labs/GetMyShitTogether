@@ -110,7 +110,7 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       f.stays.length > 0 && h("details", { className: "copyset code debt", open: !f.moves.length }, h("summary", {}, h("b", {}, "What stays, and why"), " ", h("span", { className: "num muted" }, n(f.stays.length))),
         h("p", { className: "muted" }, "A script moves only when every place that names it is understood. For these, one was not."),
         most && h("p", {}, h("b", {}, `One place holds back ${n(most.paths.length)} of them: `), h("span", { className: "path" }, soft(at(most))), ". Look at that one first. There may be more behind it."),
-        h("ul", { className: "places toolset" }, held.map((x) => h("li", {}, h("div", { className: "path" }, h("b", {}, x.paths.length > 1 ? many(x.paths.length, "script") : leaf(x.paths[0])), h("div", {}, `${x.paths.length > 1 ? "Each" : "It"} ${x.why}`), h("small", { className: "muted" }, soft(x.by ? at(x) : x.paths.length > 1 ? folder(x.paths[0]) : x.paths[0])),
+        h("ul", { className: "places toolset" }, held.map((x) => h("li", {}, h("div", { className: "path" }, h("b", {}, x.paths.length > 1 ? many(x.paths.length, "script") : leaf(x.paths[0])), h("div", {}, `${x.paths.length > 1 ? "Each" : "It"} ${x.why}`), h("small", { className: "muted" }, soft(x.by ? at(x) : x.paths.length === 1 ? x.paths[0] : new Set(x.paths.map(folder)).size === 1 ? folder(x.paths[0]) : "")),
           x.paths.length > 1 && h("details", {}, h("summary", {}, "Which ones"), h("ul", { className: "plain" }, x.paths.map((p) => h("li", {}, soft(p)))))))))),
       !f.moves.length && !f.stays.length && blank("Nothing to tidy", "Eight or more scripts right in one folder count as crowded.")));
   }

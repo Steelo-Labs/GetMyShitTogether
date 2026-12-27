@@ -448,7 +448,17 @@ def test_what_holds_back_on_the_command_line(tmp_path, monkeypatch, capsys):
     assert "    scripts/check_8.py\n" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("call, stays", [('root.glob(depth + "/train.log")', False), ('root.glob(depth + "/a-check.py")', True), ('root.glob(depth + ".py")', True), ('root.glob(depth + "/*.py")', True), ('root.glob("train.log" if depth else depth)', True)])
+@pytest.mark.parametrize("call, stays", [('root.glob(depth + "/train.log")', False), ('root.glob(depth + "/a-check.py")', True), ('root.glob(depth + ".py")', True), ('root.glob(depth + "/*.py")', True), ('root.glob("train.log" if depth else depth)', True),
+                                         ("root.glob('*.py' if depth else 'jobs/main.py')", True), ("glob.glob('*.py', root_dir='scripts/logs.web')", True), ("root.glob(depth + '/{a-check,b/c.py')", True)])
 def test_a_search_for_one_name(tmp_path, call, stays):
     got, _ = tidied(tmp_path, {"scripts/a-check.py": "print(1)\n", "scripts/logs.py": f"from pathlib import Path\nroot = Path('scripts')\nfor depth in ('*', '*/*'):\n    print(list(p for d in ('*', '*/*') for p in {call}))\n"}, {"scripts/a-check.py": "scripts/check/a-check.py"})
     assert bool(got["stays"]) == stays, got["stays"]
+
+
+@pytest.mark.parametrize("path, code", [
+    ("scripts/a-check.py", "from pathlib import Path\nfor p in Path('scripts').glob('*.py' if 1 else 'jobs/main.py'):\n    print(p)\n"),
+    ("scripts/site.web/a-check.py", "import glob\nfor p in glob.glob('*.py', root_dir='scripts/site.web'):\n    print(p)\n")])
+def test_a_search_with_more_in_it(tmp_path, path, code):
+    folder, name = path.rsplit("/", 1)
+    got, _ = tidied(tmp_path, {path: "print(1)\n", "run.py": code}, {path: f"{folder}/check/{name}"})
+    assert got["stays"] and "goes through" in got["stays"][0]["why"]

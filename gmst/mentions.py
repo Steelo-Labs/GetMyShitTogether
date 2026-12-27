@@ -589,13 +589,13 @@ _LISTS_SH = re.compile(_CALLS + r"|(?<![\w$.-])(?:[Gg]et-[Cc]hild[Ii]tem|gci|GCI
 def _lists(t: Text, targets: list[str], out: list[Hit]) -> None:
     """What goes through one folder finds nothing in a folder that is in it. What goes through all of them finds a file at its new place too."""
     text, shell = t.text, t.ext not in work.CODE - SHELL - {".ps1"}
-    calls: dict[tuple[str, str], int] = {}
+    calls: dict[tuple[str, str, str], int] = {}  # what it is given, its name, and the one file it looks for if that is certain
     for m in (_LISTS_SH if shell or t.ext == ".ps1" else _LISTS).finditer(text):
         a, b = t.line(m.start())
         if t.talk(m.start()):
             continue
         rest = text[m.end():min(b, m.end() + 300)]
-        word = m[0].split()[0].rstrip("( ").lower()
+        word, only = m[0].split()[0].rstrip("( ").lower(), ""
         if m[0].endswith("("):
             if word in ("context", "autoload") and "require." not in text[max(0, m.start() - 9):m.start()]:
                 continue
@@ -609,6 +609,9 @@ def _lists(t: Text, targets: list[str], out: list[Hit]) -> None:
                 more = ""
             if re.match(r"\s{0,9}[fr]?['\"`](?:\./)?\*\*/", rest) or re.search(r"recursive\s?[:=]\s?true", rest, re.I):
                 continue
+            # root.glob(depth + "/train.log") looks for this one name, whatever comes before it. Only when nothing else is in the call.
+            if more and word in ("glob", "iglob", "globsync", "fg") and (one := re.fullmatch(r"\s{0,9}(?:[\w.]{1,60}\s{0,9}\+\s{0,9})?[fr]?['\"`][^'\"`\n{},]{0,200}/([\w@-]{1,100}\.\w{1,8})['\"`]\s{0,9}", rest)):
+                only = one[1]
             if word in ("glob", "iglob", "iterdir") and more is not None:  # Path(…).glob(…): the folder is before it
                 rest = text[max(a, m.start() - 160):m.start()] + rest
         elif word in ("get-childitem", "gci", "dir", "ls"):
@@ -622,9 +625,9 @@ def _lists(t: Text, targets: list[str], out: list[Hit]) -> None:
                 continue
         elif not shell or "*" not in rest:
             continue
-        calls.setdefault((rest, word), m.start())
+        calls.setdefault((rest, word, only), m.start())
         if len(calls) > 500:  # no person wrote that. Then it could be about any folder
-            calls = {("", ""): m.start()}
+            calls = {("", "", ""): m.start()}
             break
     if not calls:
         return
@@ -643,11 +646,11 @@ def _speaks_of(t: Text) -> set[str]:
     return quoted | {w for x in re.findall(r"^[ \t]{0,40}(?:import|from)\s{1,9}([^\n]{1,200})", t.text, re.M) for w in re.findall(r"\w+", x)}
 
 
-def _goes_through(t: Text, d: str, folder: str, name: str, calls: dict[tuple[str, str], int], words: Callable[[], set[str]]) -> int:
+def _goes_through(t: Text, d: str, folder: str, name: str, calls: dict[tuple[str, str, str], int], words: Callable[[], set[str]]) -> int:
     """Where it goes through this folder, or -1."""
-    for (rest, word), at in calls.items():
-        if word in ("glob", "iglob", "globsync", "fg") and (only := re.search(r"/([\w@-]{1,100}\.\w{1,8})['\"`]\s{0,9}$", rest)) and only[1] != name:
-            continue  # root.glob(depth + "/train.log"): whatever comes before, it looks for this one name
+    for (rest, word, only), at in calls.items():
+        if only and only != name:
+            continue
         said = [x or y for x, y in re.findall(r"""['"`]([^'"`\n]{0,200})['"`]|((?:[\w@~.*{}\[\]?-]*/)+[\w@~.*{}\[\]?-]*)""", rest)]
         said = [x for x in said if re.fullmatch(r"[\w@~./\\*{},\[\]?$()-]+", x) and not re.fullmatch(r"utf-?8|\.{1,2}/?|-+\w*", x, re.I)]
         stars = [x for x in said if "*" in x.replace("\\", "/").rsplit("/", 1)[-1]]
@@ -657,6 +660,8 @@ def _goes_through(t: Text, d: str, folder: str, name: str, calls: dict[tuple[str
             continue  # and here for one other name
         if folder and re.search(rf"(?<![\w-]){re.escape(folder)}(?![\w-])", rest):
             return at
+        if any("/" not in x.replace("\\", "/") for x in stars):  # glob('*.py' if all else 'jobs/main.py'): the second is a file, and not where the first one looks
+            said = [x for x in said if x in stars or not re.search(r"[/\\][^/\\]*\.\w{1,8}$", x)]
         places = [x for x in (x.replace("\\", "/").rsplit("/", 1)[0] if x in stars and "/" in x.replace("\\", "/") else "" if x in stars else x for x in said) if x.strip("./")]
         if places:
             if folder and any(x.rstrip("/").rsplit("/", 1)[-1] == folder or x.rstrip("/").endswith("*") and {y for y in x.split("/") if re.fullmatch(r"[\w@.-]+", y)} <= {".", "..", *d.split("/")} or "$" in x.rstrip("/").rsplit("/", 1)[-1] and d == t.here for x in places):
