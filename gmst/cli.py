@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, clear, dupes, free, mess, mover, plan, recipe, table, tools, where, work
+from . import __version__, alike, clear, dupes, free, health, mess, mover, plan, recipe, table, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -97,6 +97,25 @@ def _code(a, line) -> int:
     if r["silent"]:
         print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
     print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
+    return 0
+
+
+def _pc(a, line) -> int:
+    got = health.look(line)
+    line.end()
+    if a.json:
+        print(json.dumps(got, ensure_ascii=False, indent=1))
+        return 0
+    for level, title in (("act", "DO THIS NOW"), ("look", "WORTH A LOOK"), ("good", "FINE"), ("unknown", "COULD NOT BE TOLD")):
+        some = [x for x in got["found"] if x["level"] == level]
+        if some:
+            print(f"\n{title}")
+        for x in some:
+            print(f"  {x['title']}" + (f": {x['says']}" if x["says"] else ""))
+            if x["todo"]:
+                print(f"    {x['todo']}")
+            for m in x["more"] if level in ("act", "look") else []:
+                print("      " + "".join(c if c.isprintable() else "\ufffd" for c in m))
     return 0
 
 
@@ -333,6 +352,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
     s.add_argument("path", nargs="?", help="only in this drive or folder. Without it: every known place on this computer")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("pc", help="how this computer is doing: drives, memory, what starts and what was left running; changes nothing")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("alike", help="find photos that look the same, such as a smaller or a cropped copy; moves nothing")
     s.add_argument("path")
     s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
@@ -387,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
             return _code(a, line)
         if a.cmd == "free":
             return _free(a, line)
+        if a.cmd == "pc":
+            return _pc(a, line)
         if a.cmd == "tools":
             return _tools(a, line)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted

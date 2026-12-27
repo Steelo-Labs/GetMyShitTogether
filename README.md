@@ -203,6 +203,19 @@ It reads what was committed, through git, and changes nothing in a repository: i
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
+## This computer
+
+Is something wrong with this computer? Press **This computer** at the top, or run `gmst pc`. It says what needs you now, what is worth a look and what is fine, each with what to do about it.
+
+- **Room:** drives that are nearly full. It notes the free room once a day when you look. With three notes over five days it can say when a drive will be full.
+- **Drives:** what each drive says of its own health: failing, lost data, worn out, too hot. On Windows this needs no administrator. On a Mac or Linux it does, so there the page only says where to look.
+- **Memory:** what is free, and which programs use the most. On Windows also how much it has promised to programs, as new ones fail to start when that runs out. It counts what the page file can still grow.
+- **Programs:** developer programs, such as `node` or `python`, that have run for over six hours though what started them has ended. It leaves out services that the system itself starts.
+- **Start, updates, protection:** what starts with the computer (on a Mac only the background helpers, not your login items), updates that wait for a restart, and on Windows whether the virus protection and the firewall are on.
+- **Terminal:** folders in PATH that are gone, and commands that you have several of.
+
+It only looks. It ends no program and changes no setting.
+
 ## Your tools
 
 Is there a script for this already? Under **Work: code**, press **Your tools**. It makes one list of every script, test, hook and command in your repositories: what each one says it does, what starts it, and when it last changed.
@@ -231,6 +244,7 @@ gmst alike E:\            photos that look the same but are not the same file
 gmst clear E:\            what you may not need: keep it or set it aside
 gmst mess                 what developer programs left behind, and how it comes back
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
+gmst pc                    how this computer is doing: drives, memory, what starts and what was left running
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again

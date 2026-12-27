@@ -31,6 +31,7 @@ People run this on drives with no backup. A change must never make it possible t
 | `points.py` | Finds any part of a photo in another photo, by its corners |
 | `mess.py` | The known places where developer programs leave things |
 | `free.py` | Free space: folders in projects that tools can make again. It picks them, and `mover.py` moves them |
+| `health.py` | This computer: `look` gathers the facts, `judge` says what they mean. Only looks |
 | `running.py` | Which programs are running, and in which folder |
 | `meaning.py` | The language model that finds a tool by what it means. Without it the search goes by words |
 | `tools.py` | Your tools: the list of scripts, tests, hooks and commands, the search in it, and what is worth a look |

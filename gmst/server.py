@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, free, judge, learn, mess, mover, plan, preview, recipe, scans, table, tools, where, work
+from . import alike, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, scans, table, tools, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -244,6 +244,14 @@ class App:
 
     def post_devtools(self, b) -> dict:
         return self.run("tools", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
+
+    # ---- how this computer is doing ----
+
+    def get_health(self, q) -> dict:
+        return work.load("health") or {"found": None}
+
+    def post_health(self, b) -> dict:
+        return self.run("health", lambda _, progress, stop: health.look(progress, stop), own=False)
 
     # ---- room on the drives: what developer tools can make again ----
 
