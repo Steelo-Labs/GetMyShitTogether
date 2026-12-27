@@ -1,5 +1,6 @@
 """Your tools: the list, the search, and what is worth a look. All repositories here are made up."""
 
+import importlib.util
 import json
 import subprocess
 import time
@@ -8,7 +9,7 @@ import pytest
 from test_server import page  # noqa: F401
 from test_work import Repo
 
-from gmst import cli, tools, work
+from gmst import cli, meaning, tools, work
 
 SWEEP = '''#!/usr/bin/env python
 """Remove seedlings that nobody watered for a month.
@@ -380,6 +381,90 @@ def test_tests_do_not_hide_the_tools(garden):
 @pytest.mark.parametrize("question", ["", "   ", "the of and", "???", "zzzqqq", "𝕏" * 400, "(((["])
 def test_a_question_without_an_answer(garden, question):
     assert asked(question) == []
+
+
+KITCHEN = {"money": 0, "price": 0, "cost": 0, "invoice": 0, "plant": 1, "seedling": 1, "greenery": 1, "remove": 2, "sweep": 2, "discard": 2, "publish": 3, "deploy": 3, "ship": 3}
+
+
+@pytest.fixture
+def meant(monkeypatch):
+    """A tiny stand-in for the language model: it knows which of a few words mean the same. It writes down what it had to read."""
+    import numpy as np
+    asked_for = []
+
+    def read(texts, progress=lambda *_: None, cancelled=lambda: False):
+        asked_for.append(texts)
+        progress(0, len(texts))
+        if cancelled():
+            return None
+        out = np.full((len(texts), meaning.SIZE), .01, "f4")
+        for row, text in zip(out, texts):
+            for w, n in KITCHEN.items():
+                row[n] += w in text.lower()
+            row[9] += .4
+        return out / np.linalg.norm(out, axis=1, keepdims=True)
+    meaning.question.cache_clear()
+    monkeypatch.setattr(meaning, "ready", lambda: True)
+    monkeypatch.setattr(meaning, "read", read)
+    yield asked_for
+    meaning.question.cache_clear()
+
+
+def test_it_is_found_in_words_that_are_nowhere_in_it(repo, meant, garden):
+    assert asked("discard greenery")[0] == "sweep.py" and asked("ship")[0] == "publish.sh"
+    assert not any(n.startswith("test_") for n in asked("discard greenery"))
+
+
+def test_only_what_is_new_is_read_again(repo, meant, garden):
+    before = len(meant[0])
+    assert before >= 4
+    repo.write({"scripts/rake.py": '"""Sharpen the rake before spring."""\nprint("sharp as it can be")\n'})
+    look(repo)
+    assert 1 <= len(meant[-1]) < before and any("rake" in t for t in meant[-1])
+    assert asked("discard greenery")[0] == "sweep.py"
+
+
+def test_a_stop_while_it_reads_leaves_the_list_and_the_words(repo, meant):
+    repo.write({"scripts/sweep.py": SWEEP, "scripts/publish.sh": DEPLOY})
+    stop = []
+    tools.look([{"path": str(repo.root), "version": "HEAD"}], lambda stage, **_: stop.append(1) if stage.startswith("Reading what they mean") else None, lambda: bool(stop))
+    assert stop and work.load("tools-meaning") is None and asked("old seedlings") == ["sweep.py"]
+
+
+def test_numbers_of_an_older_list_are_not_used(repo, meant, garden, monkeypatch):
+    monkeypatch.setattr(meaning, "ready", lambda: False)  # as when the next look is made without the model
+    repo.write({"a/first.py": '"""Water the roses in the evening."""\nprint("water on the roses")\n'})
+    look(repo)
+    got = tools.ask("old seedlings")
+    assert not got["meant"] and got["items"][0]["name"] == "sweep.py"
+
+
+def test_what_nobody_wrote_is_said_to_be_missing(repo, meant, garden, capsys, monkeypatch):
+    monkeypatch.setattr(tools, "NOTHING", 2)
+    got = tools.ask("bake bread from old flour and yeast")
+    assert got["far"] and len(got["items"]) <= 3
+    assert not tools.ask("remove seedlings")["far"]  # it says so itself
+    assert cli.main(["tools", "bake", "bread", "from", "old", "flour"]) == 0 and "Probably not" in capsys.readouterr().out
+
+
+def test_the_words_of_the_model():
+    known = {w: i for i, w in enumerate(["[PAD]", "[UNK]", "[CLS]", "[SEP]", "cafe", "un", "##watered", "plants", "!", "-"])}
+    assert meaning.tokens("Café-plants unwatered!", known) == [2, 4, 9, 7, 5, 6, 8, 3]
+    assert meaning.tokens("zebra " * 500, known) == [2, *[1] * (meaning.LONG - 2), 3] and meaning.tokens("", known) == [2, 3]
+
+
+def test_no_key_gets_into_what_the_model_reads(repo, meant):
+    repo.write({"package.json": json.dumps({"scripts": {"ship": "deploy --token abcd1234efgh5678ijkl"}}), "scripts/publish.sh": DEPLOY})
+    look(repo)
+    assert meant and not any("abcd1234" in t for some in meant for t in some)
+
+
+@pytest.mark.skipif(not meaning.folder() or not importlib.util.find_spec("onnxruntime"), reason="needs the model: python packaging/model.py")
+def test_the_real_model(repo, garden):
+    assert meaning.ready()
+    assert asked("throw away greenery that dried out")[0] == "sweep.py"
+    near = meaning.read(["free disk space", "is my drive nearly full", "bake a loaf of bread"])
+    assert near[0] @ near[1] > near[0] @ near[2] + .1
 
 
 def test_there_is_no_list_yet(drive):

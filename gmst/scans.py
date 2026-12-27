@@ -57,11 +57,15 @@ def _engine():
     return _OWN.engine
 
 
-def _start():
-    # onnxruntime tells Microsoft how it is used, unless this is set before it wakes up. This tool tells nobody anything.
+def quiet() -> None:
+    """onnxruntime tells Microsoft how it is used, unless this is set before it wakes up. This tool tells nobody anything."""
     os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     import onnxruntime
     onnxruntime.disable_telemetry_events()
+
+
+def _start():
+    quiet()
     from rapidocr import RapidOCR
     return RapidOCR(params={"Global.log_level": "critical", "Det.limit_type": "max", "Det.limit_side_len": 4000,  # the size is chosen here
                             "EngineConfig.onnxruntime.intra_op_num_threads": 2, "EngineConfig.onnxruntime.inter_op_num_threads": 1})

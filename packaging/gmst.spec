@@ -36,8 +36,12 @@ for f, to in LICENCES:
         raise SystemExit(f"two licence texts would be {to}/{Path(f).name}")
 LICENCES += [(str(f), "licences/Python") for f in (Path(sys.base_prefix) / "LICENSE.txt", Path(sys.base_prefix) / f"lib/python3.{sys.version_info[1]}/LICENSE.txt") if f.is_file()]
 LICENCES.append((str(R / "LICENSE"), "licences/GetMyShitTogether"))
+for f in ("model_quantized.onnx", "vocab.txt"):
+    if not (R / "gmst/model" / f).is_file():
+        raise SystemExit("Get the language model first: python packaging/model.py")
+LICENCES += [(str(f), "licences/bge-small-en-v1.5") for f in (OWN / "bge-small-en-v1.5").glob("*")]
 a = Analysis([str(R / "gmst/__main__.py")], pathex=[str(R)],
-             datas=[(str(R / "gmst/ui"), "gmst/ui"), (str(R / "gmst/recipes"), "gmst/recipes"), (str(R / "gmst/words.toml"), "gmst"), *LICENCES, *collect_data_files("rapidocr", excludes=["**/*.ttf"])],
+             datas=[(str(R / "gmst/ui"), "gmst/ui"), (str(R / "gmst/recipes"), "gmst/recipes"), (str(R / "gmst/words.toml"), "gmst"), (str(R / "gmst/model"), "gmst/model"), *LICENCES, *collect_data_files("rapidocr", excludes=["**/*.ttf"])],
              hiddenimports=["pi_heif", "rapidocr", "rapidocr.inference_engine.onnxruntime"] + (["AppKit", "Foundation", "WebKit"] if MAC else []))
 a.binaries = [b for b in a.binaries if "videoio_ffmpeg" not in b[0]]  # reads films, which nobody asks for here. A third of the size
 pyz = PYZ(a.pure)

@@ -27,6 +27,8 @@ Pick a drawer. The app has a window of its own: no browser, and no web address o
 
 `app` is the window. `pdf` lets it read PDF files and `photos` lets it compare pictures. `scans` lets it read scans and photos of papers. It needs about 300 MB, and nothing is fetched later. The downloads can do all of it.
 
+One part comes only with the downloads: the language model that finds your tools by what they mean. To add it, clone this repository and run `python packaging/model.py ~/.local/share/gmst/model` (on Windows: `python packaging/model.py %LOCALAPPDATA%\GetMyShitTogether\model`). Without it the search goes by words.
+
 To try it on something harmless first, make a messy drive out of nothing:
 
 ```
@@ -205,7 +207,7 @@ It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C,
 
 Is there a script for this already? Under **Work: code**, press **Your tools**. It makes one list of every script, test, hook and command in your repositories: what each one says it does, what starts it, and when it last changed.
 
-- **Do we have this?** Say what it should do, in your own words, before you or an agent writes it again. It knows that “delete” and “clean up” are the same job, and forgives a typing mistake. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents. One that says nothing is hard to find, and a question in quite other words can miss.
+- **Do we have this?** Say what it should do, in your own words, before you or an agent writes it again. It finds a tool that says it in other words too: a small language model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5)) on your computer compares what the two mean. When nothing is about it, it says “Probably not” and shows the closest three. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents, so one that says nothing is hard to find. In a test with 58 questions about four real repositories with 1,900 tools, a right answer was in the first three for 36 of them and in the first ten for 41. By words alone it was 26 and 36. The model reads English best.
 - **All of them**, grouped by the work they do.
 - **Worth a look:** commands that start something that is not there, two commands with one name, copies that went their own way, tools that seem to do the same job, and tools that nothing starts.
 - **Hooks:** what runs by itself, at which moment and in which order, and which two say nearly the same. It reads those of Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky and git.

@@ -23,6 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r packaging/requirements.txt && pip install --no-deps -e .
+      - run: python packaging/model.py
       - run: pyinstaller -y packaging/gmst.spec
       - name: It starts, scans a made-up drive and makes a plan
         shell: bash
@@ -35,6 +36,20 @@ jobs:
           [ "$("$G" --version 2>&1 | wc -l)" -eq 1 ]  # nothing but the version: no warnings from the packing
           "$G" scan "$RUNNER_TEMP/demo"
           "$G" plan "$RUNNER_TEMP/demo"
+      - name: It finds a tool by what it means, without help from the internet
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home4
+          PYTHONUTF8: "1"
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          mkdir "$RUNNER_TEMP/code" && cd "$RUNNER_TEMP/code" && git init -q
+          printf '"""Remove seedlings that nobody watered for a month."""\nprint("gone")\n' > sweep.py
+          printf '"""Publish the price list to the shop window."""\nprint("sent")\n' > ship.py
+          git add . && git -c user.name=a -c user.email=a@b.c commit -qm "Two tools"
+          cd - && G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          "$G" tools --look "$RUNNER_TEMP/code"
+          "$G" tools "throw away dried out greenery" --most 1 | tee /dev/stderr | grep -q sweep.py
       - name: It reads a scan without help from the internet
         shell: bash
         env:
