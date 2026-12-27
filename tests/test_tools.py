@@ -447,6 +447,29 @@ def test_what_nobody_wrote_is_said_to_be_missing(repo, meant, garden, capsys, mo
     assert cli.main(["tools", "bake", "bread", "from", "old", "flour"]) == 0 and "Probably not" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("question, first", [("sweep.py", "sweep.py"), ("scripts/sweep.py", "sweep.py"), ("where is publish.sh?", "publish.sh"), ("scripts\\\\PRICES.py", "prices.py"),
+                                             ("what does `test_seedlings_4.py` do", "test_seedlings_4.py")])
+def test_a_tool_asked_for_by_its_name_is_there(meant, garden, monkeypatch, question, first):
+    monkeypatch.setattr(tools, "NOTHING", 2)  # though nothing is near it in meaning
+    got = tools.ask(question, most=1)
+    assert [e["name"] for e in got["items"]] == [first] and not got["far"]
+
+
+def test_a_question_during_a_look_does_not_turn_it_off(repo, meant):
+    repo.write({"scripts/sweep.py": SWEEP, "scripts/publish.sh": DEPLOY})
+    during = []
+    tools.look([{"path": str(repo.root), "version": "HEAD"}], lambda stage, **_: during.append(tools.ask("discard greenery")["meant"]) if stage.startswith("Reading what they mean") else None)
+    assert during and not any(during) and tools.ask("discard greenery")["meant"]
+
+
+def test_numbers_without_what_reads_them(meant, garden, monkeypatch):
+    """The download made the list, and now one asks that was installed without the reader."""
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+    monkeypatch.setattr(meaning, "unpack", lambda _: pytest.fail("needs numpy"))
+    got = tools.ask("remove seedlings")
+    assert not got["meant"] and got["items"][0]["name"] == "sweep.py"
+
+
 def test_the_words_of_the_model():
     known = {w: i for i, w in enumerate(["[PAD]", "[UNK]", "[CLS]", "[SEP]", "cafe", "un", "##watered", "plants", "!", "-"])}
     assert meaning.tokens("Café-plants unwatered!", known) == [2, 4, 9, 7, 5, 6, 8, 3]

@@ -844,18 +844,25 @@ def _mean(found: dict, progress: Progress, cancelled: Callable[[], bool]) -> Non
     if got is None:
         return
     known.update(zip(new, meaning.small(got)))
+    work.save("tools-meaning-at", 0)  # so that nobody reads the new numbers with the old time, or the other way round
     work.save("tools-meaning", {"at": found["at"], "model": meaning.MODEL, "of": of, "sums": sums, "rows": meaning.pack([known[s] for s in sums])})
+    work.save("tools-meaning-at", found["at"])
 
 
 def _near(found: dict, question: str) -> dict[int, float]:
     """How near each tool is to the question in what it means, from 0 to 1. Empty when that was not noted, or cannot be told here."""
+    if not meaning.ready():
+        return {}
     with _ONE:
         if _KEPT.get("meant") != found["at"]:
-            noted = work.load("tools-meaning") or {}
-            fits = noted.get("at") == found["at"] and noted["model"] == meaning.MODEL
-            _KEPT.update(meant=found["at"], means=(noted["of"], meaning.unpack(noted["rows"])) if fits else None)
+            if work.load("tools-meaning-at") != found["at"]:
+                return {}  # not yet: a look saves its list first, and may still be reading. So ask again next time
+            noted = work.load("tools-meaning")
+            if noted["at"] != found["at"] or noted["model"] != meaning.MODEL:
+                return {}
+            _KEPT.update(meant=found["at"], means=(noted["of"], meaning.unpack(noted["rows"])))
         means = _KEPT["means"]
-    if not means or (said := meaning.question(question)) is None:
+    if (said := meaning.question(question)) is None:
         return {}
     best: dict[int, float] = {}
     for i, s in zip(means[0], (means[1] @ said / 127).tolist()):
@@ -876,6 +883,14 @@ NOTHING = .655  # how near the nearest tool must be. Questions about bread and g
 FAR = .62  # one that shares no word with the question and is no nearer than this is no answer. All right answers of the test were nearer
 
 
+def _named(items: list[dict], question: str) -> list[int]:
+    """The ones whose name or path is in the question, as in: where is sweep.py?"""
+    whole = re.sub(r"[\\/]+", "/", question.strip().lower())
+    said = {whole, *(w for w in (w.strip("\"'`“”‘’(),;?!").rstrip(".") for w in whole.split()) if re.search(r"\w[./:_-]\w", w))} - {""}
+    ends = tuple("/" + w.removeprefix("./") for w in said)
+    return [i for i, e in enumerate(items) if e["name"].lower() in said or e["kind"] != "command" and any(f"/{p}".lower().endswith(ends) for p in (e["path"], *e["also"]))]
+
+
 def ask(question: str, kind: str = "", most: int = 20) -> dict:
     """Do we have this already? The best answers from the last look, best first. Tests only when asked for: there are so many that they hide the tools."""
     found = _found()
@@ -883,7 +898,8 @@ def ask(question: str, kind: str = "", most: int = 20) -> dict:
 
     def only(i: int) -> bool:
         return items[i]["kind"] == kind if kind else items[i]["kind"] != "test"
-    most, far = max(1, most), False
+    most = asked_for = max(1, most)
+    far = False
     got = _index(found).ask(question, max(200, most), only)
     near = {i: s for i, s in _near(found, question).items() if only(i)} if terms(question) else {}
     if near:
@@ -899,6 +915,10 @@ def ask(question: str, kind: str = "", most: int = 20) -> dict:
                 place[i] += 1 / (30 + k)
             got = [(round(max(words.get(i, (0,))[0], min(1, max(0, (near.get(i, 0) - .63) / .18))), 3), i, words.get(i, (0, []))[1]) for i in sorted(place, key=lambda i: (-place[i], i))
                    if i in words or near[i] >= FAR]
+    if named := [i for i in _named(items, question) if not kind or items[i]["kind"] == kind]:
+        before = {i: w for _, i, w in got}
+        far, most = False, asked_for
+        got = [*((1.0, i, before.get(i, [])) for i in named), *(x for x in got if x[1] not in set(named))]
     got = got[:most]
     return {"meant": bool(near), "far": far, "items": [short(items[i]) | {"fits": s, "why": w, "id": i} for s, i, w in got], "repos": found["repos"], "at": found["at"]}
 
