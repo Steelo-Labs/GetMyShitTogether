@@ -16,7 +16,7 @@ import http.client
 import ipaddress
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -33,9 +33,10 @@ class Verdict:
     why: str
 
 
-RULES = 6  # raise it when the rules or the words change, so that remembered answers are dropped
+RULES = 7  # raise it when the rules or the words change, so that remembered answers are dropped
 _SLIDES = {".ppt", ".pptx", ".key", ".odp"}  # whatever they are about
 _TABLES = {".csv", ".tsv"}  # a bank statement, or just a table?
+_LONG = 1500  # letters
 _HEAD = 200  # a title or a subject line says more than a word further on
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _norm = words.norm
@@ -71,16 +72,20 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
     if fallback and kind == "archive" and any(ext in e for e in index.exts):  # “python-3.12.exe” is a program, not a paper about one
         return fallback
     points: dict[tuple[int, str], tuple[float, str]] = {}
+    formed: set[int] = set()  # the folders of papers that look like this one
+    long = len(text or "") > _LONG
     vague = True  # is every word in the name one that can mean something else?
     for hay, worth, label in ((f"{_norm(name)} / {_norm(_CAMEL.sub(' ', name))}", 3, "its name"),
                               (_norm(" / ".join(dirs)), 2, "its folder"),
                               ("" if kind == "archive" or not text else _norm(text), 1, "its text")):
-        for i, w, how, at in _hits(hay, index, able):
+        found = _hits(hay, index, able)
+        often = Counter((i, w) for i, w, *_ in found)
+        for i, w, how, at in found:
             if worth > 1:
                 now = 5 if worth == 3 and how == words.SURE else worth - (how == words.VAGUE) / 2
                 vague = vague and (worth < 3 or how == words.VAGUE)
             elif how == words.SURE:
-                now = 4 if at < _HEAD else 3
+                now = 4 if at < _HEAD else 1.5 if long and often[i, w] < 2 else 3  # once, somewhere in a long text, is in passing
             else:
                 now = 1 if at >= _HEAD or how == words.VAGUE and " " not in w else 3 if " " in w else 2  # “booking confirmation” on top is a title
             old, _ = points.get((i, w), (0, ""))
@@ -89,21 +94,27 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
             elif worth == 1 and old == 2.5:
                 points[i, w] = 3.5, points[i, w][1]  # the text says it as well
     if text and kind == "document":
+        head = _CAMEL.sub(" ", text[:1500])  # “SummaryHighly motivated”: a title that ran into the next line
         for i, shape in index.shapes:
-            if shape.search(text[:1500]):
-                points[i, "\0shape"] = 8, "its text"
+            if i in able and shape.search(head):
+                points[i, "\0shape"] = 8 if i != words.NOWHERE else 5, "its text"
+                formed.add(i)
     score: dict[int, float] = defaultdict(int)
     best: dict[int, tuple[float, str]] = {}
     for (i, w), (worth, label) in points.items():
         score[i] += worth
         if worth > best.get(i, (0,))[0]:
             best[i] = worth, f"“{w.strip('*')}” in {label}" if w[0] != "\0" else "the form of its text"
+    if formed - {words.NOWHERE}:  # what a paper is says more than what it is about: a doctor's CV is full of illnesses
+        named = {i for (i, _), (_, label) in points.items() if label != "its text"}
+        for i in {*score} - formed - named - {words.NOWHERE}:
+            score[i] = min(score[i], 4)
     against = score.pop(words.NOWHERE, 0)
     if score:
         first, *others = sorted(score, key=lambda i: (-score[i], i))
         top, where = score[first], best[first][1]
         if where.endswith("its text"):  # words in passing: it takes a few of them, or one that is certain
-            conf = 0.8 if top >= 6 else 0.65 if top >= 3 else 0.45
+            conf = 0.8 if top >= 6 else 0.65 if top >= (4 if long else 3) else 0.45
         else:
             conf = 0.95 if top >= 5 else 0.85 if top >= 2.5 else 0.65
             if vague and text is None:
