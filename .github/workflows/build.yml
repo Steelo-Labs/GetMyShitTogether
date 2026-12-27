@@ -64,7 +64,7 @@ jobs:
           "$G" scan "$RUNNER_TEMP/paper"
           "$G" plan "$RUNNER_TEMP/paper" --full | tee paper.txt
           grep -i "invoice" paper.txt
-      - name: It knows a letter from a recipe by what they mean, without help from the internet
+      - name: It knows what a letter is about by what it means, without help from the internet
         shell: bash
         env:
           GMST_HOME: ${{ runner.temp }}/home5
@@ -78,13 +78,6 @@ jobs:
           "$G" scan "$RUNNER_TEMP/letters"
           "$G" plan "$RUNNER_TEMP/letters" --full | tee letters.txt
           grep "0001.txt.*Health.*reads like other papers" letters.txt && grep "0002.txt.*_Review" letters.txt
-      - name: It tries a plan for code on a branch, with the npm and the Python of the project
-        shell: bash
-        env:
-          PYTHONUTF8: "1"
-        run: |
-          G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
-          python packaging/try_it.py "$RUNNER_TEMP/try" "$G"
       - name: The app with its own window opens and stays open
         shell: bash
         env:
@@ -104,3 +97,11 @@ jobs:
             dist/gmst-mac
             dist/*.zip
           if-no-files-found: error
+      # After the upload, as it gets the newest pytest from the internet: that never runs beside what people download.
+      - name: It tries a plan for code on a branch, with the npm and the Python of the project
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          python packaging/try_it.py "$RUNNER_TEMP/try" "$G"

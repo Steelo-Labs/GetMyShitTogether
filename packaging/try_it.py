@@ -4,6 +4,8 @@ The app brings its own Python and its own libraries. This shows that the npm and
 
 import json
 import os
+import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -11,7 +13,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-PORT = 48177
+with socket.socket() as s:  # a free one, and a word that only this app knows: one that was left running can never answer for it
+    s.bind(("127.0.0.1", 0))
+    PORT = s.getsockname()[1]
+TOKEN = secrets.token_urlsafe()
 base, app = Path(sys.argv[1]).resolve(), sys.argv[2:]
 shop = base / "shop"
 FILES = {
@@ -28,8 +33,13 @@ for words in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.em
     subprocess.run(["git", *words], cwd=shop, check=True)
 
 
+def state() -> list[str]:
+    """What the person has: the commit, the branch, and what is not committed."""
+    return [subprocess.run(["git", *words], cwd=shop, check=True, capture_output=True, text=True).stdout for words in (["rev-parse", "HEAD"], ["branch", "--show-current"], ["status", "--porcelain", "--ignored"])]
+
+
 def call(name: str, body: dict | None = None) -> dict:
-    ask = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{name}", json.dumps(body).encode() if body is not None else None, {"X-GMST-Token": "try"})
+    ask = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{name}", json.dumps(body).encode() if body is not None else None, {"X-GMST-Token": TOKEN})
     with urllib.request.urlopen(ask, timeout=60) as answer:
         return json.loads(answer.read())
 
@@ -44,7 +54,8 @@ def job(name: str, body: dict) -> dict:
     return now["result"]
 
 
-run = subprocess.Popen([*app, "ui", "--no-browser", "--port", str(PORT)], env=os.environ | {"GMST_TOKEN": "try", "GMST_HOME": str(base / "home")})
+before = state()
+run = subprocess.Popen([*app, "ui", "--no-browser", "--port", str(PORT)], env=os.environ | {"GMST_TOKEN": TOKEN, "GMST_HOME": str(base / "home")})
 try:
     for _ in range(120):
         try:
@@ -61,5 +72,10 @@ try:
     print(json.dumps(got, indent=1))
     assert got["verdict"] == "ready" and got["changed"] == [] and [s["after"] for s in got["steps"]] == ["passed"] * 4
     assert (base / "shop-tidy-1/scripts/check/check-stock.py").is_file() and (shop / "scripts/check-stock.py").is_file()
+    assert state() == before
 finally:
-    run.terminate()
+    if os.name == "nt":  # there the app is two programs, and the first one does not take the second with it
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(run.pid)], check=False)
+    else:
+        run.terminate()
+    run.wait(timeout=30)
