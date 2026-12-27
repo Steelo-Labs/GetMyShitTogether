@@ -33,7 +33,7 @@ class Verdict:
     why: str
 
 
-RULES = 5  # raise it when the rules or the words change, so that remembered answers are dropped
+RULES = 6  # raise it when the rules or the words change, so that remembered answers are dropped
 _SLIDES = {".ppt", ".pptx", ".key", ".odp"}  # whatever they are about
 _TABLES = {".csv", ".tsv"}  # a bank statement, or just a table?
 _HEAD = 200  # a title or a subject line says more than a word further on
@@ -91,7 +91,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
     if text and kind == "document":
         for i, shape in index.shapes:
             if shape.search(text[:1500]):
-                points[i, "\0shape"] = 4, "its text"
+                points[i, "\0shape"] = 6, "its text"
     score: dict[int, float] = defaultdict(int)
     best: dict[int, tuple[float, str]] = {}
     for (i, w), (worth, label) in points.items():
