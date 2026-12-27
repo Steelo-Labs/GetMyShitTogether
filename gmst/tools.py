@@ -165,7 +165,8 @@ def commands(path: str, text: str) -> list[tuple[str, str, str]]:
 
 _KEYS = re.compile(r"""(?ix) (?: \b[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|authorization)["']? (?: \s{0,9}[:=]\s{0,9} (?:(?:bearer|basic|token)\s+)? | (?<=[a-z]) \s{1,9} (?=\S*\d) )
                              | \b(?:bearer|basic)\s+ | (?<![\w-])(?:-u|--user|--password|--token|--key|--secret)(?:\s+|=) )
-                            (?: "([^"\n]{4,})" | '([^'\n]{4,})' | ([^\s"']{4,}) )""")
+                            (?: "((?:\\.|[^"\\\n]){4,})(?:"|$|(?=\n)) | '([^'\n]{4,})(?:'|$|(?=\n)) | ([^\s"']{4,}) )""")  # a text that was cut off may miss its last quote
+_PROSE = {"kept", "stored", "saved", "required", "optional", "none", "missing", "unset", "empty", "never", "always", "only", "read", "from", "true", "false", "null", "string", "with", "what", "where", "this", "that", "they", "your"}
 _PLACE = re.compile(r"""\$\w+|\$\{[^{}]*\}|\$?\{\{[^{}]*\}\}|\{[\w.]+\}|%\w+%|<[\w -]+>|…|["'`$(].*""")  # where the key will be put, and not the key
 
 
@@ -173,7 +174,7 @@ def hush(text: str) -> str:
     """Without what could be a key or a password. Somebody may have written one in a command, and this list is kept and shown."""
     def named(m: re.Match) -> str:
         k = next(i for i in (1, 2, 3) if m[i])
-        if _PLACE.fullmatch(m[k]) or k == 3 and re.search(r":\s+$", m[0][:m.start(3) - m.start()]) and re.fullmatch(r"[a-z]+[.,;]?", m[k]) and re.match(r"\s+[a-z]", text[m.end():m.end() + 9]):  # “password: kept in the vault”
+        if _PLACE.fullmatch(m[k]) or k == 3 and m[k].rstrip(".,;") in _PROSE:  # “password: kept in the vault”
             return m[0]
         return m[0][:m.start(k) - m.start()] + "…" + m[0][m.end(k) - m.start():]
 
@@ -182,7 +183,8 @@ def hush(text: str) -> str:
         mixed = any(len(x) >= 16 and sum(map(str.isdigit, x)) >= 3 and re.search(r"[A-Za-z]", x) for x in re.split(r"[-_/+=]", w))
         odd = len(w) >= 20 and count(str.isdigit) >= 2 and count(str.isupper) >= 3 and count(str.islower) >= 3 and len(re.findall(r"(?<![A-Za-z0-9])(?:[a-z]{3,}|[A-Z]?[a-z]{3,}|[A-Z]{2,})(?![A-Za-z0-9])", w)) < 2
         return "…" if mixed or odd or re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", w) else w
-    text = re.sub(r"://[^\s/:@\"']{0,99}:[^\s/@]{1,200}@", "://…@", text)
+    text = re.sub(r"://[^\s/:@\"']{0,99}:[^\s\"']{1,300}@", "://…@", text)  # up to the last @, as a password can have one in it
+    text = re.sub(r"(://[^\s/:@\"']{0,99}:)(?!\d{1,5}(?!\w))(?![$%{<*])[^\s\"'/]{3,}", r"\1…", text)  # and not a port
     return re.sub(r"[\w+/=-]{16,}", long, _KEYS.sub(named, text))
 
 

@@ -178,7 +178,7 @@ def test_a_key_in_a_command_is_not_kept(repo, line, kept, gone):
     assert gone not in json.dumps(work.load("tools"))
 
 
-@pytest.mark.parametrize("line", ["node scripts/admin/greenhouse/water-the-seedlings-2026-11.mjs --dry-run", "NODE_ENV=production vite build", "tsc -p tsconfig.json", "checks the key of every shed and the token count", "TOKEN=$TOKEN sh a.sh", "remove_old_seedlings_from_the_greenhouse_table"])
+@pytest.mark.parametrize("line", ["node scripts/admin/greenhouse/water-the-seedlings-2026-11.mjs --dry-run", "NODE_ENV=production vite build", "tsc -p tsconfig.json", "checks the key of every shed and the token count", "TOKEN=$TOKEN sh a.sh", "open http://localhost:3000/a and http://localhost:$PORT", "the password: kept in the vault", "remove_old_seedlings_from_the_greenhouse_table"])
 def test_what_is_not_a_key_stays(line):
     assert tools.hush(line) == line
 
@@ -204,7 +204,8 @@ def test_no_file_can_hold_it_up(piece, before):
 
 
 @pytest.mark.parametrize("line, gone", [
-    ("send --token $rake99word", "rake99word"), ("PASSWORD=rake@99@x sh a.sh", "99"), ("login --password 'rake 99 and more'", "more"), ("send 3f2b8c1e-9d4a-4b7c-8e21-5a6f7b8c9d0e now", "5a6f7b8c9d0e"), ("send aB3/dEfG+hIj4KlMn/oPqR5sTu= now", "KlMn")])
+    ("send --token $rake99word", "rake99word"), ("PASSWORD=rake@99@x sh a.sh", "99"), ("login --password 'rake 99 and more'", "more"), ("send 3f2b8c1e-9d4a-4b7c-8e21-5a6f7b8c9d0e now", "5a6f7b8c9d0e"), ("send aB3/dEfG+hIj4KlMn/oPqR5sTu= now", "KlMn"),
+    ("push https://rake:pot/99@hoe@garden.example/x", "hoe"), ("push https://rake:potandhoe", "potandhoe"), ("login --password 'rake and", "rake"), ('login --password "rake\\" and hoe" now', "hoe"), ("the password: potato for all", "potato")])
 def test_odd_keys_are_not_kept_either(line, gone):
     if "$" not in line:
         assert gone not in tools.hush(line)
