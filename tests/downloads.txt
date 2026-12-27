@@ -1,0 +1,215 @@
+# Made-up files as they lie in Downloads folders: the folders a person would look in, the name, how the text begins.
+# Written before anybody looked at the rules. Do not change a line to please a rule.
+legal|Response to grievance_final.txt|Dear Ms Hartley, Further to the hearing held on 4 March, I write to confirm the outcome of your grievance against your line manager. You have the right to appeal within five working days. Your solicitor has been copied in.
+legal|Probate - Aunt Joan.txt|The estate of the late Joan Mary Ellison. Executors: Peter Ellison and Ruth Vane. Grant of probate was issued on 3 May. Remaining: close building society account, sell the house in Hove, pay the beneficiaries.
+legal|N1_form_filled.txt|Claim form. In the County Court Money Claims Centre. Claimant: Tarn Joinery Ltd. Defendant: Mr S. Pell. Brief details of claim: unpaid balance for a staircase.
+legal|Parking PCN appeal.txt|I am appealing against penalty charge notice BM40021975. The sign at the entrance to the bay was covered by a tree, as the attached photographs show. I ask the adjudicator to cancel the penalty.
+legal|Mahnbescheid_Widerspruch.txt|Gegen den Mahnbescheid des Amtsgerichts Hagen lege ich hiermit Widerspruch ein. Die geltend gemachte Forderung besteht nicht.
+legal|jugement 2023-114.txt|Tribunal judiciaire de Lyon. Jugement rendu le 14 septembre 2023. Entre: Mme Faure, demanderesse, et la SARL Vauban, défenderesse. Par ces motifs, le tribunal condamne la défenderesse aux dépens.
+invoices|2025-08 Vercel.txt|Vercel Inc. Receipt. Amount paid $20.00. Date paid August 3, 2025. Payment method Visa 2291. Pro plan, 1 seat.
+invoices|factuur_88213.txt|Factuur 88213. Fietsenwinkel De Trapper, Utrecht. Nieuwe achterband en montage. Totaal te betalen € 54,50 incl. btw. Betaling binnen 14 dagen.
+invoices|Your receipt from Apple.eml|APPLE ID m@example.com. ORDER ID MLX9P2. iCloud+ with 200 GB of storage (Monthly) £2.99. TOTAL £2.99.
+invoices|Rechnung Klempner.txt|Rechnung Nr. 311. Reparatur Waschbecken, 2 Stunden Arbeitszeit, Material. Gesamtbetrag 186,40 EUR inkl. 19 % MwSt. Bitte überweisen Sie den Betrag auf das unten genannte Konto.
+invoices|quote accepted + deposit.txt|Thank you for your payment of £450.00, received with thanks as deposit for the garden fence. Balance due on completion £900.00. Receipt number 77.
+invoices|Booking 5512 restaurant bill split.txt|Table 9, 4 covers. Lamb shoulder 24.00, sea bass 21.50, house red 28.00. Service 12.5%. Total 118.13. Each: 29.53
+invoices home|recibo_luz_noviembre.txt|Factura de electricidad. Periodo de facturación: 1 al 30 de noviembre. Consumo 211 kWh. Importe total 48,77 €. Se cargará en su cuenta el 9 de diciembre.
+statements|Statement 30-09-2025 ac 44120098.txt|Current account. Opening balance 1,204.11. Money in 2,310.00. Money out 1,988.42. Closing balance 1,525.69. Direct Debits: council tax, broadband, gym.
+statements|nest annual summary.txt|Your annual pension summary. The value of your pot on 31 March was £18,442.10. You paid in £1,120. Your employer paid in £840. This is what you may get when you retire.
+statements|ISA valuation.txt|Stocks and shares ISA. Portfolio valuation at 5 April. Global index fund 212.4 units £31,870.22. Cash £113.06. Total value £31,983.28.
+statements|Kontoauszug_07.txt|Kontoauszug Nr. 7. Alter Kontostand 2.114,90 EUR. Neuer Kontostand 1.870,02 EUR. Lastschrift Miete, Gutschrift Gehalt.
+statements|TransactionsExport.csv|Date,Description,Amount,Balance\n2025-10-02,TESCO STORES 3321,-32.18,1204.10\n2025-10-03,TFL TRAVEL CH,-5.60,1198.50\n2025-10-05,SALARY MERIDIAN LTD,2210.00,3408.50
+tax-pay|P60 2024-25.txt|End of Year Certificate. Tax year to 5 April 2025. Employee details. Pay £31,200.00. Tax deducted £3,726.00. National Insurance contributions in this employment.
+tax-pay|March.txt|Employee no 0417. Basic pay 2,600.00. PAYE tax 310.40. NI 124.24. Pension 130.00. Net pay 2,035.36.
+tax-pay|SA302.txt|Tax calculation 2023-24. Total income received £41,022. Less Personal Allowance £12,570. Income Tax due £5,690.40. HM Revenue & Customs.
+tax-pay|avis d'impôt 2024.txt|Avis d'impôt sur les revenus de 2023. Revenu fiscal de référence 28 412 €. Montant à payer 1 204 €. Direction générale des finances publiques.
+tax-pay|W-2 2024 Barlow.txt|Form W-2 Wage and Tax Statement 2024. Employer identification number. Wages, tips, other compensation 58,200.00. Federal income tax withheld 6,110.00.
+tax-pay|Lohnabrechnung Mai.txt|Abrechnung der Brutto-Netto-Bezüge für Mai. Gesamtbrutto 3.400,00. Lohnsteuer 480,16. Auszahlungsbetrag 2.214,70.
+health|Blood results.txt|Full blood count. Haemoglobin 131 g/L. Ferritin 14 ug/L, low. Please make a routine appointment with your GP to discuss.
+health|physio exercises.txt|Do these three times a day. 1. Calf raises, 15 repetitions. 2. Hamstring stretch, hold for 30 seconds. Stop if the pain in your knee gets worse and call the clinic. Next appointment with your physiotherapist: 11 June.
+health|Letter re Tom ENT.txt|Dear Dr Shah, Thank you for referring this pleasant 7 year old boy, seen in the ENT outpatient clinic. On examination both tonsils were enlarged. I have added him to the waiting list for surgery.
+health|receta.txt|Receta médica. Paciente: Lucía Ramos. Amoxicilina 500 mg, un comprimido cada 8 horas durante 7 días. Dra. Ortega.
+health|glasses prescription.txt|Right eye SPH -2.25 CYL -0.50 AXIS 90. Left eye SPH -2.00. PD 62. Optometrist: J. Marsh. Next eye test due in 24 months.
+identity|LHR-LIS 14 May.txt|Your boarding pass. Flight TP1351. Seat 14C. Gate closes 20 minutes before departure. Passenger: HARGREAVE/ELIN MS.
+identity|airbnb porto.txt|Your reservation is confirmed. Check-in Fri 15 May, 15:00. Checkout Mon 18 May, 11:00. Rua das Flores 88, Porto. Your host is Tiago. Confirmation code HMQ4X2.
+identity|DrivingLicence_front.txt|DRIVING LICENCE. 1. MORGAN 2. ELISE 3. 11.03.1990 United Kingdom 4a. 19.01.2022 4b. 18.01.2032 4c. DVLA
+identity|Eurostar.eml|Your tickets to Paris. London St Pancras 09:31, Paris Nord 12:50. Coach 7, seats 41 and 42. Please arrive 75 minutes before departure.
+identity|birth cert copy.txt|Certified copy of an entry of birth. Registration district Camden. Name and surname, sex, father, mother, when registered.
+identity|visado.txt|Solicitud de visado Schengen. Número de pasaporte, fecha de expedición, fecha de caducidad. Motivo del viaje: turismo. Consulado General de España.
+home|Boiler manual.txt|Installation and user guide. To reset the boiler, press and hold the reset button for five seconds. If fault code E119 is shown, the water pressure is too low.
+home|MOT certificate.txt|MOT test certificate. Vehicle registration mark. Odometer reading 61,220 miles. Advisories: nearside front tyre worn close to the legal limit. Expiry date 2 Feb.
+home|AST Flat 3.txt|Assured shorthold tenancy agreement. The Landlord lets the Property to the Tenant for a term of 12 months at a rent of £1,150 per calendar month. The deposit is held in a protection scheme.
+home|car insurance renewal.txt|Your motor policy is due for renewal on 7 July. Your comprehensive cover for your Skoda Fabia. No claims discount: 6 years. Keep your certificate safe.
+home invoices|council tax 25_26.txt|Council Tax bill 2025/26. Property band C. Amount for the year £1,843.20. 10 instalments. Your bill pays for local services, police and fire.
+home|Mietvertrag.txt|Mietvertrag über Wohnraum. Zwischen dem Vermieter und dem Mieter. Die monatliche Kaltmiete beträgt 780 €. Die Kaution beträgt drei Monatsmieten.
+cv|Elin H - resume 2025 v4.txt|Elin Hargreave. Profile: Operations lead with nine years in retail. Experience: Store manager, 2019 to now. Education: BA History, Leeds. Skills: rota planning, Excel, French.
+cv|Cover letter Northwind.txt|Dear hiring team, I am writing to apply for the role of data analyst that you posted last week. In my present job I built the weekly sales report.
+cv|reference for Sam.txt|To whom it may concern. Sam Obi worked for us from 2020 to 2024 as a chef de partie. Sam was punctual and well liked, and I would gladly employ Sam again.
+cv|Interview prep.txt|Tell me about a time you dealt with a difficult customer. Why do you want to work here? Questions to ask them: team size, probation, next steps. Interview Thursday 10.00 with HR and the hiring manager.
+cv|Bewerbung_Lehrer.txt|Sehr geehrte Damen und Herren, hiermit bewerbe ich mich um die ausgeschriebene Stelle als Lehrkraft für Mathematik. Mein Lebenslauf liegt bei.
+cv|lebenslauf_neu.txt|Lebenslauf. Persönliche Daten. Berufserfahrung: seit 2018 Pflegefachkraft. Ausbildung. Sprachkenntnisse: Deutsch, Polnisch.
+contracts|NDA Orchard x Pell signed.txt|Mutual non-disclosure agreement. Each party agrees to keep the Confidential Information of the other secret and to use it only for the Purpose. Governing law: England and Wales.
+contracts|freelance agreement.txt|This agreement is made between the Client and the Contractor. Services: illustration of a children's book. Fee: £3,000 in two parts. Intellectual property passes on full payment. Either party may terminate on 14 days' notice.
+contracts cv|Offer letter - Vane.txt|We are delighted to offer you the position of Junior Designer. Your salary will be £27,000 a year. Your start date is 1 September. Please sign and return one copy of this offer.
+contracts|contrato de servicios.txt|Contrato de prestación de servicios. De una parte, el Cliente, y de otra, el Proveedor. Las partes acuerdan las siguientes cláusulas. Primera: objeto del contrato. Segunda: duración.
+technical|server migration notes.txt|1. Take a snapshot of the VM. 2. Stop nginx. 3. rsync /var/www to the new host. 4. Point the DNS A record at the new IP. Roll back: switch DNS back. TTL lowered to 300.
+technical|crash 2025-11-02.txt|Traceback (most recent call last): File "app.py", line 88, in main. KeyError: 'user_id'. The above exception was the direct cause of the following exception.
+technical|API design v2.txt|POST /v2/orders creates an order. Returns 201 with a JSON body. Errors: 409 if the idempotency key was used before. Rate limit 100 requests a minute per token.
+technical|meeting - sprint planning.txt|Sprint 14. Carry over: login bug, flaky tests in the checkout pipeline. New: move the job queue to Postgres. Estimates in the ticket. Deploy on Wednesday.
+presentations|Q3 board deck.pptx|
+presentations|pitch_v12_FINAL.key|
+presentations study|Slides wk4 Ecology.pptx|
+spreadsheets statements|budget 2025.xlsx|
+spreadsheets|wedding guests.xlsx|
+spreadsheets|stocklist.ods|
+study|Essay - causes of the 1848 revolutions.txt|To what extent were the revolutions of 1848 caused by economic hardship? This essay argues that failed harvests mattered less than the spread of liberal ideas. (Hobsbawm, 1962, p. 21). Bibliography.
+study|week 3 lecture.txt|Lecture 3: Supply and demand. Learning outcomes. Elasticity is the percentage change in quantity over the percentage change in price. Reading for the seminar: chapter 5.
+study|1706.03762v7.txt|Abstract. The dominant sequence models are based on complex recurrent networks. We propose a new simple network architecture. 1 Introduction. 2 Background. References.
+study|Biology flashcards.txt|Q: What does the mitochondrion do? A: Makes ATP by respiration. Q: Name the four bases of DNA. A: adenine, thymine, cytosine, guanine. Exam on 9 June.
+study|résumé cours philo.txt|Chapitre 2: la conscience. Selon Descartes, le cogito est la première certitude. À réviser pour l'examen: Kant, l'impératif catégorique.
+books|Middlemarch - George Eliot.epub|
+books|dune.mobi|
+books|The Pragmatic Gardener.azw3|
+photos|IMG_2231.HEIC|
+photos|DSC_0098.NEF|
+photos|PXL_20240612_101530.jpg|
+photos|WhatsApp Image 2025-02-11 at 18.40.12.jpeg|
+photos|beach sunset.jpg|
+screenshots|Screenshot 2025-04-02 at 09.14.33.png|
+screenshots|Screenshot_20250310-221500_Maps.jpg|
+screenshots|Bildschirmfoto 2024-12-01 um 11.02.05.png|
+screenshots|Capture d’écran 2025-01-14 à 10.22.31.png|
+design|logo-white@2x.png|
+design|poster_A3.psd|
+design|homepage mockup.fig|
+design|icon-set.svg|
+design|brand_guidelines_cover.ai|
+recordings|Screen Recording 2025-05-06 at 14.00.12.mov|
+recordings videos|2025-03-03 15-20-11.mkv|
+recordings|ScreenRecording_06-01-2025.mp4|
+videos|GOPR0341.MP4|
+videos|VID_20230819_184455.mp4|
+videos|The.Third.Man.1949.1080p.mkv|
+voice|New Recording 14.m4a|
+voice|PTT-20250211-WA0003.opus|
+voice|Call with Priya 12 May.m4a|
+audio|03 - Blue in Green.flac|
+audio|episode-112-the-long-now.mp3|
+audio|kick_808.wav|
+installers|VLC-3.0.21-win64.exe|
+installers|Figma-124.2.dmg|
+installers|ubuntu-24.04-desktop-amd64.iso|
+installers|zoom_amd64.deb|
+archives|files (3).zip|
+archives|download.7z|
+archives|a.tar.gz|
+unsure|x.bin|
+unsure|asdf.txt|ok
+unsure|tmp0F3A.dat|
+unsure|Untitled 4.txt|milk eggs bread bin bags
+legal|Settlement offer - without prejudice.txt|Without prejudice save as to costs. Our client is prepared to accept £6,000 in full and final settlement of all claims arising from the accident on 9 January, provided that payment is made within 21 days.
+legal|Last will J Okoro.txt|This is the last will and testament of me, James Okoro. I revoke all earlier wills. I appoint my sister as my executor and trustee. I give my watch to my nephew.
+legal|power of attorney.txt|Lasting power of attorney for property and financial affairs. The donor appoints the following attorneys, who may act jointly and severally. Certificate provider. Office of the Public Guardian.
+legal|small claims bundle index.txt|1. Particulars of claim. 2. Defence. 3. Witness statement of L. Marsh. 4. Photographs of the kitchen. Hearing date: 6 October, 2 pm, District Judge Rowe.
+legal|demanda laboral.txt|Juzgado de lo Social número 4 de Valencia. Demanda por despido improcedente. El demandante solicita la readmisión o la indemnización que corresponda. Abogado: Sr. Peris.
+legal|Scheidung_Anwalt.eml|Sehr geehrte Frau Brandt, in Ihrer Scheidungssache hat das Familiengericht den Termin auf den 3. April verlegt. Mit freundlichen Grüßen, Kanzlei Seidel, Rechtsanwälte.
+invoices|INV0093.txt|Bill to: Orchard Studio. Description: logo refresh, 6 hours at £55. Subtotal £330.00. VAT 20% £66.00. Amount due £396.00. Due date 30 June.
+invoices|Uber trip.eml|Thanks for riding, Dana. Total £14.82. Trip fare £12.10, booking fee £2.72. Paid with Mastercard 0921. Tuesday evening, 5.2 miles, 19 minutes.
+invoices|facture_0452.txt|Facture n° 0452. Peinture du salon, main d'œuvre et fournitures. Total TTC 640,00 €. TVA 10 %. À régler sous 30 jours.
+invoices|github invoice may.txt|GitHub, Inc. Invoice. Team plan, 5 seats. Period 1 May to 31 May. Total $20.00 USD. Charged to your card ending 1181.
+invoices|bestelling bevestigd.eml|Bedankt voor je bestelling! Bestelnummer 7740021. 1x Bureaulamp € 39,95. Verzendkosten gratis. Totaal € 39,95. Wij bezorgen morgen.
+invoices home|water bill.txt|Your water and sewerage bill. Account number 900 114 2207. Meter reading 412. Charges for this period £96.31. Please pay by 14 March.
+invoices|IKEA.txt|IKEA Wembley. BILLY bookcase 1 x 55.00. KALLAX insert 2 x 14.00. TOTAL 83.00. CARD 83.00. Return within 365 days with this receipt.
+statements|barclaycard oct.txt|Your credit card statement. Previous balance £612.04. New purchases £288.70. Minimum payment £25.00, due by 21 November. Credit limit £4,000. Estimated interest.
+statements tax-pay|savings interest notice.txt|Easy access savings account. Interest paid this year: £212.40. Your balance on 31 December: £8,021.55. Your interest rate changes to 3.1% AER.
+statements|estado de cuenta.txt|Extracto de movimientos. Saldo anterior 1.020,30 €. Saldo final 844,12 €. Transferencia recibida, recibo domiciliado, comisión de mantenimiento.
+statements|vanguard Q2.txt|Quarterly statement. Your investments at 30 June. LifeStrategy 60%: 88.12 units, value £21,400.09. Dividends reinvested £104.33. Account fee £8.02.
+statements|relevé avril.txt|Relevé de compte. Ancien solde au 31/03: 902,14 €. Virement reçu, prélèvement, carte. Nouveau solde au 30/04: 1 140,77 €.
+tax-pay|pay advice Sept.txt|Gross pay £2,916.67. Deductions: income tax £373.80, national insurance £149.53, student loan £51.00. Take-home £2,342.34. Tax code 1257L.
+tax-pay|self assessment 23-24 submitted.txt|Your self assessment tax return for 2023 to 2024 has been received. Submission reference. You must pay £1,280.55 by 31 January.
+tax-pay|1099-NEC.txt|Form 1099-NEC Nonemployee Compensation. Payer's TIN. Recipient's TIN. Box 1: 12,400.00. Copy B for recipient. Internal Revenue Service.
+tax-pay|Steuerbescheid 2022.txt|Bescheid für 2022 über Einkommensteuer und Solidaritätszuschlag. Finanzamt Köln-Süd. Es ergibt sich eine Erstattung von 412,00 €.
+tax-pay|nómina junio.txt|Nómina. Periodo de liquidación: 1 al 30 de junio. Salario base 1.650,00. Retención IRPF 12 %. Líquido a percibir 1.402,18.
+tax-pay|VAT return Q2.txt|VAT return for the period 1 April to 30 June. Box 1: VAT due on sales £3,110.20. Box 4: VAT reclaimed on purchases £840.11. Box 5: net VAT to pay £2,270.09.
+health|MRI report.txt|Clinical history: persistent lower back pain. Findings: mild disc bulge at L4/L5 without nerve root compression. Conclusion: no surgical indication. Consultant radiologist.
+health|vaccination record.txt|COVID-19 dose 3, batch FL4021. Influenza, October 2024, left arm. Tetanus booster 2019. Keep this card and bring it to your next vaccination.
+health|dentist plan.txt|Treatment plan. Upper left 6: crown. Lower right 4: composite filling. Hygienist visit every six months. Your next check-up is on 8 August at 9.40.
+health|ordonnance.txt|Dr Lefèvre, médecin généraliste. Ordonnance du 2 février. Paracétamol 1 g, trois fois par jour pendant 5 jours. Patient: M. Aubry.
+health|migraine diary.txt|3 May: pain 7/10, left side, took sumatriptan 50 mg at noon, better after two hours. 9 May: aura, vomiting. 20 May: mild. Show to the neurologist.
+identity|Passport scan 2031.txt|PASSPORT. Type P. Code GBR. Surname OKORO. Given names JAMES. Nationality BRITISH CITIZEN. Date of expiry 11 MAR 2031.
+identity|hotel vienna conf.eml|Dear guest, we look forward to welcoming you. Booking number 3391.204.118. 2 nights, double room, breakfast included. Arrival 4 December. Free cancellation until 2 December.
+identity|itinerary_JP.txt|Day 1: land at Haneda 06:40, train to Asakusa. Day 3: shinkansen to Kyoto, seat 6E. Day 6: Naoshima ferry 09:22. Flight home on day 10 from Kansai.
+identity|billets TGV.txt|Votre voyage. Paris Gare de Lyon 07:58, Avignon TGV 10:37. Voiture 12, place 64. Présentez ce billet électronique au contrôleur. Référence de dossier QWXYZT.
+identity|share code settled status.txt|You have been granted settled status in the United Kingdom. This means that you can stay in the UK. Your share code for proving your immigration status expires in 90 days. Home Office.
+identity|reisepass antrag.txt|Antrag auf Ausstellung eines Reisepasses. Familienname, Vorname, Geburtsort, Staatsangehörigkeit, Augenfarbe, Größe. Bürgeramt.
+home|WM14T washing machine.txt|Instruction manual. Before first use remove the transport bolts. Do not overload the drum. Clean the filter every month. Error F21: the motor does not turn.
+home|V5C.txt|Vehicle registration certificate. Registered keeper. Make: TOYOTA. Model: YARIS. Date of first registration 22 09 2017. This document is not proof of ownership.
+home|mortgage offer.txt|Your mortgage offer. Loan amount £212,000 over 30 years. Fixed rate of 4.39% until 31 July 2030. Early repayment charges apply. Your home may be repossessed if you do not keep up repayments.
+home|EPC 14 Larch Rd.txt|Energy performance certificate. Energy rating D, potential B. Total floor area 74 square metres. Recommendations: loft insulation, low energy lighting.
+home|contrat location appartement.txt|Contrat de location. Le bailleur loue au locataire un logement de 42 m². Loyer mensuel 690 €, charges 45 €. Dépôt de garantie: un mois de loyer. État des lieux.
+home|home contents policy schedule.txt|Buildings and contents insurance. Policy schedule. Sum insured £50,000. Accidental damage: included. Excess £100. Items away from home up to £2,000.
+cv|CV_Okoro_J.txt|James Okoro. Electrician, NVQ level 3. Employment history: Brightline Electrical 2016 to 2022, self-employed since. Hobbies: cycling. References on request.
+cv|application - museum assistant.txt|Why are you suited to this role? I have volunteered at the town museum for three years and I enjoy speaking with visitors. Please describe your experience of handling cash.
+cv|short bio.txt|Dana Pell is an illustrator based in Bristol. Her work has appeared in magazines and on book covers. Before that she taught art for ten years.
+cv|lettre de motivation.txt|Madame, Monsieur, Actuellement à la recherche d'un poste de comptable, je vous adresse ma candidature. Mon expérience de cinq ans en cabinet serait un atout pour votre équipe.
+cv|thanks after interview.eml|Dear Ms Rowe, thank you for meeting me yesterday about the library post. I enjoyed our talk about the reading club. I remain very interested in the job.
+cv|carta de presentación.txt|Estimados señores: Me dirijo a ustedes para presentar mi candidatura al puesto de recepcionista. Adjunto mi currículum.
+contracts|MSA - Brightline.txt|Master services agreement. 1. Definitions. 2. Scope of services. 7. Limitation of liability. 9. Term and termination. 14. Entire agreement. Signed for and on behalf of the Supplier.
+contracts|employment contract Vane.txt|Statement of main terms of employment. Job title: Junior Designer. Hours: 37.5 a week. Holiday: 25 days. Notice period: one month. Probation: three months.
+contracts|photo release.txt|I grant the photographer permission to use my image in print and online. I understand that I will not be paid further. Signature of model. Date.
+contracts|Arbeitsvertrag.txt|Arbeitsvertrag zwischen der Firma Seidel GmbH und Herrn Brandt. § 1 Beginn des Arbeitsverhältnisses. § 4 Vergütung. § 9 Kündigungsfrist.
+technical|README-old.txt|Install: npm install. Run the tests with npm test. Set DATABASE_URL before you start the server. Known issue: hot reload does not work on Windows.
+technical|slow query.txt|EXPLAIN ANALYZE SELECT * FROM events WHERE user_id = 4 ORDER BY created_at DESC. Seq scan on events, cost 0.00..41822. Add an index on (user_id, created_at).
+technical|postmortem 12 Nov.txt|Impact: checkout returned 500s for 23 minutes. Root cause: the certificate on the load balancer had expired. Action items: alert 30 days before expiry, automate renewal.
+technical|router log.txt|[2025-06-01 02:14:09] WARN dhcpd: no free leases. [2025-06-01 02:14:11] ERROR wan0 link down. [2025-06-01 02:15:40] INFO wan0 link up
+presentations|All hands June.pptx|
+presentations|Client workshop.odp|
+presentations|Keynote draft 2.key|
+spreadsheets|mileage log.xlsx|
+spreadsheets|Seating plan.numbers|
+spreadsheets|inventory_2024.xls|
+study|dissertation ch2 draft.txt|Chapter 2: Literature review. Much of the research on urban bees has dealt with gardens (Baldock et al., 2015). This chapter shows where the evidence is thin and sets out the research question.
+study|problem set 5.txt|Problem 1. Show that the sum of two even functions is even. Problem 2. Find the derivative of x^2 sin x. Due Friday at noon. Show your working.
+study|spanish verbs.txt|ser, soy, eres, es. estar, estoy, estás, está. Learn for the test on Monday: the preterite of ir, tener and hacer. Vocabulary list 6.
+study|smith_2019_sleep_memory.txt|Abstract. We tested whether sleep helps memory in older adults (n = 64). Methods. Participants learned word pairs. Results. Discussion. Keywords: sleep, memory, ageing. doi:10.1000/182
+study|apuntes historia.txt|Tema 4: la Revolución Industrial. Causas: el carbón, la máquina de vapor, el comercio. Apuntes de clase. Examen el 12 de mayo.
+books|Silent Spring.epub|
+books|le-petit-prince.epub|
+books|recipes from the north.azw|
+photos|IMG_E1290.JPG|
+photos|P1040567.RW2|
+photos|20230704_201133.jpg|
+photos|DJI_0042.DNG|
+photos|signal-2025-01-03-141522.jpeg|
+photos|grandma 80th.jpg|
+screenshots|Screenshot (41).png|
+screenshots|Skärmavbild 2024-05-05 kl. 10.11.12.png|
+screenshots|CleanShot 2025-07-01 at 16.20.05.png|
+screenshots|Captura de pantalla 2025-02-20 120501.png|
+design|favicon.ico|
+design|business card front.indd|
+design|app_store_banner_1024x500.png|
+design|wireframes.sketch|
+design|logo_final_final.eps|
+recordings|Bildschirmaufnahme 2025-01-09 um 13.04.55.mov|
+recordings videos|Zoom screen share capture.mp4|
+recordings|Screen_Recording_20250101-101010.mp4|
+videos|MVI_2207.MOV|
+videos|wedding first dance.mp4|
+videos|20240815_193002.mp4|
+voice|Voice 003.m4a|
+voice audio|AUD-20240509-WA0011.aac|
+voice|Sprachmemo 7.m4a|
+audio|Nina Simone - Sinnerman.mp3|
+audio|rain loop.ogg|
+audio|DTB_podcast_s2e4.mp3|
+installers|python-3.13.1-amd64.exe|
+installers|Slack.pkg|
+installers archives|raspios-bookworm-arm64.img.xz|
+installers|7z2409-x64.msi|
+archives|New folder.zip|
+archives|backup.rar|
+archives|1.zip|
+unsure|data|
+unsure|qwerty.txt|hello test 123
+unsure|file(7).dat|
+unsure|New Text Document (2).txt|call Bea back. blue one not the green

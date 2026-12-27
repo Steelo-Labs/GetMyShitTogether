@@ -1,17 +1,19 @@
 """Papers in eleven languages, and words that mean something else."""
 
+import time
 import tomllib
 from pathlib import Path
 
 import pytest
 
 from gmst import extract, group, judge, recipe, words
+from gmst.table import KIND_OF
 
 EVERYDAY = recipe.load()
 
 
 def goes(name, text="", kind="document"):
-    ext = "." + name.rpartition(".")[2]
+    ext = "." + name.lower().rpartition(".")[2]
     v = judge.rules(f"Downloads/{name}", ext, kind, " ".join(text.split()), EVERYDAY)
     return v.folder if v.conf >= judge.SURE else None
 
@@ -64,3 +66,47 @@ def test_a_text_from_an_old_windows_keeps_its_accents(tmp_path):
     assert extract.text(str(f), ".txt", 30) == "Relevé de compte, échéance"
     f.write_bytes(("x" * (extract.LIMIT * 4 - 1) + "é").encode())  # cut in the middle of a letter
     assert "Ã" not in extract._plain(str(f))
+
+
+def test_made_up_downloads_go_where_a_person_would_look():
+    """The whole list at once: one odd miss is no reason to bend a rule, a few are."""
+    lines = [x.split("|", 2) for x in (Path(__file__).parent / "downloads.txt").read_text("utf-8").splitlines() if x[0] != "#"]
+    missed = [(name, got, ids) for ids, name, text in lines
+              if (got := goes(name, text.replace("\\n", " "), KIND_OF.get("." + name.lower().rpartition(".")[2], "other")) or "unsure") not in ids.split()]
+    assert len(lines) == 213 and len(missed) <= 4, missed
+
+
+@pytest.mark.parametrize("text, folder", [
+    ("331 U.S. 900 67 S.Ct. 1283 HOLLIS et al.v.CITY OF MARLOW. No. 718. Argued April 29. Decided May 19. The tax was paid, says the syllabus.", "legal"),
+    ("Order between Pell v Marsh. The Judge heard both. Questions about the lease and the shares remain.", "legal"),
+    ("BENEFITS COORDINATOR Summary Thirteen years in busy offices, calm and exact, with a good eye for what people need and a love of clear forms. Speaks two languages and likes to teach. Highlights Payroll, Medicare and Medicaid claims, lawsuits. Experience Company Name", "cv"),
+    ("Shop floor manager. February 2018 to Current. Tax, payroll, invoices, fixtures and the budget.", "cv"),
+    ("EYES: The lids are normal. EARS: The canals are clear. Pupils are round and the judgment is good.", "health"),
+    ("Dust in star formation. Abstract " + "We look at how grains of dust slow down in clouds and what the role of the field is. " * 4, "study"),
+    ("CORNER SHOP 12/08 Apples 4.34 Water 1.99 Pie 0.69 Subtotal 7.02 Savings 0.40 TOTAL 7.40", "invoices"),
+    ("RINGS LTD Agent DAv No. 15013 Silver ring 90.00 Total $90.00 VISA $90.00", "invoices"),
+    ("SELECT id FROM events ORDER BY day", "technical")])
+def test_the_form_of_a_paper_says_what_it_is(text, folder):
+    assert goes("scan_0042.txt", text) == folder
+
+
+def test_a_word_that_can_mean_two_things_does_not_beat_the_type():
+    assert goes("wedding guests.xlsx") == "spreadsheets" and goes("hotel booking.xlsx") == "identity"
+
+
+@pytest.mark.parametrize("text", [
+    "The team said on Monday that the role of the pupils in the play was a surprise. The college held a visit in May.",
+    "Lisa v. Tom was the best match of the summer, and the summary of it is on page two.",
+    "In total 40 people came. The card was full and the change was small."])
+def test_a_story_is_no_paper(text):
+    assert goes("scan_0042.txt", text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "1.99 " * 300, "Total 1.99 x " * 120, "a v. B " * 220, "a.v.A" * 300, "word " * 300, "w" * 1500, "_" * 1500, "Summary " * 190, "Eyes: " * 250, "x\tx" * 500, "a,b;c" * 300,
+    "is a big red old " * 90, "et al., " * 190, "Jan 2018 to " * 125, "SELECT a " * 170, "[01:02:03] " * 140, "date x,1.99," * 125, "slide 1: " * 170, "a.b_c.Error" * 140])
+def test_no_text_can_keep_a_pattern_busy(text):
+    began = time.perf_counter()
+    for _, shape in words.index(EVERYDAY["folders"]).shapes:
+        shape.search(text[:1500])
+    assert time.perf_counter() - began < 1

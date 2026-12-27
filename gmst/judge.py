@@ -91,7 +91,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
     if text and kind == "document":
         for i, shape in index.shapes:
             if shape.search(text[:1500]):
-                points[i, "\0shape"] = 6, "its text"
+                points[i, "\0shape"] = 8, "its text"
     score: dict[int, float] = defaultdict(int)
     best: dict[int, tuple[float, str]] = {}
     for (i, w), (worth, label) in points.items():
@@ -112,7 +112,8 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
             conf -= 0.15
         if against >= top:
             conf = 0.3
-        if fallback and (ext in _SLIDES and top < 5 or ext in _TABLES and best[first][0] < 4 and where.endswith("its text")):
+        if fallback and (ext in _SLIDES and top < 5 or ext in _TABLES and best[first][0] < 4 and where.endswith("its text")
+                         or vague and top <= 2.5 and where.endswith("its name")):  # “wedding guests.xlsx”: the type says more
             return fallback
         if not fallback or conf >= SURE:
             return Verdict(folders[first]["id"], conf, where)

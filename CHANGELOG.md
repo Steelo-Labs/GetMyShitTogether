@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- **The right folder more often** when the name says nothing. CVs, court rulings, medical reports, till receipts and papers are now known by how they are laid out, and not only by their words.
 - **Code debt** in work mode, and `gmst debt`: scripts that may have done their one job, tests that are switched off, big files that change all the time, notes such as TODO, and checks that were told to be quiet. With a to-do list to copy.
 - **Used from another repository:** work mode now sees when a script is started from another repository that you chose, and when a file beside it takes it in as `./name`.
 - **This computer**, and `gmst pc`: is a drive full, worn out or failing, is the memory running out, what was left running, what starts with the computer, and does an update wait for a restart. It only looks, and says what to do.
