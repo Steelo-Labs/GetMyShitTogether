@@ -35,22 +35,23 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   }
 
   const VERDICTS = { ready: "The tests pass with the change", broke: "Do not use this branch", unsure: "It cannot tell whether this works", untested: "The branch is there, not tested", stopped: "Stopped half way" };
-  const STATES = { passed: "passed", failed: "failed", slow: "took too long", missing: "could not start", shaky: "failed, then passed", "": "did not run" };
+  const STATES = { passed: "passed", failed: "failed", slow: "took too long", missing: "could not start", shaky: "not the same each time", "": "did not run" };
   const within = (folder) => (folder ? ` in ${folder}` : "");
 
   /** What came of the last try. */
   function came(t, f) {
     if (!t || t.repo !== f.repo) return null;
     const place = h("p", {}, t.branch ? h("span", {}, "The branch ", h("b", {}, t.branch), " is in ") : "The folder is ", h("span", { className: "path" }, soft(t.folder)), ".");
+    const other = t.changed?.length > 0 && h("p", { className: "stale" }, `While the commands ran, something else changed in your own repository: ${t.changed.join(", ")}. If that was not you, one of the commands did it.`);
     if (t.plan !== f.at) return h("details", { className: "copyset code debt" }, h("summary", {}, h("b", {}, "You tried an earlier plan")), place);
-    const show = `git -C "${t.folder}" show`;
-    return h("div", { className: `copyset code tried ${t.verdict}`, role: "status" }, h("h2", {}, VERDICTS[t.verdict]), h("p", {}, t.why), place,
+    const show = /["$`%!\p{Cc}]/u.test(t.folder) ? "" : `git -C "${t.folder}" show`;  // a terminal does something else with these
+    return h("div", { className: `copyset code tried ${t.verdict}`, role: "status" }, h("h2", {}, VERDICTS[t.verdict]), h("p", {}, t.why), other, place,
       t.steps.length > 0 && h("table", { className: "steps" }, h("thead", {}, h("tr", {}, ["Command", "Before", "With the change"].map((x) => h("th", { scope: "col" }, x)))),
         h("tbody", {}, t.steps.map((s) => h("tr", {}, h("th", { scope: "row" }, h("code", {}, s.say), within(s.folder)), ...[s.before, s.after].map((x) => h("td", { className: x }, STATES[x])))))),
       ...t.steps.map((s, i) => t.said?.[i] && h("details", {}, h("summary", {}, "The last lines of ", h("code", {}, s.say)), h("pre", { tabIndex: 0 }, t.said[i]))),
       ["ready", "untested"].includes(t.verdict) && h("p", { className: "muted" }, "A test says nothing about a script that it does not run. So look through the change, and merge it the way you always do."),
-      h("p", { className: "muted" }, "Your own folder was not touched, and nothing was merged or pushed. The branch and its folder stay until you remove them."),
-      t.branch && h("div", { className: "row" }, h("button", { onclick: act(async () => { await copy(show); toast("Copied. Paste it in a terminal to see every changed line."); }) }, "Copy the command that shows the change")));
+      h("p", { className: "muted" }, "It wrote nothing in the folder you work in, and merged or pushed nothing. The branch and its folder stay until you remove them."),
+      t.branch && show && h("div", { className: "row" }, h("button", { onclick: act(async () => { await copy(show); toast("Copied. Paste it in a terminal to see every changed line."); }) }, "Copy the command that shows the change")));
   }
 
   /** Asks which tests to run, and then makes the branch. */

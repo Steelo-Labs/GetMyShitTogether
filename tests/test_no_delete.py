@@ -104,8 +104,10 @@ def test_a_branch_is_all_that_git_may_write():
     write = next(f for f in functions if f.name == "_write")
     assert isinstance(write.body[0], ast.If) and isinstance(write.body[0].body[0], ast.Raise)
     some, new, words = "[0-9a-f]{40,64}", "gmst-tidy-[0-9]{1,4}", r"[^-\0][^\0]*"
-    assert branch.STEPS == {"hash-object": ("-w", "--stdin"), "mktree": ("-z", "--batch"), "commit-tree": ("-p", some, "-m", words, some),
-                            "update-ref": (f"refs/heads/{new}", some, "0{40,64}"), "worktree": ("add", "--detach", words, some), "switch": ("--no-guess", new)}
+    assert branch.STEPS == [("config", "--list", "--includes", "--show-scope", "-z"), ("hash-object", "-w", "--stdin"), ("mktree", "-z", "--batch"), ("commit-tree", "-p", some, "-m", words, some),
+                            ("update-ref", f"refs/heads/{new}", some, "0{40,64}"), ("worktree", "add", "--detach", words, some), ("switch", "--no-guess", new), ("switch", "--detach", some)]
+    switched = [ast.unparse(n.args[0]) for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_write" and getattr(n.args[1], "value", "") == "switch"]
+    assert switched == ["folder"] * 3  # never where a person works
 
 
 A = "a" * 40
@@ -115,7 +117,7 @@ A = "a" * 40
     ("push",), ("merge", "main"), ("worktree", "remove", "x"), ("worktree", "prune"), ("worktree", "add", "--force", "x", A), ("worktree", "add", "--detach", "--force", A),
     ("switch", "--force", "gmst-tidy-1"), ("switch", "--no-guess", "main"), ("switch", "--discard-changes", "gmst-tidy-1"), ("switch",), ("update-ref", "refs/heads/main", A, "0" * 40),
     ("update-ref", "refs/heads/gmst-tidy-1", A, A), ("update-ref", "-d", "refs/heads/gmst-tidy-1", A), ("update-ref", "refs/heads/gmst-tidy-1", A), ("update-ref", "refs/heads/gmst-tidy-1\n", A, "0" * 40),
-    ("hash-object", "-w", "--stdin", "x"), ("commit-tree", "-p", A, "-m", "-F", A), ("reset", "--hard"), ("checkout", "."), ("clean", "-fd"), ("stash",), ("gc",), ("config", "a", "b"), ("-c", "x"),
+    ("hash-object", "-w", "--stdin", "x"), ("commit-tree", "-p", A, "-m", "-F", A), ("reset", "--hard"), ("checkout", "."), ("clean", "-fd"), ("stash",), ("gc",), ("config", "a", "b"), ("config", "--list"), ("switch", "--detach", "main"), (), ("-c", "x"),
 ])
 def test_git_writes_nothing_else(words, tmp_path, monkeypatch):
     monkeypatch.setattr(branch.subprocess, "Popen", lambda *a, **k: pytest.fail("git was started"))

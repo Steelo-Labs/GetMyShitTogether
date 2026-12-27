@@ -30,12 +30,18 @@ from .scan import Cancelled, Progress
 _ID, _NEW, _WORDS = r"[0-9a-f]{40,64}", r"gmst-tidy-[0-9]{1,4}", r"[^-\0][^\0]*"
 # All that git may be told to do here, each with the only words that may follow. hash-object, mktree and commit-tree add
 # objects that nothing names yet. update-ref with only zeros at the end refuses when there is such a branch already.
-STEPS = {"hash-object": ("-w", "--stdin"),
-         "mktree": ("-z", "--batch"),
-         "commit-tree": ("-p", _ID, "-m", _WORDS, _ID),
-         "update-ref": (f"refs/heads/{_NEW}", _ID, "0{40,64}"),
-         "worktree": ("add", "--detach", _WORDS, _ID),
-         "switch": ("--no-guess", _NEW)}
+# config only lists. switch is only used in the new folder, and refuses when a changed file would be lost.
+STEPS = [("config", "--list", "--includes", "--show-scope", "-z"),
+         ("hash-object", "-w", "--stdin"),
+         ("mktree", "-z", "--batch"),
+         ("commit-tree", "-p", _ID, "-m", _WORDS, _ID),
+         ("update-ref", f"refs/heads/{_NEW}", _ID, "0{40,64}"),
+         ("worktree", "add", "--detach", _WORDS, _ID),
+         ("switch", "--no-guess", _NEW),
+         ("switch", "--detach", _ID)]
+# The second would make git write a line into the settings of the person's own repository.
+STILL = ["-c", "submodule.recurse=false", "-c", "worktree.useRelativePaths=false"]
+LFS = {"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}
 LONGEST = 30 * 60  # seconds for one command
 WIDE = 12          # folders of one repository with commands of their own
 CHECKS = re.compile(r"(tests?|check|lint|typecheck|type-check|types|tsc|build|validate|verify|unit)([:._-][\w:.-]*)?")
@@ -47,16 +53,17 @@ TOPS = {"package.json", "pyproject.toml", "setup.py", "requirements.txt", "pytes
 
 # ---- what git is told ----
 
-def _write(repo: str, step: str, *rest: str, given: bytes = b"", env: dict | None = None) -> str | None:
-    if len(rest) != len(STEPS.get(step, ())) or not rest or not all(map(re.fullmatch, STEPS[step], rest)):
-        raise ValueError(f"git {step} is not one of the steps")
+def _write(repo: str, *step: str, given: bytes = b"", env: dict | None = None) -> str | None:
+    if not any(len(step) == len(known) and all(map(re.fullmatch, known, step)) for known in STEPS):
+        raise ValueError(f"git {' '.join(step)} is not one of the steps")
     if not (exe := git.program()):
         raise ValueError("This needs git, and it was not found on this computer.")
     if why := git.refused(repo):
         raise ValueError(why)
     around = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
-        "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C", "GIT_ALLOW_PROTOCOL": "none"} | (env or {})
-    with subprocess.Popen([exe, *git.CALM, "-c", "submodule.recurse=false", "-C", repo, step, *rest], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C", "GIT_ALLOW_PROTOCOL": "none",
+        "GIT_LFS_SKIP_SMUDGE": "1"} | (env or {})  # LFS would fetch what is not here, with the programs and places that the repository names
+    with subprocess.Popen([exe, *git.CALM, *STILL, "-C", repo, *step], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, env=around, creationflags=0x08000000 if P.WINDOWS else 0) as p:
         out, _ = p.communicate(given)
     return out.decode("utf-8", "replace") if p.returncode == 0 else None
@@ -69,22 +76,32 @@ def _must(got: str | None, what: str) -> str:
 
 
 def _starts(repo: str) -> str:
-    """What the settings of this repository itself would start when files are written, if anything. A repository may come from anywhere, and nobody picked that.
-    What a person set for all of their repositories is their own choice. So is Git LFS, which is a program with no choice in what it does."""
-    for ask in ("--git-common-dir", "--git-dir"):
-        where = os.path.join(repo, _must(git.ask(repo, "rev-parse", ask), "find its notes"))
-        for name in ("config", "config.worktree"):
-            try:
-                with open(os.path.join(where, name), encoding="utf-8", errors="replace") as f:
-                    text = re.sub(r"\\\r?\n", "", f.read())
-            except FileNotFoundError:
-                continue
-            if re.search(r"\[\s*include", text, re.I):
-                return "settings from another file"
-            for line in re.findall(r"(?:^|\])[ \t]*(?:smudge|process)[ \t]*=[ \t]*(.*)", text, re.I | re.M):
-                if not re.fullmatch(r"git-lfs (smudge( --skip)? -- %f|filter-process( --skip)?)", line.strip().strip('"')):
-                    return line.strip()[:80] or "a program"
+    """What the settings of this repository itself could start when files are written, if anything. A repository may come from anywhere, and nobody picked that.
+    Git reads them, as only git knows how. What a person set for all of their repositories is their own choice, and Git LFS does one known thing."""
+    said = _must(_write(repo, "config", "--list", "--includes", "--show-scope", "-z"), "read the settings of this repository").split("\0")
+    for scope, line in zip(said[::2], said[1::2]):
+        key, _, value = line.partition("\n")
+        what = key.lower()
+        if scope in ("local", "worktree") and (what.startswith(("hook.", "include.", "includeif."))
+                                               or re.fullmatch(r"filter\..*\.(clean|smudge|process)", what, re.S) and value not in LFS):
+            return "".join(c if c.isprintable() else "\ufffd" for c in f"{key} = {value}")[:120]
     return ""
+
+
+def _state(repo: str) -> dict[str, object]:
+    """What the new folder shares with the person's own: a command that runs there can reach it."""
+    notes = {}
+    for ask in ("--git-common-dir", "--git-dir"):
+        where = os.path.join(repo, (git.ask(repo, "rev-parse", ask) or "").strip())
+        for name in ("config", "config.worktree", "HEAD"):
+            try:
+                with open(os.path.join(where, name), "rb") as f:
+                    notes[ask, name] = f.read()
+            except OSError:
+                pass
+    refs = (git.ask(repo, "for-each-ref", "--format=%(refname) %(objectname)") or "").splitlines()
+    return {"settings": [v for (_, name), v in notes.items() if name != "HEAD"], "branches, tags or stash": [r for r in refs if not re.match(rf"refs/heads/{_NEW} ", r)],
+            "checked out version": [v for (_, name), v in notes.items() if name == "HEAD"]}
 
 
 def _entries(repo: str, at: str) -> dict[bytes, tuple[bytes, bytes, bytes]]:
@@ -144,8 +161,9 @@ def _place(repo: str) -> tuple[str, str]:
     if not name:
         raise ValueError("The project is a whole drive, so there is no place beside it.")
     taken = {b.lower() for b in (git.ask(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").split()}
+    listed = {os.path.normcase(os.path.abspath(w["path"])) for w in git.worktrees(repo) or []}  # git keeps the name of one that was moved or taken away
     for n in range(1, 10_000):
-        if (branch := f"gmst-tidy-{n}") not in taken and not os.path.lexists(folder := os.path.join(up, f"{name}-tidy-{n}")):
+        if (branch := f"gmst-tidy-{n}") not in taken and not os.path.lexists(folder := os.path.join(up, f"{name}-tidy-{n}")) and os.path.normcase(folder) not in listed:
             return folder, branch
     raise ValueError("There are too many tries beside this project already.")
 
@@ -290,7 +308,8 @@ def _program(name: str, folder: str) -> str | None:
 
 
 def _around() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GMST_", "_PYI_"))} | {"CI": "true", "PATH": os.pathsep.join(_path()), "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"}
+    """HUSKY and CI: what sets up git hooks leaves that out then. It would write into the settings that the new folder shares with the person's own. And Poetry would install into the Python environment that is switched on."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GMST_", "_PYI_")) and k not in ("VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV")} | {"CI": "true", "PATH": os.pathsep.join(_path()), "HUSKY": "0", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"}
     for k in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):  # the download has set these for itself, and kept what was there
         if getattr(sys, "frozen", False) and env.pop(k, None) and (was := os.environ.get(k + "_ORIG")):
             env[k] = was
@@ -298,7 +317,7 @@ def _around() -> dict[str, str]:
 
 
 def _go(command: list[str], folder: str) -> tuple[subprocess.Popen, Callable[[], None]]:
-    """Starts a command, and gives what ends it with everything that it started."""
+    """Starts a command, and gives what ends it with everything that it started. On Linux and Mac that is all but what put itself in a session of its own."""
     if not P.WINDOWS:
         import signal
         p = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=_around(), start_new_session=True)
@@ -402,7 +421,7 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     if len(tests) != len(set(picked)):
         raise ValueError("That is not one of the commands of this repository.")
     if what := _starts(repo):
-        raise ValueError(f"The settings of this repository (.git/config) bring in something when files are written: {what}. Nobody picked that, so no branch was made.")
+        raise ValueError(f"The settings of this repository (.git/config) can start something by themselves: {what}. Nobody picked that, so no branch was made.")
     moves = {m["from"]: m["to"] for m in plan["moves"]}
     got = tidy.plan(repo, at, moves, [r for r in repos if r["path"] != repo], progress, cancelled)
     if {m["from"]: m["to"] for m in got["moves"]} != moves or json.loads(json.dumps(got["edits"])) != plan["edits"]:
@@ -420,7 +439,8 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     steps = [{"say": x["say"], "folder": x["folder"], "setup": "steps" in x, "before": "", "after": ""} for x in [*firsts.values(), *tests]]
     said: list[str] = [""] * len(steps)
     out = {"at": time.time(), "plan": plan["at"], "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "commit": at, "new": new, "branch": "", "folder": folder, "moves": len(moves),
-           "verdict": "stopped", "why": "It was stopped before the end.", "steps": steps}
+           "verdict": "stopped", "why": "It was stopped before the end.", "steps": steps, "changed": []}
+    was = _state(repo)
     work.save("tried", out)  # if we are ended half way, the page still knows about the folder
 
     def one(i: int) -> tuple[str, str]:
@@ -428,6 +448,8 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
             place = os.path.join(folder, *steps[i]["folder"].split("/"))
             if command[:3] == ["python", "-m", "venv"] and (_program("python", place) or "").startswith(place):
                 continue  # it is there already
+            if command[:3] == ["python", "-m", "pip"] and not (_program("python", place) or "").startswith(place):
+                return "missing", "The Python of the new folder is not there."  # and nothing goes into the person's own
             state, words = _run(command, place, cancelled)
             if state != "passed":
                 return state, words
@@ -444,7 +466,8 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
         return True
 
     def end(verdict: str, why: str) -> dict:
-        out.update(verdict=verdict, why=why)
+        now = _state(repo)
+        out.update(verdict=verdict, why=why, changed=[k for k in was if was[k] != now[k]])
         work.save("tried", out)
         return out | {"said": said}
     ready = all_of("before")
@@ -461,15 +484,22 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     for i, step in enumerate(steps):
         if step["before"] == "passed" and step["after"] in ("failed", "slow"):
             progress(stage=f"Once more: {step['say']}")  # what says yes one time and no the next is not about the moves
-            again, _ = one(i)
-            if again == "passed":
+            if one(i)[0] == "passed":
                 step["after"] = "shaky"
+                continue
+            progress(stage=f"Once more without the change: {step['say']}")  # it may only work the first time in a folder
+            if _write(folder, "switch", "--detach", at) is None:
+                return end("unsure", f"“{step['say']}” did not pass with the change. But it changed files, so it could not run once more without it.")
+            if one(i)[0] != "passed":
+                step["after"] = "shaky"
+            if _write(folder, "switch", "--no-guess", branch) is None:
+                return end("unsure", "The tests changed files that the branch changes too. So the folder has the version from before.")
     if broke := next((s for s in steps if s["before"] == "passed" and s["after"] in ("failed", "slow", "missing")), None):
         return end("broke", f"“{broke['say']}” passed before the change, and not with it.")
     if bad := next((s for s in steps if s["before"] != "passed"), None):
         return end("unsure", f"“{bad['say']}” did not pass before the change either, so it cannot tell whether the change is right.")
     if any(s["after"] != "passed" for s in steps):
-        return end("unsure", "Something failed with the change, and passed when it ran again. What changes its mind cannot tell.")
+        return end("unsure", "Something did not give the same answer each time it ran, also without the change. So it cannot tell.")
     if built := _left(folder, moves, {p for p, _, _ in git.files(repo, new)}):
         return end("unsure", f"All passed, but {built} was built from a script at its old place, and a test may have used that one.")
     return end("ready", "What passed before the change also passes with it.")

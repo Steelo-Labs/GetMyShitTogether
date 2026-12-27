@@ -96,14 +96,17 @@ def test_what_you_work_in_stays_as_it_is(shop):
     assert (shop.parent / "shop-tidy-1/scripts/other.py").read_text() == "print(1)\n"  # what was committed, and no more
 
 
-@pytest.mark.parametrize("setting", ["[filter \"a\"]\n\tsmudge = touch ran; cat\n", "[filter \"a\"] process = touch ran\n", "[filter \"a\"]\n\tSmudge = \\\ntouch ran\n", "[include]\n\tpath = more\n"])
+@pytest.mark.parametrize("setting", [
+    '[filter "a"]\n\tsmudge = touch ran; cat\n', '[filter "a"] process = touch ran\n', '[filter "a"]\n\tSmudge = \\\ntouch ran\n', '[filter "a"]\n\tclean = touch ran; cat\n',
+    '[filter "a"]\n# a note \\\n\tsmudge = touch ran; cat\n', '[filter "a"]\n\tx = a\\\\\n\tsmudge = touch ran; cat\n', '[filter "lfs"]\n\tsmudge = "git-lfs smudge -- %f; touch ran"\n',
+    '[include]\n\tpath = more\n', '[includeIf "onbranch:gmst-tidy-1"]\n\tpath = more\n', '[hook "a"]\n\tcommand = touch ran\n\tevent = post-checkout\n'])
 def test_what_a_repository_wants_to_start_by_itself(shop, setting):
     (shop / ".gitattributes").write_text("* filter=a\n")
     ask(shop, "add", "-A")
     ask(shop, "commit", "-qm", "two")
     with open(shop / ".git/config", "a", newline="") as f:
         f.write(setting)
-    with pytest.raises(ValueError, match="Nobody picked that|leads? git"):
+    with pytest.raises(ValueError, match="Nobody picked that|lead git"):
         go(shop)
     assert "shop-tidy-1" not in os.listdir(shop.parent) and not list(shop.parent.rglob("ran"))
 
@@ -112,6 +115,55 @@ def test_git_lfs_is_no_reason_to_stop(shop):
     ask(shop, "config", "filter.lfs.smudge", "git-lfs smudge -- %f")
     ask(shop, "config", "filter.lfs.process", "git-lfs filter-process")
     assert go(shop, picked=())["verdict"] == "untested"
+
+
+def test_no_setting_is_added(shop):
+    ask(shop, "config", "worktree.useRelativePaths", "true")
+    before = everything(shop)
+    go(shop, picked=())
+    assert everything(shop) == before
+
+
+def test_a_command_that_reaches_the_settings(tmp_path, monkeypatch):
+    """What is set up in a worktree can write into the settings that all of them share. That is said."""
+    got = go(script(tmp_path, monkeypatch, "import subprocess\nsubprocess.run(['git', 'config', 'core.hooksPath', 'x'], check=True)\nsys.exit(os.environ['HUSKY'] != '0')\n"))
+    assert got["verdict"] == "ready" and got["changed"] == ["settings"] == work.load("tried")["changed"]
+
+
+def test_nothing_is_installed_in_the_python_of_the_person(tmp_path, monkeypatch):
+    monkeypatch.setenv("VIRTUAL_ENV", "mine")
+    assert "VIRTUAL_ENV" not in branch._around()
+    first = {"steps": [["python", "-m", "pip", "--version"]], "folder": "", "say": "pip"}
+    got = go(make(tmp_path / "shop", FILES, monkeypatch, TEST | {"first": first}))
+    assert got["steps"][0]["before"] == "missing" and got["verdict"] == "unsure"
+
+
+def test_a_folder_that_went_away(shop):
+    ask(shop, "worktree", "add", "-q", "--detach", str(shop.parent / "shop-tidy-1"))
+    (shop.parent / "shop-tidy-1").rename(shop.parent / "elsewhere")
+    assert go(shop, picked=())["branch"] == "gmst-tidy-2"
+
+
+def test_a_test_that_works_once(tmp_path, monkeypatch):
+    got = go(script(tmp_path, monkeypatch, "os.mkdir('out')\n"))
+    assert got["verdict"] == "unsure" and "also without the change" in got["why"]
+    assert ask(tmp_path / "shop-tidy-1", "rev-parse", "--abbrev-ref", "HEAD") == "gmst-tidy-1"
+
+
+@pytest.mark.parametrize("kind", ["sha256", "detached", "sparse", "autocrlf"])
+def test_other_kinds_of_repositories(tmp_path, monkeypatch, kind):
+    shop = tmp_path / "shop"
+    if kind == "sha256":
+        shop.mkdir()
+        ask(shop, "init", "-q", "-b", "main", "--object-format=sha256")
+        ask(shop, "config", "core.autocrlf", "false")
+    make(shop, FILES, monkeypatch)
+    for words in {"detached": [("switch", "-q", "--detach")], "sparse": [("sparse-checkout", "set", "scripts", "data", "tests")], "autocrlf": [("config", "core.autocrlf", "true")]}.get(kind, []):
+        ask(shop, *words)
+    before = everything(shop)
+    got = go(shop)
+    assert got["verdict"] == "ready" and got["changed"] == [] and everything(shop) == before
+    assert sorted(ask(shop, "diff", "--name-only", "--no-renames", "HEAD", "gmst-tidy-1").split()) == ["README.md", "scripts/check.py", "scripts/check/check.py", "tests/test_it.py"]
 
 
 def test_from_a_worktree(shop):
