@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import extract, group, judge, recipe, words
+from gmst import extract, group, judge, meaning, recipe, words
 from gmst.table import KIND_OF
 
 EVERYDAY = recipe.load()
@@ -71,7 +71,7 @@ def test_a_text_from_an_old_windows_keeps_its_accents(tmp_path):
 @pytest.mark.parametrize("file, files, misses", [("downloads.txt", 213, 4), ("papers.txt", 134, 6)])
 def test_files_go_where_a_person_would_look(file, files, misses):
     """The whole list at once: one odd miss is no reason to bend a rule, a few are."""
-    lines = [x.split("|", 2) for x in (Path(__file__).parent / file).read_text("utf-8").splitlines() if x[0] != "#"]
+    lines = [x.split("|", 2) for x in (Path(words.__file__).parent / "examples" / file).read_text("utf-8").splitlines() if x[0] != "#"]
     missed = [(name, got, ids) for ids, name, text in lines
               if (got := goes(name, text.replace("\\n", " "), KIND_OF.get("." + name.lower().rpartition(".")[2], "other")) or "unsure") not in ids.split()]
     assert len(lines) == files and len(missed) <= misses, missed
@@ -131,3 +131,45 @@ def test_no_text_can_keep_a_pattern_busy(text):
     for _, shape, _ in words.index(EVERYDAY["folders"]).shapes:
         shape.search(text[:1500])
     assert time.perf_counter() - began < 1
+
+
+HOUSE = [("identity", "Hi Ana, your room is booked. Two adults, breakfast from seven. Come from three in the afternoon and ring the bell at the side door."),
+         ("cv", "Hello, I saw the sign in your window about weekend work. I am 17, I have helped at a farm shop for two summers and I am good with people. Could I come by to talk?"),
+         ("health", "Take it twice a day with food, for seven days. Do not drink alcohol. Finish the box even if you feel better."),
+         ("study", "Explain in your own words why the leaves turn red in autumn. Use at least three key terms. 10 marks."),
+         ("home", "Do not put wooden spoons in the lower basket. If E4 is shown, close the tap and call service. Clean the filter once a week.")]
+
+
+@pytest.mark.skipif(not meaning.ready(), reason="the language model is not here: python packaging/model.py")
+def test_a_paper_without_a_telling_word_is_placed_by_what_it_means():
+    texts = [text for _, text in HOUSE]
+    before = [judge.rules("Downloads/a.txt", ".txt", "document", text, EVERYDAY) for text in texts]
+    got = judge.by_meaning(texts, before, EVERYDAY)
+    assert sum(v.conf < judge.SURE for v in before) >= 4
+    assert sum(v is not None and v.folder == fid for v, (fid, _) in zip(got, HOUSE)) >= 4, got
+
+
+OPEN = judge.Verdict(None, 0.0, "nothing says what this is")
+
+
+@pytest.mark.skipif(not meaning.ready(), reason="the language model is not here: python packaging/model.py")
+def test_a_long_story_and_a_missing_folder_stay_open():
+    story = "The boat left at dawn and the harbour was still asleep. Nobody waved. " * 40
+    only_legal = {"folders": [f for f in EVERYDAY["folders"] if f["id"] == "legal"]}
+    assert judge.by_meaning([story], [OPEN], EVERYDAY) == [None]
+    assert judge.by_meaning([HOUSE[2][1]], [OPEN], only_legal) == [None]
+
+
+@pytest.mark.skipif(not meaning.ready(), reason="the language model is not here: python packaging/model.py")
+def test_one_word_in_a_text_does_not_beat_what_the_whole_says():
+    text = ("Lena Marsh, lena@example.org. I have worked at the front desk of a dental practice for four years. I am friendly, organised and used to busy days. "
+            "Before that I was a shop assistant. I speak English and Polish and can start in May.")
+    said = judge.rules("Downloads/a.txt", ".txt", "document", text, EVERYDAY)
+    assert said.folder == "health" and judge.in_doubt(said)
+    assert judge.by_meaning([text], [said], EVERYDAY)[0].folder == "cv"
+    assert not judge.in_doubt(judge.rules("Downloads/dental x-ray.txt", ".txt", "document", text, EVERYDAY))
+
+
+def test_without_the_model_nobody_gives_a_second_opinion(monkeypatch):
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+    assert judge.by_meaning(["Take it twice a day with food."], [OPEN], EVERYDAY) is None

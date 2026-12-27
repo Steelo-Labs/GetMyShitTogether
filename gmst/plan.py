@@ -12,7 +12,7 @@ from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-from . import clear, dupes, extract, group, hold, judge, learn, scans
+from . import clear, dupes, extract, group, hold, judge, learn, meaning, scans
 from . import paths as P
 from . import recipe as recipes
 from .hold import alone, leave_alone  # noqa: F401
@@ -79,12 +79,13 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
         elif end == "broken":
             problem = "The reader for scans does not start on this computer. Scans and photos of papers were placed by their names."
     folders = [{k: v for k, v in f.items() if k not in ("path", "off")} for f in recipe["folders"]]
-    key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, judge.RULES])
+    key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, meaning.ready(), judge.RULES])
                          .encode()).hexdigest()[:16]
     cached = {r["path"]: r for r in store.rows("SELECT * FROM judged WHERE recipe=?", (key,))}
     out: dict[str, judge.Verdict] = {}
     fresh: list[str] = []
     hard: list[tuple[str, str]] = []
+    doubted: list[tuple[str, str]] = []
     texts: list[tuple[str, str]] = []
 
     def save():
@@ -133,11 +134,25 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
                 v = judge.rules(r["path"], r["ext"], r["kind"], text, recipe)
             if v.conf < judge.SURE and r["kind"] == "document" and r["ext"] not in P.TECHNICAL:
                 hard.append((r["path"], text))
+            if r["kind"] == "document" and r["ext"] not in P.TECHNICAL and len(text) >= 40 and judge.in_doubt(v):
+                doubted.append((r["path"], text))
         out[r["path"]] = v
-        fresh.append(r["path"])
+        if not any(waiting and waiting[-1][0] == r["path"] for waiting in (hard, doubted)):  # those are remembered once everybody was asked
+            fresh.append(r["path"])
         if len(fresh) > 2000:
             save()
 
+    # What the rules could not place, or by one word only: does it mean much the same as papers of one kind?
+    if doubted:
+        second = judge.by_meaning([text for _, text in doubted], [out[p] for p, _ in doubted], recipe,
+                                  lambda done, total: progress(stage="Comparing with other papers", done=done, total=total), cancelled)
+        if cancelled():
+            save()
+            raise Cancelled
+        out |= {path: v for (path, _), v in zip(doubted, second or ()) if v}
+        hard += [(p, text) for (p, text), v in zip(doubted, second or ()) if v and not v.folder]  # placed no more
+
+    asked = True
     if model and hard:
         try:
             for i in range(0, len(hard), model.BATCH):
@@ -151,17 +166,14 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
                 for (path, _), v in zip(part, model.judge(files, recipe)):
                     if v and v.folder and (v.conf >= judge.SURE or out[path].conf < judge.SURE):
                         out[path] = v
-                        fresh.append(path)
         except judge.ModelError as e:
             problem = f"{problem or ''} {e} The files it did not reach are marked as unsure.".strip()
-            # Do not remember the gaps, or the next try would skip them.
-            with store.db:
-                store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in hard])
-            fresh = [p for p in fresh if p not in {h for h, _ in hard}]
+            asked = False  # do not remember the gaps, or the next try would skip them
         except Cancelled:
-            with store.db:
-                store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in hard])
+            save()
             raise
+    waited = {p for p, _ in hard}
+    fresh += waited | {p for p, _ in doubted} if asked else {p for p, _ in doubted} - waited
     save()
     return out, problem
 

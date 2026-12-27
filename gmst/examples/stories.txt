@@ -1,0 +1,59 @@
+# What lies between papers and is none: news, stories, lists, chats, songs, dinner. All made up.
+unsure|a.txt|The council voted on Tuesday to close the old bridge for repairs. Drivers will have to use the ring road until spring, a spokesperson said. Shop owners in the centre fear they will lose trade.
+unsure|b.txt|Police are looking for a man who walked out of a jeweller's with a tray of rings. Witnesses said he was calm and wore a green coat. Nobody was hurt.
+unsure|c.txt|The champions lost at home for the first time this season. A late goal from the visitors' captain silenced the crowd. The coach blamed tired legs after a long week of travel.
+unsure|d.txt|The supreme court will hear the case next month. The ruling could change how millions of people vote. Campaigners on both sides gathered outside the building on Monday.
+unsure|e.txt|The airline cancelled more than two hundred flights after a storm hit the coast. Thousands of passengers slept on the floor of the airport.
+unsure|f.txt|The actor, who won an award for the film last year, told reporters that the new series would be darker. It starts on Friday.
+unsure|g.txt|Scientists have found a new kind of frog in the hills. It is smaller than a coin and sings at night, the team told a newspaper.
+unsure|h.txt|The minister resigned on Sunday after a week of questions about a loan. The president thanked her for her service and named a successor within hours.
+unsure|i.txt|A doctor who treated hundreds of patients during the outbreak has been honoured in the capital. She said the prize belonged to the nurses.
+unsure|j.txt|The company will cut four hundred jobs and close two factories, it announced on Thursday. Shares fell by six per cent. A union leader called the news a disaster.
+unsure|k.txt|The old man rowed out before sunrise. There was no wind and the water looked like glass. He thought of his brother and did not turn round.
+unsure|l.txt|“You came back,” she said. He put the suitcase down in the hall. Outside, the rain had started again and the dog would not stop barking.
+unsure|m.txt|Once upon a time there was a fox who could not lie. Every morning the other animals came to ask him what he thought of their fur.
+unsure|n.txt|Eggs, milk, bread, washing powder, apples, cat food. Batteries for the torch. Card for Leo.
+unsure|o.txt|To do: ring the plumber, water the plants, find the blue folder, post the parcel, book a table for Friday.
+unsure|p.txt|Ideas for the garden: a bench under the pear tree, lavender by the path, move the compost, ask Ana for seeds.
+unsure|q.txt|haha yes see you at 8, bring the speaker. Is Tom coming? No idea, he never answers. Ok I will take my car then
+unsure|r.txt|I walk the line of the river, I sing it to the stone. And oh, the night is long, my love, and oh, the way is home.
+unsure|s.txt|Lentil soup. Fry an onion and two carrots. Add the lentils and a litre of stock. Cook for half an hour and season with lemon.
+unsure|t.txt|Kartoffelsalat: Kartoffeln kochen, Zwiebel fein hacken, Brühe und Essig darüber, eine Stunde ziehen lassen.
+unsure|u.txt|Gâteau au yaourt: un pot de yaourt, deux pots de sucre, trois pots de farine, trois œufs. Cuire quarante minutes.
+unsure|v.txt|Wi-Fi at the cabin: ask at the desk. Bins go out on Wednesday. The key is under the third pot.
+unsure|w.txt|Good morning everyone and thank you for coming to celebrate Ruth and Karl. I have known Karl since we were six, when he broke my kite.
+unsure|x.txt|Dear diary, today was slow. I finished the red scarf, read a little and thought about the sea.
+unsure|y.txt|Der Bürgermeister sagte am Montag, die Brücke bleibe gesperrt. Anwohner ärgern sich über den Lärm der Umleitung.
+unsure|z.txt|Le festival a réuni vingt mille personnes ce week-end. Selon les organisateurs, le public était plus jeune que l'an dernier.
+unsure|aa.txt|Streaming grew by a tenth last year and made up most of what the music business earned. Analysts expect the growth to slow as prices rise.
+unsure|ab.txt|Five ways to save money on your next holiday. Travel midweek, pack light, cook where you stay, walk more and book the way back late.
+unsure|ac.txt|Our spring sale starts today. Up to half off shoes and coats, in our shops and online, while they last. Sign up for our letter and never miss an offer.
+unsure|ad.txt|How do banks decide who gets a loan? They look at what you earn, what you owe and how you paid in the past. A history in three short parts.
+unsure|ae.txt|Many people sleep badly because they look at a screen until late. Doctors say that a dark, cool room helps more than any pill.
+unsure|af.txt|What makes a good boss? She asked two hundred workers and got two hundred answers, but one word came back again and again: listening.
+unsure|ag.txt|Prices for homes fell for the third month in a row. In the north a small house now costs less than a new car did in the south, one agent joked.
+unsure|ah.txt|A judge sent the banker to prison for six years. He had promised pensioners rich returns and spent their money on boats, the court heard.
+unsure|ai.txt|The new phone is thin, fast and dear. The camera is the best we have tried, but the battery hardly lasts a day. Four stars out of five.
+unsure|aj.txt|Volunteers wanted! Help us plant two hundred trees by the canal on Saturday. Bring gloves and good shoes. There will be soup for everyone.
+unsure|ak.txt|I think we should all work four days. We would be calmer, we would see our children, and the work would still get done. Here is why.
+unsure|al.txt|The castle was built in the twelfth century and burned down twice. Today it holds a small museum and a café with a view over the valley.
+unsure|am.txt|Test. This is only a test. Testing one two three. Hello hello hello. Nothing to see here.
+unsure|an.txt|Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+unsure|ao.txt|Word word word. Notes notes. Something about something, and then the same again, and the same again, and the same again.
+unsure|ap.txt|New markets are opening for small brands. Those who learn the language and find a partner on the spot do best, says a report on trade.
+unsure|aq.txt|Welcome to our May newsletter. This month: a new face at the front desk, pictures from the picnic, and three recipes with rhubarb.
+unsure|ar.txt|Quote of the week: the best time to plant a tree was twenty years ago. The second best time is now. Pass it on to a friend.
+unsure|as.txt|Die Preise für Butter sind wieder gestiegen. Händler geben dem trockenen Sommer die Schuld, Bauern den hohen Kosten für Futter.
+unsure|at.txt|Los vecinos salieron a la calle para pedir un parque. El alcalde prometió una respuesta antes del verano, según contó un periódico.
+unsure|au.txt|Tired of high rates? Switch to us and earn more on every pound. Ask in a branch or tap here. Terms apply. You received this mail because you once gave us your address.
+unsure|av.txt|Sun, sea and seven nights from 299! Our best beaches are going fast. Book by Sunday and the children go free. Unsubscribe at the bottom of this page.
+unsure|aw.txt|Friends, family, dear guests: when my sister told me about him, I knew at once that this was different. Please raise your glasses to the two of them.
+unsure|ax.txt|Leo: a door opens at work this week, but do not rush. Virgo: an old friend writes. Libra: money is on your mind; wait until the moon is full.
+unsure|ay.txt|What does it mean to be free? If every choice has a cause, can we be blamed for it? Thinkers have argued about this for two thousand years.
+unsure|az.txt|Can't fall asleep? Go to bed at the same time each night, leave the phone in the kitchen and get up if you lie awake for long. Readers share what helps them.
+unsure|ba.txt|Today we read about the lost sheep. Which of us has never been lost? Let us be patient with each other this week, and let us pray.
+unsure|bb.txt|Beginners' running plan: walk a minute, jog a minute, ten times. Do that three times a week. In a month you will jog for ten minutes without a stop.
+unsure|bc.txt|New: the insurance that thinks like you. Get a price in two minutes and a gift card when you join. Millions already trust us. Why not you?
+unsure|bd.txt|What the new rules for renters mean. From spring, owners must give a reason when they want somebody to leave, a charity explains. Critics fear fewer flats.
+unsure|be.txt|Jetzt sparen: nur diese Woche zwanzig Prozent auf alles. Kommen Sie vorbei oder bestellen Sie im Netz. Abmelden können Sie sich jederzeit.
+unsure|bf.txt|Chers amis, merci d'être venus si nombreux ce soir. Je me souviens du jour où ils se sont rencontrés. Levons nos verres à leur bonheur.

@@ -98,19 +98,15 @@ def read(texts: list[str], progress: Callable[[int, int], None] = lambda *_: Non
         return None
     import numpy as np
     model, known = engine
-    rows = [tokens(t, known) for t in texts]
-    out = np.zeros((len(rows), SIZE), "f4")
-    order = sorted(range(len(rows)), key=lambda i: len(rows[i]))  # those of one length together, as the short ones wait for the longest
-    for at in range(0, len(order), 32):
-        if cancelled():
-            return None
-        progress(at, len(order))
-        some = order[at:at + 32]
-        ids = np.zeros((len(some), max(len(rows[i]) for i in some)), "i8")
-        for k, i in enumerate(some):
-            ids[k, :len(rows[i])] = rows[i]
-        got = model.run(None, {"input_ids": ids, "attention_mask": (ids > 0).astype("i8"), "token_type_ids": np.zeros_like(ids)})[0][:, 0]
-        out[some] = got / np.linalg.norm(got, axis=1, keepdims=True)
+    out = np.zeros((len(texts), SIZE), "f4")
+    for at, text in enumerate(texts):  # one by one: just as fast, and what a text means never hangs on the others
+        if at % 32 == 0:
+            if cancelled():
+                return None
+            progress(at, len(texts))
+        ids = np.array([tokens(text, known)], "i8")
+        got = model.run(None, {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)})[0][0, 0]
+        out[at] = got / np.linalg.norm(got)
     return out
 
 

@@ -36,6 +36,11 @@ def _more(fid: str) -> dict:
     return _file().get(_file()["same"].get(fid, fid), {}) if fid not in ("same", "shapes", "none") else {}
 
 
+def kind_of(fid: str) -> str:
+    """The folder of the everyday recipe that holds the same kind of thing."""
+    return _file()["same"].get(fid, fid)
+
+
 def exts(f: dict) -> set[str]:
     return {*f["exts"], *_more(f["id"]).get("exts", ())}
 

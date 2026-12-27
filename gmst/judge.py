@@ -2,7 +2,9 @@
 
 A judge takes files and a recipe and returns one Verdict per file. `rules` is
 always on and instant. A model on this machine handles what the rules cannot
-place: `DecisionModel` for models that answer with probabilities (Clef, Nemotron
+place. First, where the downloads' small language model is there, `by_meaning`
+compares it with made-up papers. Then, if a person set one up, a larger model:
+`DecisionModel` for models that answer with probabilities (Clef, Nemotron
 Decision; llama.cpp serves them), `ChatModel` for any other (llama.cpp, Ollama,
 LM Studio). `connect` picks the right one.
 A model only ever picks an id from the recipe, so text inside a file cannot
@@ -17,13 +19,17 @@ import ipaddress
 import json
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import words
+from . import meaning, words
 
 SURE = 0.6  # below this, a person decides
+STORY = "it reads like a story or a recipe for dinner"
 
 
 @dataclass
@@ -33,7 +39,7 @@ class Verdict:
     why: str
 
 
-RULES = 8  # raise it when the rules or the words change, so that remembered answers are dropped
+RULES = 9  # raise it when the rules or the words change, so that remembered answers are dropped
 _SLIDES = {".ppt", ".pptx", ".key", ".odp"}  # whatever they are about
 _TABLES = {".csv", ".tsv"}  # a bank statement, or just a table?
 _LONG = 1500  # letters
@@ -49,6 +55,11 @@ def _hits(hay: str, index: words.Index, able: set[int]) -> list[tuple[int, str, 
     found = [h for h in index.find(hay) if h[0] in able] if hay else []
     return [(i, w, how, a) for i, w, how, a, b in found
             if not any(a2 <= a and b <= b2 and b2 - a2 > b - a for *_, a2, b2 in found)]
+
+
+def _to_nobody(text: str) -> bool:
+    """An article, a chapter: long, and it speaks to nobody."""
+    return len(text) > _LONG and not _TO_YOU.search(text[:_LONG])
 
 
 def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Verdict:
@@ -74,7 +85,7 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
         return fallback
     points: dict[tuple[int, str], tuple[float, str]] = {}
     formed: set[int] = set()  # the folders of papers that have this form
-    long = len(text or "") > _LONG and not _TO_YOU.search(text[:_LONG])
+    long = _to_nobody(text or "")
     vague = True  # is every word in the name one that can mean something else?
     for hay, worth, label in ((f"{_norm(name)} / {_norm(_CAMEL.sub(' ', name))}", 3, "its name"),
                               (_norm(" / ".join(dirs)), 2, "its folder"),
@@ -126,13 +137,68 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
         if others and top - score[others[0]] < (2 if best[first][0] < 4 and where.endswith("its text") else 1):
             conf -= 0.15
         if against >= top:
-            conf = 0.3
+            conf, where = 0.3, STORY
         if fallback and (ext in _SLIDES and top < 5 or ext in _TABLES and best[first][0] < 4 and where.endswith("its text")
                          or fallback.conf >= 0.8 and vague and top <= 2.5 and where.endswith("its name")):  # “wedding guests.xlsx”: the type says more
             return fallback
         if not fallback or conf >= SURE:
             return Verdict(folders[first]["id"], conf, where)
-    return fallback or Verdict(None, 0.0, "nothing says what this is")
+    return fallback or Verdict(None, 0.0, STORY if against else "nothing says what this is")
+
+
+_EXAMPLE = 500  # letters of a paper that are compared
+_LEANS, _ALONE, _AGAINST = 0.25, 0.6, 0.8  # how sure it must be of a folder: where the rules lean to it as well, where not, and against the rules or in a long text to nobody
+
+
+@lru_cache
+def _examples():
+    """What sets the made-up papers of each folder in gmst/examples apart from all others (a ridge regression on what
+    they mean): the folders, the middle of all papers, and a direction for each folder. None without the language model."""
+    lines = [line.split("|", 2) for file in sorted((Path(__file__).parent / "examples").glob("*.txt"))
+             for line in file.read_text("utf-8").splitlines() if line and line[0] != "#"]
+    some = [(ids.split()[0], text) for ids, _, text in lines if len(text) > 40]
+    got = meaning.read([text[:_EXAMPLE] for _, text in some])
+    if got is None:
+        return None
+    import numpy as np
+    fids = sorted({fid for fid, _ in some})
+    its = np.array([[1.0 if fid == f else -1.0 for f in fids] for fid, _ in some])
+    weight = ((its > 0).sum(0)[its.argmax(1)] ** -0.5)[:, None]  # a folder with few examples counts as much
+    weight /= weight.mean()
+    middle = got.mean(0)
+    apart = (got - middle) * weight
+    return fids, middle, apart.T @ np.linalg.solve(apart @ apart.T + 0.6 * np.eye(len(some)), its * weight)
+
+
+def in_doubt(v: Verdict) -> bool:
+    """The rules did not place it, or by one word in its text. A story is no paper, whatever it is like."""
+    return v.why != STORY and (v.conf < SURE or v.conf <= 0.65 and v.why.endswith("in its text"))
+
+
+def by_meaning(texts: list[str], ruled: list[Verdict], recipe: dict, progress: Callable[[int, int], None] = lambda *_: None,
+               cancelled: Callable[[], bool] = lambda: False) -> list[Verdict | None] | None:
+    """A second opinion on papers that are in doubt: which made-up papers do they mean much the same as?
+    ruled: what the rules said. None for a paper: that stands. None as a whole: it was stopped, or there is no model."""
+    if not meaning.ready() or not (known := _examples()):
+        return None
+    got = meaning.read([text[:_EXAMPLE] for text in texts], progress, cancelled)
+    if got is None:
+        return None
+    import numpy as np
+    fids, middle, ways = known
+    here = {words.kind_of(f["id"]): f["id"] for f in reversed(recipe["folders"])}
+    out: list[Verdict | None] = []
+    for text, points, v in zip(texts, (got - middle) @ ways, ruled):
+        share = np.exp(5 * (points - points.max()))
+        sure, kind = 1 / share.sum(), fids[points.argmax()]
+        fid, placed = here.get(kind), v.conf >= SURE
+        if placed and kind == "unsure" and sure >= _AGAINST:
+            out.append(Verdict(None, 0.3, "it reads like no kind of paper"))
+        elif fid and not (placed and fid == v.folder) and sure >= (_AGAINST if placed or _to_nobody(text) else _LEANS if v.folder == fid else _ALONE):
+            out.append(Verdict(fid, 0.7 if sure >= 0.6 else SURE, "it reads like other papers there"))
+        else:
+            out.append(None)
+    return out
 
 
 class ModelError(ValueError):

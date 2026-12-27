@@ -374,6 +374,19 @@ def test_cloud_models_behind_a_local_server_are_hidden(model):
     assert [m["id"] for m in judge.LocalModel(f"http://127.0.0.1:{model.server_port}", "").models()] == ["qwen:9b"]
 
 
+def test_a_stop_never_loses_the_second_opinion(drive, monkeypatch):
+    monkeypatch.setattr(judge, "by_meaning", lambda texts, *_: [judge.Verdict("health", 0.7, "it reads like other papers there")] * len(texts))
+    for i in range(6):
+        drive.put(f"Downloads/scan_{i:04}.txt", f"Shake it well and give the child one spoon, no more than {i} times in a day.")
+    scan.scan(drive.store)
+    for stop in ("Reading files", "Comparing with other papers"):
+        at = []
+        with pytest.raises(plan.Cancelled):
+            plan.make(drive.store, lambda **now: at.append(now["stage"]), lambda: at.count(stop) > 3 or stop != "Reading files" and "Reading files" in at)
+    plan.make(drive.store)
+    assert len(drive.moves()) == 6 and all("Health" in to for to in drive.moves().values())
+
+
 def test_the_map_adds_up(drive):
     drive.put("Downloads/a.jpg", b"1" * 100)
     drive.put("Desktop/x/b.jpg", b"1" * 100)
