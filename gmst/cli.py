@@ -172,6 +172,8 @@ def _tidy(a, line) -> int:
         print(f"\nSTAY WHERE THEY ARE: {len(d['stays']):,}")
     for x in d["stays"]:
         print(clean(f"  {x['path']}: it {x['why']}" + (f" ({x['by']}{':' + str(x['line']) if x['line'] else ''})" if x["by"] else "")))
+    if d["moves"] and (some := d.get("unread")):
+        print(clean(f"\nNOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
     print("\nThis is a plan. Nothing was changed." if d["moves"] or d["stays"] else "\nNo folder here has so many loose scripts that more folders would help. To plan your own move: --move FROM=TO")
     return 0
 

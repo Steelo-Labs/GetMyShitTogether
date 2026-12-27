@@ -50,7 +50,7 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const stale = h("p", { className: "stale", hidden: true }, "You changed the plan. The lines below are those of the plan before.");
     const changed = () => { again.hidden = ![...on.values()].some((m) => m.on); stale.hidden = false; };
     const text = () => [`Move these scripts in ${f.name}, and change every line that names them. The plan was made for commit ${f.commit.slice(0, 12)}. Run the tests before and after.`, "",
-      ...f.moves.map((m) => `- [ ] ${m.from} → ${m.to}`), "", "Lines to change:", ...f.edits.flatMap((e) => e.lines.map(([line, , now]) => `- ${e.path}:${line} → ${now.trim()}`)), ""].join("\n");
+      ...f.moves.map((m) => `- [ ] ${m.from} → ${m.to}`), "", "Lines to change (… stands for the rest of a long line, which stays as it is):", ...f.edits.flatMap((e) => e.lines.map(([line, was, now]) => `- ${e.path}:${line}\n  - before: ${was.trim()}\n  - after:  ${now.trim()}`)), ""].join("\n");
     const title = f.moves.length ? `${many(f.moves.length, "script")} could move` : f.stays.length ? "Nothing can move safely" : "Nothing is crowded here";
     main.replaceChildren(bar(which, go("Look again")), sheet(
       head(title, f.moves.length ? `In ${f.name}, ${many(lines, "line")} in ${many(f.edits.length, "file")} would change with them. This is a plan for what was committed at ${f.commit.slice(0, 8)}, and nothing was changed.`
@@ -61,6 +61,7 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
         h("p", { className: "muted" }, "Only the path in the line. Documents and comments are kept right too."),
         h("ul", { className: "places toolset" }, f.edits.map((e) => h("li", {}, h("div", { className: "path" }, h("b", {}, soft(e.path)), ...e.lines.slice(0, 5).map(change),
           e.lines.length > 5 && h("details", {}, h("summary", {}, `${n(e.lines.length - 5)} more`), ...e.lines.slice(5).map(change))))))),
+      f.moves.length > 0 && f.unread?.length > 0 && h("p", { className: "muted" }, `${many(f.unread.length, "file")} ${f.unread.length === 1 ? "was" : "were"} not read, such as ${f.unread.slice(0, 3).join(", ")}. Look yourself whether they name one of these scripts.`),
       f.stays.length > 0 && h("details", { className: "copyset code debt", open: !f.moves.length }, h("summary", {}, h("b", {}, "What stays, and why"), " ", h("span", { className: "num muted" }, n(f.stays.length))),
         h("p", { className: "muted" }, "A script moves only when every place that names it is understood. For these, one was not."),
         h("ul", { className: "places toolset" }, f.stays.map((x) => h("li", {}, h("div", { className: "path" }, h("b", {}, leaf(x.path)), h("div", {}, `It ${x.why}`), h("small", { className: "muted" }, soft(x.by ? `${x.by}${x.line ? `, line ${n(x.line)}` : ""}` : x.path))))))),
