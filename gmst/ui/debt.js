@@ -10,15 +10,15 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
 
   /** Each kind: its title, what it goes by, one line about a file on the page, and one for the to-do list. */
   const KINDS = {
-    done: ["Scripts that did their one job", "Their name or first lines say that they were written for one job, they have not changed for two months, and no code, command or CI here names them. Somebody may still start one by hand.", "script",
+    done: ["Scripts that may have done their one job", "Their name or first lines point to one job, they have not changed for two months, and nothing in these repositories starts them. Somebody may still start one by hand, or from elsewhere.", "script",
       (x) => [x.does && h("div", {}, x.does), h("small", { className: "muted" }, [`${x.why}, changed ${ago(x.last)}, ${many(x.lines, "line")}`, x.docs && `${many(x.docs, "document")} ${x.docs === 1 ? "names" : "name"} it`, x.tests && `${many(x.tests, "test")} ${x.tests === 1 ? "names" : "name"} it`].filter(Boolean).join(", "))],
       (x) => `Did this do its job? Then remove it${x.tests ? ", with what only tests it" : ""}: ${x.path}`],
-    off: ["Tests that are switched off", "They never run, on any computer. A test that waits for something, such as another system or a setting, is not counted. “Only” is worse: then the other tests of that file do not run.", "test",
+    off: ["Tests that are switched off", "They are left out on every computer. A test that hangs on a condition, such as the system or a setting, is not counted. “Only” is worse: then the other tests of that file are left out.", "test",
       (x, d) => notes(x, d, ([line, what, name]) => h("div", { className: "line" }, h("span", { className: "muted" }, `Line ${n(line)}: `), what === "only" && h("b", {}, "Only this one runs: "), name || "without a name")),
       (x) => x.at.map(([line, what, name]) => `${what === "only" ? "Take out the “only”, so that the others run too" : "Switch on, or remove"}: ${x.path}:${line} ${name}`.trim()).join("; ")],
-    busy: ["Big files that change all the time", "Long, and changed often in the last year. People work here the most, and here a mistake is made the most easily, so this is where tidying pays. At most 15 of each repository.", "file",
-      (x) => h("small", { className: "muted" }, `Changed ${n(x.year)} times in a year, ${many(x.lines, "line")}${x.deep >= 4 ? `, and much of it ${n(x.deep)} or more steps deep` : ""}`),
-      (x) => `Split into parts: ${x.path} (${x.lines} lines, changed ${x.year} times in a year)`],
+    busy: ["Big files that change all the time", "Long, and changed often in the last 12 months. People work here the most, and here a mistake is made the most easily, so this is where tidying pays. At most 15 of each repository.", "file",
+      (x) => h("small", { className: "muted" }, `Changed ${n(x.year)} times in the last year, ${many(x.lines, "line")}${x.deep >= 4 ? `, and much of it ${n(x.deep)} or more steps deep` : ""}`),
+      (x) => `Split into parts: ${x.path} (${x.lines} lines, changed ${x.year} times in the last year)`],
     later: ["Notes for later", "Comments that begin with TODO, FIXME, HACK or XXX. Those in the files that nobody touched for the longest come first, as they are the most likely to be forgotten. TODO alone comes last.", "note",
       (x, d) => [...notes(x, d, ([line, word, says]) => h("div", { className: "line" }, h("span", { className: "muted" }, `Line ${n(line)}: `), h("b", {}, word), says && ` ${says}`)), h("small", { className: "muted" }, `The file changed ${ago(x.last)}`)],
       (x) => `Do it, or remove the note: ${x.at.map(([line, word, says]) => `${x.path}:${line} ${word} ${says}`.trim()).join("; ")}`],
@@ -51,7 +51,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("debt"), ...more), sheet = (...content) => h("section", { className: "sheet" }, ...content);
     const head = (title, about) => h("div", { className: "headline" }, h("div", {}, h("h1", {}, title), h("p", { className: "muted" }, about)));
     if (!d.found) {
-      return main.replaceChildren(bar(), sheet(head("What was left for later?", "Scripts that did their one job, tests that are switched off, big files that change all the time, and notes that nobody came back to. It only looks."),
+      return main.replaceChildren(bar(), sheet(head("What was left for later?", "Scripts that may have done their one job, tests that are switched off, big files that change all the time, and notes that nobody came back to. It only looks."),
         d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
     }
     const f = d.found, there = Object.keys(KINDS).filter((id) => f[id].length), cut = f.repos.filter((r) => r.shallow).map((r) => r.name);

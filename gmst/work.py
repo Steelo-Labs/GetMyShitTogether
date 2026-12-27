@@ -290,7 +290,14 @@ def _named(words: list[str], at: int, before: dict[int, int | None]) -> tuple[st
 _TITLES = re.compile(r"\b(?:it|test|describe|group|testWidgets|context|scenario|Describe|It)(?:\.\w+)*[ \t]{0,9}\(?\s{0,99}(['\"`])((?:\\.|(?!\1)[^\\\n])*)\1")
 _PY_TITLES = re.compile(r"^[ \t]*(?:async )?def (test_\w+)|^class (Test\w+)", re.M)
 _FROM = re.compile(r"(?:\bfrom|\bimport|\brequire\(|\bmock\(|\bimport\()\s*['\"]([^'\"\n]+)['\"]")
-_PY_FROM = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+([\w, ]+)|import\s+([\w.]+))", re.M)
+_PY_FROM = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+(\([^)]{0,6000}\)|[\w, ]+)|import\s+([\w.]+))", re.M)
+
+
+def _taken(names: str) -> list[str]:
+    """The names behind “import”, also when they stand in brackets on lines of their own."""
+    return [w.split()[0] for w in re.sub(r"#[^\n]*", "", names).strip("()").split(",") if w.strip()]
+
+
 _SAID = re.compile(r"['\"`]([\w@$][\w./:@-]{5,60})['\"`]")
 _COMMENT = re.compile(r"^\s*(?://+|/?\*+|#+)\s?(.*)$", re.M)
 _SPLIT = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -338,7 +345,7 @@ def subjects(path: str, text: str, ext: str) -> set[str]:
     out = set()
     if ext == ".py":
         for m in _PY_FROM.finditer(text):
-            out |= {f"{m[1]}.{w.strip()}" for w in m[2].split(",") if w.strip()} if m[1] else {m[3]}
+            out |= {f"{m[1]}.{w}" for w in _taken(m[2])} if m[1] else {m[3]}
         return {s for s in out if s.split(".")[0] not in ("os", "sys", "re", "json", "pathlib", "pytest", "typing", "__future__", "unittest", "collections", "datetime", "subprocess", "time")}
     for s in _FROM.findall(text):
         if s.startswith("."):
@@ -395,7 +402,7 @@ def _alike(files: list[dict], cancelled: Callable[[], bool], least: float) -> li
 
 # ---- who uses it ----
 
-_MENTION = re.compile(r"(?:\.{1,2}/)*[\w@~$][\w./@~$-]*")
+_MENTION = re.compile(r"(?:(?<![\w./])(?:\.{1,2}/){1,20})?[\w@~$][\w./@~$-]*")
 _CI = re.compile(r"^\.github/|(^|/)(\.gitlab-ci\.yml|azure-pipelines\.yml|Jenkinsfile|bitbucket-pipelines\.yml|codemagic\.yaml)$|^\.circleci/")
 _RUNS = {"package.json", "makefile", "justfile", "taskfile.yml", "pubspec.yaml", "pyproject.toml", "firebase.json", "tox.ini", "lefthook.yml", ".pre-commit-config.yaml", "procfile", "dockerfile", "melos.yaml", "turbo.json"}
 
@@ -418,7 +425,7 @@ def _wanted(targets: list[str]) -> dict[str, list[str]]:
 def _mentions(path: str, text: str, ext: str, wanted: dict[str, list[str]]) -> set[str]:
     """Which of the wanted files does this one name? A plain word is not enough: it needs its ending, or a path."""
     out = set()
-    for m in set(_MENTION.findall(text)):
+    for m in set(_MENTION.findall(text)) | (set(_MENTION.findall(re.sub(r"\\+", "/", text))) if "\\" in text else set()):
         m = m.rstrip(".")
         last = m.rsplit("/", 1)[-1]
         if last not in wanted and ext in C_LIKE and last.endswith(".js"):
@@ -430,12 +437,16 @@ def _mentions(path: str, text: str, ext: str, wanted: dict[str, list[str]]) -> s
             whole = p.endswith("/" + last) or p == last
             if not whole and "/" not in m:
                 continue
+            if not whole and m.startswith("."):  # “./report” is the one beside this file, and no other one
+                if os.path.normpath(os.path.join(os.path.dirname(path), m)).replace(os.sep, "/") == p.rsplit(".", 1)[0]:
+                    out.add(p)
+                continue
             some = [q for q in wanted[last] if whole == (q.endswith("/" + last) or q == last)]
             if len(some) == 1 or p.split("/")[-2:-1] == [above] or os.path.normpath(os.path.join(os.path.dirname(path), m)).replace(os.sep, "/") in (p, p.rsplit(".", 1)[0]):
                 out.add(p)
     if ext == ".py":
         for m in _PY_FROM.finditer(text):
-            for name in ([m[1].split(".")[-1], *(w.strip().split(" ")[0] for w in m[2].split(","))] if m[1] else [m[3].split(".")[-1]]):
+            for name in ([m[1].split(".")[-1], *_taken(m[2])] if m[1] else [m[3].split(".")[-1]]):
                 out |= {p for p in wanted.get(name, ()) if p.endswith(f"/{name}.py") or p == f"{name}.py"}
     out.discard(path)
     return out
@@ -446,7 +457,7 @@ EVERYWHERE = {"index", "main", "utils", "util", "helpers", "helper", "common", "
 
 
 class Others:
-    """Which file of another repository does a text name? A bare name is only enough when no two files have it, and none beside the text."""
+    """Which file of another repository does a text name? A bare name is only enough when no two files at other places have it, and none in the repository of the text."""
 
     def __init__(self, folders: list[str], targets: list[list[str]], names: list[set[str]]):
         """Of each repository: its folder, the files that count, and the last part of the name of every file."""
@@ -466,8 +477,8 @@ class Others:
             sure = [(r, p) for r, p in some if r != at and self.folders[r] != self.folders[at] and self.folders[r] in low and (p.split("/")[-2:-1] or low[-1:]) == above[-1:]]
             if sure:
                 out |= set(sure)
-            elif len(some) == 1 and some[0][0] != at and last not in self.names[at] and last.split(".")[0].lower() not in EVERYWHERE:
-                out.add(some[0])
+            elif len({p for _, p in some}) == 1 and last not in self.names[at] and last.split(".")[0].lower() not in EVERYWHERE:  # one, or the same one in two folders of one project
+                out |= set(some)
         return out
 
 

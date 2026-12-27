@@ -179,9 +179,9 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 
 What was left for later, and where does it cost the most? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`.
 
-- **Scripts that did their one job.** Backfills, fixes and migrations that nothing starts any more and that have not changed for two months. It goes by their name and what they say about themselves.
-- **Tests that are switched off,** and a forgotten `.only`, which keeps the other tests of its file from running. A test that waits for a system or a setting is not counted. It knows the tests of JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C#, Rust and Ruby.
-- **Big files that change all the time.** Long, and changed often in the last year, by git. That is where tidying pays.
+- **Scripts that may have done their one job.** Backfills, one-off fixes and the like that nothing in your repositories starts and that have not changed for two months. It goes by their name and their first lines, so look before one goes.
+- **Tests that are switched off,** and a forgotten `.only`, which keeps the other tests of its file from running. A test that hangs on a condition, such as the system or a setting, is not counted. It knows the tests of JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C# and Ruby.
+- **Big files that change all the time.** Long, and changed often in the last 12 months, by git. That is where tidying pays.
 - **Notes for later:** TODO, FIXME, HACK and XXX, the ones in long untouched files first.
 - **Checks that were told to be quiet,** such as `eslint-disable`, `@ts-ignore` and `noqa`.
 

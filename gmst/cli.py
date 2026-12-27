@@ -144,9 +144,9 @@ def _debt(a, line) -> int:
         print(json.dumps(d, ensure_ascii=False, indent=1))
         return 0
     day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))  # noqa: E731
-    for kind, title, say in (("done", "SCRIPTS THAT DID THEIR ONE JOB", lambda x: f"{x['why']}, changed {day(x['last'])}"),
+    for kind, title, say in (("done", "SCRIPTS THAT MAY HAVE DONE THEIR ONE JOB", lambda x: f"{x['why']}, changed {day(x['last'])}"),
                              ("off", "TESTS THAT ARE SWITCHED OFF", lambda x: "; ".join(f"line {n}{': only this one runs' if what == 'only' else ''} {name}".strip() for n, what, name in x["at"][:3])),
-                             ("busy", "BIG FILES THAT CHANGE ALL THE TIME", lambda x: f"changed {x['year']:,} times in a year, {x['lines']:,} lines"),
+                             ("busy", "BIG FILES THAT CHANGE ALL THE TIME", lambda x: f"changed {x['year']:,} times in the last year, {x['lines']:,} lines"),
                              ("later", "NOTES FOR LATER", lambda x: "; ".join(f"line {n}: {word} {says}".strip() for n, word, says in x["at"][:3])),
                              ("hush", "CHECKS THAT WERE TOLD TO BE QUIET", lambda x: f"{x['n']:,} times" + (", and one is for the whole file" if x["whole"] else ""))):
         if d[kind]:

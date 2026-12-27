@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -316,34 +317,41 @@ def history(repo: str, version: str) -> dict[str, tuple[int, int]]:
 
 def story(repo: str, version: str) -> dict[str, list]:
     """For each path: when it last changed, in how many commits, what was said when it was made and when it last changed,
-    and how many commits of the last year changed it. One that touched very many files was not about this one, and does not count there."""
+    and how many commits of the last year changed it. One that touched very many files was not about this one, and does not count there.
+    What it was called before counts as well."""
     out: dict[str, list] = {}
-    newest, together = 0, []
+    now, together, called = time.time(), [], {}
 
     def year() -> None:
-        if len(together) <= 60 and when > newest - 366 * 86_400:
+        if len(together) <= 60 and now - 365 * 86_400 < when < now + 86_400:
             for path in together:
                 out[path][4] += 1
         together.clear()
-    with _start(repo, "log", "--format=%x01%ct %s", "--name-only", "--no-renames", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
-        when, said, rest = 0, "", b""
+    with _start(repo, "log", "--format=%x01%ct %s", "--name-status", "-M", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
+        when, said, rest, how, was = 0, "", b"", "", ""  # how: what happened to the path that comes next. was: its old name
         while chunk := p.stdout.read(1 << 20):
             *whole, rest = (rest + chunk).split(b"\0")
             for part in whole:
-                part = part.strip(b"\n")
-                if part.startswith(b"\x01"):
-                    head, _, part = part[1:].partition(b"\n")
-                    at, _, words = head.decode("utf-8", "replace").partition(" ")
-                    if not (at.isdecimal() or not at):  # the name of a file that begins with that letter
-                        continue
-                    year()
-                    when, said = int(at or 0), words[:160]
-                    newest = max(newest, when)
-                if part:
-                    path = part.decode("utf-8", "replace")
-                    row = out.setdefault(path, [when, 0, said, said, 0])
-                    row[1], row[2] = row[1] + 1, said
-                    together.append(path)
+                if not how:
+                    part = part.strip(b"\n")
+                    if part.startswith(b"\x01"):
+                        year()
+                        head, _, part = part[1:].partition(b"\n")
+                        at, _, words = head.decode("utf-8", "replace").partition(" ")
+                        when, said = int(at or 0), words[:160]
+                    how = part.decode("utf-8", "replace")
+                    continue
+                path = part.decode("utf-8", "replace")
+                if how[0] == "R" and not was:
+                    was = path
+                    continue
+                path = called.get(path, path)
+                if was and was not in out:  # what comes now is older, and there it still has that name
+                    called[was] = path
+                row = out.setdefault(path, [when, 0, said, said, 0])
+                row[1], row[2] = row[1] + 1, said
+                together.append(path)
+                how = was = ""
         year()
     return out
 

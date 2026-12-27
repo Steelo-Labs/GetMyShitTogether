@@ -581,7 +581,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             if _aside(path):
                 continue
             if ext in work.CODE and not work.aside(path) and not _GENERATED.search(text[:600]):
-                have = debt.facts(path, text, ext)
+                have = debt.facts(path, text, ext, hush)
                 last, _, _, _, year = past.get(path, (0, 0, "", "", 0))
                 if len(have) > 1 or have["lines"] >= debt.LONG and year >= debt.OFTEN:
                     code.append({"repo": at, "path": path, "last": last, "year": year, "deep": debt.deep(text)} | have)
@@ -656,7 +656,10 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
                     raise Cancelled
                 progress(stage=f"Looking who uses them in {names[at]}", done=i, total=len(kept), at=path)
             who = "test" if work.role(path) == "test" else work._user(path, ext)
-            for p in work._mentions(path, text, ext, wanted) | (work._put_together(path, text, wanted, known) if who != "docs" else set()) | {p for m in re.findall(r"-m[\s\"',]{1,9}(\w+(?:\.\w+)*)", text) for p in _runs(f"python -m {m}", by_name, path)}:
+            named = work._mentions(path, text, ext, wanted) | (work._put_together(path, text, wanted, known) if who != "docs" else set()) | {p for m in re.findall(r"-m[\s\"',]{1,9}(\w+(?:\.\w+)*)", text) for p in _runs(f"python -m {m}", by_name, path)}
+            if who == "data" and len(named) > work.MANY:  # a list of them all, and no use of one
+                who = "list"
+            for p in named:
                 if path not in (of[p]["path"], *of[p]["also"]):
                     of[p]["used"][who] = of[p]["used"].get(who, 0) + 1
                     if who == "docs" and len(of[p]["words"]["told"]) < 900 and (said := _line_about(p, text)):
