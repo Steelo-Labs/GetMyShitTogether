@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, scans, table, tidy, tools, where, work
+from . import alike, branch, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, scans, table, tidy, tools, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -254,7 +254,21 @@ class App:
     # ---- which scripts could go into folders, and what would have to change with them ----
 
     def get_tidy(self, q) -> dict:
-        return {"found": work.load("tidy"), "known": self._repos()}
+        tried, job = work.load("tried"), self.job
+        if tried and job.get("name") == "try" and (last := job.get("result")) and last["at"] == tried["at"]:
+            tried["said"] = last["said"]  # what the tests said is only in memory, as nobody knows what is in it
+        return {"found": work.load("tidy"), "known": self._repos(), "tried": tried}
+
+    def get_try(self, q) -> dict:
+        """What could run before and after, for the plan that was made last."""
+        plan = work.load("tidy")
+        if not plan or not any(r["path"] == plan["repo"] for r in self._repos()):
+            raise ValueError("Make a plan first.")
+        return {"runs": [{k: o[k] for k in ("id", "say", "folder", "on")} | {"first": o["first"] and {k: o["first"][k] for k in ("say", "folder")}} for o in branch.offers(plan["repo"], plan["commit"])]}
+
+    def post_try(self, b) -> dict:
+        repos, one, runs, first = self._repos(), str(b.get("repo", "")), [str(r) for r in b.get("runs", [])[:100]], b.get("setup") is not False
+        return self.run("try", lambda _, progress, stop: branch.attempt(repos, one, runs, first, progress, stop), own=False)
 
     def post_tidy(self, b) -> dict:
         repos, one, moves = self._repos(), str(b.get("repo", "")), b.get("moves")

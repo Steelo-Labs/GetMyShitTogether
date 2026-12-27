@@ -1,6 +1,6 @@
 """Tidy my code: which scripts could go into folders by what they do, and every line that would have to change with them.
 
-This only reads, through git, what was committed. It makes a plan: files that move, and edits to what points at them.
+This only reads, through git, what was committed. It makes a plan: files that move, and edits to what points at them. branch.py can try it.
 
 One rule keeps it safe. A file may move only when every place that has its name is understood: it is a path that can be
 followed to this very file and written anew, or it is talk, such as a comment, that starts nothing. One place that is not

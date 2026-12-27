@@ -195,7 +195,13 @@ Forty loose scripts in one folder? Under **Work: code**, press **Tidy code**, or
 - **What stays:** a script that is named anywhere in a way it cannot follow for certain. That can be a name that is put together while the code runs, a program that goes through the folder, a pattern such as `scripts/*.sh`, or another of your repositories. It says which file and line. Two scripts that seem to do the same job stay as well, for you to choose from.
 - **Your own moves:** change a folder on the page, or run `gmst tidy C:\code\shop --move scripts/a.py=tools/a.py`.
 
-This is a plan for what was committed, and it changes nothing. Copy it for yourself or an agent. It cannot see a script that somebody starts by hand or from another computer.
+This is a plan for what was committed, and it changes nothing. Copy it for yourself or an agent, or press **Try it on a branch** (`gmst tidy C:\code\shop --try`):
+
+1. It makes a new branch with the change, in a new folder beside your project, such as `C:\code\shop-tidy-1`. The folder you work in is not touched, and neither is what you did not commit.
+2. There it runs your own tests, before and with the change. It finds the commands in the project, such as `npm run test` or `pytest`, and you pick which. They run as if you typed them, so pick none that changes something live.
+3. It says what it saw: the tests pass with the change, do not use this branch, or it cannot tell, for example because a test failed before already.
+
+It never merges, pushes or removes anything. You look through the change and merge it the way you always do. A test says nothing about a script that it does not run, and nobody can see a script that somebody starts by hand or from another computer.
 
 ## Free space
 
@@ -221,7 +227,7 @@ With every file you see who uses it (CI, the commands of the project, other file
 
 “Perhaps used” means that another file puts a name together that fits, such as `check-$name.ps1`.
 
-It reads what was committed, through git, and changes nothing in a repository: it does not move or edit code. “No other file mentions it” is about the files in the repositories that you chose: a script that another one of them starts counts as used. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
+It reads what was committed, through git, and does not touch the folder you work in. Only when you try a plan of Tidy code does it add something to a repository: one new branch, in a new folder. “No other file mentions it” is about the files in the repositories that you chose: a script that another one of them starts counts as used. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
