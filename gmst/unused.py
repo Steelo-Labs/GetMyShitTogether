@@ -88,15 +88,19 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
 
 def _uses(w: shape.Words, a: int, b: int, into: Piece, skip: int = -1) -> None:
     """The names between these two places."""
-    words = w.words
+    words, open_ = w.words, [""]
     for i in range(a, b):
         x = words[i]
-        if x == '"':
+        if x in ("(", "[", "{"):
+            open_.append(x)
+        elif x in (")", "]", "}"):
+            open_ = open_[:-1] or [""]
+        elif x == '"':
             if (says := w.says.get(i, "")) and _ALONE.fullmatch(says):
                 into.says.add(says)
         elif i != skip and (x[0].isalpha() or x[0] in "_$"):
             before = words[i - 1] if i else ""
-            if before == "." and words[i - 2:i - 1] != ["."] or words[i + 1:i + 2] == [":"] and before in ("{", ",", "("):
+            if before == "." and words[i - 2:i - 1] != ["."] or words[i + 1:i + 2] == [":"] and before in ("{", ",", "(") and not (w.ext == ".dart" and open_[-1] == "{"):  # {steps: 1} in Dart: steps is a value there
                 into.parts.add(x)
             else:
                 into.names.add(x)

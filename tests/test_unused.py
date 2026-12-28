@@ -168,3 +168,9 @@ def test_a_test_that_names_a_private_thing_itself_still_asks_about_it():
                                         ("showLatestOnly", False), ("latest_only", False), ("contestHelper", False), ("attestUtils", False), ("testDrive", False), ("effortTest", False)])
 def test_which_names_say_that_it_is_for_tests(name, made):
     assert unused.Piece(name, "function", 1, 1).helps is made
+
+
+def test_a_key_of_a_map_in_dart_is_a_use():
+    got = look({"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/main.dart": "import 'package:garden/beds.dart';\nvoid main() { print({...old, kDepth: 1}); paint(depth: 2); }\n",
+                "lib/beds.dart": "const kDepth = 1;\nconst depth = 2;\n"})
+    assert got == {"lib/beds.dart:depth": "nobody"}

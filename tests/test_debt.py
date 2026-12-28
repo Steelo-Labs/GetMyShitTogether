@@ -217,6 +217,7 @@ def test_the_command(repo, capsys, tmp_path):
     repo.write({"a.py": "# FIXME mow\n", "tests/a.test.ts": 'it.only("waters", f)\n'})
     assert cli.main(["debt"]) == 2 and "gmst debt" in capsys.readouterr().err
     assert cli.main(["debt", str(repo.root)]) == 0
+    assert work.load("repos") == [{"path": str(repo.root), "versions": ["HEAD"], "version": "HEAD", "on": True}]  # the app shows it too
     out = capsys.readouterr().out
     assert "only this one runs: waters" in out and "line 1: FIXME mow" in out and "Nothing was changed" in out
     assert cli.main(["debt", "--json"]) == 0 and json.loads(capsys.readouterr().out)["count"]["later"] == 1

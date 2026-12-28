@@ -20,7 +20,7 @@ def make(tmp_path, files: dict[str, str | bytes], name="shop") -> str:
     repo = put(tmp_path / name, files)
 
     def run(*a):
-        subprocess.run(["git", "-C", str(repo), "-c", "core.autocrlf=false", "-c", "user.name=a", "-c", "user.email=a@example.org", *a], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "core.autocrlf=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "user.name=a", "-c", "user.email=a@example.org", *a], check=True, capture_output=True)
     run("init", "-q")
     run("add", "-A")
     run("commit", "-qm", "one")
