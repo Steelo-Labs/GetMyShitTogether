@@ -12,7 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 
-from . import git, keep, work
+from . import git, keep, shape, work
 from .scan import Cancelled, Progress
 
 ACTS = set("if else for while return await throw try catch switch raise except elif guard rethrow foreach case".split())
@@ -51,6 +51,7 @@ def look(repo: str, against: str = "", version: str = "HEAD", progress: Progress
         return {p: b for p, b, size in git.files(repo, at) if os.path.splitext(p)[1].lower() in work.CODE and not work.aside(p) and size <= work.MOST}
     now, was = code(version), code(start)
     old = set(was.values())
+    big = [p for p, _, size in git.files(repo, version) if size > work.MOST and os.path.splitext(p)[1].lower() in work.CODE and not work.aside(p)]
     fresh = [p for p, b in now.items() if was.get(p) != b and b not in old]
     gone = [p for p, b in was.items() if now.get(p) != b]
 
@@ -61,21 +62,34 @@ def look(repo: str, against: str = "", version: str = "HEAD", progress: Progress
         return os.path.splitext(p)[1].lower()
     progress(stage="Reading what changed")
     before: Counter = Counter()  # what the changed files had: one that moved from there is not new
-    named: dict[tuple[str, str], list[str]] = {}
+    had: list[tuple[str, str, list[str]]] = []
     for p, text in texts(gone, was).items():
         for name, _, _, words in _functions(text, ext(p)):
             before[tuple(words)] += 1
-            named[p, name] = words
-    new = []
+            had.append((p, name, words))
+    new: list[tuple] = []
+    unread = [p for p in big if p not in {x for x, _, size in git.files(repo, start) if size > work.MOST}]
     mine = texts(fresh, now)
     for p, text in mine.items():
         if work.SAYS_MADE.search(text[:600]):
             continue
+        if ext(p) == ".py" and not shape.tree(text):
+            unread.append(p)
         for name, a, b, words in _functions(text, ext(p)):
             if before[tuple(words)] > 0:
                 before[tuple(words)] -= 1
-            elif not ((had := named.get((p, name))) and _near(had, words)):  # one that was there and was only edited
+            else:
                 new.append((p, name, a, b, words, _calls(words)))
+    left = []  # what the changed files had, and have no more. Each of these can be one of the new ones, edited or moved
+    for x in had:
+        if before[tuple(x[2])] > 0:
+            before[tuple(x[2])] -= 1
+            left.append(x)
+    for near in (lambda x, y: x[:2] == y[:2], lambda x, y: x[1] == y[1], lambda x, y: True):  # the one at the same place first, then one of the same name
+        for x in new[:]:
+            if (old := next((y for y in left if near(x, y) and work.family(ext(x[0])) == work.family(ext(y[0])) and _near(x[4], y[2])), None)):
+                left.pop(left.index(old))
+                new.pop(new.index(x))
     found = []
     if new:
         wanted: dict[int, set[str]] = {i: x[5] for i, x in enumerate(new)}
@@ -101,12 +115,13 @@ def look(repo: str, against: str = "", version: str = "HEAD", progress: Progress
         for x, also in zip(new, hits):
             if not also or (x[0], x[2]) in told:
                 continue
-            told |= {(y["path"], y["line"]) for y in also if y["new"]}  # two new ones of the same are said once
             because = keep.why(kept, x[0], x[1])
+            if because is None:  # two new ones of the same are said once. One with a reason does not stand for another
+                told |= {(y["path"], y["line"]) for y in also if y["new"]}
             also.sort(key=lambda y: (y["new"], work.role(y["path"]) == "test", not y["same"], y["path"]))
             found.append({"path": x[0], "line": x[2], "name": x[1], "lines": x[3] - x[2] + 1, "also": also[:20], "times": len(also) + 1, "keep": because})
     found.sort(key=lambda x: (x["keep"] is not None, work.role(x["path"]) == "test", -x["lines"]))
-    return {"repo": repo, "against": against, "base": start, "version": version, "changed": len(fresh), "looked": len(new), "found": [x for x in found if x["keep"] is None], "kept": [x for x in found if x["keep"] is not None],
+    return {"repo": repo, "against": against, "base": start, "version": version, "changed": len(fresh), "looked": len(new), "unread": sorted(unread), "found": [x for x in found if x["keep"] is None], "kept": [x for x in found if x["keep"] is not None],
             "took": round(time.time() - began, 1)}
 
 
@@ -127,11 +142,18 @@ def nth(n: int) -> str:
     return {2: "second", 3: "third", 4: "fourth", 5: "fifth"}.get(n, f"{n}th" if n % 100 in (11, 12, 13) or n % 10 not in (1, 2, 3) else f"{n}{('st', 'nd', 'rd')[n % 10 - 1]}")
 
 
+def _code(s: str) -> str:
+    """Between two marks, so that a name in the repository cannot write anything of its own into the comment."""
+    return "`" + "".join(c if c.isprintable() and c != "`" else "\ufffd" for c in s) + "`"
+
+
 def text(got: dict) -> str:
     """For a comment on a pull request, in Markdown."""
     out = [f"**This adds {len(got['found']):,} {'function' if len(got['found']) == 1 else 'functions'} that the repository has already.** Use the one that is there, or move it to a place that both can reach.\n"] if got["found"] else ["Nothing new here is in the repository already.\n"]
     for x in got["found"][:30]:
-        out.append(f"- `{x['name']}` in `{x['path']}:{x['line']}` ({x['lines']} lines) is the {nth(x['times'])} one. Also: " + ", ".join(f"`{y['name']}` in `{y['path']}:{y['line']}`" for y in x["also"][:4]) + (f" and {len(x['also']) - 4} more" if len(x["also"]) > 4 else ""))
+        out.append(f"- {_code(x['name'])} in {_code(x['path'] + ':' + str(x['line']))} ({x['lines']} lines) is the {nth(x['times'])} one. Also: " + ", ".join(f"{_code(y['name'])} in {_code(y['path'] + ':' + str(y['line']))}" for y in x["also"][:4]) + (f" and {len(x['also']) - 4} more" if len(x["also"]) > 4 else ""))
+    if got["unread"]:
+        out.append(f"\nNot read, as it is too big or this Python does not understand it: {', '.join(_code(p) for p in got['unread'][:10])}")
     if len(got["found"]) > 30:
         out.append(f"- … and {len(got['found']) - 30:,} more")
     if got["found"]:

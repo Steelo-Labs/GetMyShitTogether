@@ -348,11 +348,11 @@ def _before(a, line) -> int:
     def show(e: dict, mark: str = "  ") -> None:
         print(clean(f"{mark}{e['path']}{':' + str(e['line']) if e['line'] else ''}  {e['name']}"))
         about = [e["does"], f"start it with: {e['calls'][0]}" if e.get("calls") else "",
-                 f"used by {e['n']:,} {'file' if e['n'] == 1 else 'files'}, such as {', '.join(e['by'][:2])}" if e["n"] else "",
+                 f"used by {e['n']:,} {'file' if e['n'] == 1 else 'files'}, such as {', '.join(e['by'][:2])}" if e["n"] else "" if e.get("followed", True) else "who uses it is not known",
                  {"nobody": "nobody uses it now, so check that it still works", "tests": "only tests use it now"}.get(e.get("idle", ""), ""), "" if e["open"] else "other files cannot reach it yet: export it, or move it to a shared file"]
         for x in filter(None, about):
             print(clean(f"{' ' * len(mark)}  {x}"))
-    print(ANSWERS[got["answer"]].format(n=len(got["others"]) + 1))
+    print("PERHAPS BUILD IT. Nothing that it could read clearly does this." if got["answer"] == "new" and sum(got["unread"].values()) > got["files"] / 100 else ANSWERS[got["answer"]].format(n=len(got["others"]) + 1))
     if got["keep"]:
         print("\nKeep this one:" if got["answer"] == "merge" else "")
         show(got["keep"])
@@ -372,6 +372,8 @@ def _before(a, line) -> int:
             show(e)
     if got["answer"] == "new" and got["where"]:
         print("\n" + clean(f"Things like it live in {got['where']['folder'] or 'the top folder'}."))
+    if got["unread"]:
+        print("\n" + clean(f"Functions were not read in: {', '.join(f'{k} ({v:,})' for k, v in got['unread'].items())}. Search those by hand."))
     print(f"\nRead from commit {got['commit'][:9]}, so not from files that are not committed yet." + ("" if got["meant"] else " It went by words alone, as the language model is not here."))
     return 0
 
@@ -395,7 +397,11 @@ def _new(a, line) -> int:
             print("\n" + clean(f"{x['path']}:{x['line']}  {x['name']} may stay: {x['keep']}"))
         print(f"\n{got['looked']:,} new functions in {got['changed']:,} changed files since {got['base'][:9]}. " + (f"{len(got['found']):,} of them {'is' if len(got['found']) == 1 else 'are'} here already." if got["found"] else "None of them is here already."))
         if got["found"]:
-            print(f"Use the one that is there. Or, if one is meant to be: gmst keep \"{got['found'][0]['path']}:{got['found'][0]['name']}\" why")
+            what = f"{got['found'][0]['path']}:{got['found'][0]['name']}"
+            # A name in the repository must not become a command in the terminal of whoever copies this line.
+            print(f"Use the one that is there. Or, if one is meant to be: gmst keep {chr(34) + what + chr(34) if re.fullmatch(r'[A-Za-z0-9_@./+:()[\]-]+', what) else 'FILE:NAME'} why")
+        if got["unread"]:
+            print(clean(f"Not read, as it is too big or this Python does not understand it: {', '.join(got['unread'][:10])}"))
     return 1 if a.check and got["found"] else 0
 
 

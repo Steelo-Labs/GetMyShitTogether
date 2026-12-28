@@ -101,13 +101,77 @@ def test_two_that_only_sound_alike_are_not_to_be_merged(shop):
 
 def test_after_a_commit_only_what_changed_is_read(shop, monkeypatch):
     shop.ask("rows")
-    read, real = [], before._gather
-    monkeypatch.setattr(before, "_gather", lambda repo, want, *a: read.append([w[0] for w in want]) or real(repo, want, *a))
+    read, real = [], before._read
+    monkeypatch.setattr(before, "_read", lambda path, *a: read.append(path) or real(path, *a))
     shop.commit({"src/water.ts": "/** Opens the tap of the hose. */\nexport function hose() {\n  return open('tap');\n}\n"}, gone=["src/fence.ts"])
-    assert shop.ask("opens the tap of the hose")["keep"]["name"] == "hose" and read == [["src/water.ts"]]
+    assert shop.ask("opens the tap of the hose")["keep"]["name"] == "hose" and read == ["src/water.ts"]
     assert not any(e["path"] == "src/fence.ts" for e in before.look(str(shop.root))["items"])
-    assert shop.ask("lines of a seed list into rows")["keep"]["by"] == ["src/index.ts"]
+    shop.ask("rows")
     assert len(read) == 1  # and the same commit is not read again
+
+
+def test_who_uses_it_is_right_after_every_commit(shop):
+    ask = "lines of a seed list into rows"
+    first = shop.ask(ask)["keep"]
+    shop.commit({"src/pots.ts": "import { seedRows } from './seeds';\nexport const pots = seedRows('');\n"})
+    assert shop.ask(ask)["keep"]["by"] == ["src/index.ts", "src/pots.ts"]
+    shop.commit({}, gone=["src/pots.ts"])
+    assert shop.ask(ask)["keep"] == first
+    shop.commit({"src/index.ts": "import { seedRows } from './rows';\nseedRows('');\n", "src/rows.ts": ROWS}, gone=["src/seeds.ts"])
+    got = shop.ask(ask)["keep"]
+    assert got["path"] == "src/rows.ts" and got["by"] == ["src/index.ts"] and not got["idle"]
+    shop.commit({"src/index.ts": "console.log(1);\n"})
+    assert shop.ask(ask)["keep"]["idle"] == "nobody"
+    before.ask(str(shop.root), ask, "HEAD~4")  # an old version in between changes nothing
+    shop.git("reset", "-q", "--hard", "HEAD~4")
+    assert shop.ask(ask)["keep"] == first
+
+
+def test_a_read_after_a_commit_gives_what_a_whole_read_gives(shop, monkeypatch, tmp_path):
+    def all_():
+        return sorted(before.look(str(shop.root))["items"], key=lambda e: (e["path"], e["line"], e["name"]))
+    all_()
+    shop.commit({"src/seeds.ts": ROWS + "export class Bed extends Plot {\n  water(much: number) {\n    if (much > 3) {\n      throw new Error('too wet');\n    }\n    return this.dig(much);\n  }\n}\n",
+                 "py/a.py": "from b import rake\n\n\ndef go():\n    rake()\n", "py/b.py": "def rake():\n    pass\n", "lib/a.dart": "import 'b.dart' as b;\nvoid main() { b.sow(); }\n", "lib/b.dart": "void sow() {}\n"})
+    parts = all_()
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "other"))
+    assert parts == all_()
+
+
+def test_the_command_of_a_script_is_the_one_it_has_now(shop):
+    ask = "warns of frost in the coming night"
+    shop.ask(ask)
+    shop.commit({"scripts/frost.js": START["scripts/frost.js"] + "console.log('colder');\n"})
+    assert shop.ask(ask)["keep"]["calls"] == ["npm run frost"]
+    shop.commit({"package.json": START["package.json"].replace('"frost"', '"cold"')})
+    assert shop.ask(ask)["keep"]["calls"] == ["npm run cold"]
+
+
+@pytest.mark.parametrize("path, text", [
+    ("seeds.go", "// SeedRows turns the lines of a seed list into rows.\nfunc SeedRows(text string) [][]string {\n\tvar rows [][]string\n\tfor _, line := range strings.Split(text, \"x\") {\n\t\trows = append(rows, strings.Split(line, \"y\"))\n\t}\n\treturn rows\n}\n"),
+    ("Seeds.kt", "/** Turns the lines of a seed list into rows. */\nfun seedRows(text: String): List<List<String>> {\n    val rows = mutableListOf<List<String>>()\n    for (line in text.lines()) { rows.add(line.split(';')) }\n    return rows\n}\n"),
+    ("src/Seeds.vue", "<template><p>beds</p></template>\n<script lang=\"ts\">\n" + ROWS + "</script>\n"),
+    ("src/more.ts", "export class Seeds extends Base {\n" + ROWS.replace("export function ", "").replace("seedRows", "rowsOf") + "}\n"),
+    ("seeds.py", "class Seeds(Base):\n    def rows(self, text):\n        \"\"\"Turns the lines of a seed list into rows.\"\"\"\n        out = []\n        for line in text.split('x'):\n            if line.strip():\n                out.append(line.split(';'))\n        return out\n")])
+def test_other_languages_and_classes_that_build_on_another(tmp_path, words_only, path, text):
+    r = Repo(tmp_path / "field")
+    r.commit({path: text})
+    got = r.ask("turns lines of a seed list into rows")
+    assert got["answer"] in ("use", "extend") and got["keep"]["path"] == path and got["keep"]["followed"] is False
+
+
+def test_it_says_what_it_did_not_read(shop, capsys):
+    shop.commit({"rows.lua": "function rows() end\n", "torn.py": "def rows(:\n"})
+    assert shop.ask("play chess")["unread"] == {".lua": 1, ".py": 1}
+    cli.main(["before", "play chess", "--in", str(shop.root)])
+    out = capsys.readouterr().out
+    assert "PERHAPS BUILD IT" in out and ".lua (1)" in out
+
+
+def test_a_worktree_is_answered_as_itself(shop, tmp_path):
+    shop.ask("rows")
+    shop.git("worktree", "add", "-q", str(tmp_path / "beside"))
+    assert before.ask(str(tmp_path / "beside"), "rows")["repo"] == str(tmp_path / "beside")
 
 
 def test_one_that_nobody_uses_says_so(shop):
@@ -177,6 +241,47 @@ def test_two_new_ones_of_the_same_are_said_once(branch):
     assert len(branch.adds()["found"]) <= 1
 
 
+def test_moved_and_edited_is_not_new(shop):
+    shop.commit({"src/beds.ts": AGAIN})
+    shop.git("switch", "-qc", "more")
+    shop.commit({"src/lists/beds.ts": AGAIN.replace("< 2", "> 9 || !line")}, gone=["src/beds.ts"])
+    assert shop.adds()["found"] == []
+
+
+def test_edited_beside_another_of_the_same_name(shop):
+    one, two = (f"export class {n} {{\n{AGAIN.replace('export function readBeds', 'load').replace('< 2', x)}}}\n" for n, x in (("A", "< 2"), ("B", "> 7 && line")))
+    shop.commit({"src/both.ts": one + two})
+    shop.git("switch", "-qc", "more")
+    shop.commit({"src/both.ts": one.replace("< 2", "=== 2 && !line") + two})
+    assert shop.adds()["found"] == []
+
+
+def test_a_reason_for_one_does_not_hide_the_other(branch):
+    branch.commit({"src/a.ts": AGAIN, "src/b.ts": AGAIN, keep.FILE: keep.line("src/a.ts", "readBeds", "so")})
+    got = branch.adds()
+    assert [x["path"] for x in got["found"]] == ["src/b.ts"] and [x["path"] for x in got["kept"]] == ["src/a.ts"]
+
+
+def test_a_file_that_it_cannot_read_is_named(branch, capsys):
+    branch.commit({"b.py": "def a(:\n"})
+    assert branch.adds()["unread"] == ["b.py"] and "Not read" in added.text(branch.adds())
+    cli.main(["new", str(branch.root), "--against", "main"])
+    assert "Not read" in capsys.readouterr().out
+
+
+def test_a_name_writes_nothing_of_its_own(branch, capsys):
+    branch.commit({"src/$(echo hi).ts": AGAIN})
+    cli.main(["new", str(branch.root), "--against", "main"])
+    assert "gmst keep FILE:NAME why" in capsys.readouterr().out
+    bad = {"found": [{"path": "a`\n\n# hi @all\x1b[31m.ts", "name": "x", "line": 1, "lines": 2, "times": 2, "also": [{"path": "`b", "name": "`y", "line": 1, "same": True}]}], "unread": []}
+    assert "\n# hi" not in added.text(bad) and "\x1b" not in added.text(bad)
+    monkey = {"base": "0" * 40, "looked": 1, "changed": 1, "kept": []} | bad
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(added, "look", lambda *a: monkey)
+        cli.main(["new", str(branch.root)])
+    assert "\x1b" not in capsys.readouterr().out
+
+
 def test_plain_wiring_is_no_repeat(branch):
     calls = "export function start() {\n" + "".join(f"  add('{x}', make({x}), {{ kind: one({x}) }});\n" for x in "abcdefgh") + "}\n"
     branch.commit({"src/a.ts": calls, "src/b.ts": calls})
@@ -220,15 +325,27 @@ def test_which_one_it_is(n, word):
 # ---- keep ----
 
 @pytest.mark.parametrize("what, path, name, stays", [("src/a.ts", "src/a.ts", "rows", True), ("src/a.ts:rows", "src/a.ts", "rows", True), ("src/a.ts:rows", "src/a.ts", "beds", False), ("src/", "src/x/a.ts", "", True),
-                                                     ("src/*.ts", "src/a.ts", "", True), ("src/", "other/src/a.ts", "", False)])
+                                                     ("src/*.ts", "src/a.ts", "", True), ("src/", "other/src/a.ts", "", False),
+                                                     ("app/[id]/page.ts:rows", "app/[id]/page.ts", "rows", True), ("app/[id]/*:r*s", "app/[id]/page.ts", "rows", True), ("app/[id]/page.ts", "app/i/page.ts", "", False), ("a*b*b", "ab", "", False)])
 def test_what_a_line_of_the_keep_file_covers(what, path, name, stays):
     assert (keep.why([{"what": what, "because": "so"}], path, name) == "so") is stays
 
 
-def test_a_keep_file_that_cannot_be_read_says_so(shop):
-    shop.commit({keep.FILE: "[[keep]\nwhat"})
-    with pytest.raises(ValueError, match=r"\.gmst\.toml cannot be read"):
+@pytest.mark.parametrize("text", [b"[[keep]\nwhat", b"[keep]\nwhat = 'a'\n", b"[[keep]]\nbecause = 'a'\n", b"a = " + b"[" * 9000, b"\xff\xfe\x00", b"#" * 200_001])
+def test_a_keep_file_that_cannot_be_read_says_so(shop, text):
+    (shop.root / keep.FILE).write_bytes(text)
+    shop.commit({})
+    with pytest.raises(ValueError, match=r"\.gmst\.toml"):
         keep.read(str(shop.root), "HEAD")
+    tools.look([{"path": str(shop.root), "version": "HEAD"}])  # and the other lists do not stop for it
+    assert any(".gmst.toml" in x and "garden" in x for x in work.load("debt")["skipped"])
+
+
+@pytest.mark.parametrize("code", ["utf-8", "utf-8-sig", "utf-16"])
+def test_a_keep_file_from_windows(shop, code):
+    (shop.root / keep.FILE).write_bytes(keep.line("src/a.ts", "", "so").replace("\n", "\r\n").encode(code))
+    shop.commit({})
+    assert keep.read(str(shop.root), "HEAD") == [{"what": "src/a.ts", "because": "so"}]
 
 
 def test_the_lines_are_only_printed(shop, capsys, monkeypatch):
@@ -240,8 +357,25 @@ def test_the_lines_are_only_printed(shop, capsys, monkeypatch):
 def test_code_debt_goes_by_the_keep_file_too(shop):
     def idle():
         tools.look([{"path": str(shop.root), "version": "HEAD"}])
-        return [x["name"] or x["path"] for x in work.load("debt")["unused"]]
-    shop.commit({"src/index.ts": "import { planks } from './fence';\nplanks(1, 2);\n"})
-    assert idle() == ["src/seeds.ts"]
-    shop.commit({keep.FILE: keep.line("src/seeds.ts", "", "for the spring")})
-    assert idle() == []
+        return [f"{x['path']}:{x['name']}" for x in work.load("debt")["unused"]]
+    shop.commit({"src/index.ts": "import { planks } from './fence';\nplanks(1, 2);\n", "src/seeds.ts": "import { deep } from './deep';\nexport function one() { return deep(); }\nexport function two() {}\n", "src/deep.ts": "export function deep() {}\n",
+                 "src/fence.ts": FENCE + "export function gate() {}\nexport function post() {}\n"})
+    assert idle() == ["src/seeds.ts:", "src/fence.ts:gate", "src/fence.ts:post"]
+    shop.commit({keep.FILE: keep.line("src/fence.ts", "gate", "for src/seeds.ts, in the spring")})  # and a file that it names is not used by that
+    assert idle() == ["src/seeds.ts:", "src/fence.ts:post"]
+    assert shop.ask("two")["keep"]["idle"] == "nobody"
+
+
+def test_the_functions_of_go():
+    code = """package shop
+type Plan struct{ rows func(int) int }
+func (s *Shop) Rows(text string) ([][]string, error) {
+\tif text == "" { return nil, errors.New("none") }
+\treturn parse(func(a int) bool { return a > 1 }), nil
+}
+func Map[T any, U any](in []T, do func(T) U) map[string]interface{} {
+\tfor _, x := range in { out = append(out, do(x), do(x)) }
+\treturn out
+}
+"""
+    assert [f[:3] for f in work.functions(code, ".go", *work.tokens(code, ".go"))] == [("Rows", 3, 6), ("Map", 7, 10)]

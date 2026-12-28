@@ -1,6 +1,6 @@
 """Before you write it: is it here already? One answer, with what it rests on.
 
-It knows every function, class, script and command of a repository, by its name, by the comment above it and by what it calls. The question
+It knows the functions, classes, scripts and commands of a repository, by its name, by the comment above it and by what it calls. The question
 is what somebody is about to write, in plain words. The answer is one of four:
 
   use     it is here, and this is how to reach it
@@ -21,12 +21,10 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import git, meaning, tools, unused, work
+from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 6          # goes up when what is kept has another shape
-FEW = 400          # with more files than this changed, all are read again
-DAYS = 3           # who uses what is only told anew when all are read
+ORDER = 7          # goes up when what is kept has another shape
 NEAR = 240         # how many the words pick, and how many the language model
 BOTH = .05         # how much the words of the question count next to what it means
 SAME = .8          # as near as this is the same job, whatever the words
@@ -34,9 +32,13 @@ JOB = .74          # and this near with WHOLE of the words too
 CLOSE = .71        # below this it is no answer. Questions about chess, sheet music and faxes came to .70 at most
 WHOLE = .62        # this much of the question must be in the words of one thing. Without the model this is all there is to go by
 ALIKE = .6         # two things that share this much code are versions of each other
+# Code whose functions it cannot tell apart. It says so, as “nothing here does this” would not be true then.
+STRANGE = {".ex", ".exs", ".erl", ".hs", ".lua", ".clj", ".cljs", ".zig", ".nim", ".ml", ".fs", ".vb", ".m", ".mm", ".pl", ".pm", ".r", ".jl", ".groovy", ".sol", ".fish", ".sql", ".astro", ".cr", ".elm", ".pas", ".gd", ".f90", ".vala", ".hx", ".coffee"}
+_SCRIPT = re.compile(r"<script\b([^>]*)>([\s\S]*?)</script>", re.I)
+_NAMES = {"main", "default", "build", "dispose", "initState", "toString"}  # so many have one of these that it says nothing
 _NOTE = re.compile(r"^\s*(?:///?|\*|#|/\*\*?)\s?")
 _LINES = re.compile(r"^\s*(?://|\*|#|/\*|@|\*/)")
-_TITLED = re.compile(r"\b(?:it|test|describe|group|testWidgets)\s*(?:\.\w+)*\(\s*['\"`]|^\s*(?:async )?def test_", re.M)
+_TITLED = re.compile(r"\b(?:it|test|describe|group|testWidgets)\s*(?:\.\w+)*\(\s*['\"`]|^[ \t]*(?:async )?def test_", re.M)
 
 
 # ---- what there is ----
@@ -57,7 +59,7 @@ def _above(lines: list[str], line: int) -> str:
 
 def _inside(lines: list[str], line: int) -> str:
     """Of Python: what stands between three quotes under the first line."""
-    m = re.match(r"(?:.*\n){0,12}?[^\n]*:[ \t]*(?:#[^\n]*)?\n\s*[rRuU]?(\"\"\"|''')([\s\S]*?)\1", "\n".join(lines[line - 1:line + 60]) + "\n")
+    m = re.match(r"(?:.*\n){0,12}?[^\n]*:[ \t]*(?:#[^\n]*)?\n\s*[rRuU]?(\"\"\"|''')([\s\S]*?)\1", "\n".join(x[:500] for x in lines[line - 1:line + 60]) + "\n")
     return re.sub(r"\s+", " ", m[2]).strip() if m else ""
 
 
@@ -67,103 +69,146 @@ def _one(said: str) -> str:
     return one[:197] + "…" if len(one) > 198 else one
 
 
+def _thing(path: str, lines: list[str], line: int, end: int, name: str, kind: str, open_: bool, role: str, of: str = "", parts: str = "") -> dict:
+    said = (_inside(lines, line) if path.endswith(".py") else "") or _above(lines, line)
+    return {"path": path, "line": line, "end": end, "name": f"{of}.{name}" if of else name, "kind": kind, "open": open_, "role": role, "does": tools.hush(_one(said)), "by": [], "n": 0, "at": -1,
+            "words": {"name": f"{of} {name}" if of else name, "does": tools.hush(said[:700]), "folder": " ".join(path.rsplit(".", 1)[0].split("/")[-2:]), "parts": parts}}
+
+
 def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
     """The functions and classes of one file that somebody else could want."""
-    lines, out = text.split("\n"), []
+    lines, out, role = text.split("\n"), [], "helper" if helper else f.role
     for k, p in enumerate(f.pieces):
-        if p.kind not in ("function", "class", "method") and not (p.kind == "extension"):
+        if p.kind not in ("function", "class", "method", "extension") or p.name in _NAMES or p.kind == "method" and (p.name.startswith("_") or p.end - p.line < 3):
             continue
-        if p.kind == "method" and (p.name.startswith("_") or p.end - p.line < 3) or p.name in ("main", "default", "build", "dispose", "initState", "toString"):
-            continue
-        said = (_inside(lines, p.line) if f.ext == ".py" else "") or _above(lines, p.line)
         of = f.pieces[p.of] if p.of >= 0 else None
-        out.append({"path": f.path, "line": p.line, "end": p.end, "name": f"{of.name}.{p.name}" if of else p.name, "kind": p.kind, "open": (of or p).offered or f.ext == ".py", "role": "helper" if helper else f.role,
-                    "does": tools.hush(_one(said)), "by": [], "n": 0, "at": k,
-                    "words": {"name": f"{of.name} {p.name}" if of else p.name, "does": tools.hush(said[:700]), "folder": " ".join(f.path.rsplit(".", 1)[0].split("/")[-2:]),
-                              "parts": " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60])}})
+        out.append(_thing(f.path, lines, p.line, p.end, p.name, p.kind, (of or p).offered or f.ext == ".py", role, of.name if of else "", " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60])) | {"at": k})
+    # The methods of a class that builds on another one belong to the class there. Here each is a thing of its own.
+    whole = [p for k, p in enumerate(f.pieces) if p.kind == "class" and p.end - p.line > 3 and not any(q.of == k for q in f.pieces)]
+    if whole:
+        for name, a, b in _outer(text, f.ext):
+            of = next((p for p in whole if p.line <= a and b <= p.end), None)
+            if of and name not in _NAMES and not name.startswith("_") and b - a >= 3:
+                out.append(_thing(f.path, lines, a, b, name, "method", of.offered or f.ext == ".py", role, of.name))
     return out
 
 
-def _gather(repo: str, want: list[tuple[str, str, str]], there: set[str], known: unused.Repo, tools_: dict[str, dict], progress: Progress, cancelled: Callable[[], bool]) -> list[dict]:
-    """What is in these files. Scripts go into tools_ by their path, with the commands that start them."""
-    out: list[dict] = []
-    defined: list[tuple] = []
-    for i, ((path, _, ext), raw) in enumerate(zip(want, git.read(repo, [w[1] for w in want]))):
-        if i % 200 == 0:
-            if cancelled():
-                raise Cancelled
-            progress(stage="Reading what there is", done=i, total=len(want), at=path)
-        text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-        if "\0" in text[:4000]:
-            continue
-        made = bool(tools._GENERATED.search(text[:600]))
-        helper = work.role(path) == "test" and not _TITLED.search(text)
-        if ext in unused.READS:
-            known.add(path, text, ext, made)
-            if not made and (work.role(path) != "test" or helper):
-                out += _things(known.files[-1], text, helper)
-        else:
-            known.other(path, text, ext)
-        defined += [(path, *c, tools._call(path, c[0], text, there)) for c in tools.commands(path, text) if work._user(path, "") != "ci"]
-        if ext in tools.SCRIPTS and not made and tools._kind(path, ext, text) in ("tool", "hook"):
-            one, whole = (tools.hush(x) for x in tools.says(path, text, ext))
-            stem = posixpath.basename(path).split(".")[0]
-            tools_[path] = {"path": path, "line": 0, "end": 0, "name": posixpath.basename(path), "kind": tools._kind(path, ext, text), "open": True, "role": "tool", "does": one, "by": [], "n": 0, "calls": [],
-                            "words": {"name": stem if stem.lower() not in tools.PLAIN else f"{stem} {posixpath.basename(posixpath.dirname(path))}", "does": one, "more": whole[len(one):][:1500], "folder": " ".join(path.split("/")[-3:-1]),
-                                      "parts": " ".join(sorted(set(tools._FLAG.findall(text)))[:40]), "call": ""}}
-    by_name: dict[str, list[str]] = defaultdict(list)
-    for path in tools_:
-        by_name[posixpath.basename(path)].append(path)
-    for path, name, runs, said, call in defined:
-        starts = tools._runs(runs, by_name, path)
-        for p in starts:
-            if call not in tools_[p]["calls"]:
-                tools_[p]["calls"].append(call)
-                tools_[p]["words"]["call"] = " ".join(tools_[p]["calls"][:6])
-        if len(starts) != 1:
-            out.append({"path": path, "line": 0, "end": 0, "name": name, "kind": "command", "open": True, "role": "tool", "does": tools.hush(said.split("\n")[0] or re.sub(r"\s+", " ", runs))[:198], "by": [], "n": 0, "calls": [call],
-                        "words": {"name": name, "does": tools.hush(said[:700]), "more": tools.hush(runs[:600])}})
+def _outer(text: str, ext: str) -> list[tuple[str, int, int]]:
+    """(name, first line, last line) of each function that is not inside another one."""
+    out: list[tuple[str, int, int]] = []
+    for name, a, b, _ in sorted(work.functions(text, ext, *work.tokens(text, ext)), key=lambda x: (x[1], -x[2])):
+        if not out or b > out[-1][2]:
+            out.append((name, a, b))
+    return out
+
+
+def _others(path: str, ext: str, text: str, helper: bool) -> list[dict]:
+    """The functions of a language whose imports it cannot follow, and of the code in a page. Who uses them is not known."""
+    if ext in (".vue", ".svelte"):
+        code, ext = list(re.sub(r"[^\n]", " ", text)), ".ts"
+        for m in _SCRIPT.finditer(text):
+            code[m.start(2):m.end(2)] = m[2]
+        text = "".join(code)
+    lines = text.split("\n")
+    return [_thing(path, lines, a, b, name, "function", ext != ".ts", "helper" if helper else work.role(path)) for name, a, b in _outer(text, ext) if name not in _NAMES]
+
+
+def _read(path: str, ext: str, text: str) -> dict:
+    """What one file has in it. It hangs on nothing but this file, so it is kept until the file changes."""
+    out: dict = {"file": None, "names": [], "items": [], "tool": None, "strange": False}
+    if "\0" in text[:4000]:
+        return out
+    made = bool(tools._GENERATED.search(text[:600]))
+    helper = work.role(path) == "test" and not _TITLED.search(text)
+    wanted = not made and (work.role(path) != "test" or helper)
+    if ext in unused.READS:
+        r = unused.Repo()
+        out["names"], out["file"] = r.add(path, text, ext, made), unused.pack(r.files[0])
+        if wanted:
+            out["items"] = _things(r.files[0], text, helper)
+        out["strange"] = ext == ".py" and not shape.tree(text)
+    elif wanted and (ext in work.CODE or ext in (".vue", ".svelte")):
+        out["items"] = _others(path, ext, text, helper)
+    if ext in tools.SCRIPTS and not made and tools._kind(path, ext, text) in ("tool", "hook"):
+        one, whole = (tools.hush(x) for x in tools.says(path, text, ext))
+        stem = posixpath.basename(path).split(".")[0]
+        out["tool"] = {"path": path, "line": 0, "end": 0, "name": posixpath.basename(path), "kind": tools._kind(path, ext, text), "open": True, "role": "tool", "does": one, "by": [], "n": 0,
+                       "words": {"name": stem if stem.lower() not in tools.PLAIN else f"{stem} {posixpath.basename(posixpath.dirname(path))}", "does": one, "more": whole[len(one):][:1500], "folder": " ".join(path.split("/")[-3:-1]),
+                                 "parts": " ".join(sorted(set(tools._FLAG.findall(text)))[:40])}}
     return out
 
 
 def look(repo: str, version: str = "HEAD", progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """Everything in this repository that can be used again. Kept. After a commit only the files that changed are read again, and all of them every few days."""
-    commit = (git.ask(repo, "rev-parse", "--verify", "-q", version + "^{commit}") or "").strip()
+    """Everything in this repository that can be used again. Kept. After a commit only the files that changed are read again, and who uses what is worked out anew."""
+    commit = (git.ask(repo, "rev-parse", "--verify", "-q", git._named(version) + "^{commit}") or "").strip()
     if not commit:
         raise ValueError(f"{repo} cannot be read with git at {version}.")
     home = os.path.normcase(os.path.abspath(os.path.join(repo, (git.ask(repo, "rev-parse", "--git-common-dir") or ".git").strip())))  # the same for all worktrees of it
     kept = work.load("before " + home)
     kept = kept if kept and kept["order"] == ORDER and kept.get("model") == (meaning.MODEL if meaning.ready() else None) else None
     if kept and kept["commit"] == commit:
-        return kept
-    began, known, scripts = time.time(), unused.Repo(), {}
-    every = [(p, b, os.path.splitext(p)[1].lower()) for p, b, size in git.files(repo, commit) if size < work.MOST]
-    want = [(p, b, ext) for p, b, ext in every if ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS and not tools._aside(p) and ext != ".md"]
-    ids, there = {p: b for p, b, _ in want}, {p for p, _, _ in every}
-    changed = {p for p, b in ids.items() if kept and kept["ids"].get(p) != b}
-    if kept and len(changed) <= FEW and time.time() - kept["full"] < DAYS * 86_400:
-        was = {(e["path"], e["name"]): e for e in kept["items"]}
-        stay = [e for e in kept["items"] if e["path"] in ids and e["path"] not in changed]
-        scripts = {e["path"]: e for e in stay if e["kind"] in ("tool", "hook")}
-        fresh = _gather(repo, [w for w in want if w[0] in changed], there, known, scripts, progress, cancelled)
-        for e in fresh:
-            old = was.get((e["path"], e["name"]), {})
-            e.pop("at", 0)
-            e["n"], e["by"], e["idle"] = old.get("n", 0), old.get("by", []), old.get("idle", "")
-        out, full = [e for e in stay if e["kind"] not in ("tool", "hook")] + fresh + [*scripts.values()], kept["full"]
-    else:
-        out, full = _gather(repo, want, there, known, scripts, progress, cancelled) + [*scripts.values()], time.time()
-        progress(stage="Looking who uses what")
-        users, idle = known.users(), {}
-        for x in known.look():
-            for path, line, *_ in [(x["path"], x["line"]), *x["with"]]:
-                idle[path, line] = x["by"]
-        for e in out:
-            if (at := e.pop("at", -1)) >= 0:
-                some = users.get((e["path"], at), [])
-                e["n"], e["by"], e["idle"] = len(some), some[:40], idle.get((e["path"], e["line"])) or idle.get((e["path"], 0), "")
-    result = {"order": ORDER, "repo": repo, "commit": commit, "ids": ids, "full": full, "at": time.time(), "took": round(time.time() - began, 1), "items": out, "model": None}
+        return kept | {"repo": repo}
+    began = time.time()
+    every = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in git.files(repo, commit) if p != keep.FILE]
+    want = [(p, b, ext) for p, b, ext, size in every if size < work.MOST and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS and not tools._aside(p) and ext != ".md"]
+    there, had = {p for p, *_ in every}, work.load("before-files " + home) or {}
+    had = had["files"] if had.get("order") == ORDER else {}
+    files = {p: had[p] for p, b, _ in want if p in had and had[p]["blob"] == b}
+    settings = unused.PAGES | unused.SETTINGS  # these say things about other files, so they are read each time
+    todo = [w for w in want if w[0] not in files or w[2] in settings]
+    known, defined, texts = unused.Repo(), [], {}
+    for i, ((path, blob, ext), raw) in enumerate(zip(todo, git.read(repo, [w[1] for w in todo]))):
+        if i % 200 == 0:
+            if cancelled():
+                raise Cancelled
+            progress(stage="Reading what there is", done=i, total=len(todo), at=path)
+        text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+        if path not in files:
+            files[path] = _read(path, ext, text) | {"blob": blob}
+        if ext not in unused.READS and "\0" not in text[:4000]:
+            texts[path] = text
+            if ext not in settings:
+                files[path]["names"] = sorted(set(unused._CODE_FILE.findall(text)))
+    items, scripts = [], {}
+    for path, _, ext in want:  # in one order, whatever was read just now
+        f = files[path]
+        if f["file"]:
+            known.put(unused.unpack(f["file"]), f["names"])
+        elif ext in settings:
+            if path in texts:
+                known.other(path, texts[path], ext)
+                defined += [(path, *c, tools._call(path, c[0], texts[path], there)) for c in tools.commands(path, texts[path]) if work._user(path, "") != "ci"]
+        else:
+            known._name(path, set(f["names"]))
+        items += [e | {"words": dict(e["words"])} for e in f["items"]]
+        if f["tool"]:
+            scripts[path] = f["tool"] | {"calls": [], "words": f["tool"]["words"] | {"call": ""}}
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for path in scripts:
+        by_name[posixpath.basename(path)].append(path)
+    for path, name, runs, said, call in defined:
+        starts = tools._runs(runs, by_name, path)
+        for p in starts:
+            if call not in scripts[p]["calls"]:
+                scripts[p]["calls"].append(call)
+                scripts[p]["words"]["call"] = " ".join(scripts[p]["calls"][:6])
+        if len(starts) != 1:
+            items.append({"path": path, "line": 0, "end": 0, "name": name, "kind": "command", "open": True, "role": "tool", "does": tools.hush(said.split("\n")[0] or re.sub(r"\s+", " ", runs))[:198], "by": [], "n": 0, "calls": [call],
+                          "words": {"name": name, "does": tools.hush(said[:700]), "more": tools.hush(runs[:600])}})
+    items += scripts.values()
+    progress(stage="Looking who uses what")
+    users, idle = known.users(), {}
+    for x in known.look():
+        for path, line, *_ in [(x["path"], x["line"]), *x["with"]]:
+            idle[path, line] = x["by"]
+    for e in items:
+        if (at := e.pop("at", None)) is not None:
+            some = users.get((e["path"], at), [])
+            e["n"], e["by"], e["idle"], e["followed"] = len(some), some[:40], (idle.get((e["path"], e["line"])) or idle.get((e["path"], 0), "")) if at >= 0 else "", at >= 0
+    unread = Counter(ext for p, _, ext, size in every if (ext in STRANGE or size >= work.MOST and ext in work.CODE) and not work.aside(p)) + Counter(ext for p, _, ext in want if files[p]["strange"])
+    result = {"order": ORDER, "repo": repo, "commit": commit, "at": time.time(), "took": round(time.time() - began, 1), "items": items, "unread": dict(unread.most_common()), "files": len(want), "model": None}
     _mean(result, kept, progress, cancelled)
+    work.save("before-files " + home, {"order": ORDER, "files": files})
     work.save("before " + home, result)
     return result
 
@@ -232,7 +277,7 @@ def _body(repo: str, commit: str, some: list[dict]) -> list[list[str]]:
 
 def _versions(repo: str, commit: str, first: dict, others: list[dict]) -> list[tuple[dict, list[str], list[str]]]:
     """Which of these are the same thing written again, with the names each one uses and the other does not."""
-    some = [first, *(e for e in others if e["kind"] != "command" and first["kind"] != "command")]
+    some = [first, *(e for e in others if e["kind"] != "command" and first["kind"] != "command" and not (e["path"] == first["path"] and e["line"] <= first["end"] and first["line"] <= e["end"]))]  # a class and its method are no two
     if len(some) < 2:
         return []
     words = _body(repo, commit, some)
@@ -275,7 +320,7 @@ def ask(repo: str, question: str, version: str = "HEAD", progress: Progress = la
     """The one answer: use, extend, merge or new."""
     found = look(repo, version, progress, cancelled)
     some = rank(found, question)
-    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in some[:5]], "where": _where(some)}
+    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in some[:5]], "unread": found["unread"], "files": found["files"], "where": _where(some)}
 
     def fits(e: dict) -> int:
         """2: the same job. 1: close to it. 0: something else."""

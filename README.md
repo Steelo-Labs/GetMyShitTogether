@@ -267,18 +267,20 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 
 ## Before you write it
 
-`gmst before "escape text for an email"`, inside a repository, answers one question: is it here already? It knows every function, class, script and command that was committed. The answer is one of four:
+`gmst before "escape text for an email"`, inside a repository, answers one question: is it here already? It knows the functions, classes, scripts and commands that were committed. The answer is one of four:
 
 - **Use this one.** It is there: the file and line, what it says it does, and who uses it.
 - **Merge first.** It is there more than once: which one to keep, what the others can do that it cannot, and which files have to move.
 - **Look first.** These come close. Perhaps one of them does a part of it.
 - **Build it.** Nothing clearly does this. It shows what comes closest, and where things like it live.
 
-The first time it reads the whole repository, which takes about half a minute for ten thousand files. After that an answer takes a few seconds. It can be wrong. In a test with 32 questions about things that were there, in two real repositories, it said “build it” for 6. So look at what it shows as well. `--shared` asks about the main version that everybody shares, and `--json` is for programs.
+In Python, JavaScript, TypeScript and Dart it knows who uses what. In Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell, shell scripts, Vue and Svelte it knows the functions, but not who uses them, and it leaves out very short ones. It says so when there is code that it could not read.
+
+The first time it reads the whole repository, which takes about half a minute for ten thousand files. After a new commit it takes about ten seconds, and else a few. It can be wrong. In a test with 32 questions about things that were there, in two real repositories, it said “build it” for 6. So look at what it shows as well. `--shared` asks about the main version that everybody shares, and `--json` is for programs.
 
 For an agent, put this in its instructions: “Before you write a function or a script, run `gmst before "what it should do" --json`.”
 
-**Stop new repeats.** `gmst new` compares your branch with the main line, and lists the functions it adds that the repository has already, also under another name. What moved or was only edited does not count, and neither does what was there twice before. In a check on pull requests:
+**Stop new repeats.** `gmst new` compares your branch with the main line, and lists the functions it adds that the repository has already, also under another name. What moved or was only edited does not count, and neither does what was there twice before. A file that it cannot read is named, and does not make the check fail. In a check on pull requests:
 
 ```yaml
 - uses: actions/checkout@v4

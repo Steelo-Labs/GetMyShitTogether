@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import tomllib
-from fnmatch import fnmatchcase
 
 from . import git
 
@@ -22,24 +21,45 @@ FILE = ".gmst.toml"
 
 
 def read(repo: str, version: str) -> list[dict]:
-    """What was decided: [{"what": …, "because": …}]"""
-    blob = next((b for p, b, size in git.files(repo, version) if p == FILE and size < 200_000), None)
+    """What was decided: [{"what": …, "because": …}]. A file that cannot be understood is an error, as a reason that is passed over in silence helps nobody."""
+    blob = next((b for p, b, _ in git.files(repo, version) if p == FILE), None)
     if not blob:
         return []
-    try:
-        some = tomllib.loads(next(git.read(repo, [blob])).decode("utf-8", "replace")).get("keep", [])
-    except tomllib.TOMLDecodeError as e:
+    raw = next(git.read(repo, [blob]))
+    if len(raw) > 200_000:
+        raise ValueError(f"{FILE} is too big.")
+    try:  # ">>" in Windows PowerShell writes UTF-16
+        got = tomllib.loads(raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").replace("\r\n", "\n"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, RecursionError) as e:
         raise ValueError(f"{FILE} cannot be read: {e}") from None
-    return [{"what": x["what"].replace("\\", "/"), "because": str(x.get("because", ""))} for x in some if isinstance(x, dict) and isinstance(x.get("what"), str)] if isinstance(some, list) else []
+    some = got.get("keep", [])
+    if not isinstance(some, list) or not all(isinstance(x, dict) and isinstance(x.get("what"), str) and x["what"] for x in some):
+        raise ValueError(f"{FILE} cannot be understood: each entry begins with [[keep]], in double brackets, and says what = \"…\".")
+    return [{"what": x["what"].replace("\\", "/"), "because": str(x.get("because", ""))} for x in some]
 
 
 def why(kept: list[dict], path: str, name: str = "") -> str | None:
     """Why this one stays, or None when nobody said that it does."""
     for x in kept:
         what = x["what"]
-        if what.endswith("/") and path.startswith(what) or fnmatchcase(path, what) or name and fnmatchcase(f"{path}:{name}", what):
+        if what.endswith("/") and path.startswith(what) or _fits(what, path) or name and _fits(what, f"{path}:{name}"):
             return x["because"] or "no reason was given"
     return None
+
+
+def _fits(what: str, one: str) -> bool:
+    """Only the * means something: [id] is the name of a folder."""
+    if what == one or "*" not in what:
+        return what == one
+    first, *between, last = what.split("*")
+    if len(one) < len(first) + len(last) or not one.startswith(first) or not one.endswith(last):
+        return False
+    at, end = len(first), len(one) - len(last)
+    for part in between:
+        if (found := one.find(part, at, end)) < 0:
+            return False
+        at = found + len(part)
+    return True
 
 
 def line(path: str, name: str, because: str) -> str:

@@ -231,6 +231,8 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
                 while a < b and words[a] != "(":
                     a += 1
                 found.append((node.name, node.lineno, node.end_lineno, a, b))
+    elif ext == ".go":
+        found = _go(words, lines)
     else:
         rounds, curls, before = [], [], {}
         for i, w in enumerate(words):
@@ -248,6 +250,35 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
     for name, first, last, a, b in found:
         if b - a >= SMALL and name not in ("main", "constructor", "__init__", "noSuchMethod"):
             out.append((name, first, last, nameless(words, a, b)))
+    return out
+
+
+def _go(words: list[str], lines: array) -> list[tuple[str, int, int, int, int]]:
+    """Go says func, so what a function gives back does not matter: func (s *Shop) Rows(text string) ([][]string, error) {"""
+    ends, open_ = {}, []
+    for i, w in enumerate(words):
+        if w in ("(", "{"):
+            open_.append(i)
+        elif w in (")", "}") and open_:
+            ends[open_.pop()] = i
+    out = []
+    for i, w in enumerate(words):
+        if w != "func":
+            continue
+        name = ends.get(i + 1, len(words)) + 1 if words[i + 1:i + 2] == ["("] else i + 1
+        start = name + 1
+        if words[start:start + 1] == ["["]:  # func Map[T any](…)
+            start = next((j + 1 for j in range(start, min(len(words), start + 60)) if words[j:j + 2] == ["]", "("]), start)
+        if start not in ends or words[start] != "(" or not words[name].isidentifier():
+            continue
+        body = ends[start] + 1
+        while body < len(words) and (words[body] != "{" or words[body - 1] in ("interface", "struct")):
+            if words[body] == "func" and words[body + 1:body + 2] != ["("]:
+                body = len(words)  # the next one began, so this one has no body
+                break
+            body = ends.get(body, body) + 1
+        if body in ends:
+            out.append((words[name], lines[i], lines[ends[body]], start, ends[body] + 1))
     return out
 
 

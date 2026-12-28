@@ -87,6 +87,28 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
     return f
 
 
+def pack(f: File) -> dict:
+    """What was read of a file, as plain values that can be saved."""
+    def flat(p: Piece) -> list:
+        return [sorted(v) if isinstance(v := getattr(p, k), set) else v for k in Piece.__slots__]
+    return {k: getattr(f, k) for k in File.__slots__ if k not in ("pieces", "top")} | {"pieces": [flat(p) for p in f.pieces], "top": flat(f.top)}
+
+
+def unpack(d: dict) -> File:
+    def full(some: list) -> Piece:
+        p = Piece("", "", 0, 0)
+        for k, v in zip(Piece.__slots__, some):
+            setattr(p, k, set(v) if k in ("names", "parts", "says") else tuple(v) if k == "also" else v)
+        return p
+    f = File(d["path"], d["ext"], d["made"])
+    for k in File.__slots__:
+        if k not in ("path", "ext", "made", "role"):
+            setattr(f, k, d[k])
+    f.pieces, f.top = [full(p) for p in d["pieces"]], full(d["top"])
+    f.gives, f.swaps = [tuple(x) for x in d["gives"]], {k: tuple(v) for k, v in d["swaps"].items()}
+    return f
+
+
 def _uses(w: shape.Words, a: int, b: int, into: Piece, skip: int = -1) -> None:
     """The names between these two places."""
     words, open_ = w.words, [""]
@@ -565,11 +587,16 @@ class Repo:
         self.commands: set[str] = set()  # functions of Python that a project offers as a command
         self.library: set[str] = set()   # folders of Dart packages that others can bring in
 
-    def add(self, path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> None:
-        """A file with code."""
-        self.files.append(f := read(path, text, ext, made, words, top))
-        if not made and f.role != "test":
-            self._name(path, {y for m in re.finditer(r"['\"`]([^'\"`\n]{2,200})['\"`]", text) for y in _CODE_FILE.findall(m[1]) if not _imported(text, m.start())})
+    def add(self, path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> list[str]:
+        """A file with code. Gives back the other files that it names."""
+        f = read(path, text, ext, made, words, top)
+        return self.put(f, sorted({y for m in re.finditer(r"['\"`]([^'\"`\n]{2,200})['\"`]", text) for y in _CODE_FILE.findall(m[1]) if not _imported(text, m.start())}) if not made and f.role != "test" else [])
+
+    def put(self, f: File, names: list[str]) -> list[str]:
+        """The same for a file that was read before."""
+        self.files.append(f)
+        self._name(f.path, set(names))
+        return names
 
     def _name(self, path: str, some: set[str]) -> None:
         """This file names these other files."""

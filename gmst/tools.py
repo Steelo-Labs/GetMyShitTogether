@@ -584,7 +584,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
                 made = work.aside(path) or bool(_GENERATED.search(text[:600]))
                 words, top = (None, shape.tree(text)) if ext == ".py" else (shape.Words(text, ext), None)
                 uses_.add(path, text, ext, made, words, top)
-            elif ext not in (".md", ".txt", ".rst", ".arb"):  # to be told of is no use
+            elif ext not in (".md", ".txt", ".rst", ".arb") and path != keep.FILE:  # to be told of is no use
                 uses_.other(path, text, ext)
             if ext != ".json":  # nobody wrote a line that long
                 text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
@@ -706,7 +706,13 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
     if len(skipped) == len(repos):
         raise ValueError("None of these repositories can be read with git. Perhaps nothing was committed in them yet.")
     idle = []
-    stays = [keep.read(r["path"], r["version"]) if b else [] for r, b in zip(repos, bases)]  # what people decided to keep is no question
+    stays, unread = [], []  # what people decided to keep is no question
+    for at, r in enumerate(repos):
+        try:
+            stays.append(keep.read(r["path"], r["version"]) if bases[at] else [])
+        except ValueError as e:
+            stays.append([])
+            unread.append(f"{names[at]}: {e}")
     for at, u in enumerate(uses):
         progress(stage=f"Looking for code in {names[at]} that nobody uses")
         if cancelled():
@@ -719,7 +725,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
     progress(stage="Comparing what they say they do")
     worth = _worth(out, _once(notes))
     result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
-    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [r["name"] for r in skipped], result["at"], idle, checks)
+    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [*(r["name"] for r in skipped), *unread], result["at"], idle, checks)
     work.save("tools", result)
     work.save("tools-at", result["at"])
     _mean(result, progress, cancelled)
