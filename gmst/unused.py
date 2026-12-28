@@ -12,9 +12,11 @@ It reads TypeScript, JavaScript, Dart and Python. Of other languages it says not
 from __future__ import annotations
 
 import ast
+import bisect
 import posixpath
 import re
 from collections import defaultdict, deque
+from collections.abc import Callable
 
 from . import shape, work
 
@@ -32,6 +34,11 @@ _BY_FOLDER = {"pages", "routes", "api", "migrations", "commands", "plugins", "se
 _LOADS = re.compile(r"(?:(?<![\w.$])(?:import|require|__import__)|\b(?:import_module|run_module|run_path|spec_from_file_location))\(\s{0,99}(?!\s|[rbu]?(?:'[^'\n]*'|\"[^\"\n]*\"|`[^`$\n]*`)\s{0,99}[,)])")
 _ALL_OF = re.compile(r"\b(?:iter_modules|walk_packages)\(|\bimport\.meta\.glob(?:Eager)?\(|\brequire\.context\(")
 _BEFORE_HOLE = re.compile(r"f['\"]([\w@./-]{0,200})\{|`([\w@./-]{0,200})\$\{|['\"]([\w@./-]{1,200})(?:\{|%s|['\"]\s{0,9}\+)|(?:glob(?:Eager)?|context)\(\s{0,99}\[?\s{0,99}['\"`]([\w@./-]{1,200})")
+# A name that is put together, and then asked of something: getattr(self, f"draw_{kind}"), handlers[`on${name}`].
+_BY_ASKING = re.compile(r"\b(?:getattr|hasattr|methodcaller)\(|\b(?:globals|locals|vars)\(\)|[\w$)\]](?:\?\.)?\[\s{0,9}(?:`|['\"][\w$]{1,80}['\"]\s{0,9}\+)")
+_PUT = re.compile(r"(?:f['\"]|`)([A-Za-z_$][\w$]{1,80}?)\$?\{|['\"]([A-Za-z_$][\w$]{1,80}?)(?:%s|\{\}|['\"]\s{0,9}\+)")
+_AS_AGREED = re.compile(r"^_[a-z]\w*_$|^(?:un)?load_ipython_extension$")  # Python: _repr_html_, _missing_. A notebook or a library asks for these
+_ONLY_MAKES = {"frozenset", "set", "dict", "list", "tuple", "str", "int", "float", "bytes", "len", "range", "sorted", "min", "max", "sum", "zip", "enumerate", "namedtuple", "TypeVar", "Path", "object"}  # such a call does nothing but give a value
 # Marks that say something to a reader or a compiler. With any other mark a program may find the thing by itself.
 _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "deprecated", "mustCallSuper", "override", "internal", "experimental", "optionalTypeArgs", "useResult", "nonVirtual", "sealed", "doNotStore", "literal",
                 "staticmethod", "classmethod", "property", "dataclass", "lru_cache", "cache", "total_ordering", "unique", "abstractmethod", "contextmanager", "wraps", "cached_property", "final", "overload", "setter", "getter"}
@@ -56,7 +63,7 @@ class Piece:
 
 
 class File:
-    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads")
+    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads", "asks")
 
     def __init__(self, path: str, ext: str, made: bool):
         self.path, self.ext, self.role, self.made = path, ext, work.role(path), made
@@ -75,6 +82,7 @@ class File:
         self.part_of: list[str] = []     # Dart: the other parts of this library
         self.long = 0                    # lines
         self.loads: list[str] = []       # how the names begin that it puts together and then loads
+        self.asks: list[str] = []        # the same for what it asks of something by such a name
 
 
 # ---- reading one file ----
@@ -83,7 +91,13 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
     f = File(path, ext, made)
     f.main, f.long = text.startswith("#!"), text.count("\n") + (text[-1:] not in ("", "\n"))
     if ext != ".dart" and (_LOADS.search(text) or _ALL_OF.search(text)):
-        f.loads = sorted({next((x for x in m.groups() if x is not None), "") for m in _BEFORE_HOLE.finditer(text)} | {""})
+        first = lambda m: next((x for x in m.groups() if x is not None), "") if m else ""  # noqa: E731
+        some = {first(_BEFORE_HOLE.match(text, m.end())) for m in _LOADS.finditer(text)}
+        if "" in some or _ALL_OF.search(text):  # it is put together somewhere else, so any of them can be it
+            some |= {first(m) for m in _BEFORE_HOLE.finditer(text)} | {""}
+        f.loads = sorted(some)
+    if ext != ".dart" and _BY_ASKING.search(text):
+        f.asks = sorted({m[1] or m[2] for m in _PUT.finditer(text)})
     if ext == ".py":
         if top := top or shape.tree(text):
             _python(f, top)
@@ -538,7 +552,7 @@ def _python(f: File, top: ast.Module) -> None:
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     for x in top.body:
         if isinstance(x, functions):
-            p = Piece(x.name, "function", *lines(x), not x.name.startswith("_"), marks(x))
+            p = Piece(x.name, "function", *lines(x), not x.name.startswith("_"), marks(x) or bool(_AS_AGREED.search(x.name)))
             f.pieces.append(p)
             uses(x, p)
         elif isinstance(x, ast.ClassDef):
@@ -548,7 +562,7 @@ def _python(f: File, top: ast.Module) -> None:
                 uses(y, p)
             for y in x.body:
                 into = p
-                if isinstance(y, functions) and not (x.bases or x.keywords or p.marked or marks(y) or y.name.startswith("__")):
+                if isinstance(y, functions) and not (x.bases or x.keywords or p.marked or marks(y) or y.name.startswith("__") or _AS_AGREED.search(y.name)):
                     into = Piece(y.name, "method", *lines(y), of=here)
                     f.pieces.append(into)
                 uses(y, into)
@@ -557,7 +571,7 @@ def _python(f: File, top: ast.Module) -> None:
             f.pieces.append(p)
             for y in (y for y in ast.walk(x) if isinstance(y, ast.Call)):  # that runs when the file is loaded
                 uses(y.func, f.top)
-                if t.id.startswith("_") and isinstance(y.func, ast.Name):
+                if t.id.startswith("_") and isinstance(y.func, ast.Name) and y.func.id not in _ONLY_MAKES:
                     f.top.names.add(t.id)
             for y in filter(None, (x.value, getattr(x, "annotation", None))):
                 uses(y, p)
@@ -593,6 +607,7 @@ class Repo:
         self.needs: set[str] = set()     # packages that it takes from elsewhere
         self.commands: set[str] = set()  # functions of Python that a project offers as a command
         self.library: set[str] = set()   # folders of Dart packages that others can bring in
+        self.shared: set[str] = set()    # folders of packages that are made for others to install
 
     def add(self, path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> list[str]:
         """A file with code. Gives back the other files that it names."""
@@ -642,6 +657,8 @@ class Repo:
         elif name == "package.json":
             if m := re.search(r'"name"\s*:\s*"([^"]+)"', text):
                 self.packs[m[1]] = folder
+            if re.search(r'"(?:main|module|exports)"\s*:', text) and not re.search(r'"private"\s*:\s*true', text):
+                self.shared.add(folder)
             self.begins.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text))
             self.needs.update(re.findall(r'"([@\w./-]+)"\s*:\s*"', text))
         elif name == "pubspec.yaml":
@@ -650,6 +667,8 @@ class Repo:
             if not re.search(r"^publish_to:\s*['\"]?none", text, re.M):
                 self.library.add(posixpath.join(folder, "lib"))
         elif name in ("pyproject.toml", "setup.cfg"):
+            if re.search(r"^\s*(?:classifiers?|url|home-?page|repository)\s*=|^\[(?:project|tool\.poetry)\.urls\]", text, re.M | re.I) and "Private ::" not in text:
+                self.shared.add(folder)
             for m in re.finditer(r"=\s*['\"]?([\w.]+):(\w+)", text):
                 self.commands.add(m[2])
                 self._name(path, {m[1].replace(".", "/", m[1].count(".")) + ".py"})
@@ -735,6 +754,10 @@ class Repo:
         files = self.files
         taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
         first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
+        if self.shared:
+            sees = self._for_others()
+            while some := {(i, k) for i, f in enumerate(files) if f.role != "test" for k, p in enumerate(f.pieces) if (i, k) not in first and (p.of < 0 or (i, p.of) in first) and sees(f, p)}:
+                first = self._walk([], first | some)
         both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
         abroad = {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}} if others else {}
         return self._tell(first, both, abroad)
@@ -797,6 +820,13 @@ class Repo:
                 for was, now in (some or {}).items():
                     if was != now:
                         self.renamed[now].add(was)
+
+    def beginning(self, start: str) -> list[str]:
+        """The names that begin like this."""
+        if not hasattr(self, "sorted") or self.sorted[0] != self.known:
+            self.sorted = self.known, sorted({*self.top_of, *self.method})
+        some = self.sorted[1]
+        return some[bisect.bisect_left(some, start):bisect.bisect_left(some, start + "\uffff")]
 
     def _begins(self, f: File) -> bool:
         """Does a program begin with this file?"""
@@ -891,7 +921,7 @@ class Repo:
                 f = files[i]
                 reach((i, -1))
                 for k, p in enumerate(f.pieces):
-                    if p.offered or f.alone or f.ext == ".py" and p.of < 0:
+                    if p.offered or f.alone:
                         reach((i, k))
                 for where, names in f.gives if f.ext != ".py" else ():
                     to = self.place(i, where) if where else [i]
@@ -912,6 +942,10 @@ class Repo:
             f = files[i]
             p = f.top if k < 0 else f.pieces[k]
             if k < 0:
+                for start in f.asks:
+                    for name in self.beginning(start):
+                        method(name)
+                        by_name(name, self.sees[i])
                 for j in {j for where in f.takes for j in self.place(i, where)}:
                     reach((j, -1))
                 for where in f.whole:
@@ -949,10 +983,30 @@ class Repo:
                 by_name(name, sees)
         return live
 
+    def _for_others(self) -> Callable[[File, Piece], bool]:
+        """In a package that others install: can they see this? Then nobody here has to use it."""
+        handed = {name for i, f in enumerate(self.files) if f.path.endswith("__init__.py") for where, names in f.gives
+                  for name in (names.values() if names is not None else (p.name for j in self.place(i, where) for p in self.files[j].pieces))}
+        inside: dict[str, bool] = {}
+
+        def shared(folder: str) -> bool:
+            if folder not in inside:
+                inside[folder] = folder in self.shared or bool(folder) and shared(posixpath.dirname(folder))
+            return inside[folder]
+
+        def sees(f: File, p: Piece) -> bool:
+            top = p if p.of < 0 else f.pieces[p.of]
+            if p.name.startswith(("_", "#")) or not top.offered or not shared(posixpath.dirname(f.path)):
+                return False
+            if f.ext == ".py":
+                return top.name in handed or not any(x.startswith("_") and x != "__init__.py" for x in f.path.split("/"))
+            return f.ext in shape.JS and p.of >= 0
+        return sees
+
     def _tell(self, first: set[tuple[int, int]], both: set[tuple[int, int]], abroad: dict[str, set[str]]) -> list[dict]:
         files, dead = self.files, {}
         for i, f in enumerate(files):
-            if f.role != "product" or f.made or f.alone:
+            if f.role != "product" or f.made or f.alone or {"benchmark", "benchmarks"} & set(f.path.lower().split("/")[:-1]):  # what measures finds its parts by their names
                 continue
             for k, p in enumerate(f.pieces):
                 if p.of < 0 and p.name in abroad.get(_language(f.ext), ()):

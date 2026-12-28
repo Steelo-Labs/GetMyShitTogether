@@ -195,3 +195,37 @@ def test_a_name_that_is_put_together_saves_only_what_it_fits():
     # A name that stands there in full is an import like any other, and saves nobody else.
     files["garden/beds/__init__.py"] = "from importlib import import_module\ndef load(v):\n    return import_module('garden.beds.bed1')\n"
     assert "garden/beds/bed2.txt.py" in look(files)
+
+
+def test_what_is_asked_for_by_a_name_that_is_put_together_is_in_use():
+    files = {"main.py": "from garden.beds import Bed\nBed().show('rose')\n", "garden/__init__.py": "",
+             "garden/beds.py": "class Bed:\n    def show(self, kind):\n        return getattr(self, f'_as_{kind}')()\n\n    def _as_rose(self):\n        return 1\n\n    def _is_old(self):\n        return 2\n"}
+    assert look(files) == {"garden/beds.py:Bed._is_old": "nobody"}
+    script = "class Bed {\n  run(x) { return this[`on${x}`](); }\n  onRain() {}\n  offRain() {}\n}\nexport const make = () => new Bed();\n"
+    assert look(START | {"src/index.ts": "import { make } from './beds';\nmake().run('Rain');\n", "src/beds.ts": script}) == {"src/beds.ts:Bed.offRain": "nobody"}
+
+
+def test_what_a_notebook_asks_for_is_in_use():
+    assert not look({"main.py": "from garden import Bed\nBed()\n", "garden/__init__.py": "class Bed:\n    def _repr_html_(self):\n        return ''\n\n\ndef load_ipython_extension(ip):\n    pass\n"})
+
+
+def test_a_private_thing_in_a_file_that_can_be_started():
+    files = {"main.py": "from garden.beds import water\nwater()\n", "garden/__init__.py": "", "garden/beds.py": "_ROWS = frozenset('ab')\n\n\ndef water():\n    pass\n\n\ndef _mow():\n    pass\n\n\nif __name__ == '__main__':\n    water()\n"}
+    assert look(files) == {"garden/beds.py:_ROWS": "nobody", "garden/beds.py:_mow": "nobody"}
+
+
+def test_only_the_files_that_the_name_fits_are_loaded():
+    files = {"main.py": "from garden import load\nload('a')\n", "garden/__init__.py": "from importlib import import_module\n\n\ndef load(x):\n    return import_module(f'garden.bed_{x}')\n", "garden/bed_a.py": "rows = 1\n", "garden/_shed.py": "def rust():\n    pass\n"}
+    assert look(files) == {"garden/_shed.py": "nobody"}
+
+
+@pytest.mark.parametrize("about, left", [("[project]\nname = 'garden'\nclassifiers = ['License :: Free']\n", {"_mow", "Bed._old"}), ("[project]\nname = 'garden'\n", {"_mow", "Bed._old", "rake", "Bed.water"}),
+                                         ("[project]\nclassifiers = ['Private :: Do not upload']\n", {"_mow", "Bed._old", "rake", "Bed.water"})])
+def test_a_package_for_others_offers_what_they_can_see(about, left):
+    files = {"pyproject.toml": about, "main.py": "from garden import Bed\nBed()\n", "garden/__init__.py": "from ._beds import Bed, rake\n",
+             "garden/_beds.py": "class Bed:\n    def water(self):\n        pass\n\n    def _old(self):\n        pass\n\n\ndef rake():\n    pass\n\n\ndef _mow():\n    pass\n"}
+    assert {k.split(":")[1] for k in look(files)} == left
+
+
+def test_what_measures_is_not_unused():
+    assert not look({"main.py": "", "benchmarks/beds.py": "class Beds:\n    def setup(self):\n        pass\n\n    def time_water(self):\n        pass\n"})
