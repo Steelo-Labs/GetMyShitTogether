@@ -263,6 +263,11 @@ async function copy(text) {
   if (!done) throw new Error("That could not be copied.");
 }
 const whole = (rel) => ui.state.root.replace(/[\\/]$/, "") + ui.state.sep + rel.replaceAll("/", ui.state.sep);
+/** The one button for whatever somebody else has to judge: it copies a job, with all that an agent or a colleague needs. what: said to people who hear the page. */
+const forAgent = (what, id, of = "", main = false) => h("button", { className: main ? "act" : "", "aria-label": `Copy for my agent: ${what}`, onclick: act(async () => {
+  await copy((await api(`brief?${query({ id, of })}`)).text);
+  toast("Copied. Paste it to your agent: it says what, where, how it was found, and when it is done.");
+}) }, "Copy for my agent");
 const copyPath = (rel) => h("button", { onclick: act(async () => { await copy(whole(rel)); toast("Copied. Paste it in the address bar of your file manager."); }) }, "Copy its path");
 
 /** A block of the map: what is in it, and where it goes. */
@@ -1627,14 +1632,14 @@ async function renderHistory() {
 /** What to look at in work mode. */
 const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["first", "Start"], ["code", "Repeated code"], ["tools", "Your tools"], ["debt", "Code debt"], ["tidy", "Tidy code"], ["space", "Free space"]].map(([id, label]) =>
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); main.querySelector(".areas [aria-pressed=true]")?.focus(); }) }, label)));
-const renderCode = workMode({ act, api, area, blank, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork: (...to) => toWork(...to), watch });
+const renderCode = workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork: (...to) => toWork(...to), watch });
 const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
 const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
 const code = codeMode({ act, api, copy, h, n, query, soft, toast, watch });
 const { renderTools } = toolsMode({ code, act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch });
-const { renderDebt } = debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, toast, watch });
+const { renderDebt } = debtMode({ act, api, area, blank, copy, forAgent, h, main, n, soft, swap, toast, watch });
 const { renderTidy } = tidyMode({ code, act, api, area, blank, copy, h, main, n, soft, swap, toast, watch });
-const { glance, renderFirst } = firstMode({ act, api, area, browse, copy, h, main, n, openPlace, soft, swap, toast, toHealth: () => { ui.work = "pc"; return renderHealth(true); }, toWork: (...to) => toWork(...to), watch });
+const { glance, renderFirst } = firstMode({ act, api, area, browse, copy, forAgent, h, main, n, openPlace, soft, swap, toast, toHealth: () => { ui.work = "pc"; return renderHealth(true); }, toWork: (...to) => toWork(...to), watch });
 const renderWork = (part) => ({ code: renderCode, space: renderSpace, tools: renderTools, debt: renderDebt, tidy: renderTidy }[ui.area] ?? (() => renderFirst()))(part);
 /** To a place in work mode, and a part of it. */
 const toWork = async (where, part) => { ui.work = "code"; ui.area = where; await renderWork(part); scrollTo(0, 0); if (part && where === "debt") document.getElementById(`debt-${part}`)?.scrollIntoView(); };

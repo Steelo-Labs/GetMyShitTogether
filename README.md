@@ -265,7 +265,9 @@ Work mode answers three questions about what was written twice:
 
 **Side by side** puts what is the same on the same line, in one scroll for both. Lines that are the same are green. Lines that differ only by a name or a value are a soft red, with that very word marked. Lines that the other file has in another place are blue. The rest is folded behind `{…}`, and one click shows what differs instead.
 
-Each set also says what could become of it: which file stays, what would go, how many lines that saves, and the steps, with a task that you can give to an agent (`gmst code --set 1`). The number of lines is an estimate.
+Each set also says what could become of it: which file stays, what would go, how many lines that saves, and the steps, and **Copy for my agent**. The number of lines is an estimate.
+
+**Copy for my agent** stands beside everything that gmst does not do itself. See [Give a job to an agent](#give-a-job-to-an-agent).
 
 With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. Put what you want to look into on a list, and copy that list for yourself, a colleague or an agent.
 
@@ -340,6 +342,7 @@ All that the app does with your files and your code, you can do here too. `gmst 
 
 ```
 gmst first C:\code        what stands out on this computer and in your code, and the command to go on with
+gmst job                   one job for your agent, as big as one pull request. --patch writes the change, --check says whether it is done
 gmst scan  E:\            what is there, and how much of it twice
 gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
@@ -383,6 +386,22 @@ gmst undo E:\ RUN               the run is in the answer of apply, and in gmst r
 ```
 
 It has no terminal to type a yes in, so its yes is the id of the plan that it was shown. When the plan is another one by then, nothing happens. The same goes for `gmst fix --try --yes ID` and `gmst tidy --try --yes ID`. With `--json`, only the answer goes to the standard output.
+
+### Give a job to an agent
+
+What gmst can do from beginning to end, you review and accept in the app. For the rest of your code there is **Copy for my agent**, beside each number, each list and each thing in it. The same on the command line:
+
+```
+gmst job                         which jobs there are
+gmst job unused                  the first ten things that nobody uses. --part 2 gives the next ten
+gmst job unused-3f2a1c0b --patch out.patch    one job by its name, and the change as a patch
+gmst job unused-3f2a1c0b --check              in the folder of the branch: is it done, and what was won?
+```
+
+- **All that the agent needs is in it:** what and where, how it was found, what to do, what to leave alone, and which commands test it. The agent does not have to search for it again.
+- **For code that nobody uses there is a draft,** as a patch: with the imports that go with it, and every other place that has the same name. What it cannot take out safely stays out of the patch, with the reason. gmst writes the patch and does not carry it out.
+- **It ends with a check.** `--check` reads the branch, and says what is still open and what was won: lines of code and of tests, files, functions that were there twice. Put that in your pull request. It does not run your tests: the agent does.
+- One job fits in one pull request. Look again after a merge.
 
 ## Find it again
 

@@ -48,6 +48,8 @@ _ASKED = {"getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialP
           "loader", "clientLoader", "action", "clientAction", "meta", "links", "headers", "handle", "shouldRevalidate", "ErrorBoundary", "HydrateFallback", "config", "load", "actions", "prerender", "ssr", "csr", "entries", "handler", "middleware", "matcher", "register",
           "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "default"}  # a web framework asks a page for these
 _FOR_TESTS = re.compile(r"(?:(?:^|_)for_?|For_?)[tT]est(?:s|ing)?$|(?:(?:^|_)t|T)ests?_?(?:[oO]nly|[hH]elpers?|[uU]tils?|[hH]ooks?|[sS]eams?)$|^__tests?(?![a-z])|(?:^|_)(?:FOR_TESTS?|TESTS?_ONLY)$")  # resetCacheForTest
+# A call that puts what it gets on a list: register({ … }), registry.add(…). Whoever reads that list later never says the name.
+_LISTS = re.compile(r"^(?:_?(?:re)?regist|subscrib|install$|mount$|attach|add(?:$|[A-Z_])|on[A-Z]|listen|connect$|enqueue|schedule)")
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
 
 
@@ -67,6 +69,15 @@ def _is_public(name: str, text: str) -> bool:
         return False
 
 
+# The same, when nothing is known of how the name begins: getattr(app, f"{kind}_{name}"), getattr(self, name). Then it can be any method that fits.
+_ANY = re.compile(r"\bgetattr\(\s{0,99}[\w.]{1,80}\s{0,99},\s{0,99}(?:f(['\"])(\{[^'\"\n]{1,200})\1|[a-z_]\w{0,80}\s{0,99}[,)])")
+
+
+def _fits(text: str) -> list[str]:
+    """The names that such a line can mean, each as a pattern."""
+    return sorted({"".join(".+" if part.startswith("{") else re.escape(part) for part in re.findall(r"\{[^{}]*\}|[^{}]+", m[2])) if m[2] else "" for m in _ANY.finditer(text)})
+
+
 class Piece:
     """One thing with a name at the top of a file, or a method in a class."""
     __slots__ = ("name", "kind", "line", "end", "offered", "marked", "names", "parts", "says", "of", "also", "helps")
@@ -81,7 +92,7 @@ class Piece:
 
 
 class File:
-    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads", "asks")
+    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads", "asks", "any", "picks")
 
     def __init__(self, path: str, ext: str, made: bool):
         self.path, self.ext, self.role, self.made = path, ext, work.role(path), made
@@ -101,6 +112,8 @@ class File:
         self.long = 0                    # lines
         self.loads: list[str] = []       # how the names begin that it puts together and then loads
         self.asks: list[str] = []        # the same for what it asks of something by such a name
+        self.picks: dict[str, list[tuple[str, str]]] = {}  # import {a as b}, and {a} too: b → [(a, where from)]
+        self.any: list[str] = []         # patterns for the methods that it can ask for. "": any of its own classes
 
 
 # ---- reading one file ----
@@ -119,6 +132,7 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
     if ext != ".dart" and _BY_ASKING.search(text):
         f.asks = sorted({m[1] or m[2] for m in _PUT.finditer(text)})
     if ext == ".py":
+        f.any = _fits(text) if "getattr(" in text else []
         if top := top or shape.tree(text):
             _python(f, top)
         else:
@@ -147,6 +161,7 @@ def unpack(d: dict) -> File:
             setattr(f, k, d[k])
     f.pieces, f.top = [full(p) for p in d["pieces"]], full(d["top"])
     f.gives, f.swaps = [tuple(x) for x in d["gives"]], {k: tuple(v) for k, v in d["swaps"].items()}
+    f.picks = {k: [tuple(x) for x in v] for k, v in d["picks"].items()}
     return f
 
 
@@ -195,6 +210,9 @@ def _statements(w: shape.Words, a: int, b: int, dart: bool) -> list[tuple[int, i
             out.append((start, i))
             start, value = i, False
         value = value or x in ("=", "=>")
+        if x == "<" and not dart and not value and (past := _angle(words, i, b)):  # class Bed extends Plot<{ deep: boolean }> { … }: those braces are not its body
+            i = past
+            continue
         if x in ("(", "[", "{") and i in mate:
             end = mate[i]
             if x == "{" and not value and _is_body(words, start, i, dart):
@@ -240,15 +258,18 @@ def _marks(words: list[str], mate: dict[int, int], i: int, b: int) -> tuple[int,
 
 def _angle(words: list[str], i: int, b: int) -> int:
     """Past < … >. 0 when it does not end."""
-    deep = 0
+    deep = inside = 0
     for k in range(i, min(b, i + 400)):
+        inside += (words[k] == "{") - (words[k] == "}")
+        if inside < 0:
+            break
         if words[k] == "<":
             deep += 1
         elif words[k] == ">":
             deep -= 1
             if not deep:
                 return k + 1
-        elif words[k] == ";":
+        elif words[k] == ";" and not inside:
             break
     return 0
 
@@ -268,7 +289,7 @@ def _members(f: File, w: shape.Words, p: Piece, at: int, b: int, dart: bool) -> 
     """The methods of a class. One that a parent or a program may call by its name belongs to the class itself."""
     words, mate, body = w.words, w.mate, at
     while body < b and not (words[body] == "{" and body in mate):
-        body = mate[body] + 1 if words[body] in ("(", "[") and body in mate else body + 1
+        body = mate[body] + 1 if words[body] in ("(", "[") and body in mate else _angle(words, body, b) or body + 1 if words[body] == "<" else body + 1  # class Page<T = {}> { … }
     _uses(w, at + 1, min(body, b), p)
     if body >= b:
         return
@@ -313,7 +334,7 @@ def _script(f: File, w: shape.Words) -> None:
                 first, i = True, i + 1
             if words[i:i + 1] == ["type"] and words[i + 1:i + 2] in (["{"], ["*"]):
                 i += 1
-            if words[i:i + 1] in (["{"], ["*"]):
+            if words[i:i + 1] in (["{"], ["*"]) and not first:  # “export default {” gives a value
                 _hands_on(f, w, i, b)
                 continue
             i, more = _marks(words, mate, i, b)
@@ -337,6 +358,7 @@ def _script(f: File, w: shape.Words) -> None:
         if kind == "value" and not offered and any(words[k] in (")", "new", "await") for k in _level(w, at + 1, b)):  # const server = start(): that runs when the file is loaded
             f.side = True
             f.top.names.add(p.name)
+        p.marked = p.marked or kind == "value" and _on_a_list(w, at, b)
         if kind == "class":
             _uses(w, a, at, p)  # its marks name things too: @Module({ providers: [Users] })
             _members(f, w, p, at, b, False)
@@ -344,6 +366,17 @@ def _script(f: File, w: shape.Words) -> None:
             _uses(w, a, b, p, at)
     f.alone = not modern and "require" not in words and "exports" not in words
     _brings(f, w)
+
+
+def _on_a_list(w: shape.Words, i: int, b: int) -> bool:
+    """const save = register({ … }): is it made by a call that also keeps it somewhere?"""
+    words = w.words
+    while i < b and words[i] != "=":
+        i = w.mate[i] + 1 if words[i] in ("(", "[", "{") and i in w.mate else i + 1
+    i += 1
+    while i + 2 < b and words[i + 1] == ".":
+        i += 2
+    return i + 1 < b and words[i + 1] in ("(", "<") and bool(_LISTS.search(words[i]))
 
 
 def _script_name(w: shape.Words, i: int, b: int) -> tuple[str, int]:
@@ -393,8 +426,10 @@ def _import(f: File, w: shape.Words, i: int, b: int) -> None:
         for there, here in _pairs(words, i + 1, mate[i]):
             if there == "default":
                 f.firsts[here] = where
-            elif there != here:
-                f.swaps[here] = (there, where)
+            else:
+                f.picks.setdefault(here, []).append((there, where))
+                if there != here:
+                    f.swaps[here] = (there, where)
 
 
 def _pairs(words: list[str], a: int, b: int):
@@ -421,6 +456,9 @@ def _hands_on(f: File, w: shape.Words, i: int, b: int) -> None:
         f.gives.append((where, dict(_pairs(w.words, i + 1, w.mate[i]))))
 
 
+_ONE_EACH = {"react", "preact", "next/dynamic", "@loadable/component", "vue", "vue-router", "solid-js"}  # these take nothing but the default of a file that is loaded later
+
+
 def _brings(f: File, w: shape.Words) -> None:
     """import("…"), require("…") and the like, and what is done with a whole that was brought in."""
     words, mate = w.words, w.mate
@@ -438,6 +476,8 @@ def _brings(f: File, w: shape.Words) -> None:
         if words[j:j + 1] == ["="] and j and _WORD.fullmatch(words[j - 1]):
             f.spaces[words[j - 1]] = where
         elif words[j:j + 1] in ([","], ["("], ["["], [":"]) and words[mate.get(k, k) + 1:mate.get(k, k) + 2] in ([","], [")"], ["]"], ["}"]) and words[j - 2:j - 1] != ["."]:
+            f.whole.append(where)
+        elif words[j:j + 1] in (["=>"], ["return"]) and words[mate.get(k, k) + 1:mate.get(k, k) + 2] != ["."] and not _ONE_EACH & set(f.takes):  # lazy(() => import("./beds")): somebody else gets all of it
             f.whole.append(where)
     for i, x in enumerate(words):
         if x in f.spaces and words[i - 1:i] != ["."] and words[i + 1:i + 2] not in (["."], ["from"], ["="]) and words[i + 1:i + 3] not in (["?", "."], ["!", "."]):
@@ -461,6 +501,12 @@ def _dart(f: File, w: shape.Words) -> None:
                 f.part_of.append(says[0])
             elif words[i] in ("import", "export") and says:
                 f.takes += [s for s in says if s.endswith(".dart") or s == says[0]]  # with what it takes on another system
+                for k in (k for k in range(i, b) if words[k] == "show"):
+                    while k + 1 < b and _WORD.fullmatch(words[k + 1]) and words[k + 1] != "hide":
+                        f.picks.setdefault(words[k + 1], []).extend((words[k + 1], s) for s in f.takes[-len(says):])
+                        k += 2
+                        if words[k:k + 1] != [","]:
+                            break
                 f.gives += [(s, None) for s in f.takes[-len(says):]] if words[i] == "export" else []
                 if "as" in words[i:b]:
                     f.spaces[words[words.index("as", i) + 1]] = says[0]
@@ -555,6 +601,7 @@ def _python(f: File, top: ast.Module) -> None:
         f.takes.append(base)
         for a in y.names:
             f.takes.append(f"{base}{'' if base.endswith('.') else '.'}{a.name}")
+            f.picks.setdefault(a.asname or a.name, []).append((a.name, base))
             if a.asname and a.asname != a.name:
                 f.swaps[a.asname] = (a.name, base)
             f.gives.append((base, None if a.name == "*" else {a.name: a.asname or a.name}))
@@ -589,6 +636,8 @@ def _python(f: File, top: ast.Module) -> None:
         elif isinstance(x, (ast.Assign, ast.AnnAssign)) and isinstance(t := x.target if isinstance(x, ast.AnnAssign) else x.targets[0], ast.Name) and len(getattr(x, "targets", "1")) == 1 and not t.id.startswith("__"):
             p = Piece(t.id, "value", x.lineno, x.end_lineno, not t.id.startswith("_"))
             f.pieces.append(p)
+            if isinstance(x.value, ast.Call):
+                p.marked = bool(_LISTS.search(getattr(x.value.func, "attr", getattr(x.value.func, "id", ""))))
             for y in (y for y in ast.walk(x) if isinstance(y, ast.Call)):  # that runs when the file is loaded
                 uses(y.func, f.top)
                 if t.id.startswith("_") and isinstance(y.func, ast.Name) and y.func.id not in _ONLY_MAKES:
@@ -619,6 +668,7 @@ class Repo:
 
     def __init__(self):
         self.files: list[File] = []
+        self.tells: dict[str, list[str]] = {}  # for each file: the other files that it names
         self.said: set[str] = set()      # words in pages
         self.named: dict[str, set[tuple[str, str]]] = defaultdict(set)  # names of files, in settings, pages, and texts in code
         self.roots: dict[str, list[tuple[str, str]]] = {}  # folder with a tsconfig: what a short name stands for
@@ -637,6 +687,7 @@ class Repo:
     def put(self, f: File, names: list[str]) -> list[str]:
         """The same for a file that was read before."""
         self.files.append(f)
+        self.tells[f.path] = names
         self._name(f.path, set(names))
         return names
 
@@ -681,6 +732,8 @@ class Repo:
                 self.shared.add(folder)
             self.begins.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text))
             self.needs.update(re.findall(r'"([@\w./-]+)"\s*:\s*"', text))
+        elif name == "build.yaml":  # Dart: which functions make code
+            self.commands.update(n for m in re.finditer(r"builder_factories:\s*\[([^\]]*)\]", text) for n in _WORD.findall(m[1]))
         elif name == "pubspec.yaml":
             if m := re.search(r"^name:\s*(\w+)", text, re.M):
                 self.packs["package:" + m[1]] = posixpath.join(folder, "lib")
@@ -752,9 +805,93 @@ class Repo:
         end = "/".join(parts)
         return [i for last, tail in ((parts[-1] + ".py", ".py"), ("__init__.py", "/__init__.py")) for i in self.by_name.get(last, ()) if f"/{self.files[i].path}".endswith(f"/{end}{tail}")] if parts else []
 
+    def means(self, f: File, where: str) -> list[int]:
+        """The same as _place, for a file that may have another text now."""
+        key = f.ext == ".py", posixpath.dirname(f.path), where
+        if key not in self.meant:
+            self.meant[key] = self._place(f, where)
+        return self.meant[key]
+
+    def find(self, j: int, name: str, seen: set | None = None) -> set[tuple[int, int]]:
+        """What somebody gets who asks this file for a name: its own thing, or what it hands on."""
+        seen = set() if seen is None else seen
+        if (j, name) in seen:
+            return set()
+        seen.add((j, name))
+        f = self.files[j]
+        out = {(j, k) for k, p in enumerate(f.pieces) if p.of < 0 and name in (p.name, *p.also)}
+        if out:
+            return out
+        for where, names in f.gives:
+            for was in [name] if names is None and name != "default" else [was for was, now in (names or {}).items() if now == name]:
+                if where:
+                    out |= {x for t in self.means(f, where) for x in self.find(t, was, seen)}
+                    continue
+                out |= {x for x in ((j, k) for k, p in enumerate(f.pieces) if p.of < 0 and p.name == was)}  # export { a as b }
+                out |= {x for there, w in [*f.picks.get(was, ()), *([("default", f.firsts[was])] if was in f.firsts else [])] for t in self.means(f, w) for x in self.find(t, there, seen)}
+        return out
+
+    def holders(self) -> dict[tuple[int, int], set[int]]:
+        """For each thing, and for each file as (file, -1): the files that bring it in or hand it on, without the tests."""
+        if not self.held:
+            for i, f in enumerate(self.files):
+                if f.role == "test":
+                    continue
+                some = {(j, -1) for where in {*f.takes, *f.later, *f.whole} for j in self.means(f, where)}
+                asks = [*(x for y in f.picks.values() for x in y), *(("default", w) for w in f.firsts.values()), *((was, w) for w, names in f.gives if w and f.ext != ".py" for was in names or ())]
+                for there, where in asks:
+                    some |= {x for j in self.means(f, where) for x in self.find(j, there)}
+                for x in some:
+                    if x[0] != i:
+                        self.held[x].add(i)
+        return self.held
+
+    def loads(self, i: int) -> set[int]:
+        """The files that this one loads itself."""
+        if i not in self.loaded:
+            self.loaded[i] = {j for where in self.files[i].takes for j in self.means(self.files[i], where)} - {i}
+        return self.loaded[i]
+
+    def acts(self, i: int) -> bool:
+        """Does this file do something when it is loaded, and not only make things?"""
+        f = self.files[i]
+        return f.ext != ".dart" and (f.side or any(p.marked and p.kind == "value" for p in f.pieces))
+
+    def above(self, i: int) -> list[int]:
+        """The files that a program can begin with and that load this one, itself too when nothing loads it."""
+        if not self.over:
+            for j, f in enumerate(self.files):
+                for k in self.loads(j) if f.role != "test" else ():
+                    self.over[k].add(j)
+        seen, todo = {i}, [i]
+        while todo:
+            for j in self.over.get(todo.pop(), set()) - seen:
+                seen.add(j)
+                todo.append(j)
+        return sorted(j for j in seen if not self.over.get(j) or self._begins(self.files[j])) or sorted(seen)
+
+    def _picked(self, i: int, name: str) -> list[tuple[int, int]]:
+        """What a name means that this file brings in by that name. Another file can have the same name for something else. Nothing when that is not certain."""
+        if (i, name) not in self.picked:
+            out: list[tuple[int, int]] = []
+            for there, where in self.files[i].picks.get(name, ()):
+                to = self.place(i, where)
+                own = sorted({x for j in to for x in self.find(j, there)})
+                if not own:  # handed on, perhaps under another name on the way
+                    names, sees = [there], {k for j in to for k in self.sees[j]}
+                    for n in names:
+                        names += self.renamed.get(n, set()) - set(names)
+                    own = [x for n in names for x in self.top_of.get(n, ()) if x[0] in sees]
+                if not own:
+                    out = []
+                    break
+                out += own
+            self.picked[i, name] = out
+        return self.picked[i, name]
+
     def users(self) -> dict[tuple[str, int], list[str]]:
         """For each thing, by its file and its place in it: the other files that name it, those that are no test first."""
-        self._know()
+        self.know()
         out: dict[tuple[str, int], list[str]] = defaultdict(list)
         for i, f in sorted(enumerate(self.files), key=lambda x: (x[1].role == "test", x[1].path)):
             names = set().union(*(p.names for p in (f.top, *f.pieces)))
@@ -770,7 +907,7 @@ class Repo:
 
     def look(self, others: list[Repo] = []) -> list[dict]:  # noqa: B006
         """What nobody uses. A name that the code of another repository has too, in the same language, is left out: it may come from here."""
-        self._know()
+        self.know()
         files = self.files
         taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
         first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
@@ -810,7 +947,7 @@ class Repo:
                 out.append({"path": f.path, "line": p.line, "name": p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}", "why": why, "by": by})
         return out
 
-    def _know(self) -> None:
+    def know(self) -> None:
         """Which file is where, and what each one sees. Once, when all files are in."""
         if getattr(self, "known", -1) == len(self.files):
             return
@@ -857,6 +994,11 @@ class Repo:
                 seen |= fresh
                 todo += fresh
             self.sees.append(seen)
+        self.meant: dict[tuple[bool, str, str], list[int]] = {}
+        self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
+        self.loaded: dict[int, set[int]] = {}
+        self.over: dict[int, set[int]] = defaultdict(set)
+        self.picked: dict[tuple[int, str], list[tuple[int, int]]] = {}
         self.loose = {i for i, f in enumerate(files) if f.alone}
         self.top_of: dict[str, list[tuple[int, int]]] = defaultdict(list)
         self.method: dict[str, list[tuple[int, int]]] = defaultdict(list)
@@ -999,14 +1141,19 @@ class Repo:
                     for name in self.beginning(start):
                         method(name)
                         by_name(name, self.sees[i])
-                for j in {j for where in f.takes for j in self.place(i, where)}:
+                near = {j for where in f.takes for j in self.place(i, where)}
+                for j in near:
                     reach((j, -1))
+                for fits in f.any:
+                    for j in {i} | near if fits else {i}:
+                        for name in {q.name for q in files[j].pieces if q.of >= 0 and (not fits or re.fullmatch(fits, q.name))}:
+                            method(name)
                 for where in f.whole:
                     for j in self.place(i, where):
                         offer(j)
                 for where in f.later:
                     by_name("default", set(self.place(i, where)))
-                page = f.ext in shape.JS and ({"pages", "routes", "app"} & set(f.path.split("/")[:-1]) or _BY_NAME.search(posixpath.basename(f.path)))
+                page = f.ext in shape.JS and ({"pages", "routes", "app", "api"} & set(f.path.split("/")[:-1]) or _BY_NAME.search(posixpath.basename(f.path)))
                 for j, q in enumerate(f.pieces):
                     if q.marked or page and q.offered and (q.name in _ASKED or "default" in q.also):
                         reach((i, j))
@@ -1018,9 +1165,17 @@ class Repo:
                     if f.pieces[j].of == k and f.pieces[j].name in asked:
                         reach((i, j))
             sees = self.sees[i] | self.loose if f.ext in shape.JS else self.sees[i]
+            for j in {j for where in f.later for j in self.place(i, where)}:  # import("./beds").then((m) => m.mow()), const { mow: m } = await import("./beds")
+                for name in p.names | p.parts:
+                    for x in self.find(j, name):
+                        reach(x)
             for name in p.names:
-                by_name(name, sees)
                 method(name)
+                if some := self._picked(i, name):
+                    for x in some:
+                        reach(x)
+                    continue
+                by_name(name, sees)
                 if name in f.firsts:
                     by_name("default", {x for j in self.place(i, f.firsts[name]) for x in self.sees[j]})
                 if name in f.swaps:
@@ -1073,12 +1228,14 @@ class Repo:
             f = files[i]
             for name in set().union(*(q.names | q.parts for q in (f.pieces[k], *(q for q in f.pieces if q.of == k)))):
                 for x in (*self.top_of.get(f.swaps.get(name, (name,))[0], ()), *self.method.get(name, ())):
-                    if x != (i, k) and x in dead and (x[0] in self.sees[i] or files[x[0]].pieces[x[1]].kind == "method"):
+                    if x != (i, k) and x in dead and (dead[x], dead[i, k]) != ("tests", "nobody") and (  # what a test uses too stays when the other one goes, or the test fails
+                            x[0] in self.sees[i] or files[x[0]].pieces[x[1]].kind == "method"):
                         users[x].add((i, k))
         of: dict[int, list[int]] = defaultdict(list)
         for i, k in dead:
             of[i].append(k)
-        whole = {i for i, some in of.items() if not files[i].side and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))}
+        loaded = {j for i, k in both if k < 0 for where in files[i].later for j in self.place(i, where)}  # that would fail without the file
+        whole = {i for i, some in of.items() if not files[i].side and i not in loaded and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))}
         # What was made for the tests, and says so, is no question. Nor is a private thing that only it uses, and no test by itself.
         named = set().union(*(p.names | p.parts | p.says for f in files if f.role == "test" for p in (f.top, *f.pieces)))
         uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)

@@ -7,6 +7,7 @@ import contextlib
 import difflib
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -21,12 +22,14 @@ from . import (
     branch,
     byhand,
     clear,
+    done,
     dupes,
     first,
     fix,
     free,
     front,
     health,
+    job,
     keep,
     mess,
     mover,
@@ -135,7 +138,8 @@ def _code(a, line) -> int:
         raise ValueError("Nothing was looked at yet. Say which repository: gmst code PATH")
     repos = r["repos"]
     if a.set is not None:
-        text = sets.task(a.set)
+        sets._set(a.set)  # is there one with that number?
+        text = job.brief(job.pick([job.mark(r)["same"][a.set - 1]["id"]]), full=True)
         print(json.dumps({"set": r["same"][a.set - 1], "task": text}, ensure_ascii=False, indent=1) if a.json else "\n".join(map(clean, text.split("\n"))))
         return 0
     if a.json:
@@ -533,6 +537,45 @@ def _debt(a, line) -> int:
     return 0
 
 
+def _job(a, line) -> int:
+    """A finding as a job for an agent: what and where, the proof, a draft, and when it is done."""
+    if not a.what:
+        if a.check is not None or a.patch:
+            raise ValueError("Which job? gmst job shows what there is, and a job says its name.")
+        some = job.every()
+        if not some and not a.json:
+            raise ValueError("Nothing was looked at yet, or there is nothing to do. Begin with: gmst first PATH")
+        if a.json:
+            return _json(some)
+        print("Each of these prints one job for an agent, as big as fits in one pull request:\n")
+        for x in some:
+            print(f"  gmst job {x['kind']:<8} {x['n']:,} {x['title']}" + (f", {x['each']} at a time" if x["n"] > x["each"] > 1 else ""))
+        print("\nIn a job stands its name. When the work is committed: gmst job NAME --check, in that folder.")
+        return 0
+    one = job.pick(a.what, a.part, a.of)
+    if a.check is not None:
+        got = done.check(one, str(Path(a.check).resolve()), line)
+        line.end()
+        if a.json:
+            _json(got)
+        else:
+            sys.stdout.write("\n".join(map(clean, done.text(got).split("\n"))))
+        return 0 if done.ready(got) else 1
+    if a.patch:
+        got = job.patch(one)
+        if not got or not got["patch"]:
+            raise ValueError("There is no draft for this job" + (f": {got['out'][0][1]}." if got and got["out"] else "."))
+        with open(a.patch, "xb") as f:  # a file that is there is never written over
+            f.write(got["patch"])
+        print(clean(f"{a.patch}: {len(got['in'])} of {len(got['in']) + len(got['out'])}, in {got['files']:,} files. Now, in the folder of your branch: git apply --index {tools.quoted(a.patch)}"))
+        return 0
+    text = job.brief(one, full=not a.short)
+    if a.json:
+        return _json({"job": one, "text": text})
+    sys.stdout.write("\n".join(map(clean, text.split("\n"))))
+    return 0
+
+
 def _tools(a, line) -> int:
     """One list of all scripts, tests, hooks and commands, and: do we have this already?"""
     if (a.look or not work.load("tools")) and not _read(a.look, a.shared, line, "gmst tools --look C:\\code"):
@@ -917,7 +960,7 @@ HELP = {
     "Find": {"where": "a file, also by the place it had before a move", "recent": "the folders that were worked in last"},
     "This computer": {"pc": "drives, memory, and what starts with it", "free": "room: what developer tools can make again", "mess": "what developer programs left behind"},
     "Code: before you write": {"before": "is it here already? Use it, merge first, or build it", "commands": "the commands for every day, and a search in the others", "tools": "every script, test, hook and command, and a search", "new": "what a branch adds that is here already"},
-    "Code: make it better": {"debt": "what to do first", "code": "what was written twice", "fix": "make one of what was written again, on a branch", "tidy": "loose scripts into folders, on a branch", "untangle": "folders that need each other", "keep": "say why something stays"},
+    "Code: make it better": {"debt": "what to do first", "code": "what was written twice", "job": "give one of these to an agent, and check the branch when it is done", "fix": "make one of what was written again, on a branch", "tidy": "loose scripts into folders, on a branch", "untangle": "folders that need each other", "keep": "say why something stays"},
     "The app": {"ui": "open it. The same as gmst with nothing after it"},
 }
 STARTS = """Begin with your files:            Begin with your code, inside a repository:
@@ -958,6 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     ap = Main(prog="gmst")
     ap.add_argument("--version", action="version", version=__version__)
+    ap.add_argument("--home", metavar="FOLDER", help="where gmst keeps what it knows, if that is not its usual place")
     sub = ap.add_subparsers(dest="cmd", parser_class=argparse.ArgumentParser)
     s = sub.add_parser("ui", help="open the app (this is the default)")
     s.add_argument("path", nargs="?")
@@ -1056,6 +1100,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("job", help="what was found as a job for an agent: where it is, how it was found, every other place that names it, a draft and when it is done; --check looks at the branch afterwards")
+    s.add_argument("what", nargs="*", metavar="JOB", help=f"a kind, for the first ones that fit in one pull request: {', '.join(job.FIT)}. Or the name of a finding, such as unused-3f2a1c0b. Without it: what there is")
+    s.add_argument("--part", type=int, default=1, metavar="N", help="of a kind: the next ones")
+    s.add_argument("--in", dest="of", default="", metavar="REPOSITORY", help="of a kind: only in this repository")
+    s.add_argument("--patch", metavar="FILE", help="write the draft to this new file, for git apply")
+    s.add_argument("--check", nargs="?", const=".", metavar="FOLDER", help="is it done, and what was won? Reads what is committed in the folder of the branch, or here")
+    s.add_argument("--short", action="store_true", help="what the app copies: without what has to be looked up first")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("debt", help="what to do first about your code: errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more; changes nothing")
     s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
@@ -1142,6 +1194,8 @@ def main(argv: list[str] | None = None) -> int:
         about = next(x.help for x in sub._choices_actions if x.dest == name)
         one.description = about[:1].upper() + about[1:].rstrip(".") + "."
     a = ap.parse_args(argv)
+    if a.home:
+        os.environ["GMST_HOME"] = a.home
     if a.cmd in ("tidy", "fix") and a.yes and not a.attempt:
         ap.error("--yes ID goes with --try")
 
@@ -1175,6 +1229,8 @@ def main(argv: list[str] | None = None) -> int:
             return _free(a, line)
         if a.cmd == "pc":
             return _pc(a, line)
+        if a.cmd == "job":
+            return _job(a, line)
         if a.cmd == "debt":
             return _debt(a, line)
         if a.cmd == "tidy":

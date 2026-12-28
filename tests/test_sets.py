@@ -285,5 +285,5 @@ def test_what_an_older_version_found_gets_its_answer(repo, page):
         s.pop("do")
     work.save("found", found)
     assert page("/api/work")[1]["found"]["same"][0]["do"]["say"] == "One file could do it all"
-    assert page("/api/shapes?set=1")[0] == 200 and "# One file" in page("/api/task?set=1")[1]["text"] and page("/api/task?set=2")[0] == 400
+    assert page("/api/shapes?set=1")[0] == 200 and "# One file" in page("/api/brief?id=same")[1]["text"] and page("/api/brief?id=same-00000000")[0] == 400
     assert page("/api/sides?a=0&b=1&af=6&at=12&bf=6&bt=12")[1]["rows"][0] == ["=", 6, 6, 0]

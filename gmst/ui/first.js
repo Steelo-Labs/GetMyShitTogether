@@ -1,6 +1,6 @@
 // Where to begin: a first glance at this computer, and what to do first about the code of a person.
 
-export function firstMode({ act, api, area, browse, copy, h, main, n, openPlace, soft, swap, toast, toHealth, toWork, watch }) {
+export function firstMode({ act, api, area, browse, forAgent, h, main, n, openPlace, soft, swap, toast, toHealth, toWork, watch }) {
   const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const ago = (at) => { const d = (Date.now() / 1000 - at) / 86400; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 60 ? `${n(Math.round(d))} days ago` : d < 730 ? `${n(Math.round(d / 30))} months ago` : `${n(Math.round(d / 365))} years ago`; };
   const nameOf = (path) => path.split(/[\\/]/).pop();
@@ -62,21 +62,6 @@ export function firstMode({ act, api, area, browse, copy, h, main, n, openPlace,
     return box;
   }
 
-  /** What an agent has to know to do it. */
-  const handover = (d) => `Clean up the code in ${d.repos.map((r) => r.path).join(" and ")}: one thing at a time, each on a branch of its own.
-
-gmst knows this code already. Nothing below changes a file, apart from --try, which works on a new branch.
-  gmst first                    what to do first, with the command for each
-  gmst code --set 1             all you need for the first set of copies: files, lines, steps, and when it is done
-  gmst before "what you need"   ask this before you write anything new.
-      Say it in two or three ways with --or "other words": that finds much more
-
-Begin with these:
-${d.cards.slice(0, 4).map((c, i) => `${i + 1}. ${c.number} ${c.title}: ${c.run}`).join("\n")}
-
-Run the tests before and after each change. A list can be wrong: check who uses something before you remove it.
-`;
-
   /** The start of work mode: what to do first, and the way to it. */
   async function renderFirst(choose = false) {
     const [d, w] = await Promise.all([api("first"), api("repos")]);
@@ -89,7 +74,7 @@ Run the tests before and after each change. A list can be wrong: check who uses 
         h("p", { className: "muted" }, "Pick your repositories. One look finds what was written twice, what nobody uses, what can hide a mistake, and every tool you have. Then it says what to do first."))), setup(w, d.at > 0 && (() => renderFirst())));
     }
     const card = (c, i) => h("li", { className: i ? "" : "most", style: { "--wait": `${i * 80}ms` } }, h("b", { className: "huge num" }, c.number), h("div", {}, h("h2", {}, c.title), h("p", { className: "muted" }, c.why)),
-      h("button", { className: i ? "" : "act", "aria-label": `Show me: ${c.number} ${c.title}`, onclick: act(() => toWork(...c.go)) }, "Show me"));
+      h("div", { className: "row" }, h("button", { className: i ? "" : "act", "aria-label": `Show me: ${c.number} ${c.title}`, onclick: act(() => toWork(...c.go)) }, "Show me"), forAgent(`${c.number} ${c.title}`, c.kind)));
     page(area("first"),
       h("div", { className: "headline" }, h("div", {}, h("h1", {}, d.cards.length ? "Start here" : "Nothing to point out"),
         h("p", { className: "muted" }, `${d.repos.map((r) => r.name).join(", ")}. Seen ${ago(d.at)}${d.files ? `, ${many(d.files, "file")} compared` : ""}.`)),
@@ -97,8 +82,7 @@ Run the tests before and after each change. A list can be wrong: check who uses 
       w.old && !d.missing.length && h("div", { className: "stale" }, "You changed which repositories to look at.", h("button", { onclick: act(everything) }, "Look again")),
       d.missing.length > 0 && h("div", { className: "stale" }, d.missing.includes("debt") ? "Only the copies were looked for until now, and not what nobody uses or what can hide a mistake." : "What was written twice was not looked for yet.", h("button", { onclick: act(everything) }, "Look for all of it")),
       h("ol", { className: "begin" }, d.cards.map(card)),
-      d.cards.length > 0 && h("section", { className: "handover" }, h("div", {}, h("h2", {}, "Or let an agent do it"), h("p", { className: "muted" }, "It gets this list, the commands that go with it, and the rules: one thing at a time, on a branch, with your tests before and after.")),
-        h("button", { onclick: act(async () => { await copy(handover(d)); toast("Copied. Paste it to your agent."); }) }, "Copy it for my agent")));
+      d.cards.length > 0 && h("section", { className: "handover" }, h("div", {}, h("h2", {}, "Or let an agent do all of it"), h("p", { className: "muted" }, "It gets this list, and fetches one job at a time: what and where, how it was found, a draft where there is one, and a check for when it is done.")), forAgent("everything on this page")));
   }
   return { glance, renderFirst };
 }

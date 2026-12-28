@@ -8,6 +8,7 @@ changes nothing.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import math
@@ -534,6 +535,17 @@ def _kind(path: str, ext: str, text: str) -> str:
     return "tool" if len(parts) == 1 and ext in (".py", ".mjs", ".cjs", ".rb") and not re.search(r"config|\.d\.", parts[-1]) else ""
 
 
+def learn(uses: unused.Repo, path: str, text: str, ext: str) -> tuple[shape.Words | None, ast.Module | None]:
+    """Tell what one file brings in and names. Gives back the words that it was read as, for whoever needs them too."""
+    if ext in unused.READS and "\0" not in text[:4000]:
+        words, top = (None, shape.tree(text)) if ext == ".py" else (shape.Words(text, ext), None)
+        uses.add(path, text, ext, work.aside(path) or bool(_GENERATED.search(text[:600])), words, top)
+        return words, top
+    if ext not in (".md", ".txt", ".rst", ".arb") and path != keep.FILE:  # to be told of is no use
+        uses.other(path, text, ext)
+    return None, None
+
+
 def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
     """repos: [{"path": …, "version": "HEAD"}]. Every script, test, hook and command in them, with what is known of each."""
     if not repos:
@@ -580,13 +592,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
             if reports.tells(path):
                 told[path] = text
-            words = top = None
-            if ext in unused.READS and "\0" not in text[:4000]:
-                made = work.aside(path) or bool(_GENERATED.search(text[:600]))
-                words, top = (None, shape.tree(text)) if ext == ".py" else (shape.Words(text, ext), None)
-                uses_.add(path, text, ext, made, words, top)
-            elif ext not in (".md", ".txt", ".rst", ".arb") and path != keep.FILE:  # to be told of is no use
-                uses_.other(path, text, ext)
+            words, top = learn(uses_, path, text, ext)
             if ext != ".json":  # nobody wrote a line that long
                 text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
             if ext not in work.TEXT | SCRIPTS and "\0" in text[:4000]:
@@ -719,7 +725,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         progress(stage=f"Looking for code in {names[at]} that nobody uses")
         if cancelled():
             raise Cancelled
-        idle += [x | {"repo": at, "last": when[at][1].get(x["path"], 0), "with": x["with"][:12], "also": len(x["with"])} for x in u.look([o for o in uses if o is not u])
+        idle += [x | {"repo": at, "last": when[at][1].get(x["path"], 0), "with": x["with"][:200], "also": len(x["with"])} for x in u.look([o for o in uses if o is not u])
                  if keep.why(stays[at], x["path"], x["name"]) is None]
         spared += [x | {"repo": at} for x in u.spared()[:200]]
     known = {e["path"] for e in out if e["kind"] != "command"}  # one that another repository has was perhaps fetched from there
@@ -727,7 +733,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
     out.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
     progress(stage="Comparing what they say they do")
     worth = _worth(out, _once(notes))
-    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
+    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
     owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [*(r["name"] for r in skipped), *unread], result["at"], idle, checks, spared)
     work.save("tools", result)
     work.save("tools-at", result["at"])

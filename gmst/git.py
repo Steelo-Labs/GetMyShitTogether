@@ -151,6 +151,11 @@ def versions(repo: str) -> list[str]:
     return out
 
 
+def commit(repo: str, version: str) -> str:
+    """The commit that this version is at now, or nothing."""
+    return (ask(repo, "rev-parse", "--verify", "-q", _named(version) + "^{commit}") or "").strip()
+
+
 def _own(path: str) -> bool:
     """Git puts no links among its notes. One that is there was put there by someone, and could lead to another computer."""
     return not P.is_link(os.path.dirname(path)) and not P.is_link(path)  # in this order, as asking about the file goes through the folder

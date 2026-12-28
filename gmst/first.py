@@ -144,19 +144,19 @@ def code() -> dict:
         count = {k: len(debt.get(k, [])) for k in ("unused", "tested")} | {"only": sum(x[1] == "only" for f in debt["off"] for x in f["at"])} \
             | {k: sum(len(f["at"]) for f in debt.get(k, []) if not f.get("script")) for k in ("silent", "tangle")}
     if n := count.get("only"):
-        add("off", n, "“only” was left in a test", "times “only” was left in a test", "While it is there, the other tests of that file never run, and nothing says so.", ["debt", "off"], "gmst debt")
+        add("off", n, "“only” was left in a test", "times “only” was left in a test", "While it is there, the other tests of that file never run, and nothing says so.", ["debt", "off"], "gmst job off")
     if n := count.get("silent"):
-        add("silent", n, "place where an error goes unheard", "places where an error goes unheard", "Something can go wrong there, and nobody is told. The ones that matter the most are on top.", ["debt", "silent"], "gmst debt")
+        add("silent", n, "place where an error goes unheard", "places where an error goes unheard", "Something can go wrong there, and nobody is told. The ones that matter the most are on top.", ["debt", "silent"], "gmst job silent")
     if same and (less := sum(s["do"]["before"] - s["do"]["after"] for s in same["same"])) > 0:
         stay = sum(s["do"].get("tests", 0) - len(s["do"].get("twice", [])) for s in same["same"])
-        add("same", less, "line is a copy and could go", "lines are copies and could go", f"{steps.many(len(same['same']), 'set')} of files that share code." + (f" {stay:,} tests in them stay." if stay else ""), ["code", "same"], "gmst code --set 1")
+        add("same", less, "line or so is a copy and could go", "lines or so are copies and could go", f"{steps.many(len(same['same']), 'set')} of files that share code." + (f" {stay:,} tests in them stay." if stay else ""), ["code", "same"], "gmst job same")
     if n := count.get("unused"):
-        add("unused", n, "thing that nobody uses", "things that nobody uses", f"{steps.many(sum(x['all'] for x in debt['unused']), 'line')} in all. Remove one, run the tests, and go on with the next.", ["debt", "unused"], "gmst debt")
+        add("unused", n, "thing that nobody uses", "things that nobody uses", f"{steps.many(sum(x['all'] for x in debt['unused']), 'line')} in all. Remove one, run the tests, and go on with the next.", ["debt", "unused"], "gmst job unused")
     if same and same["helpers"]:
-        add("helpers", same["all"]["helpers"], "function was written again", "functions were written again", "One of each could serve all. When they are the same word for word, it can make the change on a branch.", ["code", "helpers"], f"gmst fix \"{repos[0]['path']}\"")
+        add("helpers", same["all"]["helpers"], "function was written again", "functions were written again", "One of each could serve all. When they are the same word for word, it can make the change on a branch.", ["code", "helpers"], "gmst job helpers")
     if n := count.get("tested"):
-        add("tested", n, "thing that only tests use", "things that only tests use", "The product does not run them: something was never connected, or they can go with their tests.", ["debt", "tested"], "gmst debt")
+        add("tested", n, "thing that only tests use", "things that only tests use", "The product does not run them: something was never connected, or they can go with their tests.", ["debt", "tested"], "gmst job tested")
     if n := count.get("tangle"):
-        add("tangle", n, "function that is hard to follow", "functions that are hard to follow", "Many turns inside each other. Take one apart when you have to be there anyway.", ["debt", "tangle"], "gmst debt")
+        add("tangle", n, "function that is hard to follow", "functions that are hard to follow", "Many turns inside each other. Take one apart when you have to be there anyway.", ["debt", "tangle"], "gmst job tangle")
     return {"repos": [{"path": r["path"], "name": r["name"]} for r in repos], "at": max((x["at"] for x in (same, debt) if x), default=0), "cards": cards, "missing": [k for k, x in (("same", same), ("debt", debt)) if not x],
             "files": sum(same["counts"].values()) if same else 0}

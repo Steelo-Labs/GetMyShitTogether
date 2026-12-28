@@ -275,3 +275,69 @@ def test_what_a_search_shows_and_is_no_use_of_it():
 def test_a_folder_called_tasks_in_a_package_is_a_part_of_it():
     files = {"main.py": "from garden.tasks.base import run\nrun()\n", "garden/__init__.py": "", "garden/tasks/__init__.py": "", "garden/tasks/base.py": "def run():\n    pass\n\n\ndef _old():\n    pass\n"}
     assert look(files) == {"garden/tasks/base.py:_old": "nobody"}
+
+
+@pytest.mark.parametrize(("ask", "left"), [("getattr(app, f'{kind}_{name}', None)", {"garden/beds.py:Bed.mow"}), ("getattr(app, name)", {"garden/beds.py:Bed.mow", "garden/beds.py:Bed.get_rose"})])
+def test_a_name_that_is_put_together_from_the_start_can_be_any_method_that_fits(ask, left):
+    beds = "class Bed:\n    def get_rose(self):\n        return 1\n\n    def mow(self):\n        return 2\n"
+    main = f"from garden.beds import Bed\n\n\nclass Page:\n    def get_all(self):\n        return 1\n\n\ndef answer(app, kind, name):\n    return {ask}()\n\n\nanswer(Bed(), 'get', 'rose')\nPage()\n"
+    assert look({"main.py": main, "garden/__init__.py": "", "garden/beds.py": beds}).keys() == left
+
+
+@pytest.mark.parametrize("head", ["class Bed<T extends Soil = {}, U = any>", "class Bed<T = { deep: boolean }>", "class Bed extends Plot<{ deep: boolean }>", "class Bed extends Plot.of<Bed, { readonly deep: () => Soil; wide: number }>()('bed')"])
+def test_the_braces_in_the_type_of_a_class_are_not_its_body(head):
+    beds = f"interface Rain {{\n  much: number;\n}}\nexport {head} {{\n  get wet(): Rain {{\n    return pour();\n  }}\n}}\nfunction pour() {{}}\n"
+    assert not look(START | {"src/index.ts": "export { Bed } from './beds';\n", "src/beds.ts": beds})
+
+
+def test_what_a_test_uses_too_does_not_go_with_what_nobody_uses():
+    [x] = [x for x in repo(START | {"src/index.ts": "import { a } from './beds';\na();\n", "src/beds.ts": "export function a() {}\nexport function mow() {\n  rake();\n}\nexport function rake() {}\n",
+                                    "tests/beds.test.ts": "import { rake } from '../src/beds';\nrake();\n"}).look() if x["name"] == "mow"]
+    assert x["with"] == []
+
+
+@pytest.mark.parametrize("made", ["register({ name: 'mow' })", "tools.register<Tool>('mow', {})"])
+def test_what_is_put_on_a_list_when_the_file_is_loaded_is_used(made):
+    files = START | {"src/index.ts": "import './parts';\n", "src/parts/index.ts": "export { mow } from './mow';\n",
+                     "src/parts/mow.ts": f"import {{ register, tools }} from '../list';\nexport const mow = {made};\nexport const old = plan({{ name: 'old' }});\nfunction plan(x) {{ return x; }}\n",
+                     "src/list.ts": "export const tools = [];\nexport function register(x) {\n  tools.push(x);\n  return x;\n}\ntools.map(String);\n"}
+    assert "src/parts/mow.ts:mow" not in look(files) and "src/parts/mow.ts:old" in look(files)
+
+
+def test_the_same_in_python():
+    files = {"main.py": "import garden.tools\n", "garden/__init__.py": "", "garden/tools.py": "from garden.jobs import jobs, plan\nmow = jobs.register('mow')\nold = plan('old')\n", "garden/jobs.py": "jobs = 1\n\n\ndef plan(x):\n    return x\n"}
+    assert look(files).keys() == {"garden/tools.py:old"}
+
+
+def test_what_the_default_of_a_file_names_is_used():
+    assert not look(START | {"src/index.ts": "import beds from './beds';\nbeds.mow();\n", "src/beds.ts": "import { dig } from './dig';\nexport default {\n  mow() { return dig(); },\n  wide: `${width}`,\n};\nconst width = 3;\n", "src/dig.ts": "export function dig() {}\n"})
+
+
+def test_a_file_that_is_given_to_another_as_a_whole_when_it_is_needed():
+    files = START | {"src/index.ts": "import { lazy } from 'garden';\nlazy(() => import('./beds'));\n", "src/beds.ts": "export const mow = 1;\n"}
+    assert not look(files)
+    assert look(files | {"src/index.ts": "import { lazy } from 'react';\nlazy(() => import('./beds'));\n"}).keys() == {"src/beds.ts:mow"}
+
+
+def test_a_page_that_answers_calls_and_a_maker_of_code_are_found_by_their_place():
+    assert not look(START | {"src/index.ts": "import type { Beds } from './server/api/beds';\nexport const x: Beds = 1;\n", "src/server/api/beds.ts": "export type Beds = number;\nexport default answer(() => 1);\n"})
+    dart = {"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/builder.dart": "Object makeBeds(Object o) => o;\n"}
+    assert look(dart)
+    assert not look(dart | {"build.yaml": "builders:\n  beds:\n    import: 'package:garden/builder.dart'\n    builder_factories: ['makeBeds']\n"})
+
+
+def test_the_same_name_in_two_files_is_two_things():
+    files = START | {"src/index.ts": "import { rake } from './shed';\nimport { hoe } from './old';\nrake(hoe);\n", "src/old.ts": "export const rake = 1;\nexport const hoe = 2;\n", "src/shed.ts": "export { mow as rake } from './mow';\n", "src/mow.ts": "export function mow() {}\n"}
+    assert look(files).keys() == {"src/old.ts:rake"}
+    python = {"main.py": "from garden.old import hoe\nfrom garden.shed import rake\nrake(hoe)\n", "garden/__init__.py": "", "garden/old.py": "rake = 1\nhoe = 2\n", "garden/shed.py": "def rake(x):\n    pass\n"}
+    assert look(python).keys() == {"garden/old.py:rake"}
+
+
+def test_a_name_that_comes_from_one_of_two_files_is_used_in_both():
+    files = {"main.py": "try:\n    from garden.fast import rake\nexcept ImportError:\n    from garden.slow import rake\nrake()\n", "garden/__init__.py": "", "garden/fast.py": "def rake():\n    pass\n", "garden/slow.py": "def rake():\n    pass\n"}
+    assert not look(files)
+
+
+def test_what_was_read_can_be_kept():
+    f = unused.read("a.ts", "import { a as b, c } from './x';\nb(c);\n", ".ts")
+    assert unused.unpack(json.loads(json.dumps(unused.pack(f)))).picks == f.picks == {"b": [("a", "./x")], "c": [("c", "./x")]}
