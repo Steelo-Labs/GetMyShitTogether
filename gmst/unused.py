@@ -52,7 +52,7 @@ class Piece:
 
 
 class File:
-    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of")
+    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long")
 
     def __init__(self, path: str, ext: str, made: bool):
         self.path, self.ext, self.role, self.made = path, ext, work.role(path), made
@@ -69,13 +69,14 @@ class File:
         self.later: list[str] = []       # brought in while it runs
         self.whole: list[str] = []       # brought in as one thing, so every name of it may be used
         self.part_of: list[str] = []     # Dart: the other parts of this library
+        self.long = 0                    # lines
 
 
 # ---- reading one file ----
 
 def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> File:
     f = File(path, ext, made)
-    f.main = text.startswith("#!")
+    f.main, f.long = text.startswith("#!"), text.count("\n") + (text[-1:] not in ("", "\n"))
     if ext == ".py":
         if top := top or shape.tree(text):
             _python(f, top)
@@ -94,7 +95,8 @@ def _uses(w: shape.Words, a: int, b: int, into: Piece, skip: int = -1) -> None:
         if x in ("(", "[", "{"):
             open_.append(x)
         elif x in (")", "]", "}"):
-            open_ = open_[:-1] or [""]
+            if len(open_) > 1:
+                open_.pop()
         elif x == '"':
             if (says := w.says.get(i, "")) and _ALONE.fullmatch(says):
                 into.says.add(says)
@@ -943,7 +945,7 @@ class Repo:
             pieces = [f.pieces[k] for k in some]
             p = pieces[0]
             out[x] = {"path": f.path, "line": 0 if x[1] < 0 else p.line, "name": "" if x[1] < 0 else p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}", "kind": "file" if x[1] < 0 else p.kind,
-                      "by": "tests" if any(dead[x[0], k] == "tests" for k in some) else "nobody", "lines": sum(q.end - q.line + 1 for q in pieces), "with": []}
+                      "by": "tests" if any(dead[x[0], k] == "tests" for k in some) else "nobody", "lines": f.long if x[1] < 0 else p.end - p.line + 1, "with": []}
         for x in rows:
             if (top := first_of[x]) != x:
                 out[top]["with"].append([out[x]["path"], out[x]["line"], out[x]["name"], out[x]["lines"]])

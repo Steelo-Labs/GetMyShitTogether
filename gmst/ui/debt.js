@@ -11,9 +11,10 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   /** Each kind: its title, what it goes by, one line about a file on the page, and one for the to-do list. */
   const HOW = { empty: "nothing is done about it", log: "only a log hears of it", default: "it goes on as if all went well" };
   const at = (line, ...more) => h("div", { className: "line" }, h("span", { className: "muted" }, `Line ${n(line)}: `), ...more);
-  const unused = (x) => [h("small", { className: "muted" }, [x.kind === "file" ? `The whole file, ${many(x.all, "line")}` : `Line ${n(x.line)}, ${x.kind}, ${many(x.all, "line")}`, `changed ${ago(x.last)}`].join(", ")),
+  const long = (x) => many(x.lines, "line") + (x.all > x.lines ? `, and ${n(x.all - x.lines)} more that can go with it` : "");
+  const unused = (x) => [h("small", { className: "muted" }, [x.kind === "file" ? `The whole file, ${long(x)}` : `Line ${n(x.line)}, ${x.kind}, ${long(x)}`, `changed ${ago(x.last)}`].join(", ")),
     x.also > 0 && h("details", { className: "along" }, h("summary", {}, `${many(x.also, "thing")} that only ${x.kind === "file" ? "this file" : "it"} uses`), x.with.map(([path, line, name, lines]) => h("div", { className: "line" }, name || "The whole file", h("span", { className: "muted" }, ` ${path}${line ? `:${line}` : ""}, ${many(lines, "line")}`))), x.also > x.with.length && h("small", { className: "muted" }, `and ${n(x.also - x.with.length)} more`))];
-  const whole = (x) => `${x.path}${x.line ? `:${x.line} ${x.name}` : ""} (${many(x.all, "line")}${x.also ? `, with ${many(x.also, "thing")} that only it uses` : ""})`;
+  const whole = (x) => `${x.path}${x.line ? `:${x.line} ${x.name}` : ""} (${long(x)})`;
   const script = (x) => x.script && h("small", { className: "muted" }, "In a script");
   const KINDS = {
     silent: ["Errors that nobody hears of", "Something can go wrong here, and the code goes on without a word. The ones that not even a log hears of come first, and the files where people work the most. A place with a comment about it is left out: somebody thought of it.", "place",

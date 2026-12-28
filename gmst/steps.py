@@ -22,6 +22,11 @@ def many(x: int, one: str, more: str = "") -> str:
     return f"{x:,} {one if x == 1 else more or one + 's'}"
 
 
+def long(x: dict) -> str:
+    """How long an unused thing is itself, and what would go with it."""
+    return many(x["lines"], "line") + (f", and {x['all'] - x['lines']:,} more that can go with it" if x["all"] > x["lines"] else "")
+
+
 def make(d: dict, given: dict) -> list[dict]:
     """For each repository: {"repo", "steps"}. d: what debt.py found. given: what reports.shown() says."""
     return [{"repo": i, "steps": _steps({k: [x for x in d.get(k, []) if x["repo"] == i] for k in debt.KINDS}, [x for x in given["here"] if x["repo"] == i], d["at"])} for i in range(len(d["repos"]))]
@@ -60,14 +65,14 @@ def _hides(of: dict[str, list[dict]], given: list[dict], step) -> None:
 def _goes(of: dict[str, list[dict]], step) -> None:
     if files := [x for x in of["unused"] if x["kind"] == "file"]:
         them = "it" if len(files) == 1 else "them"
-        step(1, "unused", f"Remove {many(len(files), 'file')} that nobody uses", f"{many(sum(x['all'] for x in files), 'line')}. No other code uses anything in {them}, and nothing starts {them}.",
-             "Remove one, and the line that names it if there is one. Then build and run the tests. Git keeps it, should you want it back.", [[x["path"], 0, many(x["all"], "line")] for x in files[:5]], len(files) - 5)
+        step(1, "unused", f"Remove {many(len(files), 'file')} that nobody uses", f"{many(sum(x['all'] for x in files), 'line')}, with what can go with {them}. No other code uses anything in {them}, and nothing starts {them}.",
+             "Remove one, and the line that names it if there is one. Then build and run the tests. Git keeps it, should you want it back.", [[x["path"], 0, long(x)] for x in files[:5]], len(files) - 5)
     if parts := sorted((x for x in of["unused"] if x["kind"] != "file"), key=lambda x: -x["all"]):
-        step(1, "unused", f"Remove {many(len(parts), 'function, class or type', 'functions, classes and types')} that nobody uses", f"{many(sum(x['all'] for x in parts), 'line')}, in files that are in use.",
-             "Begin with the longest ones. What only they used is listed with them, and can go in the same change.", [[x["path"], x["line"], f"{x['name']}, {many(x['all'], 'line')}"] for x in parts[:5]], len(parts) - 5)
+        step(1, "unused", f"Remove {many(len(parts), 'function, class or type', 'functions, classes and types')} that nobody uses", f"{many(sum(x['all'] for x in parts), 'line')}, with what can go with {'it. It is in a file that is' if len(parts) == 1 else 'them. They are in files that are'} in use.",
+             "Begin with the longest ones. What only they used is listed with them, and can go in the same change.", [[x["path"], x["line"], f"{x['name']}, {long(x)}"] for x in parts[:5]], len(parts) - 5)
     if kept := sorted(of["tested"], key=lambda x: -x["all"]):
-        step(1, "tested", f"Decide about {many(len(kept), 'thing')} that only tests use", f"{many(sum(x['all'] for x in kept), 'line')}, and the tests for them. The product does not run this code.",
-             "Was it meant to be used? Then something is missing. If not, it can go together with its tests. Functions that are marked or named as made for tests are left out.", [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {many(x['all'], 'line')}"] for x in kept[:5]], len(kept) - 5)
+        step(1, "tested", f"Decide about {many(len(kept), 'thing')} that only tests use", f"{many(sum(x['all'] for x in kept), 'line')}, with what can go with {'it' if len(kept) == 1 else 'them'}, and then the tests. The product does not run this code.",
+             "Was it meant to be used? Then something is missing. If not, it can go together with its tests. Functions that are marked or named as made for tests are left out.", [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {long(x)}"] for x in kept[:5]], len(kept) - 5)
     if done := of["done"]:
         step(1, "done", f"Go through {many(len(done), 'script')} that may have done {'its' if len(done) == 1 else 'their'} one job", "Nothing in your repositories starts them. The oldest come first.",
              "Ask who ran it last. Nobody can see here whether somebody starts it by hand.", [[x["path"], 0, x["why"]] for x in done[:5]], len(done) - 5)
@@ -121,7 +126,7 @@ LISTS = {"silent": "Errors that nobody hears of", "unused": "Code that nobody us
 def rows(kind: str, x: dict) -> list[tuple[int, str]]:
     """What there is to say about one entry of a list: (line, text)."""
     if kind in ("unused", "tested"):
-        return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {many(x['all'], 'line')}" + (f", with {many(x['also'], 'thing')} that only it uses" if x.get("also") else ""))]
+        return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {long(x)}")]
     if kind == "silent":
         return [(line, _HOW[what]) for line, what in x["at"]]
     if kind == "tangle":
