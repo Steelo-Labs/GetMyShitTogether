@@ -2,13 +2,15 @@
 
 import http.client
 import json
+import re
 import threading
 import time
 from http.server import ThreadingHTTPServer
 
 import pytest
+from test_branch import ask, commit
 
-from gmst import server
+from gmst import git, server
 
 
 @pytest.fixture
@@ -185,3 +187,44 @@ def test_bad_input_is_explained(drive, page):
     assert page("/api/recipe", {"folders": [{"id": "a", "path": "../.."}]})[0] == 400
     assert page("/api/undo", {"run": "../../x"})[0] == 200
     assert page("/api/nonsense", {})[0] == 404
+
+
+def test_the_window_has_every_script():
+    """In a window the page is one text. A script that is forgotten there leaves an empty window, and the browser does not show it."""
+    from gmst import window
+    page, app = window.page(), (server.UI / "app.js").read_text("utf-8")
+    asked = [name.strip() for some in re.findall(r"^import \{([^}]+)\} from", app, re.M) for name in some.split(",")]
+    assert "tidyMode" in asked and "codeMode" in asked
+    for name in asked:
+        assert re.search(rf"^const \{{[^}}]*\b{name}\b[^}}]*\}} = \(\(\) =>", page, re.M), name
+    assert not re.search(r"^(?:import|export) ", page, re.M)
+
+
+@pytest.mark.skipif(not git.there(), reason="git is not here")
+def test_one_repository_at_a_time(page, tmp_path):
+    """The parts of work mode for one repository. All of it is made up."""
+    call, job = page, page.job
+    helper = "function priceOf(item, count) {\n  const net = item.price * count;\n  const tax = Math.round(net * 0.2 * 100) / 100;\n  if (count > 10) {\n    return net + tax - item.price;\n  }\n  return net + tax;\n}\n"
+    shop = tmp_path / "shop"
+    commit(shop, {"package.json": json.dumps({"scripts": {"test": "node -e 0", "ship": "npm publish"}}), "README.md": "Run `npm run test`. Release with `npm run ship`.\n", **{f"tests/{t}.test.mjs": f"import test from 'node:test';\n{helper}test('x', () => priceOf({{ price: 2 }}, 3));\n" for t in ("cart", "stock")},
+                  "src/a/a.mjs": "import { c } from '../b/c.mjs';\nexport const a = c;\n", "src/b/b.mjs": "import { d } from '../a/d.mjs';\nexport const b = d;\n", "src/b/c.mjs": "export const c = 1;\n", "src/a/d.mjs": "export const d = 1;\n"})
+    for name in ("everyday", "before", "new", "fix", "untangle"):
+        assert call(f"/api/{name}")[1]["found"] is None and call(f"/api/{name}", {"repo": str(shop), "q": "x"})[0] == 400  # not one of theirs yet
+    repo = call("/api/repos", {"add": str(shop)})[1]["repos"][0]["path"]
+    assert job("everyday", {"repo": repo})["state"] == "done"
+    d = call("/api/everyday")[1]["found"]
+    assert {e["name"]: e["warns"][:23] for e in d["items"]} == {"test": "", "ship": "may change what is live"} and d["files"]["md"].startswith("# Commands")
+    assert call("/api/everyday?q=publish")[1]["found"]["items"][0]["name"] == "ship"
+    assert call("/api/before", {"repo": repo, "q": " "})[0] == 400
+    assert job("before", {"repo": repo, "q": "the price of an item"})["state"] == "done" and call("/api/before")[1]["found"]["question"] == "the price of an item"
+    ask(shop, "switch", "-qc", "more")
+    commit(shop, {"tests/page.test.mjs": f"import test from 'node:test';\n{helper}test('y', () => priceOf({{ price: 1 }}, 1));\n"})
+    assert job("new", {"repo": repo})["state"] == "done" and [x["name"] for x in call("/api/new")[1]["found"]["found"]] == ["priceOf"]
+    assert job("untangle", {"repo": repo})["result"] == {"circles": 1} and call("/api/untangle")[1]["found"]["wrong"] == 1
+    assert job("fix", {"repo": repo})["result"] == {"fixes": 1}
+    f = call("/api/fix")[1]["found"]
+    assert f["fixes"][0]["name"] == "priceOf" and call("/api/try?of=fix")[1]["runs"][0]["say"] == "npm run test"
+    assert call("/api/tryfix", {"repo": repo, "runs": [], "plan": "another"})[0] == 400
+    j = job("tryfix", {"repo": repo, "runs": [], "plan": f["id"]})
+    assert j["state"] == "done" and j["result"]["verdict"] == "untested" and len(j["result"]["fixes"]) == 1
+    assert call("/api/fix")[1]["tried"]["plan"] == f["at"] and not call("/api/tidy")[1]["tried"]  # each has its own result

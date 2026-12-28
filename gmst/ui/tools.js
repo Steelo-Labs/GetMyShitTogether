@@ -1,11 +1,11 @@
 // Your tools: every script, test, hook and command in one list that answers “do we have this already?”.
 // app.js gives it what the rest of the page uses too.
 
-export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch }) {
+export function toolsMode({ code, act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch }) {
   const PAGE = 40;
   const KINDS = { "": "Everything", tool: "Tools", test: "Tests", hook: "Hooks", command: "Commands" };
   const ONE = { tool: "Tool", test: "Test", hook: "Hook", command: "Command" };
-  const VIEWS = { find: "Do we have this?", list: "All of them", look: "Worth a look", hooks: "Hooks" };
+  const VIEWS = { find: "Find a tool", before: "Before you write it", everyday: "For every day", new: "What my branch adds", list: "All of them", look: "Worth a look", hooks: "Hooks" };
   const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const ui = { view: "find", q: "", word: "", kind: "", repo: "", ask: 0 };
   const sheet = (...content) => h("section", { className: "sheet" }, ...content);
@@ -91,16 +91,17 @@ export function toolsMode({ act, api, area, blank, copy, h, main, n, query, soft
         : [blank("No hooks", "None of these repositories has a hook that gmst knows: Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky or plain git.")])];
   }
 
-  async function renderTools() {
-    const d = await api("devtools");
+  async function renderTools(part) {
+    if (part) ui.view = part;
+    const d = await api("devtools"), tabs = h("nav", { className: "switch views", "aria-label": "Your tools" }, Object.entries(VIEWS).map(([id, label]) => h("button", { "aria-pressed": String(ui.view === id), onclick: act(async () => { await renderTools(id); main.querySelector(".views [aria-pressed=true]")?.focus(); }) }, label)));
     if (Number(ui.repo) >= d.repos.length) ui.repo = "";
     document.title = "Your tools · GetMyShitTogether";
     document.body.classList.remove("home");
+    if (code[ui.view] && d.known.length) return main.replaceChildren(bar(), sheet(tabs, ...(await code[ui.view]()).filter(Boolean)));
     if (!d.repos.length) {
-      return main.replaceChildren(bar(), sheet(h("div", { className: "headline" }, h("div", {}, h("h1", {}, "Do we have this already?"), h("p", { className: "muted" }, "One list of all your scripts, tests, hooks and commands: what each one does, what starts it, and when it last changed. Ask it before you write a new one."))),
+      return main.replaceChildren(bar(), sheet(d.known.length > 0 && tabs, h("div", { className: "headline" }, h("div", {}, h("h1", {}, "Do we have this already?"), h("p", { className: "muted" }, "One list of all your scripts, tests, hooks and commands: what each one does, what starts it, and when it last changed. Ask it before you write a new one."))),
         d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
     }
-    const tabs = h("nav", { className: "switch views", "aria-label": "Your tools" }, Object.entries(VIEWS).map(([id, label]) => h("button", { "aria-pressed": String(ui.view === id), onclick: act(async () => { ui.view = id; await renderTools(); main.querySelector(".views [aria-pressed=true]")?.focus(); }) }, label)));
     main.replaceChildren(bar(h("button", { onclick: act(look) }, "Look again")), sheet(tabs, ...{ find, list, look: worth, hooks: events }[ui.view](d).filter(Boolean)));
   }
   return { renderTools };

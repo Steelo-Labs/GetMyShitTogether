@@ -43,6 +43,17 @@ def settings(store: Store) -> dict:
     return DEFAULTS | (store.get("settings") or {})
 
 
+def checked(opts: dict) -> dict:
+    """The same settings, when the model that they name is on this computer and answers."""
+    if opts["model_url"]:
+        try:
+            opts = opts | {"model_url": judge.check_local(opts["model_url"])}
+            judge.connect(opts["model_url"], opts["model"])
+        except judge.ModelError as e:
+            raise ValueError(str(e)) from e
+    return opts
+
+
 def current_recipe(store: Store) -> dict:
     return store.get("recipe") or recipes.load()
 

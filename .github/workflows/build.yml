@@ -82,11 +82,13 @@ jobs:
         shell: bash
         env:
           GMST_HOME: ${{ runner.temp }}/home2
+          GMST_DRAWN: 1
         run: |
           A=dist/GetMyShitTogether.app/Contents/MacOS/GetMyShitTogether; [ -f "$A" ] || A=dist/GetMyShitTogether.exe
           "$A" & P=$!
           sleep 15
           kill -0 $P && ls "$GMST_HOME" && kill $P
+          python -c "import os, sqlite3, sys; db = sqlite3.connect(os.path.join(sys.argv[1], 'work.sqlite')); print('the page asked for', db.execute('SELECT value FROM kept WHERE name=?', ('drawn',)).fetchone()[0])" "$GMST_HOME"  # no row, no page
       - if: runner.os == 'macOS'
         run: ditto -c -k --keepParent dist/GetMyShitTogether.app dist/GetMyShitTogether-mac.zip
       - uses: actions/upload-artifact@v4

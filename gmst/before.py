@@ -24,7 +24,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 7          # goes up when what is kept has another shape
+ORDER = 8          # goes up when what is kept has another shape
 NEAR = 240         # how many the words pick, and how many the language model
 BOTH = .05         # how much the words of the question count next to what it means
 SAME = .8          # as near as this is the same job, whatever the words
@@ -75,21 +75,26 @@ def _thing(path: str, lines: list[str], line: int, end: int, name: str, kind: st
             "words": {"name": f"{of} {name}" if of else name, "does": tools.hush(said[:700]), "folder": " ".join(path.rsplit(".", 1)[0].split("/")[-2:]), "parts": parts}}
 
 
+# What a file gives away in a line of its own: export { a, b }; export default a; module.exports = { a }; exports.a = a
+_GIVEN = re.compile(r"^[ \t]*(?:export\s*\{([^}]*)\}(?!\s*from)|export\s+default\s+([\w$]+)\s*;?\s*$|(?:module\.)?exports(?:\.\w+)?\s*=\s*(\{[^}]*\}|[\w$]+))", re.M)
+
+
 def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
     """The functions and classes of one file that somebody else could want."""
     lines, out, role = text.split("\n"), [], "helper" if helper else f.role
+    given = {x for m in _GIVEN.finditer(text) for x in re.findall(r"[\w$]+", m[1] or m[2] or m[3])} if f.ext not in (".py", ".dart") else set()
     for k, p in enumerate(f.pieces):
         if p.kind not in ("function", "class", "method", "extension") or p.name in _NAMES or p.kind == "method" and (p.name.startswith("_") or p.end - p.line < 3):
             continue
         of = f.pieces[p.of] if p.of >= 0 else None
-        out.append(_thing(f.path, lines, p.line, p.end, p.name, p.kind, (of or p).offered or f.ext == ".py", role, of.name if of else "", " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60])) | {"at": k})
+        out.append(_thing(f.path, lines, p.line, p.end, p.name, p.kind, (of or p).offered or (of or p).name in given or f.ext == ".py", role, of.name if of else "", " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60])) | {"at": k})
     # The methods of a class that builds on another one belong to the class there. Here each is a thing of its own.
     whole = [p for k, p in enumerate(f.pieces) if p.kind == "class" and p.end - p.line > 3 and not any(q.of == k for q in f.pieces)]
     if whole:
         for name, a, b in _outer(text, f.ext):
             of = next((p for p in whole if p.line <= a and b <= p.end), None)
             if of and name not in _NAMES and not name.startswith("_") and b - a >= 3:
-                out.append(_thing(f.path, lines, a, b, name, "method", of.offered or f.ext == ".py", role, of.name))
+                out.append(_thing(f.path, lines, a, b, name, "method", of.offered or of.name in given or f.ext == ".py", role, of.name))
     return out
 
 
