@@ -1,6 +1,9 @@
 """Code debt: what was left for later in a few repositories, and where it costs the most.
 
-It points out five things, and each one says what it goes by:
+It points these out, and each one says what it goes by:
+  unused  code that nobody uses, and tested: code that only tests use. See unused.py
+  silent  places where something goes wrong and nobody hears of it, tangle: functions that are hard to follow, and
+  loose   places where the type of a thing is switched off. See shape.py
   done    scripts that seem to have been written for one job, and nothing starts them any more
   off     tests that are switched off, and one test that keeps all others of its file from running
   busy    big files that change all the time: work there takes longer, and that is where mistakes collect
@@ -12,19 +15,21 @@ tools.look reads the repositories for this too, so that nothing is read twice. I
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import time
 from collections import Counter
 from collections.abc import Callable
 
-from . import work
+from . import shape, work
 
 DAY = 86_400
 OLD = 60 * DAY        # a script that did its one job has not changed for so long
 FEW = 6               # and was changed in fewer commits than this
 OFTEN, LONG = 8, 300  # changes in the last year, and lines that are not empty: from there a file is worth a look
 WORST = 15            # of these, the first ones of each repository. Everything cannot be the worst
+KINDS = ("unused", "tested", "silent", "tangle", "busy", "loose", "done", "off", "later", "hush")
 
 # What a script for one job says of itself, in its name or in its first lines.
 _ONCE_NAME = re.compile(r"(?:^|[-_.])(?:back-?fill|one-?(?:off|time|shot)|hot-?fix|fix-?up|repro|spike|poc|scratch)(?=$|[-_.])|(?:^|[-_.])20\d\d-?[01]\d(?:-?[0-3]\d)?(?=$|[-_.])|(?:^|[-_.])(?:issue|bug|ticket|pr|gh)-?\d+(?=$|[-_.])", re.I)
@@ -57,7 +62,7 @@ _HUSH = re.compile(r"(?://|/\*|#|\{/\*)[ \t]*(?:eslint-disable(?:-next-line|-lin
 _WHOLE = re.compile(r"/\*[ \t]*eslint-disable[ \t]*(?:\*/|--)|//[ \t]*@ts-nocheck\b|^#[ \t]*(?:ruff|flake8):[ \t]*noqa[ \t]*$|^#[ \t]*mypy:[ \t]*ignore-errors|^#[ \t]*type:[ \t]*ignore[ \t]*$", re.M)
 
 
-def facts(path: str, text: str, ext: str, clean: Callable[[str], str] = str) -> dict:
+def facts(path: str, text: str, ext: str, clean: Callable[[str], str] = str, words: shape.Words | None = None, top: ast.Module | None = None) -> dict:
     """What one file of code has of all this, and how long it is. clean: takes out what could be a key, as this is kept and shown."""
     out: dict = {"lines": sum(1 for line in text.split("\n") if line.strip())}
     if notes := later(text, ext):
@@ -66,7 +71,7 @@ def facts(path: str, text: str, ext: str, clean: Callable[[str], str] = str) -> 
         out["off"] = [[line, what, clean(name)[:120]] for line, what, name in off]
     if hushed := len(_HUSH.findall(text)):
         out["hush"] = [hushed, bool(_WHOLE.search(text)) and "eslint-enable" not in text]
-    return out
+    return out | shape.facts(path, text, ext, words, top)
 
 
 def later(text: str, ext: str) -> list[list]:
@@ -170,36 +175,50 @@ def once(e: dict, now: float) -> str:
     return f"It says “{m[0].strip(' ,')}”" if m else ""
 
 
-def gather(items: list[dict], seen: list[dict], repos: list[dict], now: float) -> dict:
-    """items: the list of tools. seen: the facts of each file, with its repo, path, last, and how often it changed in a year."""
+def gather(items: list[dict], seen: list[dict], repos: list[dict], now: float, idle: list[dict] = []) -> dict:  # noqa: B006
+    """items: the list of tools. seen: the facts of each file, with its repo, path, last, and how often it changed in a year. idle: code that nobody uses."""
     done = [{"repo": e["repo"], "path": e["path"], "does": e["does"], "last": e["last"], "lines": e["lines"], "why": why, "docs": e["used"].get("docs", 0) + e["used"].get("told", 0), "tests": e["used"].get("test", 0)}
             for e in items if (why := once(e, now))]
 
     def some(kind: str) -> list[dict]:
         return [{"repo": f["repo"], "path": f["path"], "last": f["last"], "at": f[kind]} for f in seen if kind in f]
+
+    def shaped(kind: str) -> list[dict]:  # with what it takes to say which matter the most: those in the product, where people work
+        return [x | {"year": f["year"], "script": f["role"] == "tool"} for x, f in zip(some(kind), (f for f in seen if kind in f))]
     busy = [{k: f[k] for k in ("repo", "path", "last", "lines", "year", "deep")} for f in seen if f["year"] >= OFTEN and f["lines"] >= LONG]
     busy.sort(key=lambda f: (-f["year"] * f["lines"], f["path"]))
     first = Counter()
     busy = [f for f in busy if (first.update([f["repo"]]) or first[f["repo"]] <= WORST)]
     hush = [{k: v for k, v in f.items() if k != "at"} | {"n": f["at"][0], "whole": f["at"][1]} for f in some("hush")]
-    return {"done": sorted(done, key=lambda e: (e["last"], e["path"])),
+    idle = sorted(idle, key=lambda x: (x["kind"] != "file", -x["all"], x["path"], x["line"]))
+    return {"unused": [x for x in idle if x["by"] == "nobody"], "tested": [x for x in idle if x["by"] == "tests"],
+            "silent": sorted(shaped("silent"), key=lambda f: (f["script"], -weight(f), f["path"])),
+            "tangle": sorted(shaped("tangle"), key=lambda f: (f["script"], -f["at"][0][3] * (2 + f["year"]) ** .5, f["path"])),
+            "loose": sorted((f for f in shaped("loose") if not f["script"]), key=lambda f: (-len(f["at"]), f["path"])),  # in a script it hardly matters
+            "done": sorted(done, key=lambda e: (e["last"], e["path"])),
             "off": sorted(some("off"), key=lambda f: (all(x[1] != "only" for x in f["at"]), f["last"], f["path"])),
             "busy": busy,
             "later": sorted(some("later"), key=lambda f: (all(x[1] == "TODO" for x in f["at"]), f["last"], f["path"])),
             "hush": sorted(hush, key=lambda f: (not f["whole"], -f["n"], f["path"]))}
 
 
+def weight(f: dict) -> float:
+    """How much the hidden errors of a file matter: how many, whether at least a log has them, and how often people work there."""
+    return sum(1 if x[1] == "log" else 3 for x in f["at"]) * (2 + f["year"]) ** .5
+
+
 def totals(found: dict) -> dict[str, int]:
-    return {"done": len(found["done"]), "off": sum(len(f["at"]) for f in found["off"]), "busy": len(found["busy"]), "later": sum(len(f["at"]) for f in found["later"]), "hush": sum(f["n"] for f in found["hush"])}
+    return {"unused": len(found["unused"]), "tested": len(found["tested"])} | {k: sum(len(f["at"]) for f in found[k]) for k in ("silent", "tangle", "loose")} | {
+        "done": len(found["done"]), "off": sum(len(f["at"]) for f in found["off"]), "busy": len(found["busy"]), "later": sum(len(f["at"]) for f in found["later"]), "hush": sum(f["n"] for f in found["hush"])}
 
 
-def keep(items: list[dict], seen: list[dict], repos: list[dict], skipped: list[str], at: float) -> dict[str, int]:
+def keep(items: list[dict], seen: list[dict], repos: list[dict], skipped: list[str], at: float, idle: list[dict], checks: list[dict]) -> dict[str, int]:
     """Save it, with one note a day of how much there was, so that a person sees whether it grows."""
-    found = gather(items, seen, repos, at)
+    found = gather(items, seen, repos, at, idle)
     of = sorted(f"{os.path.normcase(r['path'])} {r['version']}" for r in repos)
     count, today = totals(found), time.strftime("%Y-%m-%d", time.localtime(at))
     past = [x for x in work.load("debt-past", []) if x["day"] != today or x["of"] != of][-400:]
     before = next((x for x in past if x["of"] == of and at - x["at"] <= 31 * DAY), None)  # the first one of the last month
     work.save("debt-past", [*past, {"day": today, "at": at, "of": of, "count": count}])
-    work.save("debt", {"at": at, "repos": repos, "skipped": skipped, "count": count, "before": before and {"at": before["at"], "count": before["count"]}} | found)
+    work.save("debt", {"at": at, "repos": repos, "skipped": skipped, "checks": checks, "count": count, "before": before and {"at": before["at"], "count": before["count"]}} | found)
     return count

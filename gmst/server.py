@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, branch, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, scans, table, tidy, tools, where, work
+from . import alike, branch, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, reports, scans, steps, table, tidy, tools, where, work
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -246,7 +246,21 @@ class App:
         return self.run("tools", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
 
     def get_debt(self, q) -> dict:
-        return {"found": work.load("debt"), "known": self._repos()}
+        found = work.load("debt")
+        if not found:
+            return {"found": None, "known": self._repos()}
+        given = reports.shown(found)
+        plans = steps.make(found, given)
+        return {"found": found, "known": self._repos(), "given": given, "plans": plans, "stages": steps.STAGES, "text": steps.text(found, plans)}
+
+    def post_report(self, b) -> dict:
+        """Take in what another check found, or take it off the list."""
+        if (off := b.get("off")) is not None:
+            reports.drop(*(str(off[k]) for k in ("tool", "file", "repo")))
+            return {}
+        found = work.load("debt") or {"repos": []}
+        got = reports.add(str(b["name"])[:200], str(b["text"]).encode(), float(b.get("at") or 0) or time.time(), found["repos"], tools.hush, found.get("checks", []), str(b.get("of", "")))
+        return {k: got[k] for k in ("tool", "count", "files", "gone")} | {"of": next(r.get("name", "") for r in found["repos"] if r["path"] == got["repo"])}
 
     def post_debt(self, b) -> dict:
         return self.run("debt", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)
@@ -691,8 +705,11 @@ def handler(app: App, token: str, port: int):
         def _json(self, code: int, data):
             self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))
 
+        def _known(self) -> bool:
+            return hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode())
+
         def _api(self, prefix: str, name: str, arg):
-            if not hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode()):
+            if not self._known():
                 return self._json(403, {"error": "Open the page from the link in the terminal."})
             self._json(*answer(app, prefix, name, arg))
 
@@ -710,9 +727,12 @@ def handler(app: App, token: str, port: int):
 
         def do_POST(self):
             length = int(self.headers.get("Content-Length") or 0)
-            if self.headers.get("Host") not in hosts or length > 8 << 20:
+            if self.headers.get("Host") not in hosts or length > (2 * reports.MOST if self.path.partition("?")[0] == "/api/report" else 8 << 20):
                 self.close_connection = True
                 return self._json(403, {"error": "Refused."})
+            if not self._known():  # before anything of it is read
+                self.close_connection = True
+                return self._json(403, {"error": "Open the page from the link in the terminal."})
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
