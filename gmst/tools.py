@@ -20,7 +20,7 @@ from collections.abc import Callable
 from fnmatch import fnmatchcase
 from functools import lru_cache
 
-from . import debt, git, meaning, work
+from . import debt, git, meaning, reports, shape, unused, work
 from .scan import Cancelled, Progress
 
 SCRIPTS = work.CODE | {".bat", ".cmd", ".psm1", ".fish", ".pl", ".lua", ""}
@@ -544,8 +544,11 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
     texts: list[list[tuple[str, str, str]]] = []  # of each repository: (path, ending, text) of what can name a tool
     skipped: list[dict] = []
     code: list[dict] = []  # what each file of code has of debt
+    uses: list[unused.Repo] = []  # of each repository: what its code brings in
+    checks: list[dict] = []  # the checks that are set up in them
     bases: list[set[str]] = []  # the names of all files of each repository
     cut: list[bool] = []  # is a part of its history not here?
+    when: list[tuple[float, dict[str, float]]] = []  # of each repository: when it last changed, and each file of it
     left = 0  # files that a program made
     for at, repo in enumerate(repos):
         progress(stage=f"Asking git what is in {names[at]}")
@@ -554,8 +557,10 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         except ValueError:  # nothing was committed in it yet, for example. The others can still be read
             skipped.append({"name": names[at], "path": repo["path"]})
             texts.append([])
+            uses.append(unused.Repo())
             bases.append(set())
             cut.append(False)
+            when.append((0, {}))
             continue
         cut.append(git.shallow(repo["path"]))
         past, links = git.story(repo["path"], repo["version"]), git.elsewhere(repo["path"], repo["version"])
@@ -563,6 +568,8 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         want = [(p, b, ext) for p, b, ext, size in ends if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ]
         there, base = {p for p, _, _ in every} | set(links) | {f"{p}/" for p in links}, {p.rsplit("/", 1)[-1] for p in [*(p for p, _, _ in every), *links]}
         bases.append(base)
+        uses.append(uses_ := unused.Repo())
+        pyproject: dict[str, str] = {}
         kept, defined, mine, seen = [], [], [], {}
         for i, ((path, blob, ext), raw) in enumerate(zip(want, git.read(repo["path"], [w[1] for w in want]))):
             if i % 200 == 0:
@@ -570,6 +577,15 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
                     raise Cancelled
                 progress(stage=f"Reading {names[at]}", done=i, total=len(want), at=path)
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+            if path.rsplit("/", 1)[-1] == "pyproject.toml":
+                pyproject[path] = text
+            words = top = None
+            if ext in unused.READS and "\0" not in text[:4000]:
+                made = work.aside(path) or bool(_GENERATED.search(text[:600]))
+                words, top = (None, shape.tree(text)) if ext == ".py" else (shape.Words(text, ext), None)
+                uses_.add(path, text, ext, made, words, top)
+            elif ext not in (".md", ".txt", ".rst", ".arb"):  # to be told of is no use
+                uses_.other(path, text, ext)
             if ext != ".json":  # nobody wrote a line that long
                 text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
             if ext not in work.TEXT | SCRIPTS and "\0" in text[:4000]:
@@ -581,10 +597,10 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             if _aside(path):
                 continue
             if ext in work.CODE and not work.aside(path) and not _GENERATED.search(text[:600]):
-                have = debt.facts(path, text, ext, hush)
+                have = debt.facts(path, text, ext, hush, words, top)
                 last, _, _, _, year = past.get(path, (0, 0, "", "", 0))
                 if len(have) > 1 or have["lines"] >= debt.LONG and year >= debt.OFTEN:
-                    code.append({"repo": at, "path": path, "last": last, "year": year, "deep": debt.deep(text)} | have)
+                    code.append({"repo": at, "path": path, "last": last, "year": year, "role": work.role(path), "deep": debt.deep(text)} | have)
             defined += [(path, *c, _call(path, c[0], text, there)) for c in commands(path, text)]
             events += [h | {"repo": at} for h in hooks(path, text)]
             what = _kind(path, ext, text) if ext in SCRIPTS else ""
@@ -610,6 +626,9 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             e["_code"] = frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8) if what in ("tool", "hook") else frozenset()
             seen[blob] = e
             mine.append(e)
+        checks += [c | {"repo": at} for c in reports.setups([p for p, _, _ in every], pyproject)]
+        repo_last = max((x[0] for x in past.values()), default=0)
+        when.append((repo_last, {p: x[0] for p, x in past.items()}))
         by_name: dict[str, list[str]] = defaultdict(list)
         for e in mine:
             for p in (e["path"], *e["also"]):
@@ -686,13 +705,19 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             e["alone"] = True
     if len(skipped) == len(repos):
         raise ValueError("None of these repositories can be read with git. Perhaps nothing was committed in them yet.")
+    idle = []
+    for at, u in enumerate(uses):
+        progress(stage=f"Looking for code in {names[at]} that nobody uses")
+        if cancelled():
+            raise Cancelled
+        idle += [x | {"repo": at, "last": when[at][1].get(x["path"], 0), "with": x["with"][:12], "also": len(x["with"])} for x in u.look([o for o in uses if o is not u])]
     known = {e["path"] for e in out if e["kind"] != "command"}  # one that another repository has was perhaps fetched from there
     notes = [n for n in notes if n["what"] != "gone" or n["says"] not in known]
     out.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
     progress(stage="Comparing what they say they do")
     worth = _worth(out, _once(notes))
     result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
-    owed = debt.keep(out, code, [r | {"shallow": x} for r, x in zip(result["repos"], cut)], [r["name"] for r in skipped], result["at"])
+    owed = debt.keep(out, code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [r["name"] for r in skipped], result["at"], idle, checks)
     work.save("tools", result)
     work.save("tools-at", result["at"])
     _mean(result, progress, cancelled)

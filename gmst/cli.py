@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, branch, clear, dupes, free, health, mess, mover, plan, recipe, table, tidy, tools, where, work
+from . import __version__, alike, branch, clear, dupes, free, health, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -221,29 +222,54 @@ def _tidy(a, line) -> int:
     return 0
 
 
+def _reports(p: Path) -> list[Path]:
+    """One report, or those that lie in a folder."""
+    if not p.is_dir():
+        return [p]
+    return sorted(f for f in p.iterdir() if f.is_file() and re.search(r"(?i)\.sarif$|(report|lint|semgrep|mutation|analy[sz]e|tsc|mypy|ruff)[\w.-]*\.(json|txt)$", f.name))
+
+
 def _debt(a, line) -> int:
-    """What was left for later, and where it costs the most."""
+    """What to do first about the code, and the lists that it comes from."""
     if (a.path or not work.load("debt")) and not _read(a.path, a.shared, line, "gmst debt C:\\code"):
         return 2
     d = work.load("debt")
+    for name in a.report:
+        for file in _reports(Path(name)):
+            got = reports.add(file.name, file.read_bytes() if file.stat().st_size <= reports.MOST else b"", file.stat().st_mtime, d["repos"], tools.hush, d.get("checks", []), str(scanner.real(a.of)) if a.of else "")
+            print(clean(f"{file.name}: {got['tool']}, {sum(got['count'].values()):,} findings"), file=sys.stderr)
+    given = reports.shown(d)
+    plans = steps.make(d, given)
     if a.json:
-        print(json.dumps(d, ensure_ascii=False, indent=1))
+        print(json.dumps(d | {"plan": plans, "reports": given}, ensure_ascii=False, indent=1))
         return 0
-    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))  # noqa: E731
-    for kind, title, say in (("done", "SCRIPTS THAT MAY HAVE DONE THEIR ONE JOB", lambda x: f"{x['why']}, changed {day(x['last'])}"),
-                             ("off", "TESTS THAT ARE SWITCHED OFF", lambda x: "; ".join(f"line {n}{': only this one runs' if what == 'only' else ''} {name}".strip() for n, what, name in x["at"][:3])),
-                             ("busy", "BIG FILES THAT CHANGE ALL THE TIME", lambda x: f"changed {x['year']:,} times in the last year, {x['lines']:,} lines"),
-                             ("later", "NOTES FOR LATER", lambda x: "; ".join(f"line {n}: {word} {says}".strip() for n, word, says in x["at"][:3])),
-                             ("hush", "CHECKS THAT WERE TOLD TO BE QUIET", lambda x: f"{x['n']:,} times" + (", and one is for the whole file" if x["whole"] else ""))):
-        if d[kind]:
-            print(f"\n{title}: {d['count'][kind]:,}" + (f" in {len(d[kind]):,} files" if len(d[kind]) != d["count"][kind] else ""))
-        for x in d[kind][:a.most]:
-            print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean(f"      {say(x)}"))
+    if a.plan or a.page:
+        sys.stdout.write(steps.text(d, plans) if a.plan else steps.page(d, plans, given))
+        return 0
+    for p in plans:
+        if p["steps"]:
+            print("\n" + clean(f"START HERE, {d['repos'][p['repo']]['name']}"))
+        for n, s in enumerate(p["steps"], 1):
+            print(clean(f"  {n}. {s['title']}") + "\n" + clean(f"      {s['why']}"))
+            for x in s["where"][:3]:
+                print(clean(f"      {x[0]}{':' + str(x[1]) if x[1] else ''}{'  ' + x[2] if x[2] else ''}"))
+    for kind, title in steps.LISTS.items():
+        some = d.get(kind, [])
+        if some:
+            print(f"\n{title.upper()}: {d['count'][kind]:,}" + (f" in {len(some):,} files" if len(some) != d["count"][kind] else ""))
+        for x in some[:a.most]:
+            print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean("      " + "; ".join(f"line {n}: {says}" if n else says for n, says in steps.rows(kind, x)[:3])))
+    for r in given["here"]:
+        print("\n" + clean(f"{r['tool'].upper()}, {d['repos'][r['repo']]['name']}: {steps.said(r)}"))
+        for x in r["rules"][:a.most]:
+            print(clean(f"  {x['n']:,} × {x['rule']}: {x['says']}"))
+    for c in given["missing"]:
+        print("\n" + clean(f"{c['tool'].upper()}, {d['repos'][c['repo']]['name']}: not here yet. In {c['folder'] or 'the repository'}, run {c['run']}, and give the file to gmst debt --report"))
     if cut := [r["name"] for r in d["repos"] if r["shallow"]]:
         print("\n" + clean(f"Only a part of the history of {', '.join(cut)} is here. There, things can be older and can have changed more often than it says."))
     if d["skipped"]:
         print("\n" + clean(f"Could not be read: {', '.join(d['skipped'])}"))
-    print("\nNothing was changed. Somebody may still start a script by hand, so ask before one goes." if any(d["count"].values()) else "Nothing was left for later in these repositories.")
+    print("\nNothing was changed. Somebody may still start a script by hand, so ask before one goes." if any(d["count"].values()) else "Nothing to point out in these repositories.")
     return 0
 
 
@@ -479,10 +505,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true")
-    s = sub.add_parser("debt", help="what was left for later in your repositories: scripts that did their one job, tests that are switched off, big files that change all the time; changes nothing")
+    s = sub.add_parser("debt", help="what to do first about your code: errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more; changes nothing")
     s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
-    s.add_argument("--most", type=int, default=10, help="how many of each to show")
+    s.add_argument("--most", type=int, default=5, help="how many of each to show")
+    s.add_argument("--report", action="append", metavar="FILE", default=[], help="take in what another check found: a report of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff or mypy, any SARIF file, or a folder with some")
+    s.add_argument("--of", metavar="REPOSITORY", help="with --report: the repository it is about, when the report itself does not say")
+    s.add_argument("--plan", action="store_true", help="print only what to do first, as a to-do list in Markdown")
+    s.add_argument("--page", action="store_true", help="print all of it as one web page: gmst debt --page > debt.html")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("tidy", help="which scripts of a repository could go into folders, and every line that would change with them; a plan, and with --try a new branch that has it")
     s.add_argument("path", help="the repository")
