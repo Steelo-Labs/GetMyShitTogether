@@ -1,7 +1,7 @@
 // Work mode: what was written more than once in a few repositories. It only looks, and keeps a list of what a person wants to look into.
 // app.js gives it what the rest of the page uses too.
 
-export function workMode({ act, api, area, blank, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork, watch }) {
+export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork, watch }) {
   const TABS = { same: "Same code", helpers: "Could be one helper", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
@@ -93,18 +93,17 @@ export function workMode({ act, api, area, blank, copy, dialog, h, leaf, main, m
       return [h("b", { className: "path" }, leaf(file.path).replace(/[._-]/g, "$&\u200b")), h("small", { className: "muted path" }, soft(nameOf(f, s.items[at].file).slice(0, -leaf(file.path).length))),
         h("small", {}, s.do.kind === "tests" ? `${many(p.tests, "test")}, ${n(p.only)} of ${many(p.only + p.setup + p.twice, "line")} only here` : `${n(p.only)} of ${many(p.only + p.setup, "line")} only here`), facts(file)];
     };
-    const brief = h("button", { className: "act", onclick: act(async () => { await copy((await api(`task?${query({ set: number })}`)).text); toast("Copied: the files, the lines, the steps, and when it is done. Give it to an agent or a colleague."); }) }, "Copy the job for an agent");
     return h("section", { className: "copyset set", id: `set-${number}` },
       merging(s, number, { open, about, name: (at) => leaf(f.files[s.items[at].file].path) }),
       h("details", { open: number === 1 }, h("summary", {}, "What to do, step by step"), h("ol", { className: "steplist" }, s.do.steps.map((x) => h("li", {}, soft(x))))),
-      h("div", { className: "row" }, brief, h("button", { onclick: act(() => open(0)) }, "Compare side by side"), note(d, "same", s, "this set")));
+      h("div", { className: "row" }, forAgent(s.do.say, s.id, "", true), h("button", { onclick: act(() => open(0)) }, "Compare side by side"), note(d, "same", s, "this set")));
   }
 
   /** One function in many places. The first place is the one that others already use, if there is one. */
   function helper(d, x) {
     const f = d.found, [first] = x.places;
     return h("section", { className: "copyset code" },
-      h("header", {}, h("div", {}, h("h3", { className: "path" }, x.names.slice(0, 4).join(", ")), h("span", { className: "muted" }, `${n(x.places.length)} copies in ${many(x.files, "file")}. One helper would save ${many(x.again, "line")}`)), note(d, "helpers", x, "these copies")),
+      h("header", {}, h("div", {}, h("h3", { className: "path" }, x.names.slice(0, 4).join(", ")), h("span", { className: "muted" }, `${n(x.places.length)} copies in ${many(x.files, "file")}. One helper would save about ${many(x.again, "line")}`)), h("div", { className: "row" }, forAgent(x.names[0], x.id), note(d, "helpers", x, "these copies"))),
       h("ol", { className: "places" }, x.places.slice(0, 12).map((p, i) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(`${nameOf(f, p[0])}:${p[2]}`)),
         h("small", { className: "muted" }, i === 0 ? (f.files[p[0]].role !== "test" && (f.files[p[0]].used.code || f.files[p[0]].used.away) ? "Others already use this file, so this one could stay" : "Compared with this one") : p[4] >= .995 ? "The same, apart from names" : `${percent(p[4])} the same, apart from names`)),
         i > 0 && h("button", { onclick: act(() => beside(f, first[0], p[0], [[first[2], first[3]], [p[2], p[3]]])), "aria-label": `Compare with line ${p[2]} of ${leaf(f.files[p[0]].path)}` }, "Compare")))),
@@ -116,7 +115,7 @@ export function workMode({ act, api, area, blank, copy, dialog, h, leaf, main, m
     const f = d.found, [a, b] = p.items;
     const about = (...marks) => p.both.filter((w) => marks.includes(/^[→=]/.test(w) ? w[0] : "")).map((w) => h("span", {}, soft(w.replace(/^[→“=]/, ""))));
     const tests = f.files[a].role === "test", takes = about("→"), names = about("="), says = about(""), [shared, of] = p.named;
-    return h("section", { className: "copyset code" }, h("header", {}, h("span", {}, tests ? "Do these test the same thing?" : "Do these do the same job?"), h("div", { className: "row" }, h("button", { onclick: act(() => beside(f, a, b)) }, "Compare"), note(d, "alike", p, "this pair"))),
+    return h("section", { className: "copyset code" }, h("header", {}, h("span", {}, tests ? "Do these test the same thing?" : "Do these do the same job?"), h("div", { className: "row" }, h("button", { onclick: act(() => beside(f, a, b)) }, "Compare"), forAgent(p.items.map((i) => leaf(f.files[i].path)).join(" and "), p.id), note(d, "alike", p, "this pair"))),
       h("ul", {}, p.items.map((i) => h("li", {}, h("b", { className: "path" }, soft(nameOf(f, i))), facts(f.files[i])))),
       takes.length > 0 && h("div", {}, h("small", { className: "muted" }, "Both test"), h("div", { className: "both" }, takes)),
       names.length > 0 && h("div", {}, h("small", { className: "muted" }, `${n(shared)} of ${many(of, "test")} (${percent(shared / of)}) ${shared === 1 ? "has" : "have"} the same name in both`), h("div", { className: "both" }, names)),

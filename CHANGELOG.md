@@ -4,10 +4,12 @@
 
 - **It opens with what stands out:** drives that are nearly full, folders that are out of hand and code that was written again, each with the way to do something about it.
 - **Start** in work mode, and `gmst first`: it finds your repositories, looks at all of it in one go, and says what to do first, with the reason. The same goes to an agent as one task.
+- **Copy for my agent**, beside everything that gmst does not do itself, and `gmst job`: one job as big as one pull request, with what and where, how it was found, what to do and what to leave alone. For code that nobody uses it has the change ready, as a patch. `gmst job NAME --check` says whether it is done, and how many lines, files and copies are gone.
 - **Side by side in one scroll:** the same code is on the same line on both sides, green when it is the same and a soft red when a name or a value differs, with that very word marked. The rest is folded behind `{…}`.
 - **What to do with a set of copies:** which file stays, what goes, how many lines that saves and the steps, on the page and with `gmst code --set 1`.
 - **`gmst before --or "other words"`** asks in more than one way, which finds much more, and shows up to 15 that come close.
 - **Far fewer false alarms in unused code,** most of all in Python: names that are put together while a program runs, and packages that are made for others. It also says why something that looks unused is in use, and `gmst debt --only unused` gives one list.
+- **Fewer false alarms again,** found by taking out what it called unused in public projects and compiling them: things that put themselves on a list when their file is loaded, what `export default { … }` names, classes with braces in their types, and methods that are asked for by a name that is put together.
 - **The right folder more often** when the name says nothing. CVs, court rulings, medical reports, till receipts and papers are now known by how they are laid out, and not only by their words.
 - **A second opinion on papers:** what no word or layout can place, or only one word in passing, is compared, by meaning, with nearly five hundred made-up papers. It runs on your computer, with the small language model that is already in the downloads.
 - **`gmst before "what you need"`**: ask before you or an agent writes something. It knows the functions, classes, scripts and commands of a repository, and gives one answer: use this one, merge these first, look at these, or build it. With the file and line, who uses it, and what is missing.

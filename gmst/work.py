@@ -762,7 +762,7 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     for p in pairs:
         p["items"] = [new[i] for i in p["items"]]
     counts = Counter(f["role"] for f in files)
-    out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "products": products,
+    out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)], "products": products,
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
            "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400], "trees": trees, "silent": silent, "states": STATES, "care": CARE,
            "all": {"helpers": every, "alike": len(pairs)}}

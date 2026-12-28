@@ -36,7 +36,10 @@ People run this on drives with no backup. A change must never make it possible t
 | `running.py` | Which programs are running, and in which folder |
 | `meaning.py` | The language model that finds a tool by what it means. Without it the search goes by words |
 | `first.py` | Where to begin: a first glance at the computer, and what to do first about your code |
-| `sets.py` | What a set of copies could become: the kind of set, the steps, the lines that go, and the task for an agent |
+| `sets.py` | What a set of copies could become: the kind of set, the steps and the lines that go |
+| `job.py` | One job for an agent: what, where, how it was found, what to do and when it is done |
+| `drop.py` | The draft of a removal: takes a thing out of its file with the imports that go with it, as a patch. Says why when it cannot |
+| `done.py` | Is a job done? Reads the branch, and counts what was won |
 | `debt.py` | Code debt: what each file has of it, and which of it is worth a look. `tools.py` reads the files |
 | `shape.py` | One file of code taken apart: its functions, the errors that nobody hears of, the types that are switched off |
 | `unused.py` | Code that nobody uses: follows every import and name from where a program begins |

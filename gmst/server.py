@@ -34,6 +34,7 @@ from . import (
     free,
     front,
     health,
+    job,
     judge,
     learn,
     mess,
@@ -223,7 +224,7 @@ class App:
             except (OSError, ValueError):
                 found = None  # the repository has gone or no longer has them
         repos = [r | {"there": os.path.isdir(r["path"])} for r in work.load("repos", [])]
-        return {"git": repo.there(), "repos": repos, "found": found, "picks": work.load("picks", {}), "products": bool(work.load("products", False)),
+        return {"git": repo.there(), "repos": repos, "found": job.mark(found), "picks": work.load("picks", {}), "products": bool(work.load("products", False)),
                 "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["there"]}}
 
     def get_sides(self, q) -> dict:
@@ -233,8 +234,12 @@ class App:
     def get_shapes(self, q) -> dict:
         return {"shapes": sets.shapes(int(q.get("set", 0)))}
 
-    def get_task(self, q) -> dict:
-        return {"text": sets.task(int(q.get("set", 0)))}
+    def get_brief(self, q) -> dict:
+        """A finding, or the first ones of a kind, as a job for an agent. Without a name: all that is on the start page."""
+        if q.get("id"):
+            return {"text": job.brief(job.pick(str(q["id"]).split(","), of=str(q.get("of", ""))))}
+        d = first.code()
+        return {"text": job.start(d["cards"], d["repos"])}
 
     def post_repos(self, b) -> dict:
         """Add the repositories in a folder, or change which ones to look at."""
@@ -317,7 +322,7 @@ class App:
             return {"found": None, "known": self._repos()}
         given = reports.shown(found)
         plans = steps.make(found, given)
-        return {"found": found, "known": self._repos(), "given": given, "plans": plans, "stages": steps.STAGES, "text": steps.text(found, plans)}
+        return {"found": job.mark(found), "known": self._repos(), "given": given, "plans": job.mark_steps(found, plans), "stages": steps.STAGES, "text": steps.text(found, plans)}
 
     def post_report(self, b) -> dict:
         """Take in what another check found, or take it off the list."""

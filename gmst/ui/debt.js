@@ -1,7 +1,7 @@
 // Code debt: what to do first about the code of a person, the lists that this comes from, and what other checks found. It only looks.
 // app.js gives it what the rest of the page uses too.
 
-export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, toast, watch }) {
+export function debtMode({ act, api, area, blank, copy, forAgent, h, main, n, soft, swap, toast, watch }) {
   const PAGE = 15;
   const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const ago = (at) => { const d = Math.round((Date.now() / 1000 - at) / 86400); return d < 1 ? "today" : d < 60 ? `${many(d, "day")} ago` : d < 730 ? `${n(Math.round(d / 30))} months ago` : `${n(Math.round(d / 365))} years ago`; };
@@ -13,7 +13,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   const at = (line, ...more) => h("div", { className: "line" }, h("span", { className: "muted" }, `Line ${n(line)}: `), ...more);
   const long = (x) => many(x.lines, "line") + (x.all > x.lines ? `, and ${n(x.all - x.lines)} more that can go with it${x.with?.length ? ` (${x.with.slice(0, 4).map((w) => w[2] || w[0].split("/").pop()).join(", ")}${x.with.length > 4 ? " …" : ""})` : ""}` : "");
   const unused = (x) => [h("small", { className: "muted" }, [x.kind === "file" ? `The whole file, ${long(x)}` : `Line ${n(x.line)}, ${x.kind}, ${long(x)}`, `changed ${ago(x.last)}`].join(", ")),
-    x.also > 0 && h("details", { className: "along" }, h("summary", {}, `${many(x.also, "thing")} that only ${x.kind === "file" ? "this file" : "it"} uses`), x.with.map(([path, line, name, lines]) => h("div", { className: "line" }, name || "The whole file", h("span", { className: "muted" }, ` ${path}${line ? `:${line}` : ""}, ${many(lines, "line")}`))), x.also > x.with.length && h("small", { className: "muted" }, `and ${n(x.also - x.with.length)} more`))];
+    x.also > 0 && h("details", { className: "along" }, h("summary", {}, `${many(x.also, "thing")} that only ${x.kind === "file" ? "this file" : "it"} uses`), x.with.slice(0, 12).map(([path, line, name, lines]) => h("div", { className: "line" }, name || "The whole file", h("span", { className: "muted" }, ` ${path}${line ? `:${line}` : ""}, ${many(lines, "line")}`))), x.also > 12 && h("small", { className: "muted" }, `and ${n(x.also - 12)} more`))];
   const whole = (x) => `${x.path}${x.line ? `:${x.line} ${x.name}` : ""} (${long(x)})`;
   const script = (x) => x.script && h("small", { className: "muted" }, "In a script");
   const KINDS = {
@@ -50,7 +50,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   function row(d, id, x) {
     const repo = d.repos[x.repo];
     return h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, x.name || x.path.split("/").pop())), KINDS[id][3](x, d), h("small", { className: "muted" }, `${repo.name}: `, soft(x.path))),
-      h("button", { "aria-label": `Copy the path: ${x.path}`, onclick: act(async () => { await copy(`${repo.path}/${x.path}`); toast("Copied."); }) }, "Copy the path"));
+      h("div", { className: "row" }, forAgent(x.name || x.path, x.id), h("button", { className: "quiet", "aria-label": `Copy the path: ${x.path}`, onclick: act(async () => { await copy(`${repo.path}/${x.path}`); toast("Copied."); }) }, "Copy the path")));
   }
 
   let only = null;  // the path of the one repository whose lists are shown, or all of them
@@ -70,7 +70,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const text = () => `${title}. Check each one before you change it.\n${items.map((x) => `- [ ] ${d.repos.length > 1 ? `${d.repos[x.repo].name}: ` : ""}${task(x)}`).join("\n")}\n`;
     return h("details", { className: "copyset code debt", id: `debt-${id}` }, h("summary", {}, h("b", {}, title), " ", h("span", { className: "num muted" }, items.length === count ? n(count) : `${many(count, one)} in ${many(items.length, "file")}`),
       was !== 0 && h("small", { className: "muted" }, ` ${n(Math.abs(was))} ${was > 0 ? "more" : "fewer"} than on ${new Date(d.before.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}`)),
-    h("p", { className: "muted" }, about), h("div", {}, h("button", { onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy as a to-do list")), list, more, id === "unused" && spared(d));
+    h("p", { className: "muted" }, about), h("div", { className: "row" }, forAgent(`${title}, the first ones that fit in one pull request`, id, only ?? ""), h("button", { onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy all as a to-do list")), list, more, id === "unused" && spared(d));
   }
 
   const spot = (repo, [path, line, says]) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, path.split("/").pop()), line > 0 && `, line ${n(line)}`), says && h("div", {}, says), h("small", { className: "muted" }, soft(path))),
@@ -84,7 +84,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
         stages.map((stage, i) => [stage, steps.filter((s) => s.stage === i)]).filter(([, some]) => some.length).map(([stage, some]) => [h("h3", {}, stage), h("ol", { className: "todo" }, some.map((s) => h("li", {},
           h("details", {}, h("summary", {}, h("b", {}, s.title), h("small", { className: "muted" }, s.why)),
             h("p", {}, s.how), h("ul", { className: "places toolset" }, s.where.map((x) => spot(d.repos[repo], x))),
-            s.more > 0 && h("button", { onclick: () => { if (only && only !== d.repos[repo].path) document.querySelector(".lists").previousSibling.querySelector(".switch button").click(); open(s.kind === "reports" ? "debt-reports" : `debt-${s.kind}`); } }, `See the whole list: ${n(s.more)} more`)))))]))));
+            s.ids.length > 0 && h("div", { className: "row" }, forAgent(s.title, s.ids.join(","))), s.more > 0 && h("button", { onclick: () => { if (only && only !== d.repos[repo].path) document.querySelector(".lists").previousSibling.querySelector(".switch button").click(); open(s.kind === "reports" ? "debt-reports" : `debt-${s.kind}`); } }, `See the whole list: ${n(s.more)} more`)))))]))));
   }
 
   /** What ESLint and the like said, in one place. A check without a report is never “fine”. */

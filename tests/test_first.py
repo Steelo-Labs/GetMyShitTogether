@@ -118,7 +118,7 @@ def test_every_command_it_names_is_there(computer, capsys):
     capsys.readouterr()
     assert cli.main(["first"]) == 0
     said = capsys.readouterr().out
-    assert "YOUR CODE: shop" in said and "gmst code --set 1" in said and "\ufffd" not in said
+    assert "YOUR CODE: shop" in said and "gmst job same" in said and "\ufffd" not in said
 
 
 def test_without_a_look_the_command_names_the_repositories(computer, capsys):
