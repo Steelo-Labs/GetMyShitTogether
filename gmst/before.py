@@ -244,13 +244,28 @@ def _text(e: dict) -> str:
     return (f"{name}. {e['does']}" if e["does"] else f"{name} ({file})" if e["line"] else name)[:300]
 
 
+def ways(question: str) -> list[str]:
+    """One question in several wordings: “split a list in groups / chunks of n items”."""
+    return list(dict.fromkeys(x for w in re.split(r"\s+/\s+|\n", question) if (x := w.strip()))) or [question]
+
+
 def rank(found: dict, question: str) -> list[dict]:
+    """What comes nearest to any of its wordings."""
+    best: dict[int, dict] = {}
+    index = tools.Index(found["items"])
+    for way in ways(question)[:8]:
+        for e in _rank(found, way, index):
+            if e["id"] not in best or e["fit"] > best[e["id"]]["fit"]:
+                best[e["id"]] = e
+    return sorted(best.values(), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))
+
+
+def _rank(found: dict, question: str, index: tools.Index) -> list[dict]:
     """What comes nearest: each with how much of the question is in it (has), which words are not (lacks), and how near it is in what it means (means)."""
     items, asked = found["items"], list(dict.fromkeys(tools.terms(question)))
     if not asked:
         raise ValueError("Say in a few words what it should do.")
     said_as = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}  # “inside”, not “insid”
-    index = tools.Index(items)
     got = {i: s for s, i, _ in index.ask(question, NEAR)}
     near: dict[int, float] = {}
     if found.get("rows") and meaning.ready() and (said := meaning.question(question)) is not None:
@@ -265,7 +280,7 @@ def rank(found: dict, question: str) -> list[dict]:
         means = near.get(i, 0)
         out.append(items[i] | {"id": i, "has": round(has, 3), "means": round(means, 3), "lacks": [said_as.get(w, w) for w in asked if w not in words and w not in about],
                                "fit": round((means + BOTH * has if near else got.get(i, 0) + .5 * has) + .01 * items[i]["open"], 4)})
-    return sorted(out, key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))
+    return out
 
 
 def _body(repo: str, commit: str, some: list[dict]) -> list[list[str]]:
@@ -325,7 +340,7 @@ def ask(repo: str, question: str, version: str = "HEAD", progress: Progress = la
     """The one answer: use, extend, merge or new."""
     found = look(repo, version, progress, cancelled)
     some = rank(found, question)
-    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in some[:5]], "unread": found["unread"], "files": found["files"], "where": _where(some)}
+    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in some[:8]], "ways": len(ways(question)), "unread": found["unread"], "files": found["files"], "where": _where(some)}
 
     def fits(e: dict) -> int:
         """2: the same job. 1: close to it. 0: something else."""

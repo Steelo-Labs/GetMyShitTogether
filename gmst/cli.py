@@ -583,14 +583,14 @@ def _one(folder: str) -> str | None:
 
 
 ANSWERS = {"use": "USE THIS ONE. It seems to be here already.", "extend": "LOOK FIRST. These come close. If one does a part of it, add to that one before you write another.",
-           "merge": "MERGE FIRST. It seems to be here {n} times. Keep one, add to it what you need, and let the others go.", "new": "BUILD IT. Nothing here clearly does this."}
+           "merge": "MERGE FIRST. It seems to be here {n} times. Keep one, add to it what you need, and let the others go.", "new": "BUILD IT, IT SEEMS. Nothing here clearly does this{ways}."}
 
 
 def _before(a, line) -> int:
     """Is it here already? One answer, and what it rests on."""
     if not (own := _one(a.repo)):
         return 2
-    got = before.ask(own, " ".join(a.question), (repo.main_line(own) if a.shared else "") or "HEAD", line)
+    got = before.ask(own, " / ".join([" ".join(a.question), *a.ways]), (repo.main_line(own) if a.shared else "") or "HEAD", line)
     line.end()
     if a.json:
         print(json.dumps(got, ensure_ascii=False, indent=1))
@@ -603,7 +603,7 @@ def _before(a, line) -> int:
                  {"nobody": "nobody uses it now, so check that it still works", "tests": "only tests use it now"}.get(e.get("idle", ""), ""), "" if e["open"] else "other files cannot reach it yet: export it, or move it to a shared file"]
         for x in filter(None, about):
             print(clean(f"{' ' * len(mark)}  {x}"))
-    print("PERHAPS BUILD IT. Nothing that it could read clearly does this." if got["answer"] == "new" and sum(got["unread"].values()) > got["files"] / 100 else ANSWERS[got["answer"]].format(n=len(got["others"]) + 1))
+    print("PERHAPS BUILD IT. Nothing that it could read clearly does this." if got["answer"] == "new" and sum(got["unread"].values()) > got["files"] / 100 else ANSWERS[got["answer"]].format(n=len(got["others"]) + 1, ways=f", in any of your {got['ways']} wordings" if got["ways"] > 1 else ""))
     if got["keep"]:
         print("\nKeep this one:" if got["answer"] == "merge" else "")
         show(got["keep"])
@@ -617,12 +617,14 @@ def _before(a, line) -> int:
         if e["by"]:
             print(clean(f"    to move: {', '.join(e['by'][:6])}" + (f" and {e['n'] - 6} more" if e["n"] > 6 else "")))
     shown = {(e["path"], e["line"]) for e in [got["keep"] or {"path": "", "line": 0}, *got["others"]]}
-    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most]:
+    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most or (6 if got["answer"] == "new" else 3)]:
         print("\nThese come closest, so look first:" if got["answer"] == "new" else "\nAlso close:")
         for e in near:
             show(e)
     if got["answer"] == "new" and got["where"]:
         print("\n" + clean(f"Things like it live in {got['where']['folder'] or 'the top folder'}."))
+    if got["ways"] == 1 and got["answer"] in ("new", "extend"):
+        print("\nTo be surer, ask it in one or two other ways as well, such as the name that you would give it: --or \"…\" --or \"…\"")
     if got["unread"]:
         print("\n" + clean(f"Functions were not read in: {', '.join(f'{k} ({v:,})' for k, v in got['unread'].items())}. Search those by hand."))
     print(f"\nRead from commit {got['commit'][:9]}, so not from files that are not committed yet." + ("" if got["meant"] else " It went by words alone, as the language model is not here."))
@@ -1102,9 +1104,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("before", help="before you write it: is it here already? One answer: use this one, start from this one, merge these first, or build it; changes nothing")
     s.add_argument("question", nargs="+", help="what you are about to write, in your own words, such as: \"retry a call with longer waits\"")
+    s.add_argument("--or", dest="ways", action="append", metavar="WORDS", default=[], help="the same in other words, or the name that you would give it. Two or three of these find much more")
     s.add_argument("--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
-    s.add_argument("--most", type=int, default=3, help="how many others to show that come close")
+    s.add_argument("--most", type=int, default=0, help="how many others to show that come close")
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("new", help="what a branch adds that the repository has already, for a check on pull requests; changes nothing")
     s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")

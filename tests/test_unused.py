@@ -229,3 +229,18 @@ def test_a_package_for_others_offers_what_they_can_see(about, left):
 
 def test_what_measures_is_not_unused():
     assert not look({"main.py": "", "benchmarks/beds.py": "class Beds:\n    def setup(self):\n        pass\n\n    def time_water(self):\n        pass\n"})
+
+
+def test_loading_any_name_does_not_save_the_files_beside_it():
+    files = {"main.py": "from garden.load import get\nget('garden.beds')\n", "garden/__init__.py": "", "garden/load.py": "from importlib import import_module\n\n\ndef get(name):\n    return import_module(name)\n", "garden/_shed.py": "def rust():\n    pass\n"}
+    assert look(files) == {"garden/_shed.py": "nobody"}
+
+
+def test_python_asks_a_file_for_some_names_itself():
+    assert not look({"main.py": "import garden\nprint(garden.old)\n", "garden/__init__.py": "def __getattr__(name):\n    return _tell(name)\n\n\ndef _tell(name):\n    return name\n"})
+
+
+def test_a_long_name_in_a_text_is_a_use():
+    deep = "yard/beds/east/rows/more/last/deep"
+    files = {"main.py": f"SORT = '{deep.replace('/', '.')}.rows._by_name'\nrun(SORT)\n", f"{deep}/rows.py": "def _by_name(x):\n    pass\n\n\ndef _by_age(x):\n    pass\n"} | {"/".join(deep.split("/")[:n]) + "/__init__.py": "" for n in range(1, 8)}
+    assert look(files) == {f"{deep}/rows.py:_by_age": "nobody"}

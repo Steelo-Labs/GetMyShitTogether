@@ -24,7 +24,7 @@ READS = shape.JS | {".dart", ".py"}
 PAGES = {".vue", ".svelte", ".astro", ".html", ".htm", ".mdx"}  # code in a page: every word in it counts as used
 SETTINGS = {".json", ".yml", ".yaml", ".toml", ".xml", ".cfg", ".ini", ".gradle", ".plist", ""}
 _WORD = re.compile(r"[A-Za-z_$][\w$]*")
-_ALONE = re.compile(r"[A-Za-z_$][\w$]{2,80}(?:[.:#/][A-Za-z_$][\w$]{1,80}){0,6}")
+_ALONE = re.compile(r"[A-Za-z_$][\w$]{2,80}(?:[.:#/][A-Za-z_$][\w$]{1,80}){0,14}")
 _CODE_FILE = re.compile(r"[\w@./\\-]{2,300}\.(?:[cm]?[jt]sx?|py|dart)\b")
 # Files that a program finds by their name or their folder.
 _FIRST = re.compile(r"^(index|main|app|server|cli|worker|sw|service-worker|setup|manage|wsgi|asgi|conftest|settings|urls|admin|apps|models|signals|tasks|__init__|__main__|noxfile|fabfile|gulpfile|gruntfile)\.\w+$", re.I)
@@ -37,7 +37,7 @@ _BEFORE_HOLE = re.compile(r"f['\"]([\w@./-]{0,200})\{|`([\w@./-]{0,200})\$\{|['\
 # A name that is put together, and then asked of something: getattr(self, f"draw_{kind}"), handlers[`on${name}`].
 _BY_ASKING = re.compile(r"\b(?:getattr|hasattr|methodcaller)\(|\b(?:globals|locals|vars)\(\)|[\w$)\]](?:\?\.)?\[\s{0,9}(?:`|['\"][\w$]{1,80}['\"]\s{0,9}\+)")
 _PUT = re.compile(r"(?:f['\"]|`)([A-Za-z_$][\w$]{1,80}?)\$?\{|['\"]([A-Za-z_$][\w$]{1,80}?)(?:%s|\{\}|['\"]\s{0,9}\+)")
-_AS_AGREED = re.compile(r"^_[a-z]\w*_$|^(?:un)?load_ipython_extension$")  # Python: _repr_html_, _missing_. A notebook or a library asks for these
+_AS_AGREED = re.compile(r"^_[a-z]\w*_$|^__\w+__$|^(?:un)?load_ipython_extension$")  # Python: _repr_html_, _missing_, __getattr__. A notebook or a library asks for these
 _ONLY_MAKES = {"frozenset", "set", "dict", "list", "tuple", "str", "int", "float", "bytes", "len", "range", "sorted", "min", "max", "sum", "zip", "enumerate", "namedtuple", "TypeVar", "Path", "object"}  # such a call does nothing but give a value
 # Marks that say something to a reader or a compiler. With any other mark a program may find the thing by itself.
 _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "deprecated", "mustCallSuper", "override", "internal", "experimental", "optionalTypeArgs", "useResult", "nonVirtual", "sealed", "doNotStore", "literal",
@@ -94,7 +94,9 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
         first = lambda m: next((x for x in m.groups() if x is not None), "") if m else ""  # noqa: E731
         some = {first(_BEFORE_HOLE.match(text, m.end())) for m in _LOADS.finditer(text)}
         if "" in some or _ALL_OF.search(text):  # it is put together somewhere else, so any of them can be it
-            some |= {first(m) for m in _BEFORE_HOLE.finditer(text)} | {""}
+            some |= {first(m) for m in _BEFORE_HOLE.finditer(text)}
+            if ext == ".py" and not _ALL_OF.search(text):  # import_module(name) can be any file, and those beside it no more than others
+                some -= {"", "."}
         f.loads = sorted(some)
     if ext != ".dart" and _BY_ASKING.search(text):
         f.asks = sorted({m[1] or m[2] for m in _PUT.finditer(text)})
