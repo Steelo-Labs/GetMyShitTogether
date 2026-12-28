@@ -7,7 +7,7 @@ import pytest
 from test_server import page  # noqa: F401
 from test_work import Repo
 
-from gmst import cli, debt, git, tools, work
+from gmst import cli, debt, git, reports, steps, tools, work
 
 DAY = 86_400
 NOW = 1_700_000_000  # the day of the made-up commits
@@ -229,3 +229,11 @@ def test_the_page(repo, page):
     page("/api/repos", {"add": str(repo.root)})
     assert page.job("debt")["state"] == "done"
     assert paths(page("/api/debt")[1]["found"]["later"]) == ["a.py"]
+
+
+def test_the_plan_says_how_long_a_file_is_itself(repo):
+    repo.write({"package.json": '{"main": "src/index.ts"}', "src/index.ts": "import { water } from './beds';\nwater();\n", "src/beds.ts": "export function water() {}\nexport function rake() {\n  return 1;\n}\n",
+                "src/old.ts": "import { rake } from './beds';\nexport function mow() {\n  return rake();\n}\n"})
+    d = look(repo)
+    [step] = [s for p in steps.make(d, reports.shown(d)) for s in p["steps"] if s["kind"] == "unused"]
+    assert step["where"][0][2] == "3 lines, and 3 more that can go with it" and step["why"].startswith("6 lines, with what can go with it. No other code")
