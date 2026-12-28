@@ -265,7 +265,30 @@ Is there a script for this already? Under **Work: code**, press **Your tools**. 
 
 It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. Files that say a program made them are left out, and it tells you how many. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
 
-For an agent, put this in its instructions: “Before you write a script, run `gmst tools "what it should do" --json`.”
+## Before you write it
+
+`gmst before "escape text for an email"`, inside a repository, answers one question: is it here already? It knows every function, class, script and command that was committed. The answer is one of four:
+
+- **Use this one.** It is there: the file and line, what it says it does, and who uses it.
+- **Merge first.** It is there more than once: which one to keep, what the others can do that it cannot, and which files have to move.
+- **Look first.** These come close. Perhaps one of them does a part of it.
+- **Build it.** Nothing clearly does this. It shows what comes closest, and where things like it live.
+
+The first time it reads the whole repository, which takes about half a minute for ten thousand files. After that an answer takes a few seconds. It can be wrong. In a test with 32 questions about things that were there, in two real repositories, it said “build it” for 6. So look at what it shows as well. `--shared` asks about the main version that everybody shares, and `--json` is for programs.
+
+For an agent, put this in its instructions: “Before you write a function or a script, run `gmst before "what it should do" --json`.”
+
+**Stop new repeats.** `gmst new` compares your branch with the main line, and lists the functions it adds that the repository has already, also under another name. What moved or was only edited does not count, and neither does what was there twice before. In a check on pull requests:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: pip install git+https://github.com/Steelo-Labs/GetMyShitTogether
+- run: gmst new --against origin/main --check
+```
+
+Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs without the shared code"` prints the lines for `.gmst.toml`. Commit them, and nobody has to ask again, in Code debt neither.
 
 **Help**, at the top or with F1, explains each page and lists the keys.
 
@@ -288,6 +311,9 @@ gmst debt  C:\code        what to do first about your code: hidden errors, code 
 gmst tidy  C:\code\shop   which scripts could go into folders, and what would change with them
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
+gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
+gmst new                   what your branch adds that is here already. --check makes a check fail
+gmst keep src/a.ts:rows "why"   the lines for .gmst.toml that say why something stays
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files
 gmst undo  E:\            put the last run back

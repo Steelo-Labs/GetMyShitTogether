@@ -38,6 +38,7 @@ MADE = re.compile(r"(\.min|\.bundle|\.g|\.freezed|\.gen|\.generated|\.mocks|\.pb
 SAYS_MADE = re.compile(r"@generated|do not edit|auto-?generated|generated (by|from|file|code)", re.I)
 TESTS = {"test", "tests", "__tests__", "spec", "specs", "e2e", "integration_test", "integration-tests", "test_driver", "testing", "__mocks__"}
 TEST = re.compile(r"[._-](test|spec|tests|e2e)\.\w+$|^test_.*\.py$|^conftest\.py$")
+NAMED = re.compile(r"[a-z\d.](?:UI)?Tests$|^androidTest$")  # Xcode and Visual Studio name the folder after what it tests: RunnerTests, Shop.Tests
 TOOLS = {"script", "scripts", "tool", "tools", "ci", "bin", "hack", "tasks", "ops", "hooks", "githooks", ".github", "utilities", "automation", "maintenance"}
 
 K = 12          # code words in a row that have to agree
@@ -572,7 +573,7 @@ def worktrees(repo: str) -> list[dict] | None:
 
 def role(path: str) -> str:
     parts = path.lower().split("/")
-    if TEST.search(parts[-1]) or TESTS & set(parts[:-1]):
+    if TEST.search(parts[-1]) or TESTS & set(parts[:-1]) or any(map(NAMED.search, path.split("/")[:-1])):
         return "test"
     return "tool" if TOOLS & set(parts[:-1]) else "product"
 

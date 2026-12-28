@@ -679,11 +679,37 @@ class Repo:
         end = "/".join(parts)
         return [i for last, tail in ((parts[-1] + ".py", ".py"), ("__init__.py", "/__init__.py")) for i in self.by_name.get(last, ()) if f"/{self.files[i].path}".endswith(f"/{end}{tail}")] if parts else []
 
+    def users(self) -> dict[tuple[str, int], list[str]]:
+        """For each thing, by its file and its place in it: the other files that name it, those that are no test first."""
+        self._know()
+        out: dict[tuple[str, int], list[str]] = defaultdict(list)
+        for i, f in sorted(enumerate(self.files), key=lambda x: (x[1].role == "test", x[1].path)):
+            names = set().union(*(p.names for p in (f.top, *f.pieces)))
+            parts = set().union(*(p.parts for p in (f.top, *f.pieces)))
+            first = {x for n, where in f.firsts.items() if n in names for j in self.place(i, where) for x in self.top_of.get("default", ()) if x[0] in self.sees[j]}
+            for x in first | {x for n in names | (parts if f.spaces or f.ext == ".py" else set()) for x in self.top_of.get(f.swaps.get(n, (n,))[0], ()) if x[0] in self.sees[i]} \
+                    | {x for n in parts for some in [self.method.get(n, ())] if len(some) == 1 for x in some}:  # a method is known by its name alone, so only when no other one has it
+                if x[0] != i:
+                    out[self.files[x[0]].path, x[1]].append(f.path)
+        return out
+
     # ---- the answer ----
 
     def look(self, others: list[Repo] = []) -> list[dict]:  # noqa: B006
         """What nobody uses. A name that the code of another repository has too, in the same language, is left out: it may come from here."""
+        self._know()
         files = self.files
+        taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
+        first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
+        both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
+        abroad = {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}} if others else {}
+        return self._tell(first, both, abroad)
+
+    def _know(self) -> None:
+        """Which file is where, and what each one sees. Once, when all files are in."""
+        if getattr(self, "known", -1) == len(self.files):
+            return
+        files, self.known = self.files, len(self.files)
         self.at = {f.path: i for i, f in enumerate(files)}
         self.by_name: dict[str, list[int]] = defaultdict(list)
         for i, f in enumerate(files):
@@ -693,11 +719,6 @@ class Repo:
             if f.ext in shape.JS and (m := re.search(r"\.(ios|android|native|web|macos|windows|desktop|mobile|server|client|electron)\.[cm]?[jt]sx?$", f.path)):
                 self.variants[f.path[:m.start()]].append(m[0])
         self._link()
-        taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
-        first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
-        both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
-        abroad = {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}} if others else {}
-        return self._tell(first, both, abroad)
 
     def _link(self) -> None:
         """For each file: which files it sees, straight or through others that hand them on. And where each name is made."""
