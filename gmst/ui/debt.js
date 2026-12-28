@@ -56,6 +56,12 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   let only = null;  // the path of the one repository whose lists are shown, or all of them
   const much = (id, items) => items.reduce((sum, x) => sum + (id === "hush" ? x.n : x.at ? x.at.length : 1), 0);
 
+  /** What a search would call unused, and why it is not: so that nobody removes it by mistake. */
+  function spared(d) {
+    const some = (d.spared ?? []).filter((x) => !only || d.repos[x.repo].path === only);
+    return some.length > 0 && h("details", {}, h("summary", {}, `Looks unused to a search, but is in use (${n(some.length)})`), h("ul", { className: "places toolset" }, some.slice(0, 200).map((x) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, x.name || x.path.split("/").pop()), `: ${x.why}`), h("small", { className: "muted" }, soft(x.path), x.line > 0 && `, line ${n(x.line)}`, x.by !== x.path && [". Used in ", soft(x.by)]))))));
+  }
+
   function section(d, id) {
     const [title, about, one, , task] = KINDS[id], items = d[id].filter((x) => !only || d.repos[x.repo].path === only), count = much(id, items);
     const was = !only && d.before && id !== "busy" && id in d.before.count ? d.count[id] - d.before.count[id] : 0;
@@ -64,7 +70,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const text = () => `${title}. Check each one before you change it.\n${items.map((x) => `- [ ] ${d.repos.length > 1 ? `${d.repos[x.repo].name}: ` : ""}${task(x)}`).join("\n")}\n`;
     return h("details", { className: "copyset code debt", id: `debt-${id}` }, h("summary", {}, h("b", {}, title), " ", h("span", { className: "num muted" }, items.length === count ? n(count) : `${many(count, one)} in ${many(items.length, "file")}`),
       was !== 0 && h("small", { className: "muted" }, ` ${n(Math.abs(was))} ${was > 0 ? "more" : "fewer"} than on ${new Date(d.before.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}`)),
-    h("p", { className: "muted" }, about), h("div", {}, h("button", { onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy as a to-do list")), list, more);
+    h("p", { className: "muted" }, about), h("div", {}, h("button", { onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy as a to-do list")), list, more, id === "unused" && spared(d));
   }
 
   const spot = (repo, [path, line, says]) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, path.split("/").pop()), line > 0 && `, line ${n(line)}`), says && h("div", {}, says), h("small", { className: "muted" }, soft(path))),

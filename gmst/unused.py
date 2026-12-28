@@ -15,7 +15,7 @@ import ast
 import bisect
 import posixpath
 import re
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 
 from . import shape, work
@@ -762,7 +762,35 @@ class Repo:
                 first = self._walk([], first | some)
         both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
         abroad = {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}} if others else {}
+        self.first = first
         return self._tell(first, both, abroad)
+
+    def spared(self) -> list[dict]:
+        """After look(): private things that a search would call unused, and why they are not. Whoever checks the list does not have to find that out again."""
+        named = Counter(n for f in self.files for p in (f.top, *f.pieces) for n in p.names | p.parts)
+        texts: dict[str, str] = {}
+        for f in self.files:
+            for p in (f.top, *f.pieces):
+                for n in (n for says in p.says for n in _WORD.findall(says) if n.startswith("_") and n != p.name):
+                    texts.setdefault(n, f.path)
+        asks = sorted(((start, f.path) for f in self.files if f.role != "test" for start in f.asks), key=lambda x: (-len(x[0]), x))
+        out = []
+        for i, k in sorted(self.first):
+            f = self.files[i]
+            if f.role != "product" or f.made or f.alone:
+                continue
+            if k < 0:
+                if posixpath.basename(f.path).startswith("_") and not posixpath.basename(f.path).startswith("__") and (by := self._loaded(f)) and not any(i in self.place(j, where) for j, g in enumerate(self.files) if j != i for where in g.takes):
+                    out.append({"path": f.path, "line": 0, "name": "", "why": "loaded by a name that is put together", "by": by})
+                continue
+            p = f.pieces[k]
+            if not p.name.startswith("_") or p.name.startswith("__") or named[p.name] - (p.name in p.names | p.parts):
+                continue
+            put = next((x for x in sorted(asks, key=lambda x: x[1] != f.path) if len(x[0]) > 2 and p.name.startswith(x[0])), None)
+            why, by = ("found by the mark above it", f.path) if p.marked else (f"called by a name that begins with “{put[0]}”", put[1]) if put else ("named in a text", texts[p.name]) if p.name in texts else ("", "")
+            if why:
+                out.append({"path": f.path, "line": p.line, "name": p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}", "why": why, "by": by})
+        return out
 
     def _know(self) -> None:
         """Which file is where, and what each one sees. Once, when all files are in."""
@@ -770,6 +798,10 @@ class Repo:
             return
         files, self.known = self.files, len(self.files)
         self.at = {f.path: i for i, f in enumerate(files)}
+        for f in files:  # a folder “tasks” in a package is a part of it, and no heap of scripts
+            *above, _ = f.path.split("/")
+            if f.ext == ".py" and f.role == "tool" and not f.main and len(above) > 1 and "/".join(above) + "/__init__.py" in self.at and above[0] + "/__init__.py" in self.at and work.role(above[0] + "/a.py") != "tool":
+                f.role = "product"
         self.by_name: dict[str, list[int]] = defaultdict(list)
         for i, f in enumerate(files):
             self.by_name[posixpath.basename(f.path)].append(i)
@@ -847,10 +879,10 @@ class Repo:
     def _found(self, f: File) -> bool:
         """No other file brings it in. Could a program find it by its name or its folder?"""
         *above, name = f.path.split("/")
-        return f.ext != ".dart" and (self._loaded(f) or f.side and not any(p.offered for p in f.pieces if f.ext != ".py") or self._is_named(f.path) or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}))
+        return f.ext != ".dart" and (bool(self._loaded(f)) or f.side and not any(p.offered for p in f.pieces if f.ext != ".py") or self._is_named(f.path) or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}))
 
-    def _loaded(self, f: File) -> bool:
-        """Does another file put a name together that fits this one, and load that?"""
+    def _loaded(self, f: File) -> str:
+        """The other file that puts a name together that fits this one, and loads that."""
         folder, name = posixpath.split(f.path)
         for by in self.files:
             here = posixpath.dirname(by.path)
@@ -861,8 +893,8 @@ class Repo:
                     above, start = [*above, start], ""
                 where = "/".join(above)
                 if name.startswith(start) and (f"/{folder}".endswith(f"/{where}") if where else folder == here and (own or len(start) > 2)):
-                    return True
-        return False
+                    return by.path
+        return ""
 
     def _walk(self, begin: list[int], known: set[tuple[int, int]]) -> set[tuple[int, int]]:
         """Everything that can be reached from there: (file, piece), and (file, -1) for a file that is loaded."""
@@ -1072,6 +1104,16 @@ class Repo:
             p = pieces[0]
             out[x] = {"path": f.path, "line": 0 if x[1] < 0 else p.line, "name": "" if x[1] < 0 else p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}", "kind": "file" if x[1] < 0 else p.kind,
                       "by": "tests" if any(dead[x[0], k] == "tests" for k in some) else "nobody", "lines": f.long if x[1] < 0 else p.end - p.line + 1, "with": []}
+        brought: dict[str, str] = {}
+        for f in files:
+            for _, names in f.gives if f.ext == ".py" and not f.path.endswith("__init__.py") and f.role != "test" else ():
+                for name in names or ():
+                    brought.setdefault(name, f.path)
+        for x in rows:  # what a search for the name would show, so that nobody takes it for a use
+            f, p = files[x[0]], files[x[0]].pieces[x[1]]
+            if x[1] >= 0 and p.of < 0:
+                own = next((files[i].path for i, _ in self.top_of.get(p.name, ()) if i != x[0] and files[i].role != "test"), None)
+                out[x]["but"] = [*([f"{brought[p.name]} brings it in, and does not use it"] if brought.get(p.name, f.path) != f.path and x[0] in self.sees[self.at[brought[p.name]]] else []), *([f"{own} has its own {p.name}"] if own else [])]
         for x in rows:
             if (top := first_of[x]) != x:
                 out[top]["with"].append([out[x]["path"], out[x]["line"], out[x]["name"], out[x]["lines"]])

@@ -499,7 +499,7 @@ def _debt(a, line) -> int:
     if a.plan or a.page:
         sys.stdout.write(steps.text(d, plans) if a.plan else steps.page(d, plans, given))
         return 0
-    for p in plans:
+    for p in plans if not a.only else ():
         if p["steps"]:
             print("\n" + clean(f"START HERE, {d['repos'][p['repo']]['name']}"))
         for n, s in enumerate(p["steps"], 1):
@@ -507,11 +507,18 @@ def _debt(a, line) -> int:
             for x in s["where"][:3]:
                 print(clean(f"      {x[0]}{':' + str(x[1]) if x[1] else ''}{'  ' + x[2] if x[2] else ''}"))
     for kind, title in steps.LISTS.items():
-        some = d.get(kind, [])
+        some = d.get(kind, []) if not a.only or kind in a.only else []
         if some:
             print(f"\n{title.upper()}: {d['count'][kind]:,}" + (f" in {len(some):,} files" if len(some) != d["count"][kind] else ""))
         for x in some[:a.most]:
             print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean("      " + "; ".join(f"line {n}: {says}" if n else says for n, says in steps.rows(kind, x)[:3])))
+        if kind == "unused" and (some := d.get("spared", []) if not a.only or "unused" in a.only else []):
+            print(f"\nLOOKS UNUSED TO A SEARCH, BUT IS IN USE: {len(some):,}")
+            for x in some[:a.most]:
+                print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean("      " + (f"line {x['line']}: {x['name']}, " if x["line"] else "the whole file, ") + x["why"] + (f", in {x['by']}" if x["by"] != x["path"] else "")))
+    if a.only:
+        print("\nNothing was changed. Whether something is used was looked up through the imports, marks above functions, names in texts, and names that are put together, in all of the code and the settings.")
+        return 0
     for r in given["here"]:
         print("\n" + clean(f"{r['tool'].upper()}, {d['repos'][r['repo']]['name']}: {steps.said(r)}"))
         for x in r["rules"][:a.most]:
@@ -617,10 +624,10 @@ def _before(a, line) -> int:
         if e["by"]:
             print(clean(f"    to move: {', '.join(e['by'][:6])}" + (f" and {e['n'] - 6} more" if e["n"] > 6 else "")))
     shown = {(e["path"], e["line"]) for e in [got["keep"] or {"path": "", "line": 0}, *got["others"]]}
-    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most or (6 if got["answer"] == "new" else 3)]:
-        print("\nThese come closest, so look first:" if got["answer"] == "new" else "\nAlso close:")
+    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most or 15]:
+        print("\nTHESE COME CLOSEST. One of them can be it under another name, so read them:" if got["answer"] == "new" else "\nALSO CLOSE. One of them can fit better than the first:")
         for e in near:
-            show(e)
+            print(clean(f"  {e['path']}{':' + str(e['line']) if e['line'] else ''}  {e['name']}" + (f": {e['does']}" if e["does"] else "")))
     if got["answer"] == "new" and got["where"]:
         print("\n" + clean(f"Things like it live in {got['where']['folder'] or 'the top folder'}."))
     if got["ways"] == 1 and got["answer"] in ("new", "extend"):
@@ -1052,6 +1059,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("debt", help="what to do first about your code: errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more; changes nothing")
     s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--only", action="append", choices=list(steps.LISTS), metavar="LIST", default=[], help=f"only this list, in full detail: {', '.join(steps.LISTS)}")
     s.add_argument("--most", type=int, default=5, help="how many of each to show")
     s.add_argument("--report", action="append", metavar="FILE", default=[], help="take in what another check found: a report of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff or mypy, any SARIF file, or a folder with some")
     s.add_argument("--of", metavar="REPOSITORY", help="with --report: the repository it is about, when the report itself does not say")
@@ -1107,7 +1115,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--or", dest="ways", action="append", metavar="WORDS", default=[], help="the same in other words, or the name that you would give it. Two or three of these find much more")
     s.add_argument("--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
-    s.add_argument("--most", type=int, default=0, help="how many others to show that come close")
+    s.add_argument("--most", type=int, default=0, help="how many others to show that come close. Without it: 15")
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("new", help="what a branch adds that the repository has already, for a check on pull requests; changes nothing")
     s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")

@@ -400,3 +400,8 @@ def test_other_words_for_the_same_thing_find_more(shop, capsys):
     cli.main(["before", "groups of at most n", "--or", "batches of a sequence", "--in", str(shop.root)])
     out = capsys.readouterr().out
     assert "inBatches" in out and "--or" not in out
+
+
+def test_a_class_does_not_get_the_words_of_what_comes_after_it():
+    lines = "class Bed(Plot):\n    rows = 3\n\n\ndef dig(x):\n    \"\"\"Turn the soil.\"\"\"\n".split("\n")
+    assert before._inside(lines, 1, 2) == "" and before._inside(lines, 5, 6) == "Turn the soil."

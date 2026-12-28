@@ -126,7 +126,7 @@ LISTS = {"silent": "Errors that nobody hears of", "unused": "Code that nobody us
 def rows(kind: str, x: dict) -> list[tuple[int, str]]:
     """What there is to say about one entry of a list: (line, text)."""
     if kind in ("unused", "tested"):
-        return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {long(x)}")]
+        return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {long(x)}" + "".join(f". Not a use: {but}" for but in x.get("but", ())))]
     if kind == "silent":
         return [(line, _HOW[what]) for line, what in x["at"]]
     if kind == "tangle":

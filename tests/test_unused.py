@@ -244,3 +244,22 @@ def test_a_long_name_in_a_text_is_a_use():
     deep = "yard/beds/east/rows/more/last/deep"
     files = {"main.py": f"SORT = '{deep.replace('/', '.')}.rows._by_name'\nrun(SORT)\n", f"{deep}/rows.py": "def _by_name(x):\n    pass\n\n\ndef _by_age(x):\n    pass\n"} | {"/".join(deep.split("/")[:n]) + "/__init__.py": "" for n in range(1, 8)}
     assert look(files) == {f"{deep}/rows.py:_by_age": "nobody"}
+
+
+def test_it_says_why_something_that_looks_unused_is_in_use():
+    r = repo({"main.py": "from garden.beds import Bed\nfrom garden.load import get\nBed().show('rose')\nget('a')\nSORT = 'garden.beds._by_name'\n", "garden/__init__.py": "", "garden/load.py": "from importlib import import_module\n\n\ndef get(x):\n    return import_module(f'garden._bed_{x}')\n", "garden/_bed_a.py": "rows = 1\n",
+              "garden/beds.py": "class Bed:\n    def show(self, kind):\n        return getattr(self, f'_as_{kind}')()\n\n    def _as_rose(self):\n        return _used()\n\n\ndef _by_name(x):\n    pass\n\n\ndef _used():\n    pass\n\n\n@app.on('start')\ndef _begin():\n    pass\n"})
+    assert not r.look()
+    assert {(x["name"] or x["path"]): (x["why"], x["by"]) for x in r.spared()} == {
+        "Bed._as_rose": ("called by a name that begins with “_as_”", "garden/beds.py"), "_by_name": ("named in a text", "main.py"), "_begin": ("found by the mark above it", "garden/beds.py"), "garden/_bed_a.py": ("loaded by a name that is put together", "garden/load.py")}
+
+
+def test_what_a_search_shows_and_is_no_use_of_it():
+    r = repo({"main.py": "from garden.beds import _mow, water\nfrom garden.pots import dig\nwater()\ndig()\n", "garden/__init__.py": "", "garden/beds.py": "def water():\n    pass\n\n\ndef _mow():\n    pass\n\n\ndef _rake():\n    pass\n",
+              "garden/pots.py": "def dig():\n    _rake()\n\n\ndef _rake():\n    pass\n"})
+    assert {x["name"]: x["but"] for x in r.look()} == {"_mow": ["main.py brings it in, and does not use it"], "_rake": ["garden/pots.py has its own _rake"]}
+
+
+def test_a_folder_called_tasks_in_a_package_is_a_part_of_it():
+    files = {"main.py": "from garden.tasks.base import run\nrun()\n", "garden/__init__.py": "", "garden/tasks/__init__.py": "", "garden/tasks/base.py": "def run():\n    pass\n\n\ndef _old():\n    pass\n"}
+    assert look(files) == {"garden/tasks/base.py:_old": "nobody"}
