@@ -233,6 +233,16 @@ This is a plan, and it changes nothing. `--try` makes it on a new branch, in a n
 
 An agent has no terminal to type a yes in. The plan shows the fixes and every command that would run. The agent says yes to exactly that, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, or with other commands, the id is another one and nothing happens.
 
+## Folders that are tangled
+
+When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or move one of them alone. `gmst untangle C:\code\shop` finds these circles between the folders of your code, for JavaScript, TypeScript, Python and Dart.
+
+- **Which imports go the wrong way:** it looks for the order of the folders that the fewest imports go against, and shows those.
+- **Which moves help most:** it tries to move one file at a time, counts again after each, and shows the ones that end the most, one after the other, with the count before and after. A file goes where most of its ties are, or to a shared folder when several folders use it.
+- **Then you or your agent decide.** `gmst tidy C:\code\shop --move FROM=TO --try` makes one of the moves on a branch, with every import that changes with it, and runs your tests.
+
+`gmst tidy` does the same for scripts that are stuck: it says which few lines hold back the most of them.
+
 ## Free space
 
 Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
