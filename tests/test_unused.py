@@ -316,7 +316,7 @@ def test_what_the_default_of_a_file_names_is_used():
 def test_a_file_that_is_given_to_another_as_a_whole_when_it_is_needed():
     files = START | {"src/index.ts": "import { lazy } from 'garden';\nlazy(() => import('./beds'));\n", "src/beds.ts": "export const mow = 1;\n"}
     assert not look(files)
-    assert look(files | {"src/index.ts": "import { lazy } from 'react';\nlazy(() => import('./beds'));\n"}).keys() == {"src/beds.ts"}
+    assert look(files | {"src/index.ts": "import { lazy } from 'react';\nlazy(() => import('./beds'));\n"}).keys() == {"src/beds.ts:mow"}
 
 
 def test_a_page_that_answers_calls_and_a_maker_of_code_are_found_by_their_place():

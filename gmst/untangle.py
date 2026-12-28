@@ -156,7 +156,7 @@ def read(repo: str, at: str, progress: Progress, cancelled: Callable[[], bool]) 
             known.other(path, text, ext)
         elif not path.endswith(".d.ts") and not work.SAYS_MADE.search(text[:600]):
             known.put(unused.read(path, text, ext), [])
-    known._know()
+    known.know()
     ties: dict[tuple[str, str], int] = {}
     for i, f in enumerate(known.files):
         for where in dict.fromkeys(f.takes):

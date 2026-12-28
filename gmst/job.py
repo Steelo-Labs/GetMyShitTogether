@@ -27,7 +27,7 @@ _BLIND = "It cannot see a name that is put together while the program runs, or a
 SAYS = {  # title for one and for more, how it was found, what to do, what to leave alone
     "unused": ("thing that nobody uses", "things that nobody uses",
                f"{_READ} It began at every place where a program, a page, a script or a test begins, and followed each name from there. It never came to these. {_BLIND}",
-               ["Take each one out, with what goes with it and the lines that bring it in or hand it on.", "Is one of them used after all? Leave it, and say in the pull request by what."],
+               ["Take each one out, with what goes with it and the lines that bring it in or hand it on.", "Is one of them used after all? Leave it, and add it to `.gmst.toml` as below, with what uses it."],
                "Do not repair or rename anything else in these files."),
     "tested": ("thing that only tests use", "things that only tests use",
                f"{_READ} The tests come to these, and the product does not. {_BLIND}",
@@ -150,6 +150,8 @@ def pick(what: list[str], part: int = 1, of: str = "") -> dict:
     if kind == "same":
         out["number"] = d["same"].index(some[0]) + 1
         out["text"] = sets.task(out["number"])  # kept, as the numbers are others after the next look
+    if old := jobs.get(out["id"]):  # looked at again while somebody works on it
+        out["since"] = old.get("since") or old["repo"].get("commit")
     work.save("jobs", dict([(k, v) for k, v in jobs.items() if k != out["id"]][-KEPT:]) | {out["id"]: out})
     return out
 
@@ -198,7 +200,7 @@ def _batches(kind: str, d: dict, some: list[dict]) -> list[list[dict]]:
 
 def command(*words: str) -> str:
     """How to start gmst from anywhere on this computer, with what it knows. It may not be on the path, and can have its own folder."""
-    start = [tools.quoted(sys.executable), "-m", "gmst"]
+    start = [tools.quoted(sys.executable), "-P", "-m", "gmst"]  # -P: a json.py in the project is not ours
     if getattr(sys, "frozen", False):
         here = os.path.join(os.path.dirname(sys.executable), "gmst.exe" if os.name == "nt" else "gmst-mac")
         start = [tools.quoted(here if os.path.isfile(here) else sys.executable)]
@@ -224,13 +226,14 @@ def _where(job: dict, x: dict) -> list[str]:
         out = [f"{spot(x['path'], x['line'], x['lines'])} {'the whole file' if x['kind'] == 'file' else x['kind'] + ' ' + code(x['name'])}, {steps.many(x['lines'], 'line')}"]
         if x["with"]:
             out.append("Goes with it: " + _some([spot(p, line, long) + (f" {code(n)}" if n else "") for p, line, n, long in x["with"]], 12))
-        return out + [f"Not a use: {sets._said(b)}" for b in x.get("but", ())]
+        return out + [f"Not a use: {code(b)}" for b in x.get("but", ())]
     if kind == "alike":
         return [" and ".join(code(_at(job, i)) for i in x["items"]), "Both have: " + ", ".join(code(w.lstrip("→“=")) for w in x["both"][:10])]
     if kind == "helpers":
         return [f"{code(' / '.join(x['names'][:4]))}, {steps.many(len(x['places']), 'place')}, about {steps.many(x['again'], 'line')} fewer with one",
                 *(f"{code(f'{_at(job, p[0])}:{p[2]}-{p[3]}')} {code(p[1])}{'' if i else ', the first choice to keep'}" for i, p in enumerate(x["places"][:12])), *([f"and {len(x['places']) - 12} more places"] if len(x["places"]) > 12 else [])]
-    return [f"{code(x['path'])}: " + _some([(f"line {n}: " if n else "") + sets._said(says) for n, says in steps.rows(kind, x)], 10, "; ")]
+    ours = kind in ("silent", "loose", "busy", "hush")  # all others have words of the repository in them
+    return [f"{code(x['path'])}: " + _some([(f"line {n}: " if n else "") + (says if ours else code(says)) for n, says in steps.rows(kind, x)], 10, "; ")]
 
 
 def _some(rows: list[str], most: int, between: str = ", ") -> str:
@@ -297,7 +300,7 @@ def _draft(job: dict, got: dict) -> list[str]:
     if got["patch"]:
         out.append(f"`gmst job {job['id']} --patch gone.patch`, then `git apply --index gone.patch` in your new folder. It does {len(got['in'])} of {len(got['in']) + len(got['out'])}, in {steps.many(got['files'], 'file')}"
                    + ("" if job["kind"] == "off" else ", with the imports that nobody needs after that. Tests are not in it") + ". Nobody ran it yet, so look through it.")
-    return out + [f"- Not in the draft: number {i + 1}, as {sets._said(why)}." for i, why in got["out"]]
+    return out + [f"- Not in the draft: number {i + 1}, as {code(why)}." for i, why in got["out"]] + [f"- Look at number {i + 1}: a call makes it when its file is loaded. Does that call do more than give a value?" for i in got.get("calls", ())]
 
 
 def _tests(repo: str, at: str) -> str:

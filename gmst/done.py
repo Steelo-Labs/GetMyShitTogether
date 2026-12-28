@@ -11,9 +11,9 @@ import re
 from collections import Counter
 from collections.abc import Callable
 
-from . import added, branch, debt, drop, git, steps, tools, unused, work
+from . import added, branch, debt, drop, ends, git, keep, steps, unused, work
 from .job import _some, code, of_files
-from .scan import Cancelled, Progress
+from .scan import Progress
 
 COUNTED = ("silent", "tangle", "loose", "off", "later", "hush")
 
@@ -24,21 +24,7 @@ def _ext(path: str) -> str:
 
 def idle(v: drop.Version, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, seen: dict | None = None) -> set[tuple[str, str]]:
     """What nobody uses, or only tests, in one version of one repository: (path, name). seen: files that were read for another version, so that no file is read twice."""
-    seen = {} if seen is None else seen
-    uses = unused.Repo()
-    for n, (path, ext, text) in enumerate(v.every(lambda p, e: e not in tools._NOT_READ)):
-        if n % 300 == 0:
-            if cancelled():
-                raise Cancelled
-            progress(stage="Looking for code that nobody uses", done=n, total=len(v.files))
-        key = path, v.files[path][0]
-        if key in seen:
-            uses.put(*seen[key])
-            continue
-        many = len(uses.files)
-        tools.learn(uses, path, text, ext)
-        if ext in unused.READS and len(uses.files) > many:
-            seen[key] = uses.files[-1], uses.tells[path]
+    uses = v.uses(progress, cancelled, seen)
     return {(p, n) for x in uses.look() for p, n in ((x["path"], x["name"]), *((w[0], w[2]) for w in x["with"]))}
 
 
@@ -55,7 +41,7 @@ def check(job: dict, folder: str, progress: Progress = lambda **_: None, cancell
     top = git.top(folder)
     if not top:
         raise ValueError(f"{folder} is in no git repository.")
-    repo = next((r for r in [job["repo"], *job.get("repos", [])] if r.get("commit") and git.commit(top, r["commit"])), None)
+    repo = next((r for r in [*([job["repo"] | {"commit": job["since"]}] if job.get("since") else []), job["repo"], *job.get("repos", [])] if r.get("commit") and git.commit(top, r["commit"])), None)
     if not repo:
         raise ValueError(f"{top} does not have the version that this job is about. Go to the folder with your branch of {job['repo']['name']}.")
     head = git.commit(top, "HEAD")
@@ -65,14 +51,19 @@ def check(job: dict, folder: str, progress: Progress = lambda **_: None, cancell
     if not changed:
         raise ValueError("Nothing is committed here since the work began. Commit first: only what is committed is read.")
     kind, items = job["kind"], job["items"]
+    moved, stays = _renamed(was, now), keep.read(top, head)
+    kept = [(x, why) for x in items if kind in debt.KINDS and (why := keep.why(stays, x["path"], x.get("name", ""))) is not None]
+    items = [x for x in items if not any(x is y for y, _ in kept)]
     if kind in ("unused", "tested"):
-        points = _idle(items, was, now, progress, cancelled)
+        points = _idle(items, was, now, changed, progress, cancelled) if items else []
     elif kind in debt.KINDS:
-        points = [_owed(kind, x["path"], was, now) for x in items]
+        points = [_owed(kind, x["path"], was, now, moved) for x in items] + _again(kind, {x["path"] for x in items}, changed, was, now)
     else:
-        points = [_twice(job, x, repo, was, now) for x in items]
+        points = [_twice(job, x, repo, changed, was, now) for x in items]
+    points += [[None, f"{code(x['path'] + (':' + x['name'] if x.get('name') else ''))} stays, as {code(keep.FILE)} says: {code(why)}"] for x, why in kept]
     progress(stage="Counting what was won")
     won, lost = _won(changed, was, now)
+    won["gone"] -= len(moved)
     points += [[False, f"{steps.LISTS[k]}: {b - a:,} more than before in the files that changed"] for k, (a, b) in won["quality"].items() if k in ("silent", "tangle", "off") and b > a]
     twice = added.look(top, begin, head, progress, cancelled)["found"]
     points.append([not twice, "It adds no function that is here already" if not twice else "It adds functions that are here already: "
@@ -80,6 +71,18 @@ def check(job: dict, folder: str, progress: Progress = lambda **_: None, cancell
     if lost:
         points.append([None, f"{steps.many(len(lost), 'test is', 'tests are')} not there any more. Is that right? {_some([*map(code, lost)], 8)}"])
     return {"id": job["id"], "from": begin, "to": head, "points": points, "won": won | {"repeats": len(twice)}, "run": [o for o in branch.offers(top, head) if o["on"]][:4]}
+
+
+def _renamed(was: drop.Version, now: drop.Version) -> dict[str, str]:
+    """The files that only have another name or place now: {before: now}."""
+    left, out = [p for p in now.files if p not in was.files], {}
+    for path in (p for p in was.files if p not in now.files):
+        mine = Counter(x for x in was.text(path).split("\n") if x.strip()) if _ext(path) in work.CODE else Counter()
+        for new in (p for p in left if _ext(p) == _ext(path) and p not in out.values()):
+            if was.files[path] == now.files[new] or mine and 2 * sum((mine & (its := Counter(x for x in now.text(new).split("\n") if x.strip()))).values()) > .6 * (mine.total() + its.total()):
+                out[path] = new
+                break
+    return out
 
 
 def _won(changed: list[str], was: drop.Version, now: drop.Version) -> tuple[dict, list[str]]:
@@ -109,7 +112,7 @@ def _count(facts: dict, kind: str) -> int:
 
 # ---- is it gone? ----
 
-def _idle(items: list[dict], was: drop.Version, now: drop.Version, progress: Progress, cancelled: Callable[[], bool]) -> list[list]:
+def _idle(items: list[dict], was: drop.Version, now: drop.Version, changed: list[str], progress: Progress, cancelled: Callable[[], bool]) -> list[list]:
     seen: dict = {}
     before, after = idle(was, progress, cancelled, seen), idle(now, progress, cancelled, seen)
     left, used, gone = [], [], []
@@ -124,6 +127,17 @@ def _idle(items: list[dict], was: drop.Version, now: drop.Version, progress: Pro
     points.append([not fresh, f"{steps.many(len(fresh), 'more thing is', 'more things are')} unused since, and can go too: {say(fresh)}" if fresh else "Nothing else became unused by it"])
     if not gone:
         return points
+    out, here = ends.Gone(was.uses()), now.uses()
+    here.know()
+    for x in gone:
+        if x["path"] in out.uses.at:
+            out.add(x["path"], x["name"])
+    lost = []
+    for f in here.files:
+        if f.role != "test" and (some := out.still(f)):  # is there something else by that name now?
+            lost += [f"{code(f.path)} ({code(where + (': ' + there if there else ''))})" for where, there in some if not (any(here.find(j, there) for j in here.means(f, where)) if there else here.means(f, where))]
+    if lost:
+        points.append([False, f"Still brought in or handed on, though it is gone: {_some(lost, 8)}"])
     named, _ = drop.named(now, [x | {"line": 1 << 30, "with": []} for x in gone])
     hangs, others = [], []
     for x, some in zip(gone, named):  # another file with the same name for something of its own: then it most likely means that one
@@ -141,7 +155,22 @@ def _has(v: drop.Version, path: str, name: str) -> bool:
     return any(p.name == own and (f.pieces[p.of].name if p.of >= 0 else "") == of for p in f.pieces)
 
 
-def _owed(kind: str, path: str, was: drop.Version, now: drop.Version) -> list:
+def _again(kind: str, paths: set[str], changed: list[str], was: drop.Version, now: drop.Version) -> list[list]:
+    """The same thing in another file that changed: then it was moved, and not mended."""
+    if kind not in COUNTED:
+        return []
+    more = {}
+    for p in changed:
+        if p in now.files and p not in paths and _ext(p) in work.CODE and not work.aside(p) and now.files[p][1] <= work.MOST:
+            a, b = (_count(debt.facts(p, v.text(p), _ext(p)), kind) if p in v.files else 0 for v in (was, now))
+            if b > a:
+                more[p] = b - a
+    return [[False, f"Moved, or new: {_some([f'{n:,} in {code(p)}' for p, n in more.items()], 8)}"]] if more else []
+
+
+def _owed(kind: str, path: str, was: drop.Version, now: drop.Version, moved: dict[str, str]) -> list:
+    if path in moved and kind in ("done", "busy"):
+        return [False, f"{code(path)} is {code(moved[path])} now"]
     if path not in now.files:
         return [True, f"{code(path)} is not there any more"]
     if kind == "done":
@@ -159,7 +188,7 @@ def _functions(v: drop.Version, path: str) -> list[tuple[str, int, int, list[str
     return work.functions(text, _ext(path), *work.tokens(text, _ext(path)))
 
 
-def _twice(job: dict, x: dict, repo: dict, was: drop.Version, now: drop.Version) -> list:
+def _twice(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version, now: drop.Version) -> list:
     kind = job["kind"]
     paths = list(dict.fromkeys(f["path"] for f in (job["files"][str(i)] for i in of_files(kind, x)) if job["repos"][f["repo"]]["path"] == repo["path"]))
     if kind == "alike":
@@ -175,8 +204,8 @@ def _twice(job: dict, x: dict, repo: dict, was: drop.Version, now: drop.Version)
     words = next((w for n, a, _, w in _functions(drop.Version(r["path"], r.get("commit") or r["version"]), f["path"]) if (n, a) == (called, line)), None)
     if words is None:
         return [None, f"{code(x['name'])} could not be compared"]
-    kin = [p for p in now.files if p not in was.files and _ext(p) in work.CODE and work.family(_ext(p)) == work.family(f["ext"])]  # the helper may have a file of its own now
-    a, b = (sum(added._near(words, w) for p in some if p in v.files for *_, w in _functions(v, p)) for v, some in ((was, paths), (now, [*paths, *kin])))
+    kin = [p for p in changed if p not in paths and _ext(p) in work.CODE and work.family(_ext(p)) == work.family(f["ext"])]  # one may be in another file now
+    a, b = (sum(added._near(words, w) for p in some if p in v.files for *_, w in _functions(v, p)) for v, some in ((was, [*paths, *kin]), (now, [*paths, *kin])))
     return [True if b <= 1 else None if b < a else False, f"{code(x['name'])}: {steps.many(a, 'copy', 'copies')} before, {b:,} now"]
 
 

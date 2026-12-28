@@ -501,6 +501,12 @@ def _dart(f: File, w: shape.Words) -> None:
                 f.part_of.append(says[0])
             elif words[i] in ("import", "export") and says:
                 f.takes += [s for s in says if s.endswith(".dart") or s == says[0]]  # with what it takes on another system
+                for k in (k for k in range(i, b) if words[k] == "show"):
+                    while k + 1 < b and _WORD.fullmatch(words[k + 1]) and words[k + 1] != "hide":
+                        f.picks.setdefault(words[k + 1], []).extend((words[k + 1], s) for s in f.takes[-len(says):])
+                        k += 2
+                        if words[k:k + 1] != [","]:
+                            break
                 f.gives += [(s, None) for s in f.takes[-len(says):]] if words[i] == "export" else []
                 if "as" in words[i:b]:
                     f.spaces[words[words.index("as", i) + 1]] = says[0]
@@ -799,13 +805,78 @@ class Repo:
         end = "/".join(parts)
         return [i for last, tail in ((parts[-1] + ".py", ".py"), ("__init__.py", "/__init__.py")) for i in self.by_name.get(last, ()) if f"/{self.files[i].path}".endswith(f"/{end}{tail}")] if parts else []
 
+    def means(self, f: File, where: str) -> list[int]:
+        """The same as _place, for a file that may have another text now."""
+        key = f.ext == ".py", posixpath.dirname(f.path), where
+        if key not in self.meant:
+            self.meant[key] = self._place(f, where)
+        return self.meant[key]
+
+    def find(self, j: int, name: str, seen: set | None = None) -> set[tuple[int, int]]:
+        """What somebody gets who asks this file for a name: its own thing, or what it hands on."""
+        seen = set() if seen is None else seen
+        if (j, name) in seen:
+            return set()
+        seen.add((j, name))
+        f = self.files[j]
+        out = {(j, k) for k, p in enumerate(f.pieces) if p.of < 0 and name in (p.name, *p.also)}
+        if out:
+            return out
+        for where, names in f.gives:
+            for was in [name] if names is None and name != "default" else [was for was, now in (names or {}).items() if now == name]:
+                if where:
+                    out |= {x for t in self.means(f, where) for x in self.find(t, was, seen)}
+                    continue
+                out |= {x for x in ((j, k) for k, p in enumerate(f.pieces) if p.of < 0 and p.name == was)}  # export { a as b }
+                out |= {x for there, w in [*f.picks.get(was, ()), *([("default", f.firsts[was])] if was in f.firsts else [])] for t in self.means(f, w) for x in self.find(t, there, seen)}
+        return out
+
+    def holders(self) -> dict[tuple[int, int], set[int]]:
+        """For each thing, and for each file as (file, -1): the files that bring it in or hand it on, without the tests."""
+        if not self.held:
+            for i, f in enumerate(self.files):
+                if f.role == "test":
+                    continue
+                some = {(j, -1) for where in {*f.takes, *f.later, *f.whole} for j in self.means(f, where)}
+                asks = [*(x for y in f.picks.values() for x in y), *(("default", w) for w in f.firsts.values()), *((was, w) for w, names in f.gives if w and f.ext != ".py" for was in names or ())]
+                for there, where in asks:
+                    some |= {x for j in self.means(f, where) for x in self.find(j, there)}
+                for x in some:
+                    if x[0] != i:
+                        self.held[x].add(i)
+        return self.held
+
+    def loads(self, i: int) -> set[int]:
+        """The files that this one loads itself."""
+        if i not in self.loaded:
+            self.loaded[i] = {j for where in self.files[i].takes for j in self.means(self.files[i], where)} - {i}
+        return self.loaded[i]
+
+    def acts(self, i: int) -> bool:
+        """Does this file do something when it is loaded, and not only make things?"""
+        f = self.files[i]
+        return f.ext != ".dart" and (f.side or any(p.marked and p.kind == "value" for p in f.pieces))
+
+    def above(self, i: int) -> list[int]:
+        """The files that a program can begin with and that load this one, itself too when nothing loads it."""
+        if not self.over:
+            for j, f in enumerate(self.files):
+                for k in self.loads(j) if f.role != "test" else ():
+                    self.over[k].add(j)
+        seen, todo = {i}, [i]
+        while todo:
+            for j in self.over.get(todo.pop(), set()) - seen:
+                seen.add(j)
+                todo.append(j)
+        return sorted(j for j in seen if not self.over.get(j) or self._begins(self.files[j])) or sorted(seen)
+
     def _picked(self, i: int, name: str) -> list[tuple[int, int]]:
         """What a name means that this file brings in by that name. Another file can have the same name for something else. Nothing when that is not certain."""
         if (i, name) not in self.picked:
             out: list[tuple[int, int]] = []
             for there, where in self.files[i].picks.get(name, ()):
                 to = self.place(i, where)
-                own = [x for x in self.top_of.get(there, ()) if x[0] in to]
+                own = sorted({x for j in to for x in self.find(j, there)})
                 if not own:  # handed on, perhaps under another name on the way
                     names, sees = [there], {k for j in to for k in self.sees[j]}
                     for n in names:
@@ -820,7 +891,7 @@ class Repo:
 
     def users(self) -> dict[tuple[str, int], list[str]]:
         """For each thing, by its file and its place in it: the other files that name it, those that are no test first."""
-        self._know()
+        self.know()
         out: dict[tuple[str, int], list[str]] = defaultdict(list)
         for i, f in sorted(enumerate(self.files), key=lambda x: (x[1].role == "test", x[1].path)):
             names = set().union(*(p.names for p in (f.top, *f.pieces)))
@@ -836,7 +907,7 @@ class Repo:
 
     def look(self, others: list[Repo] = []) -> list[dict]:  # noqa: B006
         """What nobody uses. A name that the code of another repository has too, in the same language, is left out: it may come from here."""
-        self._know()
+        self.know()
         files = self.files
         taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
         first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
@@ -876,7 +947,7 @@ class Repo:
                 out.append({"path": f.path, "line": p.line, "name": p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}", "why": why, "by": by})
         return out
 
-    def _know(self) -> None:
+    def know(self) -> None:
         """Which file is where, and what each one sees. Once, when all files are in."""
         if getattr(self, "known", -1) == len(self.files):
             return
@@ -923,6 +994,10 @@ class Repo:
                 seen |= fresh
                 todo += fresh
             self.sees.append(seen)
+        self.meant: dict[tuple[bool, str, str], list[int]] = {}
+        self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
+        self.loaded: dict[int, set[int]] = {}
+        self.over: dict[int, set[int]] = defaultdict(set)
         self.picked: dict[tuple[int, str], list[tuple[int, int]]] = {}
         self.loose = {i for i, f in enumerate(files) if f.alone}
         self.top_of: dict[str, list[tuple[int, int]]] = defaultdict(list)
@@ -1090,6 +1165,10 @@ class Repo:
                     if f.pieces[j].of == k and f.pieces[j].name in asked:
                         reach((i, j))
             sees = self.sees[i] | self.loose if f.ext in shape.JS else self.sees[i]
+            for j in {j for where in f.later for j in self.place(i, where)}:  # import("./beds").then((m) => m.mow()), const { mow: m } = await import("./beds")
+                for name in p.names | p.parts:
+                    for x in self.find(j, name):
+                        reach(x)
             for name in p.names:
                 method(name)
                 if some := self._picked(i, name):
@@ -1155,7 +1234,8 @@ class Repo:
         of: dict[int, list[int]] = defaultdict(list)
         for i, k in dead:
             of[i].append(k)
-        whole = {i for i, some in of.items() if not files[i].side and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))}
+        loaded = {j for i, k in both if k < 0 for where in files[i].later for j in self.place(i, where)}  # that would fail without the file
+        whole = {i for i, some in of.items() if not files[i].side and i not in loaded and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))}
         # What was made for the tests, and says so, is no question. Nor is a private thing that only it uses, and no test by itself.
         named = set().union(*(p.names | p.parts | p.says for f in files if f.role == "test" for p in (f.top, *f.pieces)))
         uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)

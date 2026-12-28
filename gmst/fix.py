@@ -214,7 +214,7 @@ class Repo:
         self.known.known = -1  # who sees what has to be worked out again
 
     def places(self, path: str, where: str) -> list[str]:
-        self.known._know()
+        self.known.know()
         return [self.known.files[j].path for j in self.known.place(self.at[path], where)]
 
     def reach(self, some: list[str]) -> set[str]:

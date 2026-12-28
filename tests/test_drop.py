@@ -1,7 +1,9 @@
 """The draft that takes unused code out. Every patch here is put in place by git itself, in a made-up repository."""
 
 import json
+import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -86,3 +88,108 @@ def test_where_else_it_is_named(tmp_path):
     [x] = [x for x in idle(v) if x["name"] == "mow"]
     [some], big = drop.named(v, [x])
     assert big == 0 and sorted((m["path"], m["line"], m["what"]) for m in some) == [("README.md", 1, "document"), ("a.yml", 1, "setting"), ("src/beds.ts", 2, "comment"), ("src/other.ts", 1, "other"), ("src/other.ts", 2, "other"), ("tests/a.test.ts", 1, "test")]
+
+
+# ---- after the patch the program still does the same ----
+
+BEDS = "def mow():\n    pass\n\n\ndef water():\n    print('wet')\n"
+PY = {
+    "over several lines": ({"app/main.py": "from app.beds import (\n    mow,\n    water,\n)\nwater()\n"}, "from app.beds import (\n    water,\n)\nwater()\n"),
+    "over several lines, two on one": ({"app/main.py": "from app.beds import (mow,\n                      water)\nwater()\n"}, "from app.beds import (\n    water,\n)\nwater()\n"),
+    "with a remark": ({"app/main.py": "from app.beds import mow, water  # noqa: F401\nwater()\n"}, "from app.beds import water  # noqa: F401\nwater()\n"),
+    "in a function": ({"app/main.py": "def run():\n    from app.beds import mow, water\n    water()\nrun()\n"}, "def run():\n    from app.beds import water\n    water()\nrun()\n"),
+    "through another": ({"app/main.py": "from app.all import mow, water\nwater()\n", "app/all.py": "from app.beds import mow, water\n"}, "from app.all import water\nwater()\n"),
+    "with another name": ({"app/main.py": "from app.beds import mow as cut, water as wet\nwet()\n"}, "from app.beds import water as wet\nwet()\n"),
+    "a try": ({"app/main.py": "try:\n    from app.beds import mow\nexcept ImportError:\n    pass\nfrom app.beds import water\nwater()\n"}, None),
+    "a second statement": ({"app/main.py": "from app.beds import mow, water; water()\n"}, None),
+    "remarks between": ({"app/main.py": "from app.beds import (mow, water,  # both\n    )\nwater()\n"}, None),
+    "a whole file": ({"app/main.py": "from app import (beds, old)\nbeds.water()\n", "app/old.py": "def dig():\n    pass\n"}, "from app import (beds)\nbeds.water()\n"),
+    "on one line with something else": ({"app/main.py": "from app.beds import water\nfrom app.pots import pot\nwater()\nprint(pot)\n", "app/pots.py": "pot = 1\nold = 2; print('filled')\n"}, "from app.beds import water\nfrom app.pots import pot\nwater()\nprint(pot)\n"),
+    "what an import does": ({"app/main.py": "from app.beds import water\nfrom app.pots import pot\nimport sys\nwater()\nprint(pot, sys.flags.rain if hasattr(sys.flags, 'rain') else getattr(sys, 'rain', 0))\n", "app/pots.py": "from app.rain import fall\npot = 1\n\n\ndef old():\n    fall()\n",
+                             "app/rain.py": "import sys\nsys.rain = 3\n\n\ndef fall():\n    pass\n"}, None),
+}
+
+
+@pytest.mark.parametrize("case", PY)
+def test_a_python_program_does_the_same_after_it(tmp_path, case):
+    files, main = PY[case]
+    files = {"app/__init__.py": "", "app/beds.py": BEDS} | files
+    v = repo(tmp_path / "r", files)
+    items, before = idle(v), run(tmp_path / "r", sys.executable, "-B", "-m", "app.main")
+    assert before and items
+    got = drop.draft(v, items)
+    now = put(tmp_path / "r", got) if got["patch"] else files
+    assert run(tmp_path / "r", sys.executable, "-B", "-m", "app.main") == before
+    assert main is None or now["app/main.py"] == main
+    assert main is not None or got["out"]
+
+
+def run(path, *words):
+    return subprocess.run(words, cwd=path, check=True, capture_output=True, text=True).stdout
+
+
+TOP = "import { water } from './beds.js';\nwater();\n"
+JS_BEDS = "export function water() { console.log('wet', globalThis.rain); }\nexport function mow() {}\n"
+JS = {
+    "through two others": ({"src/index.js": "import { water } from './all.js';\nwater();\n", "src/all.js": "export { water, mow } from './mid.js';\n", "src/mid.js": "export { water, mow } from './beds.js';\n"}, {"src/all.js": "export { water } from './mid.js';\n"}),
+    "brought in through another": ({"src/index.js": "import { water, mow } from './all.js';\nwater();\n", "src/all.js": "export { water, mow } from './beds.js';\n"}, {"src/index.js": "import { water } from './all.js';\nwater();\n"}),
+    "from the same folder": ({"src/index.js": "import { go } from './garden/index.js';\ngo();\n", "src/garden/index.js": "export { water, mow } from '../beds.js';\nexport { go } from './go.js';\n", "src/garden/go.js": "import { water, mow } from './index.js';\nexport function go() { water(); }\n"}, {"src/garden/go.js": "import { water } from './index.js';\nexport function go() { water(); }\n"}),
+    "the first of a file": ({"src/index.js": "import mow, { water } from './beds.js';\nwater();\n", "src/beds.js": "export function water() { console.log('wet'); }\nexport default function mow() {}\n"}, {"src/index.js": "import { water } from './beds.js';\nwater();\n"}),
+    "the first, handed on": ({"src/index.js": "import { water } from './all.js';\nwater();\n", "src/all.js": "export { default as mow, water } from './beds.js';\n", "src/beds.js": "export function water() { console.log('wet'); }\nexport default function mow() {}\n"}, {"src/all.js": "export { water } from './beds.js';\n"}),
+    "a remark above it": ({"src/index.js": "import { water } from './all.js';\nwater();\n", "src/all.js": "export {\n  water,\n  // for the lawn, and more\n  mow,\n} from './beds.js';\n"}, {"src/all.js": "export {\n  water,\n  // for the lawn, and more\n} from './beds.js';\n"}),
+    "a remark on the same line": ({"src/index.js": "import { water } from './all.js';\nwater();\n", "src/all.js": "export { water, /* lawn */ mow } from './beds.js';\n"}, None),
+    "what an import does": ({"src/index.js": "import { water } from './beds.js';\nwater();\nconsole.log(globalThis.rain);\n", "src/beds.js": "import { pour } from './rain.js';\nexport function water() { console.log('wet'); }\nexport function mow() { pour(); }\n", "src/rain.js": "globalThis.rain = 3;\nexport function pour() {}\n"}, None),
+    "what an import does that nobody uses": ({"src/index.js": "import { pour } from './rain.js';\nimport { water } from './beds.js';\nwater();\n", "src/rain.js": "globalThis.rain = 3;\nexport function pour() {}\n"}, None),
+    "what another loads too": ({"src/index.js": "import './rain.js';\nimport { water } from './beds.js';\nwater();\n", "src/beds.js": "import { pour } from './rain.js';\nexport function water() { console.log('wet', globalThis.rain); }\nexport function mow() { pour(); }\n", "src/rain.js": "globalThis.rain = 3;\nexport function pour() {}\n"}, {"src/beds.js": "export function water() { console.log('wet', globalThis.rain); }\n"}),
+    "on one line with something else": ({"src/index.js": TOP, "src/beds.js": "export function water() { console.log('wet', globalThis.rain); }\nexport const mow = 1; globalThis.rain = 3;\n"}, None),
+    "when it is needed": ({"src/index.js": TOP + "import('./tools.js').then((m) => m.mow());\n", "src/tools.js": "export function mow() { console.log('mown'); }\n"}, {"src/tools.js": "export function mow() { console.log('mown'); }\n"}),
+    "when it is needed, under another name": ({"src/index.js": TOP + "const { mow: cut } = await import('./tools.js');\ncut();\n", "src/tools.js": "export function mow() { console.log('mown'); }\n"}, {"src/tools.js": "export function mow() { console.log('mown'); }\n"}),
+}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="there is no Node here")
+@pytest.mark.parametrize("case", JS)
+def test_a_program_in_javascript_does_the_same_after_it(tmp_path, case):
+    files, want = JS[case]
+    files = {"package.json": '{"name": "garden", "private": true, "type": "module", "main": "src/index.js"}', "src/beds.js": JS_BEDS} | files
+    v = repo(tmp_path / "r", files)
+    items, before = idle(v), run(tmp_path / "r", "node", "src/index.js")
+    assert before and items
+    got = drop.draft(v, items)
+    now = put(tmp_path / "r", got) if got["patch"] else files
+    assert run(tmp_path / "r", "node", "src/index.js") == before
+    assert want is None or {k: now[k] for k in want} == want
+    assert want is not None or got["out"]
+
+
+def test_a_short_name_in_the_settings_is_followed(tmp_path):
+    _, got, now = gone(tmp_path, START | {"tsconfig.json": '{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}', "src/index.ts": "import { water, type Mow } from '@/beds';\nwater();\n", "src/beds.ts": "export function water() {}\nexport type Mow = 1;\n"})
+    assert not got["out"] and now["src/index.ts"] == "import { water } from '@/beds';\nwater();\n"
+
+
+@pytest.mark.parametrize(("files", "why"), [
+    ({"src/beds.ts": b"export function water() {}\r\nexport function mow() {}\n"}, "ends its lines in two ways"),
+    ({"src/beds.ts": "export function water() {} // f\u00fcr\nexport function mow() {}\n".encode("latin-1")}, "is not UTF-8"),
+    ({"src/page.vue": "<script>\nimport { mow } from './beds';\n</script>\n", "src/beds.ts": "export function water() {}\nexport function mow() {}\n"}, ""),
+    ({"src/beds.ts": "export function water() {}\nexport function mow() {}\nmow.wide = 1;\n"}, "")])
+def test_what_is_not_certain_stays_out_and_says_why(tmp_path, files, why):
+    v = repo(tmp_path / "r", START | {"src/index.ts": "import { water } from './beds';\nwater();\n"} | files)
+    got = drop.draft(v, [{"path": "src/beds.ts", "line": 2, "name": "mow", "kind": "function", "lines": 1, "with": []}])
+    assert not got["patch"] and not got["in"] and why in got["out"][0][1]
+
+
+def test_a_dart_import_that_shows_it_keeps_it_out(tmp_path):
+    v = repo(tmp_path / "r", {"pubspec.yaml": "name: garden\n", "lib/main.dart": "import 'beds.dart' show water, mow;\nvoid main() { water(); }\n", "lib/beds.dart": "void water() {}\nvoid mow() {}\n"})
+    got = drop.draft(v, [{"path": "lib/beds.dart", "line": 2, "name": "mow", "kind": "function", "lines": 1, "with": []}])
+    assert not got["patch"] and "lib/main.dart" in got["out"][0][1]
+
+
+def test_what_a_call_makes_is_said(tmp_path):
+    _, got, _ = gone(tmp_path, START | {"src/index.ts": "import { water } from './beds';\nwater();\n", "src/beds.ts": "export function water() {}\nexport const mow = 1;\nexport const rain = water();\n"})
+    assert len(got["in"]) == 2 and len(got["calls"]) == 1
+
+
+def test_only_in_a_title_stays(tmp_path):
+    v = repo(tmp_path / "r", {"tests/a.test.ts": "it('it.only here', f); it.only('x', f);\n"})
+    got = drop.let_run(v, [{"path": "tests/a.test.ts", "at": [[1, "only", "x"]]}])
+    assert put(tmp_path / "r", got)["tests/a.test.ts"] == "it('it.only here', f); it('x', f);\n"

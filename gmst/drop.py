@@ -7,19 +7,21 @@ so that nobody has to search for it again.
 
 from __future__ import annotations
 
+import ast
 import difflib
 import os
 import posixpath
 import re
+import textwrap
 from collections import Counter, defaultdict
+from collections.abc import Callable
 
-from . import fix, git, shape, unused, work
+from . import ends, fix, git, shape, tools, unused, work
+from .scan import Cancelled, Progress
 
 DOCS = {".md", ".mdx", ".txt", ".rst"}
 MOST = 2_000_000  # bytes. A bigger file is not searched, and that is said
 WORDS = 60        # a name that is in more places than this says nothing any more
-_FROM = re.compile(r"^(?:import|export)\b[ \t]*([^'\";()=]*?)[ \t]*\bfrom[ \t]*(['\"])([^'\"\n]+)\2[ \t]*;?[ \t]*\n?", re.M)
-_DART = re.compile(r"^(?:import|export|part)[ \t]+(['\"])([^'\"\n]+)\1[^;\n]*;[ \t]*\n?", re.M)
 _REMARK = re.compile(r"^\s*(?://|/?\*|#(?!!)|<!--)")
 
 
@@ -30,16 +32,12 @@ class Version:
         self.repo, self.commit = repo, commit
         self.files = {p: (b, size) for p, b, size in git.files(repo, commit)}
         self._raw: dict[str, bytes] = {}
+        self._uses: unused.Repo | None = None
 
     def raw(self, path: str) -> bytes:
         if path not in self._raw:
             self._raw[path] = next(git.read(self.repo, [self.files[path][0]])) if path in self.files else b""
         return self._raw[path]
-
-    def fetch(self, paths: set[str]) -> None:
-        """Read these in one go: to ask git for each on its own takes many times as long."""
-        some = sorted(p for p in paths if p in self.files and p not in self._raw)
-        self._raw.update(zip(some, git.read(self.repo, [self.files[p][0] for p in some])))
 
     def text(self, path: str) -> str:
         return self.raw(path).decode("utf-8", "replace").replace("\r\n", "\n")
@@ -51,6 +49,26 @@ class Version:
         for (path, ext, _), raw in zip(some, git.read(self.repo, [x[2] for x in some])):
             if b"\0" not in raw[:4000]:
                 yield path, ext, raw.decode("utf-8", "replace").replace("\r\n", "\n")
+
+    def uses(self, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, seen: dict | None = None) -> unused.Repo:
+        """Who brings in and names what. seen: files that were read for another version, so that no file is read twice."""
+        if self._uses is None:
+            out, seen = unused.Repo(), {} if seen is None else seen
+            for n, (path, ext, text) in enumerate(self.every(lambda p, e: e not in tools._NOT_READ)):
+                if n % 300 == 0:
+                    if cancelled():
+                        raise Cancelled
+                    progress(stage="Looking for code that nobody uses", done=n, total=len(self.files))
+                key = path, self.files[path][0]
+                if key in seen:
+                    out.put(*seen[key])
+                    continue
+                many = len(out.files)
+                tools.learn(out, path, text, ext)
+                if ext in unused.READS and len(out.files) > many:
+                    seen[key] = out.files[-1], out.tells[path]
+            self._uses = out
+        return self._uses
 
 
 def _means(by: str, where: str, path: str) -> bool:
@@ -113,7 +131,7 @@ def _what(v: Version, x: dict, path: str, ext: str, text: str, line: str, m: re.
         return "setting"
     if path == x["path"]:
         return "other" if "." in x["name"] else "look"
-    if ext in shape.JS and any(a.start() <= m.start() < a.end() and _means(path, a[3], x["path"]) for a in _FROM.finditer(text)) or ext == ".dart" and any(a.start() <= m.start() < a.end() for a in _DART.finditer(text)):
+    if ext in shape.JS and any(a.start() <= m.start() < a.end() and _means(path, a[3], x["path"]) for a in ends._FROM.finditer(text)) or ext == ".dart" and any(a.start() <= m.start() < a.end() for a in ends._DART.finditer(text)):
         return "brings"
     stem = re.escape(posixpath.basename(x["path"]).rsplit(".", 1)[0])
     near = re.search(rf"^\s*(?:from|import)\b[^\n]*\b{stem}\b", text, re.M) if ext == ".py" else re.search(rf"['\"][^'\"\n]*\b{stem}(?:\.\w+)?['\"]", text)
@@ -127,33 +145,64 @@ class _Out(Exception):
 
 
 def draft(v: Version, items: list[dict]) -> dict:
-    """{"patch": bytes, "in": numbers of the items that it takes out, "out": [(number, why)], "files": how many it changes}"""
+    """{"patch": bytes, "in": numbers of the items that it takes out, "out": [(number, why)], "files": how many it changes, "calls": those that a call makes when the file is loaded}"""
     left: list[tuple[int, str]] = []
     done: list[int] = []
+    calls: list[int] = []
     texts: dict[str, str | None] = {}  # None: the file goes
     every = [[[x["path"], x["line"], x["name"]], *(w[:3] for w in x.get("with", ()))] for x in items]
-    near = _near(v, {(path, name) for some in every for path, _, name in some})
-    v.fetch({by for some in near.values() for by, _ in some} | {path for some in every for path, _, _ in some})
+    gone = ends.Gone(v.uses())
     for i, x in enumerate(items):
-        now = dict(texts)
+        now, then = dict(texts), gone.copy()
         try:
             if x.get("also", 0) > len(x.get("with", ())):
                 raise _Out("too much goes with it for one draft")
             uses: dict[str, set[str]] = defaultdict(set)
             for path, line, name in every[i]:
+                then.add(path, name if line else "")
                 uses[path] |= _take(v, now, path, line, name)
             for path in uses:
                 _tidy(v.text(path), now, path, uses[path], [n for p, _, n in every[i] if p == path and "." not in n])
-            for path, _, name in every[i]:
-                for by, ext in near.get((path, name), ()):
-                    _ends(v, now, by, ext, path, name)
+            _loose(v, now, then, [(path, name if line else "") for path, line, name in every[i]])
         except _Out as e:
             left.append((i, str(e)))
             continue
-        texts = now
+        texts, gone = now, then
+        if any(p.kind == "value" and p.of < 0 and p.name == name and _called("\n".join(v.text(path).split("\n")[p.line - 1:p.end]), f.ext) for path, line, name in every[i] if line for f in [v.uses().files[v.uses().at[path]]] for p in f.pieces):
+            calls.append(i)
         done.append(i)
     patch = b"".join(_diff(v, p, t) for p, t in sorted(texts.items()) if t is None or t != v.text(p))
-    return {"patch": patch, "in": done, "out": left, "files": sum(t is None or t != v.text(p) for p, t in texts.items())}
+    return {"patch": patch, "in": done, "out": left, "files": sum(t is None or t != v.text(p) for p, t in texts.items()), "calls": calls}
+
+
+def _loose(v: Version, texts: dict[str, str | None], gone: ends.Gone, some: list[tuple[str, str]]) -> None:
+    """Cut the loose ends in the other files, and make sure that none is left."""
+    files = gone.uses.files
+    changed = {path for path, _ in some if texts.get(path) is not None}
+    for i in sorted({i for path, name in some for i in gone.holders(path, name)} - gone.files):
+        f = files[i]
+        if f.path not in v.files:  # the code in a page
+            raise _Out(f"{f.path.rsplit('.', 1)[0]} may still bring it in")
+        text = _now(v, texts, f.path)
+        if text is None:
+            continue
+        after, names = gone.without(f, text)
+        if f.ext == ".py" and shape.tree(after) is None:
+            raise _Out(f"{f.path} would not be right without it")
+        g = unused.read(f.path, after, f.ext)
+        if names & g.top.names.union(*(p.names for p in g.pieces)):
+            raise _Out(f"{f.path} brings it in, and may use it")
+        if gone.still(g):
+            raise _Out(f"{f.path} may still bring it in")
+        if after != text:
+            texts[f.path] = after
+            changed.add(f.path)
+    for path in sorted(changed):
+        g = unused.read(path, texts[path], os.path.splitext(path)[1].lower())
+        if gone.still(g):
+            raise _Out(f"{path} may still name it")
+        if acts := gone.quiet(g):
+            raise _Out(f"{acts} does something when it is loaded, and then nothing in {path} would load it")
 
 
 def _now(v: Version, texts: dict[str, str | None], path: str) -> str | None:
@@ -192,6 +241,8 @@ def _take(v: Version, texts: dict[str, str | None], path: str, line: int, name: 
     p, lines = some[0], text.split("\n")
     if any(q is not p and q.line <= p.end and p.line <= q.end and not (q.of >= 0 and f.pieces[q.of] is p) and not (p.of >= 0 and f.pieces[p.of] is q) for q in f.pieces):
         raise _Out(f"{name} shares a line with something else in {path}")
+    if not _alone("\n".join(lines[p.line - 1:p.end]), ext):
+        raise _Out(f"{name} shares a line with something else in {path}")
     code = fix.Code(path, text) if ext != ".dart" else None
     a = p.line - 1
     if a and (fix._PY_NOTE if ext == ".py" else fix._JS_NOTE).match(lines[a - 1]):
@@ -219,6 +270,24 @@ def _take(v: Version, texts: dict[str, str | None], path: str, line: int, name: 
     return set().union(p.names, p.parts, *(q.names | q.parts for q in f.pieces if q.of >= 0 and f.pieces[q.of] is p))
 
 
+def _alone(text: str, ext: str) -> bool:
+    """Is there one statement in these lines, and no more?"""
+    if ext == ".py":
+        top = shape.tree(textwrap.dedent(text))
+        return top is None or len(top.body) == 1
+    w = shape.Words(text, ext)
+    return len([1 for a, b in unused._statements(w, 0, len(w.words), ext == ".dart") if w.words[a:b] != [";"]]) == 1
+
+
+def _called(text: str, ext: str) -> bool:
+    """Is this value made by a call?"""
+    if ext == ".py":
+        top = shape.tree(text)
+        return bool(top) and any(isinstance(x, ast.Call) for x in ast.walk(top))
+    w = shape.Words(text, ext)
+    return ext != ".dart" and any(w.words[k] == ")" for k in unused._level(w, 0, len(w.words)))
+
+
 def _tidy(was: str, texts: dict[str, str | None], path: str, uses: set[str], names: list[str]) -> None:
     """When all of it is out: the imports that only it needed, and whether something still names it."""
     text, ext = texts[path], os.path.splitext(path)[1].lower()
@@ -226,7 +295,15 @@ def _tidy(was: str, texts: dict[str, str | None], path: str, uses: set[str], nam
         return
     if ext != ".dart":
         code = fix.Code(path, text)
-        text = texts[path] = (fix._py_tidy if code.py else fix._js_tidy)(text, sorted(uses & code.takes.keys()))
+        some = sorted(uses & code.takes.keys())
+        if code.py:
+            def idle(x, a) -> bool:
+                here = a.asname or a.name
+                return here in some and isinstance(x, ast.ImportFrom) and x.col_offset == 0 and not any("#" in y for y in lines[x.lineno - 1:x.end_lineno]) \
+                    and not re.search(rf"\b{re.escape(here)}\b", "\n".join([*lines[:x.lineno - 1], *lines[x.end_lineno:]]))
+            lines = text.split("\n")
+            text = ends.python(text, idle)[0]
+        text = texts[path] = (fix._py_tidy if code.py else fix._js_tidy)(text, some)
     if not was.startswith("\n"):
         text = texts[path] = text.lstrip("\n")
     f = unused.read(path, text, ext)
@@ -242,78 +319,14 @@ class _Lines:
         self.lines = lines
 
 
-def _without(inside: str, name: str) -> str | None:
-    """{ a, b as c } without b. None when it is not in there, and an empty text when nothing is left."""
-    some = [x for x in inside.split(",") if x.strip()]
-    left = [x for x in some if re.sub(r"^\s*type\s+", "", x).split()[0] != name]
-    if len(left) == len(some):
-        return None
-    return ",".join(left).rstrip() + (",\n" if left and "\n" in inside else " ") if left else ""
-
-
 def _handed(text: str, name: str) -> str:
     """Without the name in an “export { … }” of its own file."""
     def one(m: re.Match) -> str:
-        left = _without(m[2], name)
-        return m[0] if left is None else f"{m[1]}{{{left}}}{m[3]}" if left else ""
+        some = ends._entries(m[2])
+        dead = [x for x in some if x[0] == name]
+        left = ends._left(m[2], dead) if dead and len(dead) < len(some) else None
+        return "" if dead and len(dead) == len(some) else m[0] if left is None else f"{m[1]}{{{left}}}{m[3]}"
     return re.sub(r"^(export[ \t]+(?:type[ \t]+)?)\{([^{}]*)\}([ \t]*;?[ \t]*\n?)(?![ \t]*from)", one, text, flags=re.M)
-
-
-def _stem(path: str) -> str:
-    stem = posixpath.basename(re.sub(r"\.\w+$", "", path))
-    return posixpath.basename(posixpath.dirname(path)) if stem in ("index", "__init__") else stem
-
-
-def _near(v: Version, things: set[tuple[str, str]]) -> dict[tuple[str, str], list[tuple[str, str]]]:
-    """For each thing: the files that may bring it in, as they name both the file and the thing. Tests are left to whoever does the work."""
-    out: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
-    some = [(path, name, _stem(path), work.family(os.path.splitext(path)[1].lower())) for path, name in things if "." not in name]
-    kinds = {x[3] for x in some}
-    for by, ext, text in v.every(lambda p, e: e in unused.READS and work.family(e) in kinds and work.role(p) != "test"):
-        for path, name, stem, kind in some:
-            if by != path and kind == work.family(ext) and stem in text and name in text:
-                out[path, name].append((by, ext))
-    return out
-
-
-def _ends(v: Version, texts: dict[str, str | None], by: str, ext: str, path: str, name: str) -> None:
-    """The lines in another file that bring it in, and do nothing with it. No name: the whole file goes."""
-    text = _now(v, texts, by) if by in texts else v.text(by)
-    if text is None:
-        return
-    stem = re.escape(_stem(path))
-    if ext == ".py":
-        if not name and re.search(rf"^\s*(?:from\s+[\w.]*\b{stem}\s+import\b|import\s+[\w.]*\b{stem}\b|from\s+[\w.]+\s+import\b[^\n]*\b{stem}\b)", text, re.M):
-            raise _Out(f"{by} may still bring it in")
-        after = fix._py_tidy(text, [name]) if name and re.search(rf"^\s*from\s+[\w.]*\b{stem}\s+import\b[^\n]*\b{re.escape(name)}\b", text, re.M) else text
-    elif ext == ".dart":
-        after = text if name else _DART.sub(lambda m: "" if _means(by, m[2], path) else m[0], text)
-    else:
-        after = _js_ends(text, by, path, name)
-    if after != text:
-        _now(v, texts, by)  # may it be in a patch?
-        texts[by] = after
-
-
-def _js_ends(text: str, path: str, to: str, name: str) -> str:
-    for m in reversed(list(_FROM.finditer(text))):
-        if not _means(path, m[3], to):
-            continue
-        names = re.search(r"\{([^{}]*)\}", m[1])
-        if m[0].startswith("import"):
-            takes = fix._js_takes([i for i in fix._imports(text)[0] if i.start() == m.start()])
-            some = [here for here, (_, there, _) in takes.items() if not name or there == name]
-            after = fix._js_tidy(text, some)
-            if some and after == text:
-                raise _Out(f"{path} brings it in, and may use it")
-            text = after
-        elif not name:
-            if names and any(re.search(rf"(?<![\w$]){re.escape(n.split()[-1])}(?![\w$])", text[:m.start()] + text[m.end():]) for n in names[1].split(",") if n.strip()):
-                raise _Out(f"{path} hands it on, and may use it")
-            text = text[:m.start()] + text[m.end():]
-        elif names and (left := _without(names[1], name)) is not None:
-            text = text[:m.start()] + (m[0].replace(names[0], "{" + left + "}") if left else "") + text[m.end():]
-    return text
 
 
 def _diff(v: Version, path: str, text: str | None) -> bytes:
@@ -354,7 +367,7 @@ def let_run(v: Version, items: list[dict]) -> dict:
             continue
         for line, what, _ in x["at"]:
             if what == "only" and line <= len(lines):
-                lines[line - 1] = next((after for r, by in _ONLY if (after := r.sub(by, lines[line - 1], count=1)) != lines[line - 1]), lines[line - 1])
+                lines[line - 1] = next((x[:m.start()] + m.expand(by) + x[m.end():] for x in [lines[line - 1]] for r, by in _ONLY for m in r.finditer(x) if not any(x[:m.start()].count(q) % 2 for q in "'\"`")), lines[line - 1])
         if (after := "\n".join(lines)) != v.text(x["path"]):
             texts[x["path"]] = after
             done.append(i)
