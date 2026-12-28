@@ -34,12 +34,13 @@ _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "de
 _ASKED = {"getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialProps", "generateMetadata", "generateStaticParams", "generateViewport", "metadata", "viewport", "revalidate", "dynamic", "dynamicParams", "fetchCache", "runtime", "preferredRegion", "maxDuration",
           "loader", "clientLoader", "action", "clientAction", "meta", "links", "headers", "handle", "shouldRevalidate", "ErrorBoundary", "HydrateFallback", "config", "load", "actions", "prerender", "ssr", "csr", "entries", "handler", "middleware", "matcher", "register",
           "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "default"}  # a web framework asks a page for these
+_FOR_TESTS = re.compile(r"(?:(?:^|_)for_?|For_?)[tT]est(?:s|ing)?$|(?:(?:^|_)t|T)ests?_?(?:[oO]nly|[hH]elpers?|[uU]tils?|[hH]ooks?|[sS]eams?)$|^__tests?(?![a-z])|(?:^|_)(?:FOR_TESTS?|TESTS?_ONLY)$")  # resetCacheForTest
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
 
 
 class Piece:
     """One thing with a name at the top of a file, or a method in a class."""
-    __slots__ = ("name", "kind", "line", "end", "offered", "marked", "names", "parts", "says", "of", "also")
+    __slots__ = ("name", "kind", "line", "end", "offered", "marked", "names", "parts", "says", "of", "also", "helps")
 
     def __init__(self, name: str, kind: str, line: int, end: int, offered: bool = False, marked: bool = False, of: int = -1):
         self.name, self.kind, self.line, self.end, self.offered, self.marked, self.of = name, kind, line, end, offered, marked, of
@@ -47,6 +48,7 @@ class Piece:
         self.parts: set[str] = set()  # what it asks of something else: .name
         self.says: set[str] = set()   # what stands between quotes, when that is one word
         self.also: tuple[str, ...] = ()  # other names it can be brought in by
+        self.helps = bool(_FOR_TESTS.search(name))  # somebody made it for the tests, and says so
 
 
 class File:
@@ -218,6 +220,7 @@ def _members(f: File, w: shape.Words, p: Piece, at: int, b: int, dart: bool) -> 
             _uses(w, a, c, p)
             continue
         m = Piece(name, "method", w.line(a), w.line(c - 1), of=here)
+        m.helps |= "visibleForTesting" in words[a:i]
         _uses(w, a, c, m, k)
         f.pieces.append(m)
 
@@ -405,6 +408,7 @@ def _dart(f: File, w: shape.Words) -> None:
                 f.side = True
                 continue
             p = Piece(words[at], kind, w.line(a), w.line(b - 1), not words[at].startswith("_"), marked)
+            p.helps |= "visibleForTesting" in words[a:i]
             f.pieces.append(p)
             _uses(w, a, i, p)
             if words[k] == "typedef":
@@ -418,6 +422,7 @@ def _dart(f: File, w: shape.Words) -> None:
             continue
         f.main = f.main or name == "main" and kind == "function"
         p = Piece(name, kind or "value", w.line(a), w.line(b - 1), not name.startswith("_"), marked)
+        p.helps |= "visibleForTesting" in words[a:i]
         _uses(w, a, b, p, at)
         f.pieces.append(p)
 
@@ -891,12 +896,29 @@ class Repo:
         for i, k in dead:
             of[i].append(k)
         whole = {i for i, some in of.items() if not files[i].side and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))}
+        # What was made for the tests, and says so, is no question. Nor is a private thing that only it uses, and no test by itself.
+        named = set().union(*(p.names | p.parts | p.says for f in files if f.role == "test" for p in (f.top, *f.pieces)))
+        uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
+        for x, some in users.items():
+            for y in some:
+                uses[y].add(x)
+        left = {x for x, by in dead.items() if by == "tests" and x[0] not in whole and files[x[0]].pieces[x[1]].helps}
+        todo = list(left)
+        while todo:
+            for x in uses[todo.pop()] - left:
+                p = files[x[0]].pieces[x[1]]
+                if dead[x] == "tests" and x[0] not in whole and p.name not in named and (p.name.startswith("_") or p.of < 0 and not p.offered) and users[x] <= left:
+                    left.add(x)
+                    todo.append(x)
+        dead = {x: by for x, by in dead.items() if x not in left}
+        of = {i: [k for k in some if (i, k) not in left] for i, some in of.items()}
+        users = defaultdict(set, {x: some - left for x, some in users.items() if x not in left})
         # One row for each file that can go as a whole, and for each thing in the others.
         row = {x: (x[0], -1) if x[0] in whole else x for x in dead}
         under: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
         for x, some in users.items():
             under[row[x]] |= {row[y] for y in some} - {row[x]}
-        uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
+        uses = defaultdict(set)
         for x, some in under.items():
             for y in some:
                 uses[y].add(x)
