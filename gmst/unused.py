@@ -31,7 +31,7 @@ _ALONE = re.compile(r"[A-Za-z_$][\w$]{2,80}(?:[.:#/][A-Za-z_$][\w$]{1,80}){0,14}
 _CODE_FILE = re.compile(r"[\w@./\\-]{2,300}\.(?:[cm]?[jt]sx?|py|dart)\b")
 # Files that a program finds by their name or their folder.
 _FIRST = re.compile(r"^(index|main|app|server|cli|worker|sw|service-worker|setup|manage|wsgi|asgi|conftest|settings|urls|admin|apps|models|signals|tasks|__init__|__main__|noxfile|fabfile|gulpfile|gruntfile)\.\w+$", re.I)
-_BY_NAME = re.compile(r"(?i:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|\+\w+(\.\w+)?)\.\w+$")  # Loader.tsx is a part of a page, and loader.ts can be one that a program looks for
+_BY_NAME = re.compile(r"(?i:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|entry\.(?:client|server)|\+\w+(\.\w+)?)\.\w+$")  # Loader.tsx is a part of a page, and loader.ts can be one that a program looks for
 _BY_FOLDER = {"pages", "routes", "migrations", "commands", "plugins", "seeds", "templates", "examples", "example", "public", "static", "alembic", "versions", "templatetags", "management", "benchmark", "benchmarks"}
 # A name that is put together, and then loaded: import_module(f".beds{size}"), import(`./beds/${name}.js`), require("./beds/" + name).
 _LOADS = re.compile(r"(?:(?<![\w.$])(?:import|require|__import__)|\b(?:import_module|run_module|run_path|spec_from_file_location))\(\s{0,99}(?!\s|[rbu]?(?:'[^'\n]*'|\"[^\"\n]*\"|`[^`$\n]*`)\s{0,99}[,)])")
@@ -46,12 +46,14 @@ _ONLY_MAKES = {"frozenset", "set", "dict", "list", "tuple", "str", "int", "float
 _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "deprecated", "mustCallSuper", "override", "internal", "experimental", "optionalTypeArgs", "useResult", "nonVirtual", "sealed", "doNotStore", "literal",
                 "staticmethod", "classmethod", "property", "dataclass", "lru_cache", "cache", "total_ordering", "unique", "abstractmethod", "contextmanager", "wraps", "cached_property", "final", "overload", "setter", "getter"}
 _ASKED = {"getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialProps", "generateMetadata", "generateStaticParams", "generateViewport", "metadata", "viewport", "revalidate", "dynamic", "dynamicParams", "fetchCache", "runtime", "preferredRegion", "maxDuration",
-          "loader", "clientLoader", "action", "clientAction", "meta", "links", "headers", "handle", "shouldRevalidate", "ErrorBoundary", "HydrateFallback", "config", "load", "actions", "prerender", "ssr", "csr", "entries", "handler", "middleware", "matcher", "register",
+          "loader", "clientLoader", "action", "clientAction", "meta", "links", "headers", "handle", "shouldRevalidate", "ErrorBoundary", "HydrateFallback", "Layout", "config", "load", "actions", "prerender", "ssr", "csr", "entries", "handler", "middleware", "matcher", "register",
           "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "default"}  # a web framework asks a page for these
 _FOR_TESTS = re.compile(r"(?:(?:^|_)for_?|For_?)[tT]est(?:s|ing)?$|(?:(?:^|_)t|T)ests?_?(?:[oO]nly|[hH]elpers?|[uU]tils?|[hH]ooks?|[sS]eams?)$|^__tests?(?![a-z])|(?:^|_)(?:FOR_TESTS?|TESTS?_ONLY)$")  # resetCacheForTest
 # A call that puts what it gets on a list: register({ … }), registry.add(…). Whoever reads that list later never says the name.
 _LISTS = re.compile(r"^(?:_?(?:re)?regist|subscrib|install$|mount$|attach|add(?:$|[A-Z_])|on[A-Z]|listen|connect$|enqueue|schedule)")
 _SPOKEN = {"default", "import", "export", "from", "const", "let", "var", "function", "return", "class", "new", "this", "true", "false", "null", "type", "for", "of", "in", "if", "else"}  # words of the language, and no name
+# On a page: a script, a tag with what it holds, {{ a value }}, {% a line %} and @if (a line). The rest is there to be read by people.
+_CODE_ON_PAGE = re.compile(r"<script\b[\s\S]*?(?:</script>|\Z)|<[A-Za-z@:](?:\"[^\"]*\"|'[^']*'|[^'\">])*>|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{[^{}\n]{1,300}\}|@\w+\s?\([^\n]{0,300}")
 _MODULE = re.compile(r"(?<![\w./-])[A-Za-z_]\w{0,80}(?:\.[A-Za-z_]\w{0,80}){1,9}(?![\w/-])")  # garden.settings.dev, in a setting
 _TEST_FILES = re.compile(r"\bpython_files\b[ \t]{0,9}=[ \t]{0,9}((?:\[[^\]]{0,500}\])|[^\n]{1,300}(?:\n[ \t]+[^\n=]{1,200}){0,20})")
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
@@ -726,7 +728,7 @@ class Repo:
         """A setting, a page, or anything else that is no document."""
         folder, name = posixpath.split(path)
         if ext in PAGES:
-            self.said.update({*_WORD.findall(text)} - _SPOKEN)
+            self.said.update({*_WORD.findall(text if ext not in (".html", ".htm", ".vue") else " ".join(m[0] for m in _CODE_ON_PAGE.finditer(text)))} - _SPOKEN)
             if some := re.findall(r"^[ \t]*import\b[^;'\"<>]{0,2000}['\"][^'\"\n]+['\"]", text, re.M):  # what the code in it brings in, perhaps under another name
                 f = read(path + ".ts", ";\n".join(some) + ";", ".ts", True)
                 f.top.names |= {*f.firsts, *f.swaps}
@@ -983,6 +985,8 @@ class Repo:
                 top, folder = folder, posixpath.dirname(folder)
             if f.ext == ".py" and f.role == "tool" and not f.main and folder != posixpath.dirname(f.path) and work.role(posixpath.basename(top) + "/a.py") != "tool":
                 f.role = "product"
+            if f.ext in shape.JS and f.role == "tool" and re.search(r"(?:^|/)hooks/index\.\w+$", f.path) and any(re.search(r"^(?:\./|@?[\w./]+/)use[A-Z-]", x) for x in f.takes):  # the index of the hooks of a page
+                f.role = work.role(posixpath.dirname(posixpath.dirname(f.path)) + "/a.ts")
             if f.ext == ".py" and f.role == "product" and any(fnmatch.fnmatchcase(posixpath.basename(f.path), x if x.endswith(".py") else x + ".py") for x in self.tests):
                 f.role = "test"
         self.by_name: dict[str, list[int]] = defaultdict(list)
@@ -1077,7 +1081,7 @@ class Repo:
     def _found(self, f: File) -> bool:
         """No other file brings it in. Could a program find it by its name or its folder?"""
         *above, name = f.path.split("/")
-        return f.ext != ".dart" and (bool(self._loaded(f)) or f.side and not (f.ext != ".py" and (any(p.offered for p in f.pieces) or any(not where for where, _ in f.gives))) or self._is_named(f.path) or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}) or "api" in above and ("api" in above[:1] or bool({"pages", "app", "server"} & set(above))) or "app" in above and "expo-router" in self.needs)
+        return f.ext != ".dart" and (bool(self._loaded(f)) or f.side and not (f.ext != ".py" and (any(p.offered for p in f.pieces) or any(not where for where, _ in f.gives))) or self._is_named(f.path) or "[" in name or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}) or "api" in above and ("api" in above[:1] or bool({"pages", "app", "server"} & set(above))) or "app" in above and "expo-router" in self.needs)
 
     def _loaded(self, f: File) -> str:
         """The other file that puts a name together that fits this one, and loads that."""
@@ -1335,13 +1339,15 @@ class Repo:
             if (top := first_of[x]) != x:
                 out[top]["with"].append([out[x]["path"], out[x]["line"], out[x]["name"], out[x]["lines"]])
         goes = {i: first_of[i, -1] for i in whole if (i, -1) in first_of}
-        empty = {i for i, f in enumerate(files) if f.ext in shape.JS and not f.pieces and f.gives and f.role == "product" and not (f.made or f.side or i in loaded or (i, -1) in both)}
+        empty = {i for i, f in enumerate(files) if f.ext in shape.JS and not f.pieces and (f.gives or not f.long) and f.role == "product" and not (f.made or f.side or i in loaded or (i, -1) in both)}
         for _ in range(9 if empty else 0):  # an index.ts that only hands things on goes with the file that asked it
             for i in sorted(empty - goes.keys()):
                 if (by := {j for j, f in enumerate(files) if j != i and any(i in self.place(j, where) for where in (*f.takes, *f.later))}) and by <= goes.keys():
                     goes[i] = goes[min(by)]
                     out[goes[i]]["with"].append([files[i].path, 0, "", files[i].long])
-        return [out[x] | {"all": out[x]["lines"] + sum(w[3] for w in out[x]["with"])} for x in rows if first_of[x] == x]
+        alone = [{"path": files[i].path, "line": 0, "name": "", "kind": "file", "by": "nobody", "lines": files[i].long, "with": []}
+                 for i in sorted(empty - goes.keys()) if not any(i in self.place(j, where) for j, f in enumerate(files) if j != i for where in (*f.takes, *f.later))]
+        return [x | {"all": x["lines"] + sum(w[3] for w in x["with"])} for x in [*(out[x] for x in rows if first_of[x] == x), *alone]]
 
     def words(self, language: str) -> set[str]:
         """Every name in its code of this language, for the other repositories."""

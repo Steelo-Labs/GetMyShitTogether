@@ -401,3 +401,20 @@ def test_what_a_package_in_a_folder_of_tools_keeps_to_itself_is_no_script():
 def test_settings_that_a_server_names_are_used():
     files = {"manage.py": "import garden\n", "garden/__init__.py": "", "garden/settings/__init__.py": "", "garden/settings/dev.py": "DEBUG = True\n"}
     assert look(files) and not look(files | {"uwsgi.ini": "[uwsgi]\nenv = DJANGO_SETTINGS_MODULE=garden.settings.dev\n"})
+
+
+def test_a_thing_on_a_page_that_closes_itself_is_no_pattern():
+    page = "function Row({ a }: Props & { b?: number }) {\n  const some = [\n    { icon: (s) => <Cut size={s} />, to: `/beds/${a.id}/cut`, big: true },\n  ];\n  return <List some={some} />;\n}\n\nexport default function Beds() {\n  return <Row a={spade()} />;\n}\n"
+    f = unused.read("app/beds.tsx", "import { spade } from './spade';\n" + page, ".tsx")
+    assert [(p.name, p.end - p.line + 1) for p in f.pieces] == [("Row", 6), ("Beds", 3)]
+
+
+@pytest.mark.parametrize("files, left", [
+    ({"src/index.ts": "", "src/hooks/index.ts": "export { default as useBeds } from './useBeds';\n", "src/hooks/useBeds.ts": "const useBeds = () => 1;\nexport default useBeds;\n"}, {"src/hooks/index.ts", "src/hooks/useBeds.ts"}),
+    ({"src/index.ts": "", "src/empty.ts": ""}, {"src/empty.ts"}),
+    ({"src/index.ts": "", "index.html": "<p title='mow it'>mow the lawn</p><script>rake()</script>", "src/beds.js": "export function mow() {}\nexport function rake() {}\n"}, set()),
+    ({"src/index.ts": "", "index.html": "<p>dig the lawn</p><script>rake()</script>", "src/beds.js": "export function dig() {}\nexport function rake() {}\n"}, {"src/beds.js:dig"}),
+    ({"src/index.ts": "", "docs/beds/[bed].paths.ts": "export default { paths: () => [] };\n"}, set()),
+    ({"src/index.ts": "", "web/app/entry.server.tsx": "start();\nexport const wait = 1;\nexport default function handle() {}\n"}, set())])
+def test_what_stands_by_itself(files, left):
+    assert look(START | files).keys() == left
