@@ -20,7 +20,36 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import alike, branch, clear, dupes, extract, flow, free, health, judge, learn, mess, mover, plan, preview, recipe, reports, scans, steps, table, tidy, tools, where, work
+from . import (
+    added,
+    alike,
+    before,
+    branch,
+    clear,
+    dupes,
+    extract,
+    fix,
+    flow,
+    free,
+    front,
+    health,
+    judge,
+    learn,
+    mess,
+    mover,
+    plan,
+    preview,
+    recipe,
+    reports,
+    scans,
+    steps,
+    table,
+    tidy,
+    tools,
+    untangle,
+    where,
+    work,
+)
 from . import git as repo
 from . import paths as P
 from . import scan as scanner
@@ -275,7 +304,7 @@ class App:
 
     def get_try(self, q) -> dict:
         """What could run before and after, for the plan that was made last."""
-        plan = work.load("tidy")
+        plan = work.load("fix" if q.get("of") == "fix" else "tidy")
         if not plan or not any(r["path"] == plan["repo"] for r in self._repos()):
             raise ValueError("Make a plan first.")
         return {"runs": [{k: o[k] for k in ("id", "say", "folder", "on")} | {"first": o["first"] and {k: o["first"][k] for k in ("say", "folder")}} for o in branch.offers(plan["repo"], plan["commit"])]}
@@ -289,6 +318,76 @@ class App:
         if moves is not None:
             moves = {str(m["from"]): str(m["to"]) for m in moves[:2000]}
         return self.run("tidy", lambda _, progress, stop: tidy.look(repos, one, moves, progress, stop), own=False)
+
+    # ---- one repository at a time: its commands, what is in it already, what it says twice and what is tangled ----
+
+    def _of(self, b) -> tuple[str, str]:
+        if not (one := next((r for r in self._repos() if r["path"] == b.get("repo")), None)):
+            raise ValueError("Choose one of your repositories first.")
+        return one["path"], one["version"]
+
+    def _kept(self, name: str) -> dict:
+        found, known = work.load(name), self._repos()
+        return {"found": found if found and any(r["path"] == found["repo"] for r in known) else None, "known": known}
+
+    def get_everyday(self, q) -> dict:
+        d = self._kept("front")
+        if f := d["found"]:
+            some = front.find(f, q["q"][:300], 12) if q.get("q") else [e for e in f["items"] if e["every"]]
+            d["found"] = {k: v for k, v in f.items() if k != "items"} | {"total": len(f["items"]), "items": [e | {"warns": front.warns(e)} for e in some],
+                                                                        "files": {k: front.write(f, k) for k in dict.fromkeys(("md", f["fits"]))}, "bare": sum(e["kind"] == "script" for e in some)}
+        return d
+
+    def post_everyday(self, b) -> dict:
+        one, version = self._of(b)
+        return self.run("everyday", lambda _, progress, stop: {"total": len(front.look(one, version, progress=progress, cancelled=stop)["items"])}, own=False)
+
+    def get_before(self, q) -> dict:
+        return self._kept("asked")
+
+    def post_before(self, b) -> dict:
+        (one, version), question = self._of(b), str(b.get("q", "")).strip()[:500]
+        if not question:
+            raise ValueError("Say what you are about to write.")
+
+        def look(_, progress, stop):
+            work.save("asked", before.ask(one, question, version, progress, stop) | {"at": time.time()})
+            return {}
+        return self.run("before", look, own=False)
+
+    def get_new(self, q) -> dict:
+        return self._kept("added")
+
+    def post_new(self, b) -> dict:
+        one, _ = self._of(b)
+
+        def look(_, progress, stop):  # always what is checked out: that is where somebody works
+            work.save("added", added.look(one, "", "HEAD", progress, stop) | {"at": time.time()})
+            return {}
+        return self.run("new", look, own=False)
+
+    def get_untangle(self, q) -> dict:
+        return self._kept("untangle")
+
+    def post_untangle(self, b) -> dict:
+        one, version = self._of(b)
+        return self.run("untangle", lambda _, progress, stop: {"circles": len(untangle.look(one, version, progress=progress, cancelled=stop)["circles"])}, own=False)
+
+    def get_fix(self, q) -> dict:
+        tried, job = work.load("fixed"), self.job
+        if tried and job.get("name") == "tryfix" and (last := job.get("result")) and last["at"] == tried["at"]:
+            tried |= {"said": last["said"], "left": last.get("left", [])}
+        return self._kept("fix") | {"tried": tried}
+
+    def post_fix(self, b) -> dict:
+        (one, version), product = self._of(b), b.get("product") is True
+        return self.run("fix", lambda _, progress, stop: {"fixes": len(fix.look(one, version, product=product, progress=progress, cancelled=stop)["fixes"])}, own=False)
+
+    def post_tryfix(self, b) -> dict:
+        (one, _), repos, runs, first = self._of(b), self._repos(), [str(r) for r in b.get("runs", [])[:100]], b.get("setup") is not False
+        if (work.load("fix") or {}).get("id") != b.get("plan"):
+            raise ValueError("The plan changed since you read it. Look at it again first.")
+        return self.run("tryfix", lambda _, progress, stop: branch.attempt(repos, one, runs, first, progress, stop, fixes=True), own=False)
 
     # ---- how this computer is doing ----
 
@@ -449,13 +548,7 @@ class App:
                     if type(b[k]) is not type(default):
                         raise ValueError(f"Wrong value for {k}.")
                     now[k] = b[k]
-            if now["model_url"]:
-                try:
-                    now["model_url"] = judge.check_local(now["model_url"])
-                    judge.connect(now["model_url"], now["model"])
-                except judge.ModelError as e:
-                    raise ValueError(str(e)) from e
-            s.set("settings", now)
+            s.set("settings", plan.checked(now))
         return self._edit(work)
 
     def post_recipe(self, b) -> dict:

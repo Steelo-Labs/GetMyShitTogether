@@ -215,7 +215,7 @@ It never merges, pushes or removes anything. You look through the change and mer
 
 ## The commands for every day
 
-A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop` shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
+A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop`, or **Your tools → For every day** in the app, shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
 
 - **A warning where it matters.** It follows each command into the scripts and the other commands that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
 - **All the others:** `gmst commands --find "seed the database"`, or `--all`.
@@ -223,7 +223,7 @@ A repository with three hundred commands has no commands that anybody can find. 
 
 ## One of what was written again
 
-The same helper in nine test files? `gmst fix C:\code\shop` shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
+The same helper in nine test files? `gmst fix C:\code\shop`, or **Tidy code → One of what is there twice** in the app, shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
 
 - **It takes only what is certain:** the same text, with the same numbers and words in it, where every name from outside means the same thing in each file. A name that it does not know is a reason to leave it.
 - **All else is for you or your agent,** with the reason: it uses something that its own file makes, it is used while a mock is set up, it goes by its own place, or it is in two packages.
@@ -235,7 +235,7 @@ An agent has no terminal to type a yes in. The plan shows the fixes and every co
 
 ## Folders that are tangled
 
-When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or move one of them alone. `gmst untangle C:\code\shop` finds these circles between the folders of your code, for JavaScript, TypeScript, Python and Dart.
+When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or move one of them alone. `gmst untangle C:\code\shop`, or **Tidy code → Tangled folders** in the app, finds these circles between the folders of your code, for JavaScript, TypeScript, Python and Dart.
 
 - **Which imports go the wrong way:** it looks for the order of the folders that the fewest imports go against, and shows those.
 - **Which moves help most:** it tries to move one file at a time, counts again after each, and shows the ones that end the most, one after the other, with the count before and after. A file goes where most of its ties are, or to a shared folder when several folders use it.
@@ -288,7 +288,7 @@ It only looks. It ends no program and changes no setting.
 
 Is there a script for this already? Under **Work: code**, press **Your tools**. It makes one list of every script, test, hook and command in your repositories: what each one says it does, what starts it, and when it last changed.
 
-- **Do we have this?** Say what it should do, in your own words, before you or an agent writes it again. It finds a tool that says it in other words too: a small language model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5)) on your computer compares what the two mean. When nothing is about it, it says “Probably not” and shows the closest three. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents, so one that says nothing is hard to find. In a test with 58 questions about four real repositories with 1,900 tools, a right answer was in the first three for 36 of them and in the first ten for 41. By words alone it was 26 and 36. The model reads English best.
+- **Find a tool:** say what it should do, in your own words, before you or an agent writes it again. It finds a tool that says it in other words too: a small language model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5)) on your computer compares what the two mean. When nothing is about it, it says “Probably not” and shows the closest three. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents, so one that says nothing is hard to find. In a test with 58 questions about four real repositories with 1,900 tools, a right answer was in the first three for 36 of them and in the first ten for 41. By words alone it was 26 and 36. The model reads English best.
 - **All of them**, grouped by the work they do.
 - **Worth a look:** commands that start something that is not there, two commands with one name, copies that went their own way, tools that seem to do the same job, and tools that nothing starts.
 - **Hooks:** what runs by itself, at which moment and in which order, and which two say nearly the same. It reads those of Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky and git.
@@ -297,7 +297,7 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 
 ## Before you write it
 
-`gmst before "escape text for an email"`, inside a repository, answers one question: is it here already? It knows the functions, classes, scripts and commands that were committed. The answer is one of four:
+`gmst before "escape text for an email"`, inside a repository, or **Your tools → Before you write it** in the app, answers one question: is it here already? It knows the functions, classes, scripts and commands that were committed. The answer is one of four:
 
 - **Use this one.** It is there: the file and line, what it says it does, and who uses it.
 - **Merge first.** It is there more than once: which one to keep, what the others can do that it cannot, and which files have to move.
@@ -310,7 +310,7 @@ The first time it reads the whole repository, which takes about half a minute fo
 
 For an agent, put this in its instructions: “Before you write a function or a script, run `gmst before "what it should do" --json`.”
 
-**Stop new repeats.** `gmst new` compares your branch with the main line, and lists the functions it adds that the repository has already, also under another name. What moved or was only edited does not count, and neither does what was there twice before. A file that it cannot read is named, and does not make the check fail. In a check on pull requests:
+**Stop new repeats.** `gmst new`, or **What my branch adds** in the app, compares your branch with the main line, and lists the functions it adds that the repository has already, also under another name. What moved or was only edited does not count, and neither does what was there twice before. A file that it cannot read is named, and does not make the check fail. In a check on pull requests:
 
 ```yaml
 - uses: actions/checkout@v4
@@ -328,12 +328,19 @@ Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs withou
 
 `pip` gives you the `gmst` command. Without Python, download [gmst.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst.exe) or, for a Mac, [gmst-mac](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/gmst-mac).
 
+All that the app does with your files and your code, you can do here too. `gmst --help` shows every command by what it is for, and `gmst plan --help` one of them.
+
 ```
 gmst scan  E:\            what is there, and how much of it twice
 gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
+gmst show  E:\            what is in it, the biggest first. gmst show E:\ Photos looks in one folder
 gmst plan  E:\ --full     where everything would go
-gmst alike E:\            photos that look the same but are not the same file
+gmst place E:\ E:\a.pdf --in Documents/Tax   say yourself where a file goes. --stay, --back and --unlearn too
+gmst folders E:\          the folders of the plan. --name KEY=NAME gives one another name
+gmst settings E:\         how to sort. gmst settings E:\ NAME=VALUE changes it
+gmst dupes E:\            copies of the same file. --keep FILE says which one stays, --keep-in FOLDER says it once for all
+gmst alike E:\            photos that look the same but are not the same file. --keep FILE sets the others aside
 gmst clear E:\            what you may not need: keep it or set it aside
 gmst mess                 what developer programs left behind, and how it comes back
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
@@ -346,11 +353,27 @@ gmst tools "remove old test accounts"   do we have that already? Without a quest
 gmst tools --look C:\code  make that list, or make it again
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
 gmst new                   what your branch adds that is here already. --check makes a check fail
+gmst commands              the commands of a repository that people need every day. --find finds another one
+gmst untangle              folders that need each other, and the moves that help most
 gmst keep src/a.ts:rows "why"   the lines for .gmst.toml that say why something stays
 gmst apply E:\ --dry-run  do every check, move nothing
 gmst apply E:\            move it, after you type the number of files
+gmst runs  E:\            what was done before
 gmst undo  E:\            put the last run back
 ```
+
+### For an AI agent
+
+An agent can do the whole job for you, with your files as well as your code. Put this in its instructions: “`gmst --help` shows what gmst can do. Add `--json` to read an answer. Show me the plan before you carry it out.”
+
+```
+gmst scan E:\ --json
+gmst plan E:\ --json            the plan has an id
+gmst apply E:\ --plan 1f0c62d9   carries out that plan and no other
+gmst undo E:\ RUN               the run is in the answer of apply, and in gmst runs E:\
+```
+
+It has no terminal to type a yes in, so its yes is the id of the plan that it was shown. When the plan is another one by then, nothing happens. The same goes for `gmst fix --try --yes ID` and `gmst tidy --try --yes ID`. With `--json`, only the answer goes to the standard output.
 
 ## Find it again
 

@@ -1,6 +1,7 @@
 """Photos that look the same: found, asked about, and never decided by the tool."""
 
 import io
+import json
 import os
 import random
 import shutil
@@ -10,7 +11,7 @@ import subprocess
 import pytest
 from test_server import page  # noqa: F401
 
-from gmst import alike, films, mover, plan, preview
+from gmst import alike, cli, films, mover, plan, preview
 from gmst import paths as P
 
 Image = pytest.importorskip("PIL.Image")
@@ -248,3 +249,19 @@ def test_a_broken_film_never_stops_the_search(tmp_path):
         f.write_bytes(b)
         got = films.measure(str(f))
         assert got is None or 0 < got[0] < 10**5 and 0 < got[1] < 10**5
+
+
+def test_the_choice_on_the_command_line(drive, capsys):
+    drive.put("Trips/Rome/a.jpg", jpeg(scene(1)))
+    drive.put("Downloads/small.jpg", jpeg(scene(1).resize((600, 450)), 75))
+    root = str(drive.root)
+    drive.store.close()
+    choices = lambda: {i["path"]: i["choice"] for i in json.loads(capsys.readouterr().out)[0]["items"]}  # noqa: E731
+    assert cli.main(["scan", root]) == 0 and cli.main(["alike", root, "--json"]) == 0
+    capsys.readouterr()
+    assert cli.main(["alike", root, "--keep", str(drive.root / "Trips/Rome/a.jpg"), "--json"]) == 0
+    assert choices() == {"Trips/Rome/a.jpg": "keep", "Downloads/small.jpg": "discard"}
+    assert cli.main(["alike", root, "--back", "Trips/Rome/a.jpg", "--json"]) == 0
+    assert set(choices().values()) == {None}
+    assert cli.main(["alike", root, "--keep", "Downloads/other.jpg"]) == 2
+    assert "Downloads/other.jpg is in no set" in capsys.readouterr().err

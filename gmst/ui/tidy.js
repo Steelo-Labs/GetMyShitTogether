@@ -1,7 +1,7 @@
 // Tidy my code: which scripts could go into folders by what they do, and every line that would change with them. It is a plan, until you try it on a branch of its own.
 // app.js gives it what the rest of the page uses too.
 
-export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, toast, watch }) {
+export function tidyMode({ code, act, api, area, blank, copy, h, main, n, soft, swap, toast, watch }) {
   const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const folder = (p) => p.split("/").slice(0, -1).join("/"), leaf = (p) => p.split("/").pop();
   const look = async (repo, moves) => { await api("tidy", { repo, moves }); await watch(); };
@@ -45,6 +45,8 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const other = t.changed?.length > 0 && h("p", { className: "stale" }, `While the commands ran, something else changed in your own repository: ${t.changed.join(", ")}. If that was not you, one of the commands did it.`);
     if (t.plan !== f.at) return h("details", { className: "copyset code debt" }, h("summary", {}, h("b", {}, "You tried an earlier plan")), place);
     return h("div", { className: `copyset code tried ${t.verdict}`, role: "status" }, h("h2", {}, VERDICTS[t.verdict]), h("p", {}, t.why), other, place,
+      t.fixes?.length > 0 && h("p", {}, t.fixes.length === 1 ? "One fix on it, in a commit of its own." : `${n(t.fixes.length)} fixes on it, one commit for each.`),
+      t.out?.length > 0 && h("details", { open: true }, h("summary", {}, `Left out: ${n(t.out.length)}`), h("ul", { className: "plain" }, t.out.map((x, i) => h("li", {}, h("b", {}, x.name), `. ${x.why}`, t.left?.[i] && h("pre", { tabIndex: 0 }, t.left[i]))))),
       t.steps.length > 0 && h("table", { className: "steps" }, h("thead", {}, h("tr", {}, ["Command", "Before", "With the change"].map((x) => h("th", { scope: "col" }, x)))),
         h("tbody", {}, t.steps.map((s) => h("tr", {}, h("th", { scope: "row" }, h("code", {}, s.say), within(s.folder)), ...[s.before, s.after].map((x) => h("td", { className: x }, STATES[x])))))),
       ...t.steps.map((s, i) => t.said?.[i] && h("details", {}, h("summary", {}, "The last lines of ", h("code", {}, s.say)), h("pre", { tabIndex: 0 }, t.said[i]))),
@@ -53,9 +55,9 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       t.branch && t.show && h("div", { className: "row" }, h("button", { onclick: act(async () => { await copy(t.show); toast("Copied. Paste it in a terminal to see every changed line."); }) }, "Copy the command that shows the change")));
   }
 
-  /** Asks which tests to run, and then makes the branch. */
-  async function ask(f, at, from) {
-    const { runs } = await api("try"), on = new Set(runs.filter((r) => r.on).map((r) => r.id));
+  /** Asks which tests to run, and then makes the branch. of: for which kind of plan. */
+  async function ask(f, at, from, of = "tidy") {
+    const { runs } = await api(`try?of=${of}`), on = new Set(runs.filter((r) => r.on).map((r) => r.id));
     const first = h("input", { type: "checkbox", checked: true }), says = h("span", {}), setUp = h("label", { className: "path" }, h("div", {}, first, " ", says));
     const tell = () => {
       const all = [...new Set(runs.filter((r) => on.has(r.id) && r.first).map((r) => r.first.say + within(r.first.folder)))];
@@ -63,7 +65,7 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       says.replaceChildren("Set up the new folder first: ", ...all.flatMap((x, i) => [i ? ", then " : "", h("code", {}, x)]));
       start.textContent = on.size ? "Make the branch and run them" : "Make the branch without a test";
     };
-    const start = h("button", { className: "act", onclick: act(async () => { await api("try", { repo: f.repo, runs: [...on], setup: first.checked }); await watch(); }) });
+    const start = h("button", { className: "act", onclick: act(async () => { await api(of === "fix" ? "tryfix" : "try", { repo: f.repo, runs: [...on], setup: first.checked, plan: f.id }); await watch(); }) });
     tell();
     at.replaceChildren(h("div", { className: "copyset code" }, h("h2", { tabIndex: -1 }, "Try it on a new branch"),
       h("p", {}, "It makes a new branch, in a new folder beside your project. The folder you work in is not touched, and nothing is merged or pushed."),
@@ -76,11 +78,20 @@ export function tidyMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     at.querySelector("h2").focus();
   }
 
-  async function renderTidy() {
+  const VIEWS = { scripts: "Scripts into folders", fix: "One of what is there twice", untangle: "Tangled folders" };
+  let view = "scripts";
+  async function renderTidy(part) {
+    if (part) view = part;
+    const tabs = h("nav", { className: "switch views", "aria-label": "Tidy code" }, Object.entries(VIEWS).map(([id, label]) => h("button", { "aria-pressed": String(view === id), onclick: act(async () => { await renderTidy(id); main.querySelector(".views [aria-pressed=true]")?.focus(); }) }, label)));
+    if (view !== "scripts") {
+      document.title = "Tidy code · GetMyShitTogether";
+      document.body.classList.remove("home");
+      return main.replaceChildren(h("div", { className: "row workbar" }, swap(), area("tidy")), h("section", { className: "sheet" }, tabs, ...(await code[view]({ ask, came })).filter(Boolean)));
+    }
     const d = await api("tidy"), f = d.found && d.known.some((r) => r.path === d.found.repo) ? d.found : null;
     document.title = "Tidy code · GetMyShitTogether";
     document.body.classList.remove("home");
-    const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("tidy"), ...more), sheet = (...content) => h("section", { className: "sheet" }, ...content);
+    const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("tidy"), ...more), sheet = (...content) => h("section", { className: "sheet" }, tabs, ...content);
     const head = (title, about) => h("div", { className: "headline" }, h("div", {}, h("h1", {}, title), h("p", { className: "muted" }, about)));
     const which = d.known.length > 0 && h("select", { "aria-label": "Repository" }, d.known.map((r) => h("option", { value: r.path, selected: r.path === f?.repo }, leaf(r.path.replaceAll("\\", "/")))));
     const go = (label, main_) => h("button", { className: main_ ? "act" : "", onclick: act(() => look(which.value)) }, label);

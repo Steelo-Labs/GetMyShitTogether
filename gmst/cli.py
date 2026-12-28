@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import difflib
 import hashlib
 import json
 import re
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from . import (
@@ -16,6 +19,7 @@ from . import (
     alike,
     before,
     branch,
+    byhand,
     clear,
     dupes,
     fix,
@@ -178,6 +182,17 @@ def _commands(a, d: dict) -> tuple[list[dict], list[str]] | None:
     return picked, [say + (f" (in {folder})" if folder else "") for say, folder in [*firsts, *((r["say"], r["folder"]) for r in picked)]]
 
 
+def _told(do: Callable, a, line) -> int:
+    """With --json and --try, a program gets what came of it, and nothing else. What a person reads goes to stderr."""
+    if not (a.json and a.attempt):
+        return do(a, line)
+    with contextlib.redirect_stdout(sys.stderr):
+        code = do(a, line)
+    if code != 2:
+        print(json.dumps(getattr(a, "result", None), ensure_ascii=False, indent=1))  # null: nobody said yes, or there was nothing to try
+    return code
+
+
 def _attempt(a, repos: list[dict], d: dict, line, fixes: bool = False, runs: tuple[list[dict], list[str]] | None = None) -> int:
     """The plan on a branch of its own, with the tests before and after."""
     if not (runs := runs or _commands(a, d)):
@@ -186,14 +201,15 @@ def _attempt(a, repos: list[dict], d: dict, line, fixes: bool = False, runs: tup
     print("\nA new branch, in a new folder beside the project. The folder you work in is not touched, and nothing is merged or pushed.")
     for x in says or ["no test"]:
         print(clean(f"  runs there, before and with the change: {x}"))
-    if fixes and a.yes:  # an agent has no terminal. It says yes to the very plan and commands that it was shown
+    if a.yes:  # an agent has no terminal. It says yes to the very plan and commands that it was shown
         if a.yes != d["id"]:
             print(clean(f"The plan is {d['id']} now, and not {a.yes}. Look at it again first."), file=sys.stderr)
             return 2
-    elif not _sure(f"Make {len(d['fixes']):,} fixes there?" if fixes else f"Move {len(d['moves']):,} there?", len(d["fixes" if fixes else "moves"]), *([f"To say yes without a terminal, add: --yes {d['id']}"] if fixes else [])):
+    elif not _sure(f"Make {len(d['fixes']):,} fixes there?" if fixes else f"Move {len(d['moves']):,} there?", len(d["fixes" if fixes else "moves"]), f"To say yes without a terminal, add: --yes {d['id']}"):
         return 0
     got = branch.attempt(repos, d["repo"], [r["id"] for r in picked], not a.no_setup, line, fixes=fixes)
     line.end()
+    a.result = got
     print("\n" + clean(f"{VERDICTS[got['verdict']]}: {got['why']}") + "\n" + clean(f"  branch {got['branch']} in {got['folder']}" if got["branch"] else f"  what was tried is in {got['folder']}"))
     if fixes:
         print(f"  {len(got['fixes']):,} {'fix' if len(got['fixes']) == 1 else 'fixes, one commit for each'}, {sum(f['saves'] for f in got['fixes']):,} lines fewer that say the same" if got["fixes"] else "  no fix stayed")
@@ -361,7 +377,11 @@ def _tidy(a, line) -> int:
     tidy.look(repos, own[0], moves, line)
     line.end()
     d = work.load("tidy")
-    if a.json:
+    if not (runs := _commands(a, d)):
+        return 2
+    d["runs"] = runs[1]
+    d["id"] = hashlib.sha1(json.dumps([d["commit"], [(m["from"], m["to"]) for m in d["moves"]], d["edits"], runs[1]]).encode()).hexdigest()[:8]  # a yes to it is a yes to the commands too
+    if a.json and not a.attempt:
         print(json.dumps(d, ensure_ascii=False, indent=1))
         return 0
     if d["moves"]:
@@ -400,8 +420,8 @@ def _tidy(a, line) -> int:
     if d["moves"] and (some := d.get("unread")):
         print("\n" + clean(f"NOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
     if a.attempt and d["moves"]:
-        return _attempt(a, repos, d, line)
-    print("\nThis is a plan. Nothing was changed. To try it on a branch of its own: --try" if d["moves"] else "\nThis is a plan. Nothing was changed." if d["moves"] or d["stays"] else "\nNo folder here has so many loose scripts that more folders would help. To plan your own move: --move FROM=TO")
+        return _attempt(a, repos, d, line, runs=runs)
+    print(f"\nThis is a plan. Nothing was changed. Its id is {d['id']}.\nTo try it on a branch of its own, with your tests: --try. Without a terminal: the same command with --try --yes {d['id']}\nThat runs, in a new folder beside the project, before and with the change:\n" + "\n".join(clean(f"  {x}") for x in d["runs"] or ["no test"]) if d["moves"] else "\nThis is a plan. Nothing was changed." if d["moves"] or d["stays"] else "\nNo folder here has so many loose scripts that more folders would help. To plan your own move: --move FROM=TO")
     return 0
 
 
@@ -707,6 +727,118 @@ class Line:
             print("\r" + " " * 60 + "\r", end="", file=sys.stderr, flush=True)
 
 
+def _json(data) -> int:
+    print(json.dumps(data, ensure_ascii=False, indent=1))
+    return 0
+
+
+def _again(a) -> str:
+    return f"Nothing has moved. See what it changes: gmst plan {tools.quoted(a.path)}"
+
+
+def _show(a, store: Store) -> int:
+    d = byhand.show(store, a.folder, a.after)
+    if a.json:
+        return _json(d)
+    print(clean(f"{d['folder'] or store.root}{', after the plan' if a.after else ''}: {d['files']:,} files, {size(d['bytes'])}") + "\n")
+    for r in d["in_it"][:a.most]:
+        print(clean(f"  {size(r['bytes']):>8}  {r['files']:>9,}  {r['name']}  (mostly {r['most']})"))
+    if len(d["in_it"]) > a.most:
+        print(f"  … and {len(d['in_it']) - a.most:,} more. --most {len(d['in_it'])} shows them all.")
+    return 0
+
+
+def _dupes(a, store: Store) -> int:
+    if a.back:
+        byhand.keep_in_back(store)
+    if a.keep:
+        byhand.keep(store, a.keep)
+    if a.keep_in:
+        n = byhand.keep_in(store, a.keep_in)
+        if not a.json:
+            print(f"In {n:,} sets the copy in that folder stays now. To take that back: --back")
+    d = byhand.copies(store, a.find)
+    if a.json:
+        return _json(d)
+    if a.back or a.keep or a.keep_in:
+        print(f"{d['copies_set_aside']:,} copies would go to _Duplicates, {size(d['bytes_set_aside'])}. {_again(a)}")
+        return 0
+    for g in d["sets"][:a.most]:
+        print("\n" + clean(f"{size(g['size'])}  stays: {g['keep']}"))
+        for p in g["stay_too"]:
+            print(clean(f"        stays too: {p}"))
+        for p in g["set_aside"]:
+            print(clean(f"        set aside: {p}"))
+    if len(d["sets"]) > a.most:
+        print(f"\n… and {len(d['sets']) - a.most:,} more sets. --most {len(d['sets'])} shows them all.")
+    print(f"\n{len(d['sets']):,} sets{' with that in a path' if a.find else ''}. {d['copies_set_aside']:,} copies would go to _Duplicates, {size(d['bytes_set_aside'])}.")
+    if d["sets"]:
+        print("To keep another copy: --keep FILE. To keep what is in one folder, everywhere: --keep-in FOLDER")
+        if d["folders"]:
+            print(clean(f"  With the most copies: {', '.join(x['folder'] for x in d['folders'][:5])}"))
+    return 0
+
+
+def _place(a, store: Store) -> int:
+    if a.unlearn:
+        byhand.unlearn(store, a.unlearn)
+    if a.file:
+        if bool(a.to) + a.stay + a.back != 1:
+            raise ValueError("Say where it goes: --in FOLDER, --stay to leave it where it is, or --back to let the plan decide.")
+        n = byhand.place(store, a.file, a.to or (byhand.STAY if a.stay else None))
+        if a.json:
+            return _json({"files": n})
+        print(f"{n:,} {'file' if n == 1 else 'files'}. {_again(a)}")
+        return 0
+    if a.to or a.stay or a.back:
+        raise ValueError("Say which file: gmst place PATH FILE --in FOLDER")
+    d = byhand.chosen(store)
+    if a.json:
+        return _json(d)
+    for x in d["files"]:
+        print(clean(f"  {x['path']}  ->  {x['folder']}"))
+    if d["from_other_drives"]:
+        print("\nLearned from your other drives:")
+        for x in d["from_other_drives"]:
+            print(clean(f"  {x['drive']}: {x['path']}  ->  {x['place']}"))
+        print("To learn nothing more from one: --unlearn FILE")
+    if not d["files"]:
+        print("You did not choose a place for any file here yet.")
+    return 0
+
+
+def _folders(a, store: Store) -> int:
+    for pair in a.name:
+        byhand.name(store, pair)
+    for on, keys in ((True, a.flat), (False, a.back)):
+        for key in keys:
+            byhand.flat(store, key, on)
+    d = byhand.folders(store)
+    if a.json:
+        return _json(d)
+    for f in (f for f in d["folders"] if f["files"]):
+        print(clean(f"{f['files']:>8,}  {size(f['bytes']):>8}  {f['path']}  [{f['id']}]"))
+        for g in f["groups"]:
+            print(clean(f"{g['n']:>12,}      {g['name']}  [{g['key']}]"))
+    if empty := [f["path"] for f in d["folders"] if not f["files"]]:
+        print("\n" + clean(f"Nothing goes here yet: {', '.join(empty)}"))
+    print("\n" + clean(f"These are of the recipe {d['recipe']}. Others: {', '.join(r['id'] for r in d['recipes'])}. To use one: gmst plan {tools.quoted(a.path)} --recipe NAME"))
+    if a.name or a.flat or a.back:
+        print(_again(a))
+    return 0
+
+
+def _settings(a, store: Store) -> int:
+    d = byhand.settings(store, a.set)
+    if a.json:
+        return _json(d)
+    for k, v in d.items():
+        print(clean(f"  {k + '=' + ({True: 'on', False: 'off'}.get(v, v) or '(none)'):<22}{byhand.ABOUT[k]}"))
+    if a.set:
+        print(_again(a))
+    return 0
+
+
 def _report(result: dict, verb: str) -> int:
     print(f"{verb} {result['moved']:,} files. Skipped {len(result['skipped']):,}.")
     for s in result["skipped"][:20]:
@@ -716,15 +848,55 @@ def _report(result: dict, verb: str) -> int:
     return 1 if result["skipped"] else 0
 
 
+HELP = {
+    "Files: tidy a drive or a folder": {
+        "scan": "list the files and find what is there twice. Start here", "show": "what is in it, the biggest first", "plan": "propose a place for every file", "folders": "the folders of the plan. Give one another name",
+        "place": "say yourself where a file goes", "dupes": "copies of the same file, and which one stays", "alike": "photos that look the same", "clear": "what you may not need: keep it or set it aside", "leave": "leave whole folders alone",
+        "settings": "how to sort", "apply": "carry out the plan", "runs": "what was done before", "undo": "put it back"},
+    "Find": {"where": "a file, also by the place it had before a move", "recent": "the folders that were worked in last"},
+    "This computer": {"pc": "drives, memory, and what starts with it", "free": "room: what developer tools can make again", "mess": "what developer programs left behind"},
+    "Code: before you write": {"before": "is it here already? Use it, merge first, or build it", "commands": "the commands for every day, and a search in the others", "tools": "every script, test, hook and command, and a search", "new": "what a branch adds that is here already"},
+    "Code: make it better": {"debt": "what to do first", "code": "what was written twice", "fix": "make one of what was written again, on a branch", "tidy": "loose scripts into folders, on a branch", "untangle": "folders that need each other", "keep": "say why something stays"},
+    "The app": {"ui": "open it. The same as gmst with nothing after it"},
+}
+STARTS = """Begin with your files:            Begin with your code, inside a repository:
+  gmst scan  E:\\                    gmst commands
+  gmst plan  E:\\                    gmst before "retry a call"
+  gmst apply E:\\                    gmst debt .
+"""
+AGENTS = """For agents and scripts:
+  --json gives all of it for a program. Only the answer goes to the standard output.
+  Only apply, undo, free --move, fix --try and tidy --try change something, and never without a yes. Without a terminal, the yes is
+  the id of the plan that a person or you have read: gmst apply E:\\ --plan ID, gmst fix --try --yes ID, gmst undo E:\\ RUN,
+  gmst free --move 1,2 --folders 2.
+  It ends with 0 when all went well, 1 when something was left alone or found by a check, and 2 when it could not do it."""
+
+
+class Main(argparse.ArgumentParser):
+    """gmst --help: all commands by what they are for, each on one line."""
+
+    def format_help(self) -> str:
+        out = ["Tidy your files and your code. It never deletes a file.", "", STARTS]
+        for title, some in HELP.items():
+            out += [f"{title}", *(f"  {name:<10}{about}" for name, about in some.items()), ""]
+        return "\n".join([*out, "More about one of them: gmst COMMAND --help", "", AGENTS, ""])
+
+    def error(self, message: str):
+        if m := re.search(r"invalid choice: '([^']*)'", message):
+            near = difflib.get_close_matches(m[1], [name for some in HELP.values() for name in some], 1, .5)
+            message = clean(f"There is no command {m[1]}." + (f" Do you mean {near[0]}?" if near else ""))
+        self.exit(2, f"{message}\nAll commands: gmst --help\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     if (told := sys.argv[1:] if argv is None else argv)[:1] == [table.COMMAND]:  # gmst.exe, started again as administrator
         return table.helper(*told[1:4])
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(prog="gmst", description="Tidy a whole drive. Delete nothing.")
+    ap = Main(prog="gmst")
     ap.add_argument("--version", action="version", version=__version__)
-    sub = ap.add_subparsers(dest="cmd")
+    sub = ap.add_subparsers(dest="cmd", parser_class=argparse.ArgumentParser)
     s = sub.add_parser("ui", help="open the app (this is the default)")
     s.add_argument("path", nargs="?")
     s.add_argument("--browser", action="store_true", help="in your browser instead of a window of its own")
@@ -748,35 +920,74 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--plan", metavar="ID", help="the id that gmst plan printed: a yes to that very plan, for when nobody is there to ask")
             s.add_argument("--only", action="append", choices=list(PARTS), help="only this part of the plan; can be given more than once")
             s.add_argument("--dry-run", action="store_true", help="do every check, move nothing")
+        s.add_argument("--json", action="store_true", help="for a program" + (". Needs --plan ID, or --dry-run" if name == "apply" else ""))
+    s = sub.add_parser("show", help="what is in a drive or a folder, the biggest first; --after shows how it would be with the plan")
+    s.add_argument("path", help="the drive or folder that was scanned")
+    s.add_argument("folder", nargs="?", default="", help="look in this folder of it")
+    s.add_argument("--after", action="store_true", help="as it would be after the plan")
+    s.add_argument("--most", type=int, default=20, help="how many to show")
+    s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("dupes", help="the files that are there more than once, and which copy stays. Choose another one, or a folder whose copies stay")
+    s.add_argument("path", help="the drive or folder that was scanned")
+    s.add_argument("--find", metavar="WORDS", default="", help="only sets with this in a path")
+    s.add_argument("--keep", action="append", metavar="FILE", default=[], help="this copy stays, and the others of its set are set aside. Give it more than once to keep more than one")
+    s.add_argument("--keep-in", metavar="FOLDER", help="in every set with a copy in this folder, that copy stays")
+    s.add_argument("--back", action="store_true", help="take the last --keep-in back")
+    s.add_argument("--most", type=int, default=20, help="how many sets to show")
+    s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("place", help="say yourself where a file goes, and files like it follow. Without a file: what you chose so far")
+    s.add_argument("path", help="the drive or folder that was scanned")
+    s.add_argument("file", nargs="*", help="a file, or a folder for all in it that would move")
+    s.add_argument("--in", dest="to", metavar="FOLDER", help="a folder of the plan, as in gmst folders")
+    s.add_argument("--stay", action="store_true", help="leave it where it is")
+    s.add_argument("--back", action="store_true", help="forget what you chose, so that the plan decides again")
+    s.add_argument("--unlearn", metavar="FILE", help="learn nothing more from this file of another drive")
+    s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("folders", help="the folders of the plan and what goes in each, also the ones that it made up itself. Give one of those a better name")
+    s.add_argument("path", help="the drive or folder that was scanned")
+    s.add_argument("--name", action="append", metavar="KEY=NAME", default=[], help="call a folder that it made up something else")
+    s.add_argument("--flat", action="append", metavar="KEY", default=[], help="no folder of its own for these")
+    s.add_argument("--back", action="append", metavar="KEY", default=[], help="its own name again")
+    s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("settings", help="how to sort: show it, or change it with NAME=VALUE")
+    s.add_argument("path", help="the drive or folder that was scanned")
+    s.add_argument("set", nargs="*", metavar="NAME=VALUE", help="such as scope=loose or scans=off")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("leave", help="leave whole folders alone; with no folder, list them")
     s.add_argument("path")
     s.add_argument("folder", nargs="*")
     s.add_argument("--forget", action="store_true", help="sort these folders again after all")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("clear", help="what could go; “discard” puts it in the plan, for the folder _SetAside")
     s.add_argument("path")
     s.add_argument("choice", nargs="?", choices=["keep", "discard", "forget"])
     s.add_argument("item", nargs="*", help="as listed")
+    s.add_argument("--most", type=int, default=20, help="how many of each kind to show")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("free", help="room on your drives: what developer tools can make again; --move sets it aside, and --back puts it back")
     s.add_argument("path", nargs="*", help="folders with your projects. Without one it looks for repositories on every drive")
     s.add_argument("--move", dest="picked", nargs="+", metavar="N", help="the numbers from the last look, or: all")
     s.add_argument("--folders", type=int, help="how many folders that is, to go ahead without being asked")
     s.add_argument("--back", nargs="?", const="last", choices=["last", "all"], help="put back what the last move set aside, or: all")
     s.add_argument("--most", type=int, default=15, help="how many to show of each kind")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("mess", help="what developer programs left behind, and how each thing comes back; changes nothing")
     s.add_argument("path", nargs="?", help="only in this drive or folder. Without it: every known place on this computer")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("pc", help="how this computer is doing: drives, memory, what starts and what was left running; changes nothing")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("alike", help="find photos that look the same, such as a smaller or a cropped copy; moves nothing")
     s.add_argument("path")
+    s.add_argument("--keep", action="append", metavar="FILE", default=[], help="this one stays, and the others of its set go to _SetAside with the plan. Give it more than once to keep more than one")
+    s.add_argument("--back", action="append", metavar="FILE", default=[], help="take back what you chose for the set with this one")
+    s.add_argument("--most", type=int, default=50, help="how many sets to show")
     s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("code", help="work mode: what was written twice in the scripts, tools and tests of your repositories; changes nothing")
     s.add_argument("path", nargs="+", help="a repository, or a folder with some in it")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("debt", help="what to do first about your code: errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more; changes nothing")
     s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
@@ -785,17 +996,18 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--of", metavar="REPOSITORY", help="with --report: the repository it is about, when the report itself does not say")
     s.add_argument("--plan", action="store_true", help="print only what to do first, as a to-do list in Markdown")
     s.add_argument("--page", action="store_true", help="print all of it as one web page: gmst debt --page > debt.html")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("tidy", help="which scripts of a repository could go into folders, and every line that would change with them; a plan, and with --try a new branch that has it")
     s.add_argument("path", help="the repository")
     s.add_argument("--move", dest="wish", action="append", metavar="FROM=TO", default=[], help="plan this move instead, such as scripts/a.py=scripts/check/a.py. May be given more than once")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--all", action="store_true", help="show every line that would change, and every script that stays")
     s.add_argument("--try", dest="attempt", action="store_true", help="make a new branch with the plan, in a new folder beside the project, and run the project's tests there before and after. The folder you work in is not touched")
+    s.add_argument("--yes", metavar="ID", default="", help="with --try, when there is no terminal: yes to the plan with this id")
     s.add_argument("--run", action="append", metavar="COMMAND", default=[], help="with --try: run this command of the project, such as \"npm run lint\", and not the ones it picks itself. May be given more than once")
     s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
     s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("fix", help="functions that were written again, word for word: makes one of them, and all the others bring it in. A plan, and with --try a new branch that has it, one commit for each")
     s.add_argument("path", nargs="?", default=".", help="the repository. Without it: the one you are in")
     s.add_argument("--product", action="store_true", help="in the code of the product too, and not only in tests and scripts")
@@ -807,7 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--run", action="append", metavar="COMMAND", default=[], help="with --try: run this command of the project, such as \"npm run test\", and not the ones it picks itself. May be given more than once")
     s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
     s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
-    s.add_argument("--json", action="store_true", help="the plan for a program")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("commands", help="the few commands of a repository for every day, by the job they do, with a warning where one may change what is live or take something away; changes nothing")
     s.add_argument("path", nargs="?", default=".", help="the repository. Without it: the one you are in")
     s.add_argument("--find", metavar="WORDS", default="", help="look in all commands and scripts for what you need, in your own words")
@@ -828,34 +1040,40 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--shared", action="store_true", help="with --look: read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--kind", choices=["tool", "test", "hook", "command"], default="", help="only these. Without it, a question leaves out the tests")
     s.add_argument("--most", type=int, default=10, help="how many to show")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("before", help="before you write it: is it here already? One answer: use this one, start from this one, merge these first, or build it; changes nothing")
     s.add_argument("question", nargs="+", help="what you are about to write, in your own words, such as: \"retry a call with longer waits\"")
     s.add_argument("--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--most", type=int, default=3, help="how many others to show that come close")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("new", help="what a branch adds that the repository has already, for a check on pull requests; changes nothing")
     s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
     s.add_argument("--against", metavar="VERSION", default="", help="compare with this version. Without it: the main line, such as origin/main")
     s.add_argument("--version", metavar="VERSION", default="HEAD", help="the version to look at. Without it: what is checked out here")
     s.add_argument("--check", action="store_true", help="end with 1 when it finds something, so that a check fails")
     s.add_argument("--md", action="store_true", help="print it in Markdown, for a comment on the pull request")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("keep", help="the lines for .gmst.toml that say why something stays, so that nobody asks again; only prints them")
     s.add_argument("what", help="a file, a file and a name (src/a.ts:rows), or a folder with a / at the end")
     s.add_argument("because", nargs="+", help="why it stays")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("recent", help="the folders that were worked in last")
     s.add_argument("path", nargs="?")
-    s.add_argument("--json", action="store_true")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("undo", help="put the files of a run back")
     s.add_argument("path")
     s.add_argument("run", nargs="?", help="default: the last run, after a question")
     s.add_argument("--journal", help="a journal file, for a drive that was sorted on another computer")
+    s.add_argument("--json", action="store_true", help="for a program. Needs the run")
+    for name, one in sub.choices.items():
+        about = next(x.help for x in sub._choices_actions if x.dest == name)
+        one.description = about[:1].upper() + about[1:].rstrip(".") + "."
     a = ap.parse_args(argv)
+    if a.cmd in ("tidy", "fix") and a.yes and not a.attempt:
+        ap.error("--yes ID goes with --try")
 
     if a.cmd in (None, "ui"):
         from . import window
@@ -888,7 +1106,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "debt":
             return _debt(a, line)
         if a.cmd == "tidy":
-            return _tidy(a, line)
+            return _told(_tidy, a, line)
         if a.cmd == "tools":
             return _tools(a, line)
         if a.cmd == "before":
@@ -898,7 +1116,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "untangle":
             return _untangle(a, line)
         if a.cmd == "fix":
-            return _fix(a, line)
+            return _told(_fix, a, line)
         if a.cmd == "new":
             return _new(a, line)
         if a.cmd == "keep":
@@ -906,12 +1124,20 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted
             return _mess(mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line)
         store = Store(scanner.check_root(a.path))
+        if a.cmd in ("show", "dupes", "place", "folders", "settings"):
+            if a.cmd != "settings" and not store.get("scan"):
+                raise ValueError(f"Scan first: gmst scan {tools.quoted(a.path)}")
+            if a.cmd in ("place", "folders") and store.get("plan") is None:
+                raise ValueError(f"Make a plan first: gmst plan {tools.quoted(a.path)}")
+            return {"show": _show, "dupes": _dupes, "place": _place, "folders": _folders, "settings": _settings}[a.cmd](a, store)
         if a.cmd == "scan":
             store.set("plan", None)
             r = scanner.scan(store, line, quick=a.quick)
             dupes.find(store, line)
             line.end()
             g = dupes.groups(store)
+            if a.json:
+                return _json(r | {"copies": sum(len(x["extra"]) for x in g), "copies_bytes": sum(x["waste"] for x in g)})
             print(f"{r['files']:,} files, {size(r['bytes'])}. {r['units']:,} projects and apps stay whole.")
             print(f"{sum(len(x['extra']) for x in g):,} extra copies take {size(sum(x['waste'] for x in g))}.")
             if a.quick and not r["quick"]:
@@ -922,7 +1148,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{r['unreadable']:,} places could not be read.")
         elif a.cmd == "plan":
             if not store.get("scan"):
-                raise ValueError(f"Scan first: gmst scan \"{a.path}\"")
+                raise ValueError(f"Scan first: gmst scan {tools.quoted(a.path)}")
             if a.recipe:
                 store.set("recipe", recipe.load(a.recipe))
             opts = plan.settings(store)
@@ -932,6 +1158,8 @@ def main(argv: list[str] | None = None) -> int:
             r = plan.make(store, line)
             line.end()
             p = plan.summary(store)
+            if a.json:
+                return _json(p | ({"every_move": [dict(m) for m in store.rows("SELECT src,dst,job,conf,why,size,n FROM moves ORDER BY dst")]} if a.full else {}))
             print(f"{p['moves']:,} of {p['files']:,} files would move.\n")
             for f in p["folders"]:
                 if f["n"]:
@@ -941,7 +1169,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {p['clear']['n']:>7,}  {size(p['clear']['bytes']):>8}  _SetAside")
             offers = clear.offers(store)
             if left := sum(g["bytes"] for g in offers["groups"]) - offers["discard"]["bytes"] - offers["keep"]["bytes"]:
-                print(f"\nYou may not need another {size(left)}. To see it: gmst clear \"{a.path}\"")
+                print(f"\nYou may not need another {size(left)}. To see it: gmst clear {tools.quoted(a.path)}")
             if a.full:
                 for m in store.rows("SELECT src,dst,why FROM moves ORDER BY dst"):
                     print(f"{m['src']}  →  {m['dst']}  ({m['why']})")
@@ -959,17 +1187,25 @@ def main(argv: list[str] | None = None) -> int:
             if a.dry_run:
                 r = mover.rehearse(store, line, parts=parts)
                 line.end()
+                if a.json:
+                    return _json({"ready": r["ready"], "skipped": r["skipped"]})
                 _report({"moved": r["ready"], "skipped": r["skipped"]}, "Nothing was moved. Ready to move")
                 return 0
             if a.plan and a.plan != store.get("plan").get("id"):
                 raise ValueError("That is the id of another plan. Run gmst plan and read it first.")
-            if not a.plan and not _sure(f"Move {n:,} files in {store.root}?", n):
+            if a.json and not a.plan:
+                raise ValueError("--json needs the plan that you read: --plan ID, as gmst plan printed it.")
+            if not a.plan and not _sure(f"Move {n:,} files in {store.root}?", n, f"To say yes without a terminal, add: --plan {store.get('plan')['id']}"):
                 return 0
             r = mover.apply(store, line, parts=parts)
             line.end()
             store.set("plan", None)
+            if a.json:
+                scanner.follow(store, r["went"], [f["path"] for f in r["skipped"]])
+                _json({k: v for k, v in r.items() if k != "went"} | {"journal": str(r["journal"])})
+                return 1 if r["skipped"] else 0
             code = _report(r, "Moved")
-            print(f"To put them back: gmst undo \"{a.path}\" {r['run']}\nJournal: {r['journal']}")
+            print(f"To put them back: gmst undo {tools.quoted(a.path)} {r['run']}\nJournal: {r['journal']}")
             if r["empty"]:
                 print(f"{len(r['empty']):,} folders are empty now. They were left in place.")
             scanner.follow(store, r["went"], [f["path"] for f in r["skipped"]])
@@ -978,13 +1214,17 @@ def main(argv: list[str] | None = None) -> int:
             for f in a.folder:
                 plan.leave_alone(store, f, not a.forget)
                 store.set("stale", True)
+            if a.json:
+                return _json({"left_alone": plan.alone(store)})
             print("\n".join(["Left alone:", *(f"  {'all of this folder' if f == '.' else f}" for f in plan.alone(store))]) if plan.alone(store)
                   else "No folder is on the list.")
         elif a.cmd == "clear":
             if a.choice:
                 clear.choose(store, a.item, None if a.choice == "forget" else a.choice)
                 store.set("stale", True)
-            o = clear.offers(store, 20)
+            o = clear.offers(store, a.most)
+            if a.json:
+                return _json(o)
             for g in o["groups"]:
                 print(f"\n{g['title']}: {g['n']:,}, {size(g['bytes'])}\n{g['about']}")
                 for x in g["items"]:
@@ -993,21 +1233,35 @@ def main(argv: list[str] | None = None) -> int:
                   if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
         elif a.cmd == "alike":
             if not store.get("scan"):
-                raise ValueError(f"Scan first: gmst scan \"{a.path}\"")
-            r = alike.find(store, line, films=a.films)
+                raise ValueError(f"Scan first: gmst scan {tools.quoted(a.path)}")
+            for f, keep_ in [*((f, True) for f in a.keep), *((f, False) for f in a.back)]:
+                sets, f = alike.groups(store), byhand.inside(store, f)
+                if not (g := next((g for g in sets if any(i["path"] == f for i in g["items"])), None)):
+                    raise ValueError(f"{f} is in no set of photos that look the same.")
+                its = [i["path"] for i in g["items"]]
+                mine = {byhand.inside(store, x) for x in a.keep}
+                alike.choose(store, its, [p for p in its if p in mine] if keep_ else None)
+                store.set("stale", True)
+            r = store.get("alike") if a.keep or a.back else alike.find(store, line, films=a.films)
             line.end()
             sets = alike.groups(store)
             if a.json:
                 print(json.dumps(sets, ensure_ascii=False, indent=1))
                 return 0
-            for g in sets[:50]:
+            if a.keep or a.back:
+                gone = [i for g in sets for i in g["items"] if i["choice"] == "discard"]
+                print(f"{len(gone):,} photos would go to _SetAside, {size(sum(i['size'] for i in gone))}. {_again(a)}")
+                return 0
+            for g in sets[:a.most]:
                 print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} {'films' if g['film'] else 'photos'}")
                 for i in g["items"]:
                     print(f"  {i['w']:>5} × {i['h']:<5} {size(i['size']):>8}  {i['path']}")
-            if len(sets) > 50:
-                print(f"\n… and {len(sets) - 50:,} more sets")
-            print(f"\n{r['photos']:,} photos, {len(sets):,} sets that look the same. Nothing moves until you choose: gmst ui \"{a.path}\"")
+            if len(sets) > a.most:
+                print(f"\n… and {len(sets) - a.most:,} more sets. --most {len(sets)} shows them all.")
+            print(f"\n{r['photos']:,} photos, {len(sets):,} sets that look the same. Nothing moves until you choose: --keep FILE, or look at them: gmst ui {tools.quoted(a.path)}")
         elif a.cmd == "runs":
+            if a.json:
+                return _json(mover.runs(store))
             for r in mover.runs(store):
                 print(f"{r['run']}  moved {r['moved']:,}  can be put back: {r['undoable']:,}"
                       + ("" if r["finished"] else "  (was interrupted)"))
@@ -1016,13 +1270,18 @@ def main(argv: list[str] | None = None) -> int:
             if not run:
                 raise ValueError("There is nothing to put back.")
             n = sum(f[3] for f in mover.to_undo(store, run))
-            if not a.run and not a.journal and not _sure(f"Put {n:,} files of the run {run} back?", n):
+            if a.json and not a.run and not a.journal:
+                raise ValueError(f"--json needs the run, so that nothing goes back by accident. The last one: {run}")
+            if not a.run and not a.journal and not _sure(f"Put {n:,} files of the run {run} back?", n, f"To say yes without a terminal, name the run: {run}"):
                 return 0
             r = mover.undo(store, run, line)
             line.end()
             scanner.follow(store, r["went"], [f["path"] for f in r["skipped"]])
             clear.forget(store, [back for _, back, _ in r["went"]])
             store.set("plan", None)
+            if a.json:
+                _json({k: v for k, v in r.items() if k != "went"})
+                return 1 if r["skipped"] else 0
             return _report(r, "Put back")
     except (ValueError, mover.Refused, OSError) as e:
         line.end()

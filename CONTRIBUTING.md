@@ -59,6 +59,7 @@ People run this on drives with no backup. A change must never make it possible t
 | `learn.py` | What a file placed by hand says about others like it |
 | `hold.py` | Folders left alone by request, songs in playlists, photos in a Lightroom catalogue |
 | `plan.py` | Turns those choices into a list of moves. Writes to the index only |
+| `byhand.py` | What a person or an agent says by hand on the command line: which copy stays, where a file goes, the names of folders, the settings |
 | `mover.py` | Carries out the moves, keeps the journal, undoes |
 | `server.py`, `ui/` | The local page |
 | `recipes/` | Folder plans to share |

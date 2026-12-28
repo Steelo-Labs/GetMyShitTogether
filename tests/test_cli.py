@@ -1,7 +1,12 @@
 """The command line, start to finish."""
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
+from gmst import cli
 from gmst.cli import main
 
 
@@ -56,3 +61,131 @@ def test_no_answer_is_a_no(drive, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", Nobody())
     assert main(["apply", str(drive.root)]) != 0
     assert "Nobody is here" in "".join(capsys.readouterr()) and drive.files() == before
+
+
+def ask(capsys, *args, code=0):
+    """The command for a program: what it answers is one JSON text and nothing else."""
+    assert main([*args, "--json"]) == code
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.fixture
+def shop(drive):
+    for n in range(3):
+        drive.put(f"Downloads/invoice-{n}.pdf", f"%PDF invoice {n}")
+    drive.put("Downloads/odd.zzz", "odd")
+    drive.put("Work/logo.png", b"L" * 500)
+    drive.put("Clients/logo.png", b"L" * 500)
+    drive.put("Downloads/logo (1).png", b"L" * 500)
+    return drive
+
+
+def test_a_whole_job_for_a_program(shop, capsys):
+    """An agent helps somebody: it reads, decides, asks for a new plan, says yes to that very one, and puts it back."""
+    root, before = str(shop.root), shop.files()
+    assert ask(capsys, "scan", root)["files"] == 7
+    got = ask(capsys, "show", root)
+    assert [r["name"] for r in got["in_it"]][0] in ("Work", "Clients", "Downloads") and got["files"] == 7
+    assert ask(capsys, "show", root, "Downloads")["in_it"][0]["files"] == 5
+    ask(capsys, "plan", root)
+    [g] = ask(capsys, "dupes", root)["sets"]
+    assert g["set_aside"] == ["Downloads/logo (1).png"] and {g["keep"], *g["stay_too"]} == {"Work/logo.png", "Clients/logo.png"}
+    assert ask(capsys, "place", root, "Downloads/odd.zzz", "--in", "archives") == {"files": 1}
+    assert ask(capsys, "place", root)["files"] == [{"path": "Downloads/odd.zzz", "folder": "Archives"}]
+    main(["plan", root])
+    capsys.readouterr()
+    assert main(["apply", root, "--json"]) == 2 and "--plan ID" in capsys.readouterr().err
+    p = ask(capsys, "plan", root, "--full")
+    to = {m["src"]: m["dst"] for m in p["every_move"]}
+    assert to["Downloads/odd.zzz"] == "Archives/odd.zzz" and shop.files() == before
+    assert ask(capsys, "apply", root, "--plan", p["id"], "--dry-run")["ready"] == p["moves"]
+    r = ask(capsys, "apply", root, "--plan", p["id"])
+    assert r["moved"] == p["moves"] and shop.files()["Archives/odd.zzz"] == b"odd"
+    assert main(["undo", root, "--json"]) == 2 and r["run"] in capsys.readouterr().err
+    assert ask(capsys, "runs", root)[0]["run"] == r["run"] and ask(capsys, "undo", root, r["run"])["moved"] == p["moves"]
+    assert {k: v for k, v in shop.files().items() if "manifest" not in k} == before
+
+
+def test_which_copy_stays(shop, capsys):
+    root = str(shop.root)
+    main(["scan", root])
+    main(["dupes", root, "--keep", "Downloads/logo (1).png"])
+    capsys.readouterr()
+    [g] = ask(capsys, "dupes", root)["sets"]
+    assert g["keep"] == "Downloads/logo (1).png" and set(g["set_aside"]) == {"Work/logo.png", "Clients/logo.png"}
+    assert ask(capsys, "dupes", root, "--keep", "Work/logo.png", "--keep", str(shop.root / "Clients" / "logo.png"))["sets"][0]["set_aside"] == ["Downloads/logo (1).png"]  # a whole path will do
+    was = ask(capsys, "dupes", root)
+    assert ask(capsys, "dupes", root, "--keep-in", "Downloads")["sets"][0]["keep"] == "Downloads/logo (1).png"
+    assert ask(capsys, "dupes", root, "--back") == was
+    assert main(["dupes", root, "--back"]) == 2 and main(["dupes", root, "--keep", "Work/none.png"]) == 2 and main(["dupes", root, "--keep-in", "Nowhere"]) == 2
+    assert ask(capsys, "dupes", root, "--find", "nothing")["sets"] == []
+
+
+def test_where_a_file_goes(shop, capsys):
+    root = str(shop.root)
+    main(["scan", root])
+    assert main(["place", root]) == 2 and "Make a plan first" in capsys.readouterr().err
+    main(["plan", root])
+    assert main(["place", root, "Downloads/odd.zzz"]) == 2 and "Say where it goes" in capsys.readouterr().err
+    assert main(["place", root, "Downloads/odd.zzz", "--in", "Nowhere"]) == 2 and "It has: Documents" in capsys.readouterr().err
+    assert main(["place", root, "Downloads/gone.zzz", "--stay"]) == 2 and main(["place", root, str(shop.root.parent / "x"), "--stay"]) == 2
+    capsys.readouterr()
+    assert ask(capsys, "place", root, "Downloads", "--stay")["files"] >= 3  # all in it that would move
+    main(["plan", root])
+    capsys.readouterr()
+    assert "Downloads/odd.zzz" not in shop.moves()
+    assert ask(capsys, "place", root, "Downloads", "--back")["files"] >= 3 and ask(capsys, "place", root)["files"] == []
+
+
+def test_how_to_sort(shop, capsys):
+    root = str(shop.root)
+    assert ask(capsys, "settings", root)["scans"] is True
+    got = ask(capsys, "settings", root, "scans=off", "scope=loose")
+    assert (got["scans"], got["scope"], got["split"]) == (False, "loose", True)
+    for bad in ("scans=maybe", "scope=some", "colour=red", "scans", "model_url=http://example.org/v1"):
+        assert main(["settings", root, bad]) == 2, bad
+    assert main(["settings", root]) == 0 and "scans=off" in capsys.readouterr().out
+
+
+def test_the_folders_that_it_made_up(drive, capsys):
+    for n in range(45):
+        drive.put(f"Downloads/WhatsApp Image 2024-07-12 at 14.{n:02}.11.jpeg", f"photo {n}", when=1_780_000_000)
+    root = str(drive.root)
+    main(["scan", root])
+    main(["plan", root])
+    capsys.readouterr()
+    d = ask(capsys, "folders", root)
+    groups = [g for f in d["folders"] for g in f["groups"]]
+    assert groups and {r["id"] for r in d["recipes"]} == {"everyday", "photographer"}
+    ask(capsys, "folders", root, "--name", f"{groups[0]['key']}=By the sea")
+    main(["plan", root])
+    assert any("By the sea" in to for to in drive.moves().values())
+    capsys.readouterr()
+    ask(capsys, "folders", root, "--flat", groups[0]["key"])
+    main(["plan", root])
+    assert not any("By the sea" in to for to in drive.moves().values())
+    assert main(["folders", root, "--name", "x"]) == 2 and main(["folders", root, "--flat", "nothing"]) == 2
+
+
+def test_the_help_knows_every_command(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["--help"])
+    out = capsys.readouterr().out
+    assert e.value.code == 0 and max(map(len, out.split("\n"))) < 140
+    named = {name for some in cli.HELP.values() for name in some}
+    with pytest.raises(SystemExit):
+        main(["scann"])
+    assert "Do you mean scan?" in capsys.readouterr().err
+    for name in named:
+        with pytest.raises(SystemExit) as e:
+            main([name, "--help"])
+        assert e.value.code == 0 and f"usage: gmst {name}" in capsys.readouterr().out
+    source = Path(cli.__file__).read_text(encoding="utf-8")
+    assert set(re.findall(r'add_parser\("([a-z]+)"', source)) | {"scan", "plan", "apply", "runs"} == named
+
+
+@pytest.mark.parametrize("name", [n for title, some in cli.HELP.items() for n in some if n not in ("ui", "keep")])
+def test_every_command_speaks_to_programs(name, capsys):
+    with pytest.raises(SystemExit):
+        main([name, "--help"])
+    assert "--json" in capsys.readouterr().out

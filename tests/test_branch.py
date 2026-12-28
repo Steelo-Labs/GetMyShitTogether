@@ -1,9 +1,11 @@
 """Try it: a new branch in a new folder, with the tests before and after. What you work in stays as it is, byte for byte."""
 
+import json
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -408,6 +410,23 @@ def test_the_command_line(shop, monkeypatch, capsys):
     assert "\nREADY TO LOOK AT: " in out and "\n  branch gmst-tidy-1 in " in out and "\ufffd" not in out
     assert cli.main(["tidy", str(shop), "--move", *move, "--try", "--no-run"]) == 0
     assert "\nNOT TESTED: " in capsys.readouterr().out
+
+
+def test_a_program_says_yes_to_what_it_was_shown(shop, capsys):
+    """Without a terminal: the plan has an id, only that id makes the branch, and --json gives nothing else than what came of it."""
+    of = ["tidy", str(shop), "--move", *[f"{a}={b}" for a, b in MOVES.items()], "--json"]
+    assert cli.main([*of, "--no-run"]) == 0
+    plan = json.loads(capsys.readouterr().out)["id"]
+    assert cli.main(of) == 0
+    assert json.loads(capsys.readouterr().out)["id"] != plan  # a yes to it would be a yes to the tests too
+    assert cli.main([*of, "--no-run", "--try", "--yes", "another"]) == 2
+    assert capsys.readouterr().out == "" and not (shop.parent / "shop-tidy-1").exists()
+    assert cli.main([*of, "--no-run", "--try"]) == 2 and capsys.readouterr().out == ""  # nobody said yes
+    assert cli.main([*of, "--no-run", "--try", "--yes", plan]) == 0
+    got = json.loads(capsys.readouterr().out)
+    assert got["verdict"] == "untested" and Path(got["folder"]).is_dir()
+    with pytest.raises(SystemExit):
+        cli.main([*of, "--yes", plan])
 
 
 def test_the_page(shop):

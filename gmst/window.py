@@ -15,11 +15,12 @@ import time
 
 from . import paths as P
 from . import scan as scanner
+from . import work
 from .server import UI, App, answer
 
 
 def page() -> str:
-    """The whole page as one text: the styles and the three scripts are put inside it."""
+    """The whole page as one text: the styles and the scripts are put inside it."""
     def read(name: str) -> str:
         return (UI / name).read_text("utf-8")
 
@@ -29,7 +30,9 @@ def page() -> str:
         return f"const {{ {', '.join(out)} }} = (() => {{\n{re.sub(r'^export ', '', code, flags=re.M)}\nreturn {{ {', '.join(out)} }};\n}})();\n"
     once = secrets.token_urlsafe(16)
     rules = f"default-src 'none'; script-src 'nonce-{once}' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
-    script = "window.inApp = true;\n" + module("treemap.js") + module("flow.js") + module("work.js") + module("space.js") + module("tools.js") + module("debt.js") + module("health.js") + re.sub(r"^import .*\n", "", read("app.js"), flags=re.M)
+    app = read("app.js")
+    parts = re.findall(r'^import .* from "\./([\w-]+\.js)";$', app, re.M)  # all that it asks for, so that none can be forgotten here
+    script = "window.inApp = true;\n" + "".join(map(module, parts)) + re.sub(r"^import .*\n", "", app, flags=re.M)
     html = read("index.html")
     for old, new in (('<link rel="icon" href="icon.svg">', f'<meta http-equiv="Content-Security-Policy" content="{rules}">'),
                      ('<link rel="stylesheet" href="app.css">', f"<style>{read('app.css')}</style>"),
@@ -48,6 +51,8 @@ class Bridge:
     def call(self, prefix: str, name: str, arg: dict) -> list:
         if prefix not in ("get", "post") or not isinstance(arg, dict):
             return [400, {"error": "That request makes no sense."}]
+        if os.environ.pop("GMST_DRAWN", ""):  # for the check of the packed app: the page is there, and its scripts work
+            work.save("drawn", f"{prefix} {name}")
         return list(answer(self._app, prefix, name, arg))
 
     def folder(self, start: str = "") -> str | None:
