@@ -1,4 +1,4 @@
-"""Tries a plan of tidy.py: a new branch, in a new folder beside the project, with the project's own tests before and after.
+"""Tries a plan of tidy.py or of fix.py: a new branch, in a new folder beside the project, with the project's own tests before and after.
 
 This is the one file that writes to a repository, and what it can write is in STEPS: new objects, one new branch, one new
 folder for it. The folder you work in, its files, its index and the branch you are on stay as they are. Nothing is merged,
@@ -23,7 +23,7 @@ import tomllib
 from collections import defaultdict
 from collections.abc import Callable
 
-from . import git, tidy, work
+from . import fix, git, tidy, work
 from . import paths as P
 from .scan import Cancelled, Progress
 
@@ -141,8 +141,8 @@ def _tree(repo: str, entries: dict[bytes, tuple[bytes, bytes, bytes]]) -> str:
     return made
 
 
-def make(repo: str, at: str, moves: dict[str, str], texts: dict[str, str], said: str) -> str:
-    """A commit on top of this one, with the files moved and these texts by their old path. No branch names it yet."""
+def make(repo: str, at: str, moves: dict[str, str], texts: dict[str, str], said: str, added: dict[str, str] | None = None) -> str:
+    """A commit on top of this one, with the files moved, these texts by their old path, and these files added. No branch names it yet."""
     entries = _entries(repo, at)
     if _tree(repo, entries) != (git.ask(repo, "rev-parse", "--verify", "-q", at + "^{tree}") or "").strip():
         raise ValueError("This repository cannot be written the way it was read, so nothing was made.")
@@ -153,6 +153,12 @@ def make(repo: str, at: str, moves: dict[str, str], texts: dict[str, str], said:
     out = {new.get(path, path): e for path, e in entries.items()}
     if len(out) != len(entries) or not new.keys() <= entries.keys():
         raise ValueError("Two files would land on the same place, so nothing was made.")
+    there = {p.lower() for path in out for p in (path, *(path[:i] for i, c in enumerate(path) if c == 47))}  # files and folders. Windows and Mac take a.ts and A.ts for one
+    for path, text in (added or {}).items():
+        up = [path.encode()[:i] for i, c in enumerate(path.encode()) if c == 47]
+        if path.encode().lower() in there or any(d in out for d in up):
+            raise ValueError(f"{path} is there already, so nothing was made.")
+        out[path.encode()] = (b"100644", b"blob", _must(_write(repo, "hash-object", "-w", "--stdin", given=text.encode()), "keep a new file").encode())
     words = ("-p", at, "-m", said, _tree(repo, out))
     nobody = {f"GIT_{who}_{what}": v for who in ("AUTHOR", "COMMITTER") for what, v in (("NAME", "GetMyShitTogether"), ("EMAIL", "gmst@localhost"))}
     return _must(_write(repo, "commit-tree", *words) or _write(repo, "commit-tree", *words, env=nobody), "make the commit")  # who never told git a name gets this one
@@ -417,10 +423,20 @@ def _left(folder: str, moves: dict[str, str], known: set[str]) -> str:
     return ""
 
 
-def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """Makes the branch for the plan that was kept, and runs the picked commands before and after. What came of it is kept for the page."""
-    plan, this = work.load("tidy"), next((r for r in repos if r["path"] == repo), None)
-    if not this or not plan or plan["repo"] != repo or not plan["moves"]:
+TRIES = 12  # fixes that may be left out one by one. After that only those that passed stay
+
+
+def _say(f: dict) -> str:
+    """The message of the commit for one fix."""
+    return f"Bring in {f['name']} from one place\n\nIt was in {len(f['at'])} files, word for word. Now it is in {f['keep']}, and they bring it in from there.\n\nMade by GetMyShitTogether."
+
+
+def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, fixes: bool = False) -> dict:
+    """Makes the branch for the plan that was kept, and runs the picked commands before and after. What came of it is kept for the page.
+
+    fixes: the plan is one of fix.py. Then each fix is a commit, and one that the tests do not pass with is left out."""
+    plan, this = work.load("fix" if fixes else "tidy"), next((r for r in repos if r["path"] == repo), None)
+    if not this or not plan or plan["repo"] != repo or not plan["fixes" if fixes else "moves"]:
         raise ValueError("Make a plan first.")
     at = plan["commit"]
     if tidy.commit(repo, plan["version"]) != at:
@@ -430,13 +446,30 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
         raise ValueError("That is not one of the commands of this repository.")
     if what := _starts(repo):
         raise ValueError(f"The settings of this repository (.git/config) can start something by themselves: {what}. Nobody picked that, so no branch was made.")
-    moves = {m["from"]: m["to"] for m in plan["moves"]}
-    got = tidy.plan(repo, at, moves, [r for r in repos if r["path"] != repo], progress, cancelled)
-    if {m["from"]: m["to"] for m in got["moves"]} != moves or json.loads(json.dumps(got["edits"])) != plan["edits"]:
-        raise ValueError("The plan would be another one now. Look again first.")
-    progress(stage="Making the branch")
-    many = f"{len(moves):,} script{'s' * (len(moves) != 1)}"
-    new = make(repo, at, moves, got["texts"], f"Move {many} into folders\n\nMade by GetMyShitTogether, with the lines that name them. Only paths changed.")
+    moves: dict[str, str] = {}
+    chain: list[tuple[dict, str]] = []  # each fix, and the commit with it and all before it
+
+    def commits(some: list[dict]) -> None:
+        chain.clear()
+        for i, f in enumerate(some):
+            progress(stage="Making the changes", done=i, total=len(some))
+            if cancelled():
+                raise Cancelled
+            chain.append((f, make(repo, chain[-1][1] if chain else at, {}, f["texts"], _say(f), f["added"])))
+    if fixes:
+        got = fix.plan(repo, at, most=plan["most"], product=plan["product"], progress=progress, cancelled=cancelled)
+        if [f["id"] for f in got["fixes"]] != [f["id"] for f in plan["fixes"]]:
+            raise ValueError("The plan would be another one now. Look again first.")
+        commits(got["fixes"])
+        new = chain[-1][1]
+    else:
+        moves = {m["from"]: m["to"] for m in plan["moves"]}
+        got = tidy.plan(repo, at, moves, [r for r in repos if r["path"] != repo], progress, cancelled)
+        if {m["from"]: m["to"] for m in got["moves"]} != moves or json.loads(json.dumps(got["edits"])) != plan["edits"]:
+            raise ValueError("The plan would be another one now. Look again first.")
+        progress(stage="Making the branch")
+        many = f"{len(moves):,} script{'s' * (len(moves) != 1)}"
+        new = make(repo, at, moves, got["texts"], f"Move {many} into folders\n\nMade by GetMyShitTogether, with the lines that name them. Only paths changed.")
     if cancelled():
         raise Cancelled
     folder, branch = _place(repo)
@@ -447,9 +480,9 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     steps = [{"say": x["say"], "folder": x["folder"], "setup": "steps" in x, "before": "", "after": ""} for x in [*firsts.values(), *tests]]
     said: list[str] = [""] * len(steps)
     out = {"at": time.time(), "plan": plan["at"], "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "commit": at, "new": new, "branch": "", "folder": folder, "show": shows(folder), "moves": len(moves),
-           "verdict": "stopped", "why": "It was stopped before the end.", "steps": steps, "changed": []}
-    was = _state(repo)
-    work.save("tried", out)  # if we are ended half way, the page still knows about the folder
+           "verdict": "stopped", "why": "It was stopped before the end.", "steps": steps, "changed": []} | ({"fixes": [], "out": [], "show": shows(folder) and f'git -C "{folder}" diff {at[:12]} HEAD'} if fixes else {})
+    was, kept = _state(repo), "fixed" if fixes else "tried"
+    work.save(kept, out)  # if we are ended half way, the page still knows about the folder
 
     def one(i: int) -> tuple[str, str]:
         for command in todo[i]:
@@ -476,18 +509,88 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     def end(verdict: str, why: str) -> dict:
         now = _state(repo)
         out.update(verdict=verdict, why=why, changed=[k for k in was if was[k] != now[k]])
-        work.save("tried", out)
-        return out | {"said": said}
+        work.save(kept, out)
+        return out | {"said": said} | ({"left": left_out} if fixes else {})
+
+    why: dict[str, str] = {}  # what a command said when it did not pass with this version
+
+    def fails(commit: str, some: list[int]) -> list[int] | None:
+        """Which of these commands do not pass with this version. None when the folder cannot be brought to it."""
+        if _write(folder, "switch", "--detach", commit) is None:
+            return None
+        bad = []
+        for i in some:
+            for again in (False, True):
+                state, words = one(i)
+                if state == "passed":
+                    if again:
+                        steps[i]["after"] = "shaky"  # what says no one time and yes the next is not about the change
+                    break
+                why[commit] = words
+            else:
+                bad.append(i)
+        return bad
+
+    left_out: list[str] = []
+
+    def narrow() -> str:
+        """Leaves out the fixes that a command does not pass with. Gives the reason when it cannot tell."""
+        nonlocal new
+        sure = [i for i, s in enumerate(steps) if not s["setup"] and s["before"] == "passed"]
+        gone: set[str] = set()
+        stuck = "The tests changed files that the fixes change too, so the folder could not go from one version to the other."
+        while sure and chain:
+            progress(stage=f"With {len(chain):,} {'fix' if len(chain) == 1 else 'fixes'}")
+            if (bad := fails(chain[-1][1], sure)) is None:
+                return stuck
+            if not bad:
+                break
+            low, high = 0, len(chain)  # with the first “low” fixes it passes, with the first “high” it does not
+            if (base := fails(at, bad)) is None:
+                return stuck
+            if base:  # it does not pass without them either, this time
+                for i in base:
+                    steps[i]["after"] = "shaky"
+                sure = [i for i in sure if i not in base]
+                continue
+            while high - low > 1:
+                middle = (low + high) // 2
+                progress(stage=f"Looking for the fix that does not work, among {high - low}")
+                if (now := fails(chain[middle - 1][1], bad)) is None:
+                    return stuck
+                low, high = (low, middle) if now else (middle, high)
+            gone.add(chain[high - 1][0]["id"])
+            left_out.append(why.get(chain[high - 1][1], ""))
+            out["out"].append({k: chain[high - 1][0][k] for k in ("id", "name", "keep", "at")} | {"why": f"“{steps[bad[0]]['say']}” did not pass with it"})
+            left = {f["id"] for f, _ in (chain[:low] if len(gone) >= TRIES else chain)} - gone
+            commits(fix.plan(repo, at, gone, plan["most"], plan["product"], progress, cancelled, left)["fixes"])
+            new = chain[-1][1] if chain else at  # right away: when it ends early, the branch has what the list says
+        for i in sure if chain else ():
+            steps[i]["after"] = steps[i]["after"] or "passed"
+        return ""
     ready = all_of("before")
+    if fixes:
+        doubt = narrow() if ready else ""
+        out.update(new=new, fixes=[{k: f[k] for k in ("id", "name", "keep", "new", "at", "saves")} for f, _ in chain])
+        if not chain:
+            return end("broke", "The tests did not pass with any of them, so there is no branch.")
     _must(_write(repo, "update-ref", f"refs/heads/{branch}", new, "0" * len(new)), "make the branch")
     out["branch"] = branch
-    work.save("tried", out)
+    work.save(kept, out)
     if _write(folder, "switch", "--no-guess", branch) is None:
         return end("unsure", "The set-up or the tests changed files that the branch changes too. So the folder still has the version from before, and the branch was not tested.")
     if not ready:
-        return end("unsure", "The project could not be set up in a new folder, so no test can say anything. The moves have nothing to do with that.")
+        return end("unsure", "The project could not be set up in a new folder, so no test can say anything. The change has nothing to do with that.")
     if not tests:
         return end("untested", "No test ran.")
+    if fixes:
+        if doubt:
+            return end("unsure", doubt)
+        if bad := next((s for s in steps if s["before"] != "passed"), None):
+            return end("unsure", f"“{bad['say']}” did not pass before the fixes either, so it cannot tell whether they are right.")
+        if any(s["after"] != "passed" for s in steps if not s["setup"]):
+            return end("unsure", "Something did not give the same answer each time it ran, also without the fixes. So it cannot tell.")
+        return end("ready", "What passed before the fixes also passes with them." + (f" {len(out['out']):,} did not, and {'is' if len(out['out']) == 1 else 'are'} left out." if out["out"] else ""))
     all_of("after")
     for i, step in enumerate(steps):
         if step["before"] == "passed" and step["after"] in ("failed", "slow"):

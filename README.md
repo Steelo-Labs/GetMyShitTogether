@@ -213,6 +213,18 @@ This is a plan for what was committed, and it changes nothing. Copy it for yours
 
 It never merges, pushes or removes anything. You look through the change and merge it the way you always do. A test says nothing about a script that it does not run, and nobody can see a script that somebody starts by hand or from another computer.
 
+## One of what was written again
+
+The same helper in nine test files? `gmst fix C:\code\shop` shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
+
+- **It takes only what is certain:** the same text, with the same numbers and words in it, where every name from outside means the same thing in each file. A name that it does not know is a reason to leave it.
+- **All else is for you or your agent,** with the reason: it uses something that its own file makes, it is used while a mock is set up, it goes by its own place, or it is in two packages.
+- **One that is there already is used** when others can bring it in. Else it makes a small file near all of them, such as `tests/helpers/make-bed.ts`. Imports that only the old copy used go too.
+
+This is a plan, and it changes nothing. `--try` makes it on a new branch, in a new folder beside your project, with **one commit for each function**. It runs your own tests there before and after. When they do not pass, it looks for the one that breaks them, leaves that one out and says so. The folder you work in is not touched, and git keeps the old version of every line. You or your agent look through it, take on what is left, and merge.
+
+An agent has no terminal to type a yes in. The plan shows the fixes and every command that would run. The agent says yes to exactly that, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, or with other commands, the id is another one and nothing happens.
+
 ## Free space
 
 Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
@@ -237,7 +249,7 @@ With every file you see who uses it (CI, the commands of the project, other file
 
 “Perhaps used” means that another file puts a name together that fits, such as `check-$name.ps1`.
 
-It reads what was committed, through git, and does not touch the folder you work in. Only when you try a plan of Tidy code does it add something to a repository: one new branch, in a new folder. “No other file mentions it” is about the files in the repositories that you chose: a script that another one of them starts counts as used. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
+It reads what was committed, through git, and does not touch the folder you work in. Only when you try a plan, of Tidy code or of `gmst fix`, does it add something to a repository: one new branch, in a new folder. “No other file mentions it” is about the files in the repositories that you chose: a script that another one of them starts counts as used. Someone may still start it by hand, or from elsewhere. Needs git. Generated code and code from others is left out.
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
@@ -311,6 +323,7 @@ gmst pc                    how this computer is doing: drives, memory, what star
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
 gmst debt  C:\code        what to do first about your code: hidden errors, code that nobody uses, hard functions and more. --report adds what other checks found
 gmst tidy  C:\code\shop   which scripts could go into folders, and what would change with them
+gmst fix   C:\code\shop   functions that were written again, word for word, and one place for each. --try makes it on a new branch and runs your tests
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
