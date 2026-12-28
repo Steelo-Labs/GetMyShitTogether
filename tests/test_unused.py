@@ -156,3 +156,15 @@ def test_what_dart_marks_for_the_tests_is_no_question():
                 "lib/beds.dart": "void water() {}\n@visibleForTesting\nvoid dig() {}\nvoid mow() {}\nclass Bed {\n  @visibleForTesting\n  int get depth => 1;\n  int get width => 1;\n}\n",
                 "test/beds_test.dart": "import 'package:garden/beds.dart';\nvoid main() { dig(); mow(); Bed().depth; Bed().width; }\n"})
     assert got == {"lib/beds.dart:mow": "tests", "lib/beds.dart:Bed.width": "tests"}
+
+
+def test_a_test_that_names_a_private_thing_itself_still_asks_about_it():
+    got = look(START | {"src/index.ts": "import { water } from './beds';\nwater();\n", "tests/a.test.ts": "import { __test__ } from '../src/beds';\n__test__.price();\n",
+                        "src/beds.ts": "export function water() {}\nfunction price() { return cent(); }\nfunction cent() {}\nexport const __test__ = { price };\n"})
+    assert got == {"src/beds.ts:price": "tests", "src/beds.ts:cent": "tests"}
+
+
+@pytest.mark.parametrize("name, made", [("resetForTest", True), ("clear_for_tests", True), ("RESET_FOR_TESTS", True), ("bedTestHelpers", True), ("test_only", True), ("__test__", True), ("__testing", False),
+                                        ("showLatestOnly", False), ("latest_only", False), ("contestHelper", False), ("attestUtils", False), ("testDrive", False), ("effortTest", False)])
+def test_which_names_say_that_it_is_for_tests(name, made):
+    assert unused.Piece(name, "function", 1, 1).helps is made

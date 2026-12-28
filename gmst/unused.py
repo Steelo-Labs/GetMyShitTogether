@@ -34,7 +34,7 @@ _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "de
 _ASKED = {"getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialProps", "generateMetadata", "generateStaticParams", "generateViewport", "metadata", "viewport", "revalidate", "dynamic", "dynamicParams", "fetchCache", "runtime", "preferredRegion", "maxDuration",
           "loader", "clientLoader", "action", "clientAction", "meta", "links", "headers", "handle", "shouldRevalidate", "ErrorBoundary", "HydrateFallback", "config", "load", "actions", "prerender", "ssr", "csr", "entries", "handler", "middleware", "matcher", "register",
           "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "default"}  # a web framework asks a page for these
-_FOR_TESTS = re.compile(r"(?i)for_?tests?(?:ing)?$|tests?_?only$|tests?_?(?:helpers?|utils?|hooks?|seams?)$|^__test")  # resetCacheForTest
+_FOR_TESTS = re.compile(r"(?:(?:^|_)for_?|For_?)[tT]est(?:s|ing)?$|(?:(?:^|_)t|T)ests?_?(?:[oO]nly|[hH]elpers?|[uU]tils?|[hH]ooks?|[sS]eams?)$|^__tests?(?![a-z])|(?:^|_)(?:FOR_TESTS?|TESTS?_ONLY)$")  # resetCacheForTest
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
 
 
@@ -896,26 +896,29 @@ class Repo:
         for i, k in dead:
             of[i].append(k)
         whole = {i for i, some in of.items() if not files[i].side and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))}
-        # What was made for the tests, and says so, is no question. Nor is a private thing that only it uses.
+        # What was made for the tests, and says so, is no question. Nor is a private thing that only it uses, and no test by itself.
+        named = set().union(*(p.names | p.parts | p.says for f in files if f.role == "test" for p in (f.top, *f.pieces)))
+        uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
+        for x, some in users.items():
+            for y in some:
+                uses[y].add(x)
         left = {x for x, by in dead.items() if by == "tests" and x[0] not in whole and files[x[0]].pieces[x[1]].helps}
         todo = list(left)
         while todo:
-            at = todo.pop()
-            for x in [x for x, some in users.items() if x not in left and x[0] not in whole and at in some and some <= left]:
+            for x in uses[todo.pop()] - left:
                 p = files[x[0]].pieces[x[1]]
-                if p.name.startswith("_") or p.of < 0 and not p.offered:
+                if dead[x] == "tests" and x[0] not in whole and p.name not in named and (p.name.startswith("_") or p.of < 0 and not p.offered) and users[x] <= left:
                     left.add(x)
                     todo.append(x)
-        for i, k in left:
-            del dead[i, k]
-            of[i].remove(k)
+        dead = {x: by for x, by in dead.items() if x not in left}
+        of = {i: [k for k in some if (i, k) not in left] for i, some in of.items()}
         users = defaultdict(set, {x: some - left for x, some in users.items() if x not in left})
         # One row for each file that can go as a whole, and for each thing in the others.
         row = {x: (x[0], -1) if x[0] in whole else x for x in dead}
         under: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
         for x, some in users.items():
             under[row[x]] |= {row[y] for y in some} - {row[x]}
-        uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
+        uses = defaultdict(set)
         for x, some in under.items():
             for y in some:
                 uses[y].add(x)
