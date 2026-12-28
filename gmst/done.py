@@ -22,10 +22,10 @@ def _ext(path: str) -> str:
     return os.path.splitext(path)[1].lower()
 
 
-def idle(v: drop.Version, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, seen: dict | None = None) -> set[tuple[str, str]]:
+def idle(v: drop.Version, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, seen: dict | None = None, offered: bool = False) -> set[tuple[str, str]]:
     """What nobody uses, or only tests, in one version of one repository: (path, name). seen: files that were read for another version, so that no file is read twice."""
     uses = v.uses(progress, cancelled, seen)
-    return {(p, n) for x in uses.look() for p, n in ((x["path"], x["name"]), *((w[0], w[2]) for w in x["with"]))}
+    return {(p, n) for x in [*uses.look(), *(uses.offered if offered else ())] for p, n in ((x["path"], x["name"]), *((w[0], w[2]) for w in x["with"]))}
 
 
 def _begin(repo: str, commit: str, head: str) -> str:
@@ -54,8 +54,8 @@ def check(job: dict, folder: str, progress: Progress = lambda **_: None, cancell
     moved, stays = _renamed(was, now), keep.read(top, head)
     kept = [(x, why) for x in items if kind in debt.KINDS and (why := keep.why(stays, x["path"], x.get("name", ""))) is not None]
     items = [x for x in items if not any(x is y for y, _ in kept)]
-    if kind in ("unused", "tested"):
-        points = _idle(items, was, now, changed, progress, cancelled) if items else []
+    if kind in debt.IDLE:
+        points = _idle(kind == "offered", items, was, now, changed, progress, cancelled) if items else []
     elif kind in debt.KINDS:
         points = [_owed(kind, x["path"], was, now, moved) for x in items] + _again(kind, {x["path"] for x in items}, changed, was, now)
     else:
@@ -112,9 +112,9 @@ def _count(facts: dict, kind: str) -> int:
 
 # ---- is it gone? ----
 
-def _idle(items: list[dict], was: drop.Version, now: drop.Version, changed: list[str], progress: Progress, cancelled: Callable[[], bool]) -> list[list]:
+def _idle(offered: bool, items: list[dict], was: drop.Version, now: drop.Version, changed: list[str], progress: Progress, cancelled: Callable[[], bool]) -> list[list]:
     seen: dict = {}
-    before, after = idle(was, progress, cancelled, seen), idle(now, progress, cancelled, seen)
+    before, after = (idle(v, progress, cancelled, seen, offered) for v in (was, now))
     left, used, gone = [], [], []
     for x in items:
         there = x["path"] in now.files and (x["kind"] == "file" or _has(now, x["path"], x["name"]))

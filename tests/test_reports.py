@@ -187,7 +187,7 @@ def test_a_report_counts_when_there_is_nothing_else(repo, capsys, tmp_path):
 def test_what_an_older_version_saved(page, repo):
     repo.write(GARDEN)
     d = look(repo)
-    for k in ("silent", "unused", "tested", "tangle", "loose", "checks"):
+    for k in ("silent", "unused", "tested", "offered", "tangle", "loose", "checks"):
         d.pop(k)
         d["count"].pop(k, None)
     work.save("debt", d)

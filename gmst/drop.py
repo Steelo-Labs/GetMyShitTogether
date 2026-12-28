@@ -54,6 +54,9 @@ class Version:
         """Who brings in and names what. seen: files that were read for another version, so that no file is read twice."""
         if self._uses is None:
             out, seen = unused.Repo(), {} if seen is None else seen
+            for path, (blob, size) in self.files.items():  # too long to be read word for word
+                if MOST < size <= tools.LONGEST and (ext := os.path.splitext(path)[1].lower()) in unused.READS:
+                    out.big(path, next(git.read(self.repo, [blob])).decode("utf-8", "replace"), ext)
             for n, (path, ext, text) in enumerate(self.every(lambda p, e: e not in tools._NOT_READ)):
                 if n % 300 == 0:
                     if cancelled():
@@ -152,27 +155,33 @@ def draft(v: Version, items: list[dict]) -> dict:
     texts: dict[str, str | None] = {}  # None: the file goes
     every = [[[x["path"], x["line"], x["name"]], *(w[:3] for w in x.get("with", ()))] for x in items]
     gone = ends.Gone(v.uses())
-    for i, x in enumerate(items):
-        now, then = dict(texts), gone.copy()
-        try:
-            if x.get("also", 0) > len(x.get("with", ())):
-                raise _Out("too much goes with it for one draft")
-            uses: dict[str, set[str]] = defaultdict(set)
-            for path, line, name in every[i]:
-                then.add(path, name if line else "")
-                uses[path] |= _take(v, now, path, line, name)
-            for path in uses:
-                _tidy(v.text(path), now, path, uses[path], [n for p, _, n in every[i] if p == path and "." not in n])
-            _loose(v, now, then, [(path, name if line else "") for path, line, name in every[i]])
-        except _Out as e:
-            left.append((i, str(e)))
-            continue
-        texts, gone = now, then
-        if any(p.kind == "value" and p.of < 0 and p.name == name and _called("\n".join(v.text(path).split("\n")[p.line - 1:p.end]), f.ext) for path, line, name in every[i] if line for f in [v.uses().files[v.uses().at[path]]] for p in f.pieces):
-            calls.append(i)
-        done.append(i)
+    todo, again = [*range(len(items))], True
+    while todo and again:  # what is only brought in by another one of these can go once that one is out
+        left, before = [], len(todo)
+        for i in todo:
+            x = items[i]
+            now, then = dict(texts), gone.copy()
+            try:
+                if x.get("also", 0) > len(x.get("with", ())):
+                    raise _Out("too much goes with it for one draft")
+                uses: dict[str, set[str]] = defaultdict(set)
+                for path, line, name in every[i]:
+                    then.add(path, name if line else "")
+                    uses[path] |= _take(v, now, path, line, name)
+                for path in uses:
+                    _tidy(v.text(path), now, path, uses[path], [n for p, _, n in every[i] if p == path and "." not in n])
+                _loose(v, now, then, [(path, name if line else "") for path, line, name in every[i]])
+            except _Out as e:
+                left.append((i, str(e)))
+                continue
+            texts, gone = now, then
+            if any(p.kind == "value" and p.of < 0 and p.name == name and _called("\n".join(v.text(path).split("\n")[p.line - 1:p.end]), f.ext) for path, line, name in every[i] if line for f in [v.uses().files[v.uses().at[path]]] for p in f.pieces):
+                calls.append(i)
+            done.append(i)
+        todo = [i for i, _ in left]
+        again = len(todo) < before
     patch = b"".join(_diff(v, p, t) for p, t in sorted(texts.items()) if t is None or t != v.text(p))
-    return {"patch": patch, "in": done, "out": left, "files": sum(t is None or t != v.text(p) for p, t in texts.items()), "calls": calls}
+    return {"patch": patch, "in": sorted(done), "out": left, "files": sum(t is None or t != v.text(p) for p, t in texts.items()), "calls": calls}
 
 
 def _loose(v: Version, texts: dict[str, str | None], gone: ends.Gone, some: list[tuple[str, str]]) -> None:
@@ -373,4 +382,4 @@ def let_run(v: Version, items: list[dict]) -> dict:
             done.append(i)
         else:
             left.append((i, "there is no “only” in it that this can take out"))
-    return {"patch": b"".join(_diff(v, p, t) for p, t in sorted(texts.items())), "in": done, "out": left, "files": len(texts)}
+    return {"patch": b"".join(_diff(v, p, t) for p, t in sorted(texts.items())), "in": sorted(done), "out": left, "files": len(texts)}

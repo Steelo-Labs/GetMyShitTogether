@@ -606,7 +606,10 @@ def role(path: str) -> str:
     parts = path.lower().split("/")
     if TEST.search(parts[-1]) or TESTS & set(parts[:-1]) or any(map(NAMED.search, path.split("/")[:-1])):
         return "test"
-    return "tool" if TOOLS & set(parts[:-1]) else "product"
+    some = TOOLS & set(parts[:-1])
+    if some == {"hooks"} and re.search(r"(?:^|/)use[A-Z-][^/]*$|\.[jt]sx$", path):  # hooks/useBeds.ts belongs to a page, and not to git
+        return "product"
+    return "tool" if some else "product"
 
 
 def aside(path: str) -> bool:

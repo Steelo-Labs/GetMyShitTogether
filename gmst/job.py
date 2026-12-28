@@ -19,7 +19,7 @@ from collections import Counter
 
 from . import added, branch, debt, drop, git, keep, sets, steps, tools, work
 
-FIT = {"unused": 10, "tested": 6, "silent": 5, "tangle": 3, "loose": 5, "done": 5, "off": 10, "busy": 1, "later": 10, "hush": 5, "same": 1, "helpers": 3, "alike": 3}  # what a person can still look through in one pull request
+FIT = {"unused": 10, "tested": 6, "offered": 10, "silent": 5, "tangle": 3, "loose": 5, "done": 5, "off": 10, "busy": 1, "later": 10, "hush": 5, "same": 1, "helpers": 3, "alike": 3}  # what a person can still look through in one pull request
 LINES = 800  # and no more than this to take out, unless one alone is longer
 KEPT = 300   # jobs that are remembered, so that the check knows what it was about
 _READ = "gmst read the code as it was committed, and ran nothing."
@@ -33,6 +33,10 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
                f"{_READ} The tests come to these, and the product does not. {_BLIND}",
                ["For each one, find out which it is. Something that was never connected: say so and stop there, as connecting it changes the product. Something that is over: take it out, with the tests that test nothing else."],
                "Do not remove a test that also tests something that stays."),
+    "offered": ("thing that only others could use", "things that only others could use",
+                f"{_READ} Nothing in here comes to these, and the package does not name them as what it offers. But the package is made for others to install, so somebody could bring one in by its full path.",
+                ["For each one, find out whether somebody outside uses it: the documents, the change log, a search on the web. Is the package not published at all? Then nobody does.", "Take out what nobody uses, with what goes with it. Say in the change log what is gone."],
+                "Leave everything that a document tells people to use."),
     "silent": ("file where errors go unheard", "files where errors go unheard",
                f"{_READ} In these places an error is caught, and nobody is told: nothing is done about it, only a log has it, or the code goes on with a made-up value.",
                ["At each place, decide who has to know: pass the error on, or report it the way the rest of this code does.", "Where it is right to go on, say why in a comment. Then it is off the list.",
@@ -95,7 +99,7 @@ def _of(kind: str, d: dict, x: dict) -> tuple[str, dict]:
     repos = d["repos"]
     if kind in debt.KINDS:
         r = repos[x["repo"]]
-        return name(kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in ("unused", "tested") else ""), r
+        return name(kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in debt.IDLE else ""), r
     its = [d["files"][i] for i in of_files(kind, x)]
     return name(kind, x["name"] if kind == "helpers" else "", *sorted({f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its})), repos[its[0]["repo"]]
 
@@ -220,7 +224,7 @@ def _at(job: dict, i: int) -> str:
 def _where(job: dict, x: dict) -> list[str]:
     """One finding: its line, and what goes under it."""
     kind = job["kind"]
-    if kind in ("unused", "tested"):
+    if kind in debt.IDLE:
         def spot(path: str, line: int, long: int) -> str:
             return code(path + (f":{line}-{line + long - 1}" if line else ""))
         out = [f"{spot(x['path'], x['line'], x['lines'])} {'the whole file' if x['kind'] == 'file' else x['kind'] + ' ' + code(x['name'])}, {steps.many(x['lines'], 'line')}"]
@@ -240,7 +244,7 @@ def _some(rows: list[str], most: int, between: str = ", ") -> str:
     return between.join(rows[:most]) + (f"{between}and {len(rows) - most:,} more" if len(rows) > most else "")
 
 
-_MORE = {"unused": "every other place that names each one, and a patch that takes them out", "tested": "every other place that names each one, and a patch that takes them out", "off": "a patch that takes out each “only”", "helpers": "how the copies differ"}
+_MORE = {"unused": "every other place that names each one, and a patch that takes them out", "offered": "every other place that names each one, and a patch that takes them out", "tested": "every other place that names each one, and a patch that takes them out", "off": "a patch that takes out each “only”", "helpers": "how the copies differ"}
 
 
 def brief(job: dict, full: bool = False) -> str:
@@ -273,7 +277,7 @@ def brief(job: dict, full: bool = False) -> str:
             f"- It is committed, and `gmst job {job['id']} --check` in your folder shows no open point. It reads the branch, says what is left, and counts what was won. Put what it prints in the pull request."]
     if kind in debt.KINDS:
         x = items[0]
-        what = json.dumps(x["path"] + (f":{x['name']}" if x.get("name") and kind in ("unused", "tested") else ""), ensure_ascii=False)
+        what = json.dumps(x["path"] + (f":{x['name']}" if x.get("name") and kind in debt.IDLE else ""), ensure_ascii=False)
         out.append(f"- Has something here to stay? Add it to `{keep.FILE}` with the reason, and nobody is asked again: `[[keep]]`, then {code(f'what = {what}')}, then `because = \"…\"`")
     if job["part"] and job["total"] > len(items):
         out += ["", f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again first: `gmst first {tools.quoted(r['path'])}`"]
@@ -282,7 +286,7 @@ def brief(job: dict, full: bool = False) -> str:
 
 def _what(job: dict, v: drop.Version | None) -> list[str]:
     kind, out = job["kind"], ["", "## What", ""]
-    named, big = drop.named(v, job["items"]) if v and kind in ("unused", "tested") else (None, 0)
+    named, big = drop.named(v, job["items"]) if v and kind in debt.IDLE else (None, 0)
     for i, x in enumerate(job["items"]):
         first, *rest = _where(job, x)
         out += [f"{i + 1}. {first}", *(f"   - {y}" for y in rest)]
@@ -379,7 +383,7 @@ def _differences(job: dict, x: dict) -> list[str]:
 
 def patch(job: dict, v: drop.Version | None = None) -> dict | None:
     """The draft, for the kinds that a program can make one for."""
-    if job["kind"] not in ("unused", "tested", "off"):
+    if job["kind"] not in (*debt.IDLE, "off"):
         return None
     v = v or drop.Version(job["repo"]["path"], job["repo"].get("commit") or job["repo"]["version"])
     if job["kind"] != "off":
