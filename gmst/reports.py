@@ -7,6 +7,7 @@ in it, and how to make a report of each. A check without a report is “not here
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import re
 import time
@@ -248,7 +249,7 @@ def add(name: str, raw: bytes, made: float, repos: list[dict], clean: Callable[[
     for r in sorted(rules.values(), key=lambda r: (LEVELS.index(r["level"]), -r["n"], r["rule"])):
         in_file = Counter(p for p, _ in r["where"])  # the files that have it the most
         out.append(r | {"files": len(in_file), "where": [list(x) for x in sorted(r["where"], key=lambda x: (-in_file[x[0]], x))[:40]]})
-    one = {"tool": tool, "file": os.path.basename(name), "repo": repos[at]["path"], "at": min(made, time.time()), "count": dict(count), "files": len(inside), "gone": gone, "rules": out[:200]} | more
+    one = {"tool": tool, "file": ntpath.basename(name), "repo": repos[at]["path"], "at": min(made, time.time()), "count": dict(count), "files": len(inside), "gone": gone, "rules": out[:200]} | more
     # A newer report of the same check takes the place of the older one, unless it has another name: two parts of one project can have one each.
     work.save("reports", [*(x for x in work.load("reports", []) if (x["tool"], x["file"], x["repo"]) != (one["tool"], one["file"], one["repo"])), one][-60:])
     return one
