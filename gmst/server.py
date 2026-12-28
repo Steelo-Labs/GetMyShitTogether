@@ -28,6 +28,7 @@ from . import (
     clear,
     dupes,
     extract,
+    first,
     fix,
     flow,
     free,
@@ -42,6 +43,7 @@ from . import (
     recipe,
     reports,
     scans,
+    sets,
     steps,
     table,
     tidy,
@@ -212,19 +214,35 @@ class App:
     # ---- work mode: only looks, at repositories the person added ----
 
     def get_work(self, q) -> dict:
-        found, there = work.load("found"), {r["path"] for r in work.load("repos", [])}
+        found = work.load("found")
+        if found and any("do" not in s for s in found["same"]):  # an older version found these, and did not say what to do
+            try:
+                sets.judge(found)
+                found["same"].sort(key=lambda s: s["do"]["after"] - s["do"]["before"])
+                work.save("found", found)
+            except (OSError, ValueError):
+                found = None  # the repository has gone or no longer has them
         repos = [r | {"there": os.path.isdir(r["path"])} for r in work.load("repos", [])]
         return {"git": repo.there(), "repos": repos, "found": found, "picks": work.load("picks", {}), "products": bool(work.load("products", False)),
-                "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["path"] in there}}
+                "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["there"]}}
 
     def get_sides(self, q) -> dict:
-        return work.sides(int(q.get("a", -1)), int(q.get("b", -1)))
+        parts = [int(q.get(k, 0)) for k in ("af", "at", "bf", "bt")]
+        return work.sides(int(q.get("a", -1)), int(q.get("b", -1)), (parts[:2], parts[2:]) if all(parts) else None)
+
+    def get_shapes(self, q) -> dict:
+        return {"shapes": sets.shapes(int(q.get("set", 0)))}
+
+    def get_task(self, q) -> dict:
+        return {"text": sets.task(int(q.get("set", 0)))}
 
     def post_repos(self, b) -> dict:
         """Add the repositories in a folder, or change which ones to look at."""
         known = work.load("repos", [])
         if b.get("add"):
             every = work.repositories(folder := str(scanner.real(b["add"])))
+            if b.get("only"):  # this one, and not those that lie in it
+                every = [p for p in every if os.path.normcase(p) == os.path.normcase(folder)]
             new = [p for p in every if p not in {r["path"] for r in known}]
             if not every:
                 raise ValueError(f"There is no git repository in {folder}, or right inside it. Choose the folder that holds the code: it has a hidden folder “.git” in it.")
@@ -239,6 +257,25 @@ class App:
         if "products" in b:
             work.save("products", b["products"] is True)
         return self.get_work({})
+
+    # ---- where to begin ----
+
+    def get_glance(self, q) -> dict:
+        return {"found": first.glance()}
+
+    def get_near(self, q) -> dict:
+        return {"repos": first.near()}
+
+    def get_first(self, q) -> dict:
+        return first.code()
+
+    def get_repos(self, q) -> dict:
+        d = self.get_work({})
+        return {k: d[k] for k in ("git", "repos", "products", "old")}
+
+    def post_everything(self, b) -> dict:
+        repos, products = self._repos(), bool(work.load("products", False))
+        return self.run("everything", lambda _, progress, stop: first.everything(repos, products, progress, stop), own=False)
 
     def post_work(self, b) -> dict:
         repos = [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]

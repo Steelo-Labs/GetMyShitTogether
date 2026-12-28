@@ -11,7 +11,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   /** Each kind: its title, what it goes by, one line about a file on the page, and one for the to-do list. */
   const HOW = { empty: "nothing is done about it", log: "only a log hears of it", default: "it goes on as if all went well" };
   const at = (line, ...more) => h("div", { className: "line" }, h("span", { className: "muted" }, `Line ${n(line)}: `), ...more);
-  const long = (x) => many(x.lines, "line") + (x.all > x.lines ? `, and ${n(x.all - x.lines)} more that can go with it` : "");
+  const long = (x) => many(x.lines, "line") + (x.all > x.lines ? `, and ${n(x.all - x.lines)} more that can go with it${x.with?.length ? ` (${x.with.slice(0, 4).map((w) => w[2] || w[0].split("/").pop()).join(", ")}${x.with.length > 4 ? " …" : ""})` : ""}` : "");
   const unused = (x) => [h("small", { className: "muted" }, [x.kind === "file" ? `The whole file, ${long(x)}` : `Line ${n(x.line)}, ${x.kind}, ${long(x)}`, `changed ${ago(x.last)}`].join(", ")),
     x.also > 0 && h("details", { className: "along" }, h("summary", {}, `${many(x.also, "thing")} that only ${x.kind === "file" ? "this file" : "it"} uses`), x.with.map(([path, line, name, lines]) => h("div", { className: "line" }, name || "The whole file", h("span", { className: "muted" }, ` ${path}${line ? `:${line}` : ""}, ${many(lines, "line")}`))), x.also > x.with.length && h("small", { className: "muted" }, `and ${n(x.also - x.with.length)} more`))];
   const whole = (x) => `${x.path}${x.line ? `:${x.line} ${x.name}` : ""} (${long(x)})`;
@@ -56,6 +56,12 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   let only = null;  // the path of the one repository whose lists are shown, or all of them
   const much = (id, items) => items.reduce((sum, x) => sum + (id === "hush" ? x.n : x.at ? x.at.length : 1), 0);
 
+  /** What a search would call unused, and why it is not: so that nobody removes it by mistake. */
+  function spared(d) {
+    const some = (d.spared ?? []).filter((x) => !only || d.repos[x.repo].path === only);
+    return some.length > 0 && h("details", {}, h("summary", {}, `Looks unused to a search, but is in use (${n(some.length)})`), h("ul", { className: "places toolset" }, some.slice(0, 200).map((x) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, x.name || x.path.split("/").pop()), `: ${x.why}`), h("small", { className: "muted" }, soft(x.path), x.line > 0 && `, line ${n(x.line)}`, x.by !== x.path && [". Used in ", soft(x.by)]))))));
+  }
+
   function section(d, id) {
     const [title, about, one, , task] = KINDS[id], items = d[id].filter((x) => !only || d.repos[x.repo].path === only), count = much(id, items);
     const was = !only && d.before && id !== "busy" && id in d.before.count ? d.count[id] - d.before.count[id] : 0;
@@ -64,7 +70,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const text = () => `${title}. Check each one before you change it.\n${items.map((x) => `- [ ] ${d.repos.length > 1 ? `${d.repos[x.repo].name}: ` : ""}${task(x)}`).join("\n")}\n`;
     return h("details", { className: "copyset code debt", id: `debt-${id}` }, h("summary", {}, h("b", {}, title), " ", h("span", { className: "num muted" }, items.length === count ? n(count) : `${many(count, one)} in ${many(items.length, "file")}`),
       was !== 0 && h("small", { className: "muted" }, ` ${n(Math.abs(was))} ${was > 0 ? "more" : "fewer"} than on ${new Date(d.before.at * 1000).toLocaleDateString([], { dateStyle: "medium" })}`)),
-    h("p", { className: "muted" }, about), h("div", {}, h("button", { onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy as a to-do list")), list, more);
+    h("p", { className: "muted" }, about), h("div", {}, h("button", { onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy as a to-do list")), list, more, id === "unused" && spared(d));
   }
 
   const spot = (repo, [path, line, says]) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, path.split("/").pop()), line > 0 && `, line ${n(line)}`), says && h("div", {}, says), h("small", { className: "muted" }, soft(path))),
@@ -121,7 +127,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     return [h("div", { className: "headline" }, h("h2", {}, "The whole lists"), d.repos.length > 1 && by), box];
   }
 
-  async function renderDebt() {
+  async function renderDebt(kind) {
     const d = await api("debt");
     document.title = "Code debt · GetMyShitTogether";
     document.body.classList.remove("home");
@@ -129,8 +135,9 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const head = (title, about) => h("div", { className: "headline" }, h("div", {}, h("h1", {}, title), h("p", { className: "muted" }, about)));
     if (!d.found) {
       return main.replaceChildren(bar(), sheet(head("What to do first about your code?", "It finds errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more, and makes a short plan of it. It only looks."),
-        d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
+        d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First choose your repositories, under Start.")));
     }
+    if (kind) only = null;
     const f = d.found, there = Object.keys(KINDS).filter((id) => f[id]?.length), cut = f.repos.filter((r) => r.shallow).map((r) => r.name), any = there.length > 0 || d.plans.some((p) => p.steps.length);
     main.replaceChildren(bar(h("button", { onclick: act(look) }, "Look again")), sheet(
       head(any ? "What to do first about your code" : "Nothing to point out", `In ${f.repos.map((r) => r.name).join(", ")}, seen ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. It points these out, and changes nothing. Code that was written twice is under Repeated code.`),
@@ -138,6 +145,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       cut.length > 0 && h("p", { className: "stale" }, `Only a part of the history of ${cut.join(", ")} is on this computer. There, things can be older and can have changed more often than it says here.`),
       !f.silent && h("p", { className: "stale" }, "This was seen by an earlier version. Look again, and it finds much more."),
       ...(any ? [plan(f, d), ...lists(f, there)] : [blank("Nothing to point out", "None of the things that it looks for is in these repositories.")]), checks(f, d.given)));
+    if (there.includes(kind)) open(`debt-${kind}`);
   }
   return { renderDebt };
 }

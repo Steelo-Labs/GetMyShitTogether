@@ -22,6 +22,7 @@ from . import (
     byhand,
     clear,
     dupes,
+    first,
     fix,
     free,
     front,
@@ -32,6 +33,7 @@ from . import (
     plan,
     recipe,
     reports,
+    sets,
     steps,
     table,
     tidy,
@@ -84,13 +86,58 @@ def _found(rows: list[dict], as_json: bool) -> int:
     return 0 if rows else 1
 
 
+def _first(a, line) -> int:
+    """Where to begin: on this computer, and in the code that was looked at."""
+    if a.path:
+        repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
+        if not repos:
+            raise ValueError("There is no git repository in there.")
+        first.everything(repos, a.product, line)
+        line.end()
+    d = first.code()
+    here = [] if a.path else first.glance()
+    near = first.near()[:20] if not a.path and not d["at"] else []
+    run = {"code": "gmst first PATH", "pc": "gmst pc"}
+    if a.json:
+        print(json.dumps(d | {"computer": [x | {"run": run.get(x["go"]["to"]) or f'gmst scan "{x["go"]["path"]}"'} for x in here], "near": near}, ensure_ascii=False, indent=1))
+        return 0
+    if here := [x for x in here if x["go"]["to"] != "code" or not d["cards"]]:
+        print("THIS COMPUTER")
+        for x in here:
+            print(clean(f"  {x['number']} {x['title']}. {x['says']}".replace("  ? ", "  ").replace("?.", "?")) + "\n" + clean(f"      {run.get(x['go']['to']) or 'gmst scan ' + chr(34) + x['go']['path'] + chr(34)}"))
+        print()
+    if near:
+        print("REPOSITORIES THAT ARE HERE, the last used first")
+        for r in near:
+            print(clean(f"  {r['path']}"))
+        print("\nLook through some of them: gmst first PATH PATH")
+    if d["at"]:
+        print(clean(f"YOUR CODE: {', '.join(r['name'] for r in d['repos'])}, seen {time.strftime('%Y-%m-%d', time.localtime(d['at']))}"))
+        for n, c in enumerate(d["cards"], 1):
+            print(f"\n  {n}. " + "\n     ".join(clean(x) for x in (f"{c['number']} {c['title']}", c["why"], c["run"])))
+        if not d["cards"]:
+            print("  Nothing to point out.")
+        if d["missing"]:
+            print("\nNot all of it was looked for yet: gmst first PATH")
+    print("\nNothing was changed.")
+    return 0
+
+
 def _code(a, line) -> int:
-    repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
-    if not repos:
-        raise ValueError("There is no git repository in there.")
-    work.find(repos, a.product, line)
-    line.end()
+    if a.path:
+        repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
+        if not repos:
+            raise ValueError("There is no git repository in there.")
+        work.find(repos, a.product, line)
+        line.end()
     r = work.load("found")
+    if not r or any("do" not in s for s in r["same"]):
+        raise ValueError("Nothing was looked at yet. Say which repository: gmst code PATH")
+    repos = r["repos"]
+    if a.set is not None:
+        text = sets.task(a.set)
+        print(json.dumps({"set": r["same"][a.set - 1], "task": text}, ensure_ascii=False, indent=1) if a.json else "\n".join(map(clean, text.split("\n"))))
+        return 0
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=1))
         return 0
@@ -100,9 +147,10 @@ def _code(a, line) -> int:
         f = r["files"][i]
         return "".join(c if c.isprintable() else "\ufffd" for c in (r["repos"][f["repo"]]["name"] + ": " if many else "") + f["path"])
     print(f"{r['counts'].get('test', 0):,} tests and {r['counts'].get('tool', 0):,} scripts and tools" + (f", and {r['counts'].get('product', 0):,} files of the product" if a.product else "") + ".")
-    print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets")
-    for s in r["same"][:20]:
-        print(f"\n  {name(s['items'][0]['file'])}")
+    print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets, about {sum(s['do']['before'] - s['do']['after'] for s in r['same']):,} lines too many")
+    for at, s in enumerate(r["same"][:20], 1):
+        d = s["do"]
+        print(f"\n  {at}. {clean(d['say'])}. {d['before'] - d['after']:,} lines fewer\n    {name(s['items'][0]['file'])}")
         for i in s["items"][1:6]:
             print(f"    {i['in']:>4.0%} of {name(i['file'])} is in it")
     print(f"\nFUNCTIONS WRITTEN MORE THAN ONCE: {len(r['helpers']):,}")
@@ -127,6 +175,8 @@ def _code(a, line) -> int:
         print(f"\n  {work.CARE}")
     if r["silent"]:
         print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
+    if r["same"]:
+        print("\nTo get one of these done: gmst code --set 1 (which files, which lines, what to do, and when it is done).")
     print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
     return 0
 
@@ -449,7 +499,7 @@ def _debt(a, line) -> int:
     if a.plan or a.page:
         sys.stdout.write(steps.text(d, plans) if a.plan else steps.page(d, plans, given))
         return 0
-    for p in plans:
+    for p in plans if not a.only else ():
         if p["steps"]:
             print("\n" + clean(f"START HERE, {d['repos'][p['repo']]['name']}"))
         for n, s in enumerate(p["steps"], 1):
@@ -457,11 +507,18 @@ def _debt(a, line) -> int:
             for x in s["where"][:3]:
                 print(clean(f"      {x[0]}{':' + str(x[1]) if x[1] else ''}{'  ' + x[2] if x[2] else ''}"))
     for kind, title in steps.LISTS.items():
-        some = d.get(kind, [])
+        some = d.get(kind, []) if not a.only or kind in a.only else []
         if some:
             print(f"\n{title.upper()}: {d['count'][kind]:,}" + (f" in {len(some):,} files" if len(some) != d["count"][kind] else ""))
         for x in some[:a.most]:
             print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean("      " + "; ".join(f"line {n}: {says}" if n else says for n, says in steps.rows(kind, x)[:3])))
+        if kind == "unused" and (some := d.get("spared", []) if not a.only or "unused" in a.only else []):
+            print(f"\nLOOKS UNUSED TO A SEARCH, BUT IS IN USE: {len(some):,}")
+            for x in some[:a.most]:
+                print(clean(f"  {d['repos'][x['repo']]['name']}: {x['path']}") + "\n" + clean("      " + (f"line {x['line']}: {x['name']}, " if x["line"] else "the whole file, ") + x["why"] + (f", in {x['by']}" if x["by"] != x["path"] else "")))
+    if a.only:
+        print("\nNothing was changed. Whether something is used was looked up through the imports, marks above functions, names in texts, and names that are put together, in all of the code and the settings.")
+        return 0
     for r in given["here"]:
         print("\n" + clean(f"{r['tool'].upper()}, {d['repos'][r['repo']]['name']}: {steps.said(r)}"))
         for x in r["rules"][:a.most]:
@@ -533,14 +590,14 @@ def _one(folder: str) -> str | None:
 
 
 ANSWERS = {"use": "USE THIS ONE. It seems to be here already.", "extend": "LOOK FIRST. These come close. If one does a part of it, add to that one before you write another.",
-           "merge": "MERGE FIRST. It seems to be here {n} times. Keep one, add to it what you need, and let the others go.", "new": "BUILD IT. Nothing here clearly does this."}
+           "merge": "MERGE FIRST. It seems to be here {n} times. Keep one, add to it what you need, and let the others go.", "new": "BUILD IT, IT SEEMS. Nothing here clearly does this{ways}."}
 
 
 def _before(a, line) -> int:
     """Is it here already? One answer, and what it rests on."""
     if not (own := _one(a.repo)):
         return 2
-    got = before.ask(own, " ".join(a.question), (repo.main_line(own) if a.shared else "") or "HEAD", line)
+    got = before.ask(own, " / ".join([" ".join(a.question), *a.ways]), (repo.main_line(own) if a.shared else "") or "HEAD", line)
     line.end()
     if a.json:
         print(json.dumps(got, ensure_ascii=False, indent=1))
@@ -553,7 +610,7 @@ def _before(a, line) -> int:
                  {"nobody": "nobody uses it now, so check that it still works", "tests": "only tests use it now"}.get(e.get("idle", ""), ""), "" if e["open"] else "other files cannot reach it yet: export it, or move it to a shared file"]
         for x in filter(None, about):
             print(clean(f"{' ' * len(mark)}  {x}"))
-    print("PERHAPS BUILD IT. Nothing that it could read clearly does this." if got["answer"] == "new" and sum(got["unread"].values()) > got["files"] / 100 else ANSWERS[got["answer"]].format(n=len(got["others"]) + 1))
+    print("PERHAPS BUILD IT. Nothing that it could read clearly does this." if got["answer"] == "new" and sum(got["unread"].values()) > got["files"] / 100 else ANSWERS[got["answer"]].format(n=len(got["others"]) + 1, ways=f", in any of your {got['ways']} wordings" if got["ways"] > 1 else ""))
     if got["keep"]:
         print("\nKeep this one:" if got["answer"] == "merge" else "")
         show(got["keep"])
@@ -567,12 +624,14 @@ def _before(a, line) -> int:
         if e["by"]:
             print(clean(f"    to move: {', '.join(e['by'][:6])}" + (f" and {e['n'] - 6} more" if e["n"] > 6 else "")))
     shown = {(e["path"], e["line"]) for e in [got["keep"] or {"path": "", "line": 0}, *got["others"]]}
-    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most]:
-        print("\nThese come closest, so look first:" if got["answer"] == "new" else "\nAlso close:")
+    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most or 15]:
+        print("\nTHESE COME CLOSEST. One of them can be it under another name, so read them:" if got["answer"] == "new" else "\nALSO CLOSE. One of them can fit better than the first:")
         for e in near:
-            show(e)
+            print(clean(f"  {e['path']}{':' + str(e['line']) if e['line'] else ''}  {e['name']}" + (f": {e['does']}" if e["does"] else "")))
     if got["answer"] == "new" and got["where"]:
         print("\n" + clean(f"Things like it live in {got['where']['folder'] or 'the top folder'}."))
+    if got["ways"] == 1 and got["answer"] in ("new", "extend"):
+        print("\nTo be surer, ask it in one or two other ways as well, such as the name that you would give it: --or \"…\" --or \"…\"")
     if got["unread"]:
         print("\n" + clean(f"Functions were not read in: {', '.join(f'{k} ({v:,})' for k, v in got['unread'].items())}. Search those by hand."))
     print(f"\nRead from commit {got['commit'][:9]}, so not from files that are not committed yet." + ("" if got["meant"] else " It went by words alone, as the language model is not here."))
@@ -850,6 +909,7 @@ def _report(result: dict, verb: str) -> int:
 
 
 HELP = {
+    "Where to begin": {"first": "what stands out on this computer and in your code, and the command to go on with"},
     "Files: tidy a drive or a folder": {
         "scan": "list the files and find what is there twice. Start here", "show": "what is in it, the biggest first", "plan": "propose a place for every file", "folders": "the folders of the plan. Give one another name",
         "place": "say yourself where a file goes", "dupes": "copies of the same file, and which one stays", "alike": "photos that look the same", "clear": "what you may not need: keep it or set it aside", "leave": "leave whole folders alone",
@@ -861,9 +921,9 @@ HELP = {
     "The app": {"ui": "open it. The same as gmst with nothing after it"},
 }
 STARTS = """Begin with your files:            Begin with your code, inside a repository:
-  gmst scan  E:\\                    gmst commands
-  gmst plan  E:\\                    gmst before "retry a call"
-  gmst apply E:\\                    gmst debt .
+  gmst scan  E:\\                    gmst first .
+  gmst plan  E:\\                    gmst commands
+  gmst apply E:\\                    gmst before "retry a call"
 """
 AGENTS = """For agents and scripts:
   --json gives the answer for a program, and only that goes to the standard output. gmst plan --json --full has every move in it.
@@ -985,14 +1045,21 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--most", type=int, default=50, help="how many sets to show")
     s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
     s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("first", help="where to begin: what stands out on this computer and in your code, with the command to go on with; changes nothing")
+    s.add_argument("path", nargs="*", help="look through these repositories, or a folder with some in it. Without it: a first glance, and what the last look found")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--product", action="store_true", help="compare the code of the product too, and not only tests and scripts")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("code", help="work mode: what was written twice in the scripts, tools and tests of your repositories; changes nothing")
-    s.add_argument("path", nargs="+", help="a repository, or a folder with some in it")
+    s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
+    s.add_argument("--set", type=int, metavar="NUMBER", help="all that is needed to do one of the sets: the files, the lines, the steps, and when it is done")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("debt", help="what to do first about your code: errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more; changes nothing")
     s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--only", action="append", choices=list(steps.LISTS), metavar="LIST", default=[], help=f"only this list, in full detail: {', '.join(steps.LISTS)}")
     s.add_argument("--most", type=int, default=5, help="how many of each to show")
     s.add_argument("--report", action="append", metavar="FILE", default=[], help="take in what another check found: a report of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff or mypy, any SARIF file, or a folder with some")
     s.add_argument("--of", metavar="REPOSITORY", help="with --report: the repository it is about, when the report itself does not say")
@@ -1045,9 +1112,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("before", help="before you write it: is it here already? One answer: use this one, start from this one, merge these first, or build it; changes nothing")
     s.add_argument("question", nargs="+", help="what you are about to write, in your own words, such as: \"retry a call with longer waits\"")
+    s.add_argument("--or", dest="ways", action="append", metavar="WORDS", default=[], help="the same in other words, or the name that you would give it. Two or three of these find much more")
     s.add_argument("--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
-    s.add_argument("--most", type=int, default=3, help="how many others to show that come close")
+    s.add_argument("--most", type=int, default=0, help="how many others to show that come close. Without it: 15")
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("new", help="what a branch adds that the repository has already, for a check on pull requests; changes nothing")
     s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
@@ -1099,6 +1167,8 @@ def main(argv: list[str] | None = None) -> int:
             return _found(where.find(" ".join(a.what)), a.json)
         if a.cmd == "recent":
             return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
+        if a.cmd == "first":
+            return _first(a, line)
         if a.cmd == "code":
             return _code(a, line)
         if a.cmd == "free":

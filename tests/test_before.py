@@ -387,3 +387,26 @@ def test_what_a_file_gives_away_at_its_end_can_be_used(tmp_path, ending):
     r.commit({"src/fence.js": FENCE.replace("export ", "").replace(": number", "") + "function hidden(a) {\n  const b = a + 1;\n  return b * 2;\n}\n" + ending + "\n"})
     got = {e["name"]: e["open"] for e in before.look(str(r.root))["items"]}
     assert got == {"planks": True, "hidden": False}
+
+
+def test_other_words_for_the_same_thing_find_more(shop, capsys):
+    shop.commit({"src/lists.ts": "/** Yield consecutive slices of a sequence. */\nexport function inBatches(items, size) {\n  const out = [];\n  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));\n  return out;\n}\n"})
+    found = before.look(str(shop.root))
+    place = lambda q: next((i for i, e in enumerate(before.rank(found, q)) if e["name"] == "inBatches"), 99)  # noqa: E731
+    assert before.ways("a / b\nc/d / a") == ["a", "b", "c/d"]
+    assert place("groups of at most n / batches of a sequence") == 0 < place("groups of at most n")
+    cli.main(["before", "groups of at most n", "--in", str(shop.root)])
+    assert "--or" in capsys.readouterr().out
+    cli.main(["before", "groups of at most n", "--or", "batches of a sequence", "--in", str(shop.root)])
+    out = capsys.readouterr().out
+    assert "inBatches" in out and "--or" not in out
+
+
+def test_a_class_does_not_get_the_words_of_what_comes_after_it():
+    lines = "class Bed(Plot):\n    rows = 3\n\n\ndef dig(x):\n    \"\"\"Turn the soil.\"\"\"\n".split("\n")
+    assert before._inside(lines, 1, 2) == "" and before._inside(lines, 5, 6) == "Turn the soil."
+
+
+def test_a_wording_that_says_nothing_is_left_out():
+    assert before._asked("split a list / do it / chunks") == ["split a list", "chunks"] and before._asked("do it") == ["do it"]
+    assert len(before._asked(" / ".join(f"bed{i}" for i in range(12)))) == 8

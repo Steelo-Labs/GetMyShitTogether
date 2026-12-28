@@ -212,7 +212,7 @@ def totals(found: dict) -> dict[str, int]:
         "done": len(found["done"]), "off": sum(len(f["at"]) for f in found["off"]), "busy": len(found["busy"]), "later": sum(len(f["at"]) for f in found["later"]), "hush": sum(f["n"] for f in found["hush"])}
 
 
-def keep(items: list[dict], seen: list[dict], repos: list[dict], skipped: list[str], at: float, idle: list[dict], checks: list[dict]) -> dict[str, int]:
+def keep(items: list[dict], seen: list[dict], repos: list[dict], skipped: list[str], at: float, idle: list[dict], checks: list[dict], spared: list[dict] = []) -> dict[str, int]:  # noqa: B006
     """Save it, with one note a day of how much there was, so that a person sees whether it grows."""
     found = gather(items, seen, repos, at, idle)
     of = sorted(f"{os.path.normcase(r['path'])} {r['version']}" for r in repos)
@@ -220,5 +220,5 @@ def keep(items: list[dict], seen: list[dict], repos: list[dict], skipped: list[s
     past = [x for x in work.load("debt-past", []) if x["day"] != today or x["of"] != of][-400:]
     before = next((x for x in past if x["of"] == of and at - x["at"] <= 31 * DAY), None)  # the first one of the last month
     work.save("debt-past", [*past, {"day": today, "at": at, "of": of, "count": count}])
-    work.save("debt", {"at": at, "repos": repos, "skipped": skipped, "checks": checks, "count": count, "before": before and {"at": before["at"], "count": before["count"]}} | found)
+    work.save("debt", {"at": at, "repos": repos, "skipped": skipped, "checks": checks, "count": count, "before": before and {"at": before["at"], "count": before["count"]}, "spared": spared} | found)
     return count

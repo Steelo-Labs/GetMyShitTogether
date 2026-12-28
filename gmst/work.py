@@ -766,6 +766,10 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
            "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400], "trees": trees, "silent": silent, "states": STATES, "care": CARE,
            "all": {"helpers": every, "alike": len(pairs)}}
+    from . import sets as what
+    progress(stage="Working out what to do")
+    what.judge(out, cancelled)
+    out["same"].sort(key=lambda s: s["do"]["after"] - s["do"]["before"])  # what saves the most comes first
     save("found", out)
     return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": every, "alike": len(pairs), "trees": len(trees)}
 
@@ -814,22 +818,14 @@ def _short(paths: list[str]) -> list[str]:
 
 # ---- side by side ----
 
-def sides(a: int, b: int) -> dict:
-    """Two files next to each other, and which lines of each are in the other one too."""
+def sides(a: int, b: int, parts: tuple | None = None) -> dict:
+    """Two files next to each other, line by line. parts: the first and last line of each, to show only one function."""
+    from . import sets
     found = load("found")
     if not found or not (0 <= a < len(found["files"]) and 0 <= b < len(found["files"])):
         raise ValueError("That is not on the list any more. Look again first.")
-    out, pool, lines = [], Pool(block=BLOCK), []
-    for i in (a, b):
-        f = found["files"][i]
-        [raw] = git.read(found["repos"][f["repo"]]["path"], [f["blob"]])
-        text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-        words, at = tokens(text, f["ext"])
-        pool.add(nameless(words))
-        lines.append(at)
-        out.append({"file": i, "text": text.split("\n")[:4000], "same": []})
-    for me, side in enumerate(out):
-        hit = pool.inside(me, 1 - me)
-        side["share"] = round(sum(hit) / len(hit), 3) if hit else 0
-        side["same"] = sorted({line for line, h in zip(lines[me], hit) if h})
-    return {"sides": out}
+    texts, ends = sets.read(found, [a, b]), (found["files"][a]["ext"], found["files"][b]["ext"])
+    got, pool = sets.beside(texts[a], texts[b], ends, parts), Pool(block=BLOCK)
+    for i, ext in zip((a, b), ends):
+        pool.add(nameless(tokens(texts[i], ext)[0]))
+    return {"rows": got["rows"], "sides": [{"file": i, "text": got["text"][me], "more": got["more"][me], "share": round(pool.share(me, 1 - me), 3)} for me, i in enumerate((a, b))]}

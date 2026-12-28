@@ -100,7 +100,7 @@ export function toolsMode({ code, act, api, area, blank, copy, h, main, n, query
     if (code[ui.view] && d.known.length) return main.replaceChildren(bar(), sheet(tabs, ...(await code[ui.view]()).filter(Boolean)));
     if (!d.repos.length) {
       return main.replaceChildren(bar(), sheet(d.known.length > 0 && tabs, h("div", { className: "headline" }, h("div", {}, h("h1", {}, "Do we have this already?"), h("p", { className: "muted" }, "One list of all your scripts, tests, hooks and commands: what each one does, what starts it, and when it last changed. Ask it before you write a new one."))),
-        d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
+        d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First choose your repositories, under Start.")));
     }
     main.replaceChildren(bar(h("button", { onclick: act(look) }, "Look again")), sheet(tabs, ...{ find, list, look: worth, hooks: events }[ui.view](d).filter(Boolean)));
   }

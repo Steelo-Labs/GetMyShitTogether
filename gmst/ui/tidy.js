@@ -97,7 +97,7 @@ export function tidyMode({ code, act, api, area, blank, copy, h, main, n, soft, 
     const go = (label, main_) => h("button", { className: main_ ? "act" : "", onclick: act(() => look(which.value)) }, label);
     if (!f) {
       return main.replaceChildren(bar(), sheet(head("Too many loose scripts?", `${ABOUT} You get a plan, and nothing changes.`),
-        d.known.length ? h("div", { className: "row" }, which, go("Make a plan", true)) : h("p", {}, "First add your repositories, under Repeated code.")));
+        d.known.length ? h("div", { className: "row" }, which, go("Make a plan", true)) : h("p", {}, "First choose your repositories, under Start.")));
     }
     const lines = f.edits.reduce((a, e) => a + e.lines.length, 0), on = new Map(f.moves.map((m) => [m.from, { on: true, to: m.to }]));
     const again = h("button", { className: "act", hidden: true, onclick: act(() => look(f.repo, [...on].filter(([, m]) => m.on).map(([from, m]) => ({ from, to: m.to })))) }, "Work out this plan");

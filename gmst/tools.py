@@ -714,19 +714,21 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         except ValueError as e:
             stays.append([])
             unread.append(f"{names[at]}: {e}")
+    spared: list[dict] = []
     for at, u in enumerate(uses):
         progress(stage=f"Looking for code in {names[at]} that nobody uses")
         if cancelled():
             raise Cancelled
         idle += [x | {"repo": at, "last": when[at][1].get(x["path"], 0), "with": x["with"][:12], "also": len(x["with"])} for x in u.look([o for o in uses if o is not u])
                  if keep.why(stays[at], x["path"], x["name"]) is None]
+        spared += [x | {"repo": at} for x in u.spared()[:200]]
     known = {e["path"] for e in out if e["kind"] != "command"}  # one that another repository has was perhaps fetched from there
     notes = [n for n in notes if n["what"] != "gone" or n["says"] not in known]
     out.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
     progress(stage="Comparing what they say they do")
     worth = _worth(out, _once(notes))
     result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i]} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
-    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [*(r["name"] for r in skipped), *unread], result["at"], idle, checks)
+    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [*(r["name"] for r in skipped), *unread], result["at"], idle, checks, spared)
     work.save("tools", result)
     work.save("tools-at", result["at"])
     _mean(result, progress, cancelled)

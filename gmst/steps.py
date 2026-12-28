@@ -24,7 +24,7 @@ def many(x: int, one: str, more: str = "") -> str:
 
 def long(x: dict) -> str:
     """How long an unused thing is itself, and what would go with it."""
-    return many(x["lines"], "line") + (f", and {x['all'] - x['lines']:,} more that can go with it" if x["all"] > x["lines"] else "")
+    return many(x["lines"], "line") + (f", and {x['all'] - x['lines']:,} more that can go with it" + (f" ({', '.join(w[2] or w[0] for w in x['with'][:4])}{' …' if len(x['with']) > 4 else ''})" if x.get("with") else "") if x["all"] > x["lines"] else "")
 
 
 def make(d: dict, given: dict) -> list[dict]:
@@ -126,7 +126,7 @@ LISTS = {"silent": "Errors that nobody hears of", "unused": "Code that nobody us
 def rows(kind: str, x: dict) -> list[tuple[int, str]]:
     """What there is to say about one entry of a list: (line, text)."""
     if kind in ("unused", "tested"):
-        return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {long(x)}")]
+        return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {long(x)}" + "".join(f". Not a use: {but}" for but in x.get("but", ())))]
     if kind == "silent":
         return [(line, _HOW[what]) for line, what in x["at"]]
     if kind == "tangle":

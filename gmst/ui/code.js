@@ -13,7 +13,7 @@ export function codeMode({ act, api, copy, h, n, query, soft, toast, watch }) {
 
   /** Which repository, and the button that starts the work. */
   function pick(d, label, go, main, ...more) {
-    if (!d.known.length) return h("p", {}, "First add your repositories, under Repeated code.");
+    if (!d.known.length) return h("p", {}, "First choose your repositories, under Start.");
     const repo = d.known.find((r) => r.path === chosen) ?? d.known.find((r) => r.path === d.found?.repo) ?? d.known[0];
     chosen = repo.path;
     const name = () => label === "Look again" && d.found && chosen !== d.found.repo ? `Look at ${leaf(chosen)}` : label;
@@ -51,11 +51,11 @@ export function codeMode({ act, api, copy, h, n, query, soft, toast, watch }) {
     h("small", { className: "muted" }, [e.n ? `${many(e.n, "file")} ${e.n === 1 ? "uses" : "use"} it` : "", IDLE[e.idle], !e.open && "other files cannot reach it yet"].filter(Boolean).join(", ")), e.calls?.[0] && h("small", {}, "Start it with ", h("code", {}, e.calls[0])), note && h("small", {}, note)),
   h("button", { "aria-label": `Copy where: ${e.name}`, onclick: act(async () => { await copy(`${e.path}${e.line ? `:${e.line}` : ""}`); toast("Copied."); }) }, "Copy where"));
   async function before() {
-    const d = await api("before"), f = d.found, field = h("input", { type: "search", id: "about", placeholder: "For example: retry a call with longer waits", value: asking || f?.question || "", oninput: () => { asking = field.value; }, onkeydown: (e) => { if (e.key === "Enter") go.querySelector("button")?.click(); } });
+    const d = await api("before"), f = d.found, field = h("input", { type: "search", id: "about", placeholder: "For example: retry a call with longer waits / backoff", value: asking || f?.question || "", oninput: () => { asking = field.value; }, onkeydown: (e) => { if (e.key === "Enter") go.querySelector("button")?.click(); } });
     const go = pick(d, "Is it here already?", (repo) => api("before", { repo, q: field.value }), true);
-    const top = [head("Before you write it", "Say what you are about to write. It looks through the functions, classes, scripts and commands of one repository and gives one answer."), h("div", { className: "asks" }, h("label", { htmlFor: "about" }, "What should it do?"), field), go];
+    const top = [head("Before you write it", "Say what you are about to write. It looks through the functions, classes, scripts and commands of one repository and gives one answer. Say it in two or three ways, with a / between them, and it finds more."), h("div", { className: "asks" }, h("label", { htmlFor: "about" }, "What should it do?"), field), go];
     if (!f) return top;
-    const [title, text] = ANSWERS[f.answer], first = new Set([f.keep, ...f.others].filter(Boolean).map((e) => `${e.path}:${e.line}`)), near = f.near.filter((e) => !first.has(`${e.path}:${e.line}`)).slice(0, 3), blind = Object.entries(f.unread);
+    const [title, text] = ANSWERS[f.answer], first = new Set([f.keep, ...f.others].filter(Boolean).map((e) => `${e.path}:${e.line}`)), near = f.near.slice(0, 9).filter((e) => !first.has(`${e.path}:${e.line}`)).slice(0, f.answer === "new" ? 6 : 3), blind = Object.entries(f.unread);
     return [...top, h("section", { className: "copyset code tried", role: "status" }, h("h2", {}, title), h("p", {}, text, " ", h("span", { className: "muted" }, `You asked: “${f.question}”, in ${leaf(f.repo)}, ${day(f.at)}.`)),
       f.keep && h("ul", { className: "places toolset" }, thing(f.keep, f.lacks.length > 0 && `Not in its name or description: ${f.lacks.join(", ")}`), f.others.map((e) => thing(e, `The same again.${e.more?.length ? ` It uses, and the first one does not: ${e.more.join(", ")}` : ""}`))),
       f.answer === "new" && f.where?.folder && h("p", {}, "Things like it live in ", h("b", { className: "path" }, soft(f.where.folder)), ".")),

@@ -13,10 +13,12 @@ It reads what was committed, and changes nothing. It can be wrong, so it always 
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import os
 import posixpath
 import re
+import textwrap
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
@@ -24,7 +26,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 8          # goes up when what is kept has another shape
+ORDER = 11         # goes up when what is kept has another shape
 NEAR = 240         # how many the words pick, and how many the language model
 BOTH = .05         # how much the words of the question count next to what it means
 SAME = .8          # as near as this is the same job, whatever the words
@@ -57,8 +59,10 @@ def _above(lines: list[str], line: int) -> str:
     return "" if re.match(r"(?:eslint|ts-|prettier|noqa|ignore|coverage|c8|istanbul)", said) else said
 
 
-def _inside(lines: list[str], line: int) -> str:
+def _inside(lines: list[str], line: int, end: int) -> str:
     """Of Python: what stands between three quotes under the first line."""
+    if top := shape.tree(textwrap.dedent("\n".join(lines[line - 1:end]))):  # never what a function further on says
+        return re.sub(r"\s+", " ", (ast.get_docstring(top.body[0]) or "") if top.body and isinstance(top.body[0], (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else "").strip()
     m = re.match(r"(?:.*\n){0,12}?[^\n]*:[ \t]*(?:#[^\n]*)?\n\s*[rRuU]?(\"\"\"|''')([\s\S]*?)\1", "\n".join(x[:500] for x in lines[line - 1:line + 60]) + "\n")
     return re.sub(r"\s+", " ", m[2]).strip() if m else ""
 
@@ -70,7 +74,7 @@ def _one(said: str) -> str:
 
 
 def _thing(path: str, lines: list[str], line: int, end: int, name: str, kind: str, open_: bool, role: str, of: str = "", parts: str = "") -> dict:
-    said = (_inside(lines, line) if path.endswith(".py") else "") or _above(lines, line)
+    said = (_inside(lines, line, end) if path.endswith(".py") else "") or _above(lines, line)
     return {"path": path, "line": line, "end": end, "name": f"{of}.{name}" if of else name, "kind": kind, "open": open_, "role": role, "does": tools.hush(_one(said)), "by": [], "n": 0, "at": -1,
             "words": {"name": f"{of} {name}" if of else name, "does": tools.hush(said[:700]), "folder": " ".join(path.rsplit(".", 1)[0].split("/")[-2:]), "parts": parts}}
 
@@ -244,13 +248,33 @@ def _text(e: dict) -> str:
     return (f"{name}. {e['does']}" if e["does"] else f"{name} ({file})" if e["line"] else name)[:300]
 
 
+def ways(question: str) -> list[str]:
+    """One question in several wordings: “split a list in groups / chunks of n items”."""
+    return list(dict.fromkeys(x for w in re.split(r"\s+/\s+|\n", question) if (x := w.strip()))) or [question]
+
+
+def _asked(question: str) -> list[str]:
+    """The wordings that can be looked for: those with a word in them that says something, and no more than eight."""
+    return [w for w in ways(question) if tools.terms(w)][:8] or [question]
+
+
 def rank(found: dict, question: str) -> list[dict]:
+    """What comes nearest to any of its wordings."""
+    best: dict[int, dict] = {}
+    index = tools.Index(found["items"])
+    for way in _asked(question):
+        for at, e in enumerate(sorted(_rank(found, way, index), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))):
+            had = best.get(e["id"])
+            best[e["id"]] = (e if not had or e["fit"] > had["fit"] else had) | {"place": min(at, had["place"]) if had else at}  # the best of one wording counts, however low its score
+    return sorted(best.values(), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))
+
+
+def _rank(found: dict, question: str, index: tools.Index) -> list[dict]:
     """What comes nearest: each with how much of the question is in it (has), which words are not (lacks), and how near it is in what it means (means)."""
     items, asked = found["items"], list(dict.fromkeys(tools.terms(question)))
     if not asked:
         raise ValueError("Say in a few words what it should do.")
     said_as = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}  # “inside”, not “insid”
-    index = tools.Index(items)
     got = {i: s for s, i, _ in index.ask(question, NEAR)}
     near: dict[int, float] = {}
     if found.get("rows") and meaning.ready() and (said := meaning.question(question)) is not None:
@@ -265,7 +289,7 @@ def rank(found: dict, question: str) -> list[dict]:
         means = near.get(i, 0)
         out.append(items[i] | {"id": i, "has": round(has, 3), "means": round(means, 3), "lacks": [said_as.get(w, w) for w in asked if w not in words and w not in about],
                                "fit": round((means + BOTH * has if near else got.get(i, 0) + .5 * has) + .01 * items[i]["open"], 4)})
-    return sorted(out, key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))
+    return out
 
 
 def _body(repo: str, commit: str, some: list[dict]) -> list[list[str]]:
@@ -318,14 +342,14 @@ def _where(some: list[dict]) -> dict:
 
 
 def _short(e: dict) -> dict:
-    return {k: v for k, v in e.items() if k not in ("words", "fit", "id")}
+    return {k: v for k, v in e.items() if k not in ("words", "fit", "id", "place")}
 
 
 def ask(repo: str, question: str, version: str = "HEAD", progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
     """The one answer: use, extend, merge or new."""
     found = look(repo, version, progress, cancelled)
     some = rank(found, question)
-    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in some[:5]], "unread": found["unread"], "files": found["files"], "where": _where(some)}
+    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in sorted(some, key=lambda e: e["place"])[:20]], "ways": len(_asked(question)), "unread": found["unread"], "files": found["files"], "where": _where(some)}
 
     def fits(e: dict) -> int:
         """2: the same job. 1: close to it. 0: something else."""

@@ -174,3 +174,104 @@ def test_a_key_of_a_map_in_dart_is_a_use():
     got = look({"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/main.dart": "import 'package:garden/beds.dart';\nvoid main() { print({...old, kDepth: 1}); paint(depth: 2); }\n",
                 "lib/beds.dart": "const kDepth = 1;\nconst depth = 2;\n"})
     assert got == {"lib/beds.dart:depth": "nobody"}
+
+
+@pytest.mark.parametrize("files", [
+    {"garden/beds/__init__.py": "from importlib import import_module\ndef load(v):\n    name = f\".bed{v}\"\n    return import_module(name, 'garden.beds').rows\n", "garden/beds/bed12.py": "rows = [1]\n"},
+    {"garden/start.py": "import importlib\ndef load(v):\n    return importlib.import_module('garden.plugs.' + v)\n", "garden/plugs/hose.py": "def run():\n    pass\n"},
+    {"garden/tools/__init__.py": "import pkgutil\nfor m in pkgutil.iter_modules(__path__):\n    print(m)\n", "garden/tools/rake.py": "def run():\n    pass\n"},
+    {"src/index.ts": "export const load = (l: string) => import(`./words/${l}.ts`);\n", "src/words/nl.ts": "export const bed = 'bed';\n"},
+    {"src/index.js": "module.exports = (l) => require('./words/' + l);\n", "src/words/nl.js": "exports.bed = 'bed';\n"},
+    {"src/index.ts": "export const all = import.meta.glob('./words/*.ts');\n", "src/words/nl.ts": "export const bed = 'bed';\n"},
+])
+def test_what_is_loaded_by_a_name_that_is_put_together_is_in_use(files):
+    assert not {k for k in look(START | {"garden/__init__.py": "", "main.py": "from garden import beds, start, tools\nbeds.load(1); start.load(2)\n"} | files) if k in files or k.split(":")[0] in list(files)[1:]}
+
+
+def test_a_name_that_is_put_together_saves_only_what_it_fits():
+    files = {"main.py": "from garden.beds import load\nload(1)\n", "garden/__init__.py": "", "garden/beds/__init__.py": "from importlib import import_module\ndef load(v):\n    print(f'loading {v}')\n    return import_module(f'garden.beds.bed{v}')\n",
+             "garden/beds/bed1.py": "rows = [1]\n", "garden/shed/old.py": "def rust():\n    pass\n", "garden/beds/bed2.txt.py": "rows = 2\n"}
+    assert "garden/shed/old.py" in look(files) and "garden/beds/bed1.py" not in look(files)
+    # A name that stands there in full is an import like any other, and saves nobody else.
+    files["garden/beds/__init__.py"] = "from importlib import import_module\ndef load(v):\n    return import_module('garden.beds.bed1')\n"
+    assert "garden/beds/bed2.txt.py" in look(files)
+
+
+def test_what_is_asked_for_by_a_name_that_is_put_together_is_in_use():
+    files = {"main.py": "from garden.beds import Bed\nBed().show('rose')\n", "garden/__init__.py": "",
+             "garden/beds.py": "class Bed:\n    def show(self, kind):\n        return getattr(self, f'_as_{kind}')()\n\n    def _as_rose(self):\n        return 1\n\n    def _is_old(self):\n        return 2\n"}
+    assert look(files) == {"garden/beds.py:Bed._is_old": "nobody"}
+    script = "class Bed {\n  run(x) { return this[`on${x}`](); }\n  onRain() {}\n  offRain() {}\n}\nexport const make = () => new Bed();\n"
+    assert look(START | {"src/index.ts": "import { make } from './beds';\nmake().run('Rain');\n", "src/beds.ts": script}) == {"src/beds.ts:Bed.offRain": "nobody"}
+
+
+def test_what_a_notebook_asks_for_is_in_use():
+    assert not look({"main.py": "from garden import Bed\nBed()\n", "garden/__init__.py": "class Bed:\n    def _repr_html_(self):\n        return ''\n\n\ndef load_ipython_extension(ip):\n    pass\n"})
+
+
+def test_a_private_thing_in_a_file_that_can_be_started():
+    files = {"main.py": "from garden.beds import water\nwater()\n", "garden/__init__.py": "", "garden/beds.py": "_ROWS = frozenset('ab')\n\n\ndef water():\n    pass\n\n\ndef _mow():\n    pass\n\n\nif __name__ == '__main__':\n    water()\n"}
+    assert look(files) == {"garden/beds.py:_ROWS": "nobody", "garden/beds.py:_mow": "nobody"}
+
+
+def test_only_the_files_that_the_name_fits_are_loaded():
+    files = {"main.py": "from garden import load\nload('a')\n", "garden/__init__.py": "from importlib import import_module\n\n\ndef load(x):\n    return import_module(f'garden.bed_{x}')\n", "garden/bed_a.py": "rows = 1\n", "garden/_shed.py": "def rust():\n    pass\n"}
+    assert look(files) == {"garden/_shed.py": "nobody"}
+
+
+@pytest.mark.parametrize("about, left", [("[project]\nname = 'garden'\nclassifiers = ['License :: Free']\n", {"_mow", "Bed._old"}), ("[project]\nname = 'garden'\n", {"_mow", "Bed._old", "rake", "Bed.water"}),
+                                         ("[project]\nclassifiers = ['Private :: Do not upload']\n", {"_mow", "Bed._old", "rake", "Bed.water"})])
+def test_a_package_for_others_offers_what_they_can_see(about, left):
+    files = {"pyproject.toml": about, "main.py": "from garden import Bed\nBed()\n", "garden/__init__.py": "from ._beds import Bed, rake\n",
+             "garden/_beds.py": "class Bed:\n    def water(self):\n        pass\n\n    def _old(self):\n        pass\n\n\ndef rake():\n    pass\n\n\ndef _mow():\n    pass\n"}
+    assert {k.split(":")[1] for k in look(files)} == left
+
+
+@pytest.mark.parametrize("about, public", [("[[tool.uv.index]]\nurl = 'https://garden.example/simple'\n", False), ("[project.urls]\nHome = 'https://garden.example'\n", True), ("[tool.poetry]\nhomepage = 'https://garden.example'\n", True), ("[project\n", False)])
+def test_only_what_speaks_of_the_package_itself_makes_it_public(about, public):
+    assert unused._is_public("pyproject.toml", about) == public
+    assert unused._is_public("setup.cfg", "[metadata]\nname = garden\nurl = https://garden.example\n") and not unused._is_public("setup.cfg", "[shed]\nurl = x\n")
+
+
+def test_many_files_that_nobody_brings_in_take_no_time():
+    began = time.time()
+    look({"main.py": ""} | {f"garden/bed{i}/rows{i}.py": "x = 1\n" for i in range(4000)})
+    assert time.time() - began < 6
+
+
+def test_what_measures_is_not_unused():
+    assert not look({"main.py": "", "benchmarks/beds.py": "class Beds:\n    def setup(self):\n        pass\n\n    def time_water(self):\n        pass\n"})
+
+
+def test_loading_any_name_does_not_save_the_files_beside_it():
+    files = {"main.py": "from garden.load import get\nget('garden.beds')\n", "garden/__init__.py": "", "garden/load.py": "from importlib import import_module\n\n\ndef get(name):\n    return import_module(name)\n", "garden/_shed.py": "def rust():\n    pass\n"}
+    assert look(files) == {"garden/_shed.py": "nobody"}
+
+
+def test_python_asks_a_file_for_some_names_itself():
+    assert not look({"main.py": "import garden\nprint(garden.old)\n", "garden/__init__.py": "def __getattr__(name):\n    return _tell(name)\n\n\ndef _tell(name):\n    return name\n"})
+
+
+def test_a_long_name_in_a_text_is_a_use():
+    deep = "yard/beds/east/rows/more/last/deep"
+    files = {"main.py": f"SORT = '{deep.replace('/', '.')}.rows._by_name'\nrun(SORT)\n", f"{deep}/rows.py": "def _by_name(x):\n    pass\n\n\ndef _by_age(x):\n    pass\n"} | {"/".join(deep.split("/")[:n]) + "/__init__.py": "" for n in range(1, 8)}
+    assert look(files) == {f"{deep}/rows.py:_by_age": "nobody"}
+
+
+def test_it_says_why_something_that_looks_unused_is_in_use():
+    r = repo({"main.py": "from garden.beds import Bed\nfrom garden.load import get\nBed().show('rose')\nget('a')\nSORT = 'garden.beds._by_name'\n", "garden/__init__.py": "", "garden/load.py": "from importlib import import_module\n\n\ndef get(x):\n    return import_module(f'garden._bed_{x}')\n", "garden/_bed_a.py": "rows = 1\n",
+              "garden/beds.py": "class Bed:\n    def show(self, kind):\n        return getattr(self, f'_as_{kind}')()\n\n    def _as_rose(self):\n        return _used()\n\n\ndef _by_name(x):\n    pass\n\n\ndef _used():\n    pass\n\n\n@app.on('start')\ndef _begin():\n    pass\n"})
+    assert not r.look()
+    assert {(x["name"] or x["path"]): (x["why"], x["by"]) for x in r.spared()} == {
+        "Bed._as_rose": ("called by a name that begins with “_as_”", "garden/beds.py"), "_by_name": ("named in a text", "main.py"), "_begin": ("found by the mark above it", "garden/beds.py"), "garden/_bed_a.py": ("loaded by a name that is put together", "garden/load.py")}
+
+
+def test_what_a_search_shows_and_is_no_use_of_it():
+    r = repo({"main.py": "from garden.beds import _mow, water\nfrom garden.pots import dig\nwater()\ndig()\n", "garden/__init__.py": "", "garden/beds.py": "def water():\n    pass\n\n\ndef _mow():\n    pass\n\n\ndef _rake():\n    pass\n",
+              "garden/pots.py": "def dig():\n    _rake()\n\n\ndef _rake():\n    pass\n"})
+    assert {x["name"]: x["but"] for x in r.look()} == {"_mow": ["main.py brings it in, and does not use it"], "_rake": ["garden/pots.py has its own _rake"]}
+
+
+def test_a_folder_called_tasks_in_a_package_is_a_part_of_it():
+    files = {"main.py": "from garden.tasks.base import run\nrun()\n", "garden/__init__.py": "", "garden/tasks/__init__.py": "", "garden/tasks/base.py": "def run():\n    pass\n\n\ndef _old():\n    pass\n"}
+    assert look(files) == {"garden/tasks/base.py:_old": "nobody"}
