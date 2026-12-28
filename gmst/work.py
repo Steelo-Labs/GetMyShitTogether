@@ -38,6 +38,7 @@ MADE = re.compile(r"(\.min|\.bundle|\.g|\.freezed|\.gen|\.generated|\.mocks|\.pb
 SAYS_MADE = re.compile(r"@generated|do not edit|auto-?generated|generated (by|from|file|code)", re.I)
 TESTS = {"test", "tests", "__tests__", "spec", "specs", "e2e", "integration_test", "integration-tests", "test_driver", "testing", "__mocks__"}
 TEST = re.compile(r"[._-](test|spec|tests|e2e)\.\w+$|^test_.*\.py$|^conftest\.py$")
+NAMED = re.compile(r"[a-z\d.](?:UI)?Tests$|^androidTest$")  # Xcode and Visual Studio name the folder after what it tests: RunnerTests, Shop.Tests
 TOOLS = {"script", "scripts", "tool", "tools", "ci", "bin", "hack", "tasks", "ops", "hooks", "githooks", ".github", "utilities", "automation", "maintenance"}
 
 K = 12          # code words in a row that have to agree
@@ -230,6 +231,8 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
                 while a < b and words[a] != "(":
                     a += 1
                 found.append((node.name, node.lineno, node.end_lineno, a, b))
+    elif ext == ".go":
+        found = _go(words, lines)
     else:
         rounds, curls, before = [], [], {}
         for i, w in enumerate(words):
@@ -247,6 +250,35 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
     for name, first, last, a, b in found:
         if b - a >= SMALL and name not in ("main", "constructor", "__init__", "noSuchMethod"):
             out.append((name, first, last, nameless(words, a, b)))
+    return out
+
+
+def _go(words: list[str], lines: array) -> list[tuple[str, int, int, int, int]]:
+    """Go says func, so what a function gives back does not matter: func (s *Shop) Rows(text string) ([][]string, error) {"""
+    ends, open_ = {}, []
+    for i, w in enumerate(words):
+        if w in ("(", "{"):
+            open_.append(i)
+        elif w in (")", "}") and open_:
+            ends[open_.pop()] = i
+    out = []
+    for i, w in enumerate(words):
+        if w != "func":
+            continue
+        name = ends.get(i + 1, len(words)) + 1 if words[i + 1:i + 2] == ["("] else i + 1
+        start = name + 1
+        if words[start:start + 1] == ["["]:  # func Map[T any](…)
+            start = next((j + 1 for j in range(start, min(len(words), start + 60)) if words[j:j + 2] == ["]", "("]), start)
+        if start not in ends or words[start] != "(" or not words[name].isidentifier():
+            continue
+        body = ends[start] + 1
+        while body < len(words) and (words[body] != "{" or words[body - 1] in ("interface", "struct")):
+            if words[body] == "func" and words[body + 1:body + 2] != ["("]:
+                body = len(words)  # the next one began, so this one has no body
+                break
+            body = ends.get(body, body) + 1
+        if body in ends:
+            out.append((words[name], lines[i], lines[ends[body]], start, ends[body] + 1))
     return out
 
 
@@ -572,7 +604,7 @@ def worktrees(repo: str) -> list[dict] | None:
 
 def role(path: str) -> str:
     parts = path.lower().split("/")
-    if TEST.search(parts[-1]) or TESTS & set(parts[:-1]):
+    if TEST.search(parts[-1]) or TESTS & set(parts[:-1]) or any(map(NAMED.search, path.split("/")[:-1])):
         return "test"
     return "tool" if TOOLS & set(parts[:-1]) else "product"
 

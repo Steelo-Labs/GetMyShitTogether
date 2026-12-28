@@ -38,6 +38,9 @@ People run this on drives with no backup. A change must never make it possible t
 | `debt.py` | Code debt: what each file has of it, and which of it is worth a look. `tools.py` reads the files |
 | `shape.py` | One file of code taken apart: its functions, the errors that nobody hears of, the types that are switched off |
 | `unused.py` | Code that nobody uses: follows every import and name from where a program begins |
+| `before.py` | Is it here already? One answer about one repository: use, look first, merge or build |
+| `added.py` | What a branch adds that is here already |
+| `keep.py` | Reads `.gmst.toml`, where people say why something stays |
 | `reports.py` | What other checks found: reads their reports, and says which checks have none |
 | `steps.py` | The plan of what to do first, as a list, in Markdown and as a page |
 | `tools.py` | Your tools: the list of scripts, tests, hooks and commands, the search in it, and what is worth a look |

@@ -12,6 +12,7 @@ import os
 import re
 import unicodedata
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def _engine():
         import onnxruntime
         how = onnxruntime.SessionOptions()
         how.log_severity_level = 3
-        how.intra_op_num_threads = max(1, min(8, (os.cpu_count() or 4) // 2))
+        how.intra_op_num_threads = 1  # a text is short, so many texts next to each other go eight times as fast as one text in many parts
         how.enable_cpu_mem_arena = False  # else it keeps the most it ever used
         words = {w: i for i, w in enumerate((at / "vocab.txt").read_text("utf-8").splitlines())}
         return onnxruntime.InferenceSession(str(at / "model_quantized.onnx"), how, providers=["CPUExecutionProvider"]), words
@@ -99,14 +100,17 @@ def read(texts: list[str], progress: Callable[[int, int], None] = lambda *_: Non
     import numpy as np
     model, known = engine
     out = np.zeros((len(texts), SIZE), "f4")
-    for at, text in enumerate(texts):  # one by one: just as fast, and what a text means never hangs on the others
-        if at % 32 == 0:
+
+    def one(at: int) -> None:  # each text by itself: what it means never hangs on the others
+        ids = np.array([tokens(texts[at], known)], "i8")
+        got = model.run(None, {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)})[0][0, 0]
+        out[at] = got / np.linalg.norm(got)
+    with ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 4) // 2))) as many:
+        for at in range(0, len(texts), 256):
             if cancelled():
                 return None
             progress(at, len(texts))
-        ids = np.array([tokens(text, known)], "i8")
-        got = model.run(None, {"input_ids": ids, "attention_mask": np.ones_like(ids), "token_type_ids": np.zeros_like(ids)})[0][0, 0]
-        out[at] = got / np.linalg.norm(got)
+            list(many.map(one, range(at, min(at + 256, len(texts)))))
     return out
 
 

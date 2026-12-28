@@ -87,6 +87,28 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
     return f
 
 
+def pack(f: File) -> dict:
+    """What was read of a file, as plain values that can be saved."""
+    def flat(p: Piece) -> list:
+        return [sorted(v) if isinstance(v := getattr(p, k), set) else v for k in Piece.__slots__]
+    return {k: getattr(f, k) for k in File.__slots__ if k not in ("pieces", "top")} | {"pieces": [flat(p) for p in f.pieces], "top": flat(f.top)}
+
+
+def unpack(d: dict) -> File:
+    def full(some: list) -> Piece:
+        p = Piece("", "", 0, 0)
+        for k, v in zip(Piece.__slots__, some):
+            setattr(p, k, set(v) if k in ("names", "parts", "says") else tuple(v) if k == "also" else v)
+        return p
+    f = File(d["path"], d["ext"], d["made"])
+    for k in File.__slots__:
+        if k not in ("path", "ext", "made", "role"):
+            setattr(f, k, d[k])
+    f.pieces, f.top = [full(p) for p in d["pieces"]], full(d["top"])
+    f.gives, f.swaps = [tuple(x) for x in d["gives"]], {k: tuple(v) for k, v in d["swaps"].items()}
+    return f
+
+
 def _uses(w: shape.Words, a: int, b: int, into: Piece, skip: int = -1) -> None:
     """The names between these two places."""
     words, open_ = w.words, [""]
@@ -565,11 +587,16 @@ class Repo:
         self.commands: set[str] = set()  # functions of Python that a project offers as a command
         self.library: set[str] = set()   # folders of Dart packages that others can bring in
 
-    def add(self, path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> None:
-        """A file with code."""
-        self.files.append(f := read(path, text, ext, made, words, top))
-        if not made and f.role != "test":
-            self._name(path, {y for m in re.finditer(r"['\"`]([^'\"`\n]{2,200})['\"`]", text) for y in _CODE_FILE.findall(m[1]) if not _imported(text, m.start())})
+    def add(self, path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> list[str]:
+        """A file with code. Gives back the other files that it names."""
+        f = read(path, text, ext, made, words, top)
+        return self.put(f, sorted({y for m in re.finditer(r"['\"`]([^'\"`\n]{2,200})['\"`]", text) for y in _CODE_FILE.findall(m[1]) if not _imported(text, m.start())}) if not made and f.role != "test" else [])
+
+    def put(self, f: File, names: list[str]) -> list[str]:
+        """The same for a file that was read before."""
+        self.files.append(f)
+        self._name(f.path, set(names))
+        return names
 
     def _name(self, path: str, some: set[str]) -> None:
         """This file names these other files."""
@@ -679,11 +706,37 @@ class Repo:
         end = "/".join(parts)
         return [i for last, tail in ((parts[-1] + ".py", ".py"), ("__init__.py", "/__init__.py")) for i in self.by_name.get(last, ()) if f"/{self.files[i].path}".endswith(f"/{end}{tail}")] if parts else []
 
+    def users(self) -> dict[tuple[str, int], list[str]]:
+        """For each thing, by its file and its place in it: the other files that name it, those that are no test first."""
+        self._know()
+        out: dict[tuple[str, int], list[str]] = defaultdict(list)
+        for i, f in sorted(enumerate(self.files), key=lambda x: (x[1].role == "test", x[1].path)):
+            names = set().union(*(p.names for p in (f.top, *f.pieces)))
+            parts = set().union(*(p.parts for p in (f.top, *f.pieces)))
+            first = {x for n, where in f.firsts.items() if n in names for j in self.place(i, where) for x in self.top_of.get("default", ()) if x[0] in self.sees[j]}
+            for x in first | {x for n in names | (parts if f.spaces or f.ext == ".py" else set()) for x in self.top_of.get(f.swaps.get(n, (n,))[0], ()) if x[0] in self.sees[i]} \
+                    | {x for n in parts for some in [self.method.get(n, ())] if len(some) == 1 for x in some}:  # a method is known by its name alone, so only when no other one has it
+                if x[0] != i:
+                    out[self.files[x[0]].path, x[1]].append(f.path)
+        return out
+
     # ---- the answer ----
 
     def look(self, others: list[Repo] = []) -> list[dict]:  # noqa: B006
         """What nobody uses. A name that the code of another repository has too, in the same language, is left out: it may come from here."""
+        self._know()
         files = self.files
+        taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
+        first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
+        both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
+        abroad = {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}} if others else {}
+        return self._tell(first, both, abroad)
+
+    def _know(self) -> None:
+        """Which file is where, and what each one sees. Once, when all files are in."""
+        if getattr(self, "known", -1) == len(self.files):
+            return
+        files, self.known = self.files, len(self.files)
         self.at = {f.path: i for i, f in enumerate(files)}
         self.by_name: dict[str, list[int]] = defaultdict(list)
         for i, f in enumerate(files):
@@ -693,11 +746,6 @@ class Repo:
             if f.ext in shape.JS and (m := re.search(r"\.(ios|android|native|web|macos|windows|desktop|mobile|server|client|electron)\.[cm]?[jt]sx?$", f.path)):
                 self.variants[f.path[:m.start()]].append(m[0])
         self._link()
-        taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
-        first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
-        both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
-        abroad = {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}} if others else {}
-        return self._tell(first, both, abroad)
 
     def _link(self) -> None:
         """For each file: which files it sees, straight or through others that hand them on. And where each name is made."""

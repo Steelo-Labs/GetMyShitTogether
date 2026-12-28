@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, alike, branch, clear, dupes, free, health, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
+from . import __version__, added, alike, before, branch, clear, dupes, free, health, keep, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -323,6 +323,95 @@ def _tools(a, line) -> int:
     return 0
 
 
+def _one(folder: str) -> str | None:
+    """The one repository that this folder is, or is in."""
+    if own := repo.top(str(scanner.real(folder))):
+        return own
+    print(clean(f"{folder} is not in a git repository. Say which one: --in C:\\code\\shop"), file=sys.stderr)
+    return None
+
+
+ANSWERS = {"use": "USE THIS ONE. It seems to be here already.", "extend": "LOOK FIRST. These come close. If one does a part of it, add to that one before you write another.",
+           "merge": "MERGE FIRST. It seems to be here {n} times. Keep one, add to it what you need, and let the others go.", "new": "BUILD IT. Nothing here clearly does this."}
+
+
+def _before(a, line) -> int:
+    """Is it here already? One answer, and what it rests on."""
+    if not (own := _one(a.repo)):
+        return 2
+    got = before.ask(own, " ".join(a.question), (repo.main_line(own) if a.shared else "") or "HEAD", line)
+    line.end()
+    if a.json:
+        print(json.dumps(got, ensure_ascii=False, indent=1))
+        return 0
+
+    def show(e: dict, mark: str = "  ") -> None:
+        print(clean(f"{mark}{e['path']}{':' + str(e['line']) if e['line'] else ''}  {e['name']}"))
+        about = [e["does"], f"start it with: {e['calls'][0]}" if e.get("calls") else "",
+                 f"used by {e['n']:,} {'file' if e['n'] == 1 else 'files'}, such as {', '.join(e['by'][:2])}" if e["n"] else "" if e.get("followed", True) else "who uses it is not known",
+                 {"nobody": "nobody uses it now, so check that it still works", "tests": "only tests use it now"}.get(e.get("idle", ""), ""), "" if e["open"] else "other files cannot reach it yet: export it, or move it to a shared file"]
+        for x in filter(None, about):
+            print(clean(f"{' ' * len(mark)}  {x}"))
+    print("PERHAPS BUILD IT. Nothing that it could read clearly does this." if got["answer"] == "new" and sum(got["unread"].values()) > got["files"] / 100 else ANSWERS[got["answer"]].format(n=len(got["others"]) + 1))
+    if got["keep"]:
+        print("\nKeep this one:" if got["answer"] == "merge" else "")
+        show(got["keep"])
+        if got["lacks"]:
+            print(clean(f"    not in its name or its description: {', '.join(got['lacks'])}"))
+    for e in got["others"]:
+        print("\nThe same again:")
+        show(e)
+        if e["more"]:
+            print(clean(f"    it uses, and the one to keep does not: {', '.join(e['more'])}"))
+        if e["by"]:
+            print(clean(f"    to move: {', '.join(e['by'][:6])}" + (f" and {e['n'] - 6} more" if e["n"] > 6 else "")))
+    shown = {(e["path"], e["line"]) for e in [got["keep"] or {"path": "", "line": 0}, *got["others"]]}
+    if near := [e for e in got["near"] if (e["path"], e["line"]) not in shown][:a.most]:
+        print("\nThese come closest, so look first:" if got["answer"] == "new" else "\nAlso close:")
+        for e in near:
+            show(e)
+    if got["answer"] == "new" and got["where"]:
+        print("\n" + clean(f"Things like it live in {got['where']['folder'] or 'the top folder'}."))
+    if got["unread"]:
+        print("\n" + clean(f"Functions were not read in: {', '.join(f'{k} ({v:,})' for k, v in got['unread'].items())}. Search those by hand."))
+    print(f"\nRead from commit {got['commit'][:9]}, so not from files that are not committed yet." + ("" if got["meant"] else " It went by words alone, as the language model is not here."))
+    return 0
+
+
+def _new(a, line) -> int:
+    """What a branch adds that is here already."""
+    if not (own := _one(a.repo)):
+        return 2
+    got = added.look(own, a.against, a.version, line)
+    line.end()
+    if a.json:
+        print(json.dumps(got, ensure_ascii=False, indent=1))
+    elif a.md:
+        sys.stdout.write(added.text(got))
+    else:
+        for x in got["found"]:
+            print("\n" + clean(f"{x['path']}:{x['line']}  {x['name']}, {x['lines']} lines, is the {added.nth(x['times'])} one"))
+            for y in x["also"][:5]:
+                print(clean(f"    {y['path']}:{y['line']}  {y['name']}" + (", the same but for names" if y["same"] else "")))
+        for x in got["kept"]:
+            print("\n" + clean(f"{x['path']}:{x['line']}  {x['name']} may stay: {x['keep']}"))
+        print(f"\n{got['looked']:,} new functions in {got['changed']:,} changed files since {got['base'][:9]}. " + (f"{len(got['found']):,} of them {'is' if len(got['found']) == 1 else 'are'} here already." if got["found"] else "None of them is here already."))
+        if got["found"]:
+            what = f"{got['found'][0]['path']}:{got['found'][0]['name']}"
+            # A name in the repository must not become a command in the terminal of whoever copies this line.
+            print(f"Use the one that is there. Or, if one is meant to be: gmst keep {chr(34) + what + chr(34) if re.fullmatch(r'[A-Za-z0-9_@./+:()[\]-]+', what) else 'FILE:NAME'} why")
+        if got["unread"]:
+            print(clean(f"Not read, as it is too big or this Python does not understand it: {', '.join(got['unread'][:10])}"))
+    return 1 if a.check and got["found"] else 0
+
+
+def _keep(a) -> int:
+    path, _, name = a.what.replace("\\", "/").rpartition(":") if ":" in a.what[2:] else (a.what.replace("\\", "/"), "", "")
+    print(f"Add this to {keep.FILE}, at the top of the repository, and commit it:\n", file=sys.stderr)
+    sys.stdout.write(keep.line(path, name, " ".join(a.because)))
+    return 0
+
+
 def _mess(r: dict, as_json: bool, line) -> int:
     line.end()
     if as_json:
@@ -533,6 +622,22 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--kind", choices=["tool", "test", "hook", "command"], default="", help="only these. Without it, a question leaves out the tests")
     s.add_argument("--most", type=int, default=10, help="how many to show")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("before", help="before you write it: is it here already? One answer: use this one, start from this one, merge these first, or build it; changes nothing")
+    s.add_argument("question", nargs="+", help="what you are about to write, in your own words, such as: \"retry a call with longer waits\"")
+    s.add_argument("--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--most", type=int, default=3, help="how many others to show that come close")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("new", help="what a branch adds that the repository has already, for a check on pull requests; changes nothing")
+    s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
+    s.add_argument("--against", metavar="VERSION", default="", help="compare with this version. Without it: the main line, such as origin/main")
+    s.add_argument("--version", metavar="VERSION", default="HEAD", help="the version to look at. Without it: what is checked out here")
+    s.add_argument("--check", action="store_true", help="end with 1 when it finds something, so that a check fails")
+    s.add_argument("--md", action="store_true", help="print it in Markdown, for a comment on the pull request")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("keep", help="the lines for .gmst.toml that say why something stays, so that nobody asks again; only prints them")
+    s.add_argument("what", help="a file, a file and a name (src/a.ts:rows), or a folder with a / at the end")
+    s.add_argument("because", nargs="+", help="why it stays")
     s = sub.add_parser("where", help="find a file or folder, also by the place it had before a move")
     s.add_argument("what", nargs="+", help="an old path, or part of a name")
     s.add_argument("--json", action="store_true")
@@ -579,6 +684,12 @@ def main(argv: list[str] | None = None) -> int:
             return _tidy(a, line)
         if a.cmd == "tools":
             return _tools(a, line)
+        if a.cmd == "before":
+            return _before(a, line)
+        if a.cmd == "new":
+            return _new(a, line)
+        if a.cmd == "keep":
+            return _keep(a)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted
             return _mess(mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line)
         store = Store(scanner.check_root(a.path))
