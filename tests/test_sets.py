@@ -149,6 +149,56 @@ def test_the_same_steps_with_another_set_up_are_not_the_same_test(was, now):
     assert [t["title"] for t in d["look"]] == ["stays in when it rains"] and not d["twice"] and "3 tests stay" in d["say"]
 
 
+PY = """import os
+import pytest
+from garden import water
+
+MODE = 3
+
+
+class Base:
+    size = 2
+
+
+class TestBeds(Base):
+    size = 2
+
+    def setup_method(self):
+        self.bed = water(self.size)
+        self.bed.dig(4)
+
+    def test_rows(self):
+        for row in self.bed.rows:
+            row.rake(MODE)
+            assert row.wet
+        assert self.bed.done
+"""
+
+
+@pytest.mark.parametrize("was, now", [("            assert row.wet", "        assert row.wet"), ("(Base):\n    size = 2", "(Base):\n    size = 900"), ("TestBeds(Base)", "TestBeds(Other)"), ("class TestBeds", "@pytest.mark.skip\nclass TestBeds"),
+                                      ("MODE = 3", "MODE = 3\npytestmark = pytest.mark.skip"), ("MODE = 3", "MODE = 3\nos.environ['DRY'] = '1'"), ("self.bed.dig(4)", "self.bed.dig(5)")])
+def test_what_stands_around_a_test_in_python_counts(was, now):
+    assert was in PY and len(judge(PY, PY, ext=".py")["twice"]) == 1
+    more = PY.replace("import os\n", "import os\nfrom garden import shed\n") + "\n\ndef test_shed():\n    assert shed(1).open\n"
+    assert [t["title"] for t in judge(more, PY, ext=".py")["twice"]] == ["test_rows"]  # another test, and what that one needs, is no difference
+    assert not judge(PY, PY.replace(was, now), ext=".py")["twice"]
+
+
+@pytest.mark.parametrize("was, now", [("describe('water'", "describe.skip('water'"), ("describe('water', () => {\n", "describe('water', () => {\n  beforeEach(() => { tap.rust(); });\n"), ("describe('water', () => {\n", "describe('water', () => {\n  hose.reach = 3;\n"),
+                                      ("vi.mock('../src/hose'", "process.env.MODE = 'dry';\nvi.mock('../src/hose'"), ("drip: vi.fn(), rust", "drip: vi.fn(),\n    rust")])
+def test_what_stands_around_a_test_counts(was, now):
+    one = suite(DRY, RAIN)
+    assert was in one and len(judge(one, "// the second one\n" + one)["twice"]) == 2
+    d = judge(one, one.replace(was, now))
+    assert not d["twice"] and len(d["look"]) == 2
+
+
+def test_another_group_beside_it_is_no_difference():
+    more = suite(RAIN) + "describe('snow', () => {\n  beforeEach(() => { tap.rust(); });\n  it('melts', () => {\n    expect(tap.drip).toBe(3);\n  });\n});\n"
+    assert not judge(more, suite(RAIN))["twice"]  # what runs before a test may count for all
+    assert len(judge(more.replace("  beforeEach(() => { tap.rust(); });\n", ""), suite(RAIN))["twice"]) == 1
+
+
 @pytest.mark.parametrize("was, now", [("bed.dig(2);", "bed.dig(3);"), ("import '../lib/bed.dart';", "import '../lib/old_bed.dart';")])
 def test_a_helper_in_dart_that_does_something_else(was, now):
     top = "import 'package:test/test.dart';\nimport '../lib/bed.dart';\n\nBed ready(String name) {\n  final bed = Bed(name);\n  bed.dig(2);\n  bed.rake();\n  bed.water(4);\n  return bed;\n}\n\nvoid main() {\n"
@@ -180,6 +230,14 @@ def test_a_script_that_is_all_in_another_one():
     assert d["keep"] == 0 and d["say"] == "One file could do it all" and "nothing is only in it" in d["steps"][1] and d["whole"] == [1]
 
 
+@pytest.mark.parametrize("was, now", [("db.archive(row)", "db.erase(row)"), ("'staging'", "'live'"), ("        db.archive(row)\n", "    db.archive(row)\n")])
+def test_a_script_that_does_something_else_does_not_just_go(was, now):
+    one = COUNT + "\n\ndef sweep(db):\n    db.open('staging')\n    for row in db.rows:\n        row.mark(db)\n        db.archive(row)\n    db.close()\n"
+    assert was in one and "nothing is only in it" in judge(one, one, ext=".py", role="tool")["steps"][1]
+    d = judge(one, one.replace(was, now), ext=".py", role="tool")
+    assert len(d["parts"][1]["differ"]) == 1 and "look at 1 line of it" in d["steps"][1] and "It can go only when" in d["steps"][1] and "once it does what differs" in d["say"]
+
+
 def test_two_scripts_with_a_job_each_stay():
     own = "".join(f"\n\ndef job{i}(a, b):\n    c = a.open(b, {i})\n    while c.more():\n        a.put(c.next(), b[{i}])\n        c.skip({i}).mark(a)\n    return c.close(a, b) or a.rows[{i}]\n" for i in range(8))
     d = judge(COUNT + own, COUNT + own.replace("a.open", "b.start").replace("c.next()", "[x for x in a]").replace("return c", "yield a").replace("c.more()", "len(a) > b.size"), ext=".py", role="tool")
@@ -201,6 +259,17 @@ def test_what_an_agent_gets(repo, capsys):
     assert cli.main(["code", "--set", "1"]) == 0 and "## Done when" in capsys.readouterr().out
     assert cli.main(["code", "--set", "9"]) != 0
     assert cli.main(["code", str(repo.root)]) == 0 and "1. One set-up instead of 2" in capsys.readouterr().out
+
+
+@needs_git
+def test_the_whole_list_and_nothing_a_terminal_obeys(repo, capsys):
+    many = "".join(f"  it('dries bed {i} \x1b[31m', async () => {{\n    const g = garden({i});\n    expect(await water(g, {i})).toBe({i});\n    expect(tap.drip).toHaveBeenCalledTimes({i});\n  }});\n" for i in range(60))
+    repo.write({"tests/water.test.ts": suite(many, DRY), "tests/water-2.test.ts": suite(many), "package.json": "{}"})
+    repo.look()
+    capsys.readouterr()
+    assert cli.main(["code", "--set", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "Remove 60 tests" in out and out.count("- “dries bed") == 60 and "without the 60" in out
 
 
 @needs_git

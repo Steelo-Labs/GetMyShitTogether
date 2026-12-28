@@ -253,11 +253,16 @@ def ways(question: str) -> list[str]:
     return list(dict.fromkeys(x for w in re.split(r"\s+/\s+|\n", question) if (x := w.strip()))) or [question]
 
 
+def _asked(question: str) -> list[str]:
+    """The wordings that can be looked for: those with a word in them that says something, and no more than eight."""
+    return [w for w in ways(question) if tools.terms(w)][:8] or [question]
+
+
 def rank(found: dict, question: str) -> list[dict]:
     """What comes nearest to any of its wordings."""
     best: dict[int, dict] = {}
     index = tools.Index(found["items"])
-    for way in ways(question)[:8]:
+    for way in _asked(question):
         for at, e in enumerate(sorted(_rank(found, way, index), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))):
             had = best.get(e["id"])
             best[e["id"]] = (e if not had or e["fit"] > had["fit"] else had) | {"place": min(at, had["place"]) if had else at}  # the best of one wording counts, however low its score
@@ -344,7 +349,7 @@ def ask(repo: str, question: str, version: str = "HEAD", progress: Progress = la
     """The one answer: use, extend, merge or new."""
     found = look(repo, version, progress, cancelled)
     some = rank(found, question)
-    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in sorted(some, key=lambda e: e["place"])[:20]], "ways": len(ways(question)), "unread": found["unread"], "files": found["files"], "where": _where(some)}
+    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in sorted(some, key=lambda e: e["place"])[:20]], "ways": len(_asked(question)), "unread": found["unread"], "files": found["files"], "where": _where(some)}
 
     def fits(e: dict) -> int:
         """2: the same job. 1: close to it. 0: something else."""

@@ -136,7 +136,7 @@ def _code(a, line) -> int:
     repos = r["repos"]
     if a.set is not None:
         text = sets.task(a.set)
-        print(json.dumps({"set": r["same"][a.set - 1], "task": text}, ensure_ascii=False, indent=1) if a.json else text)
+        print(json.dumps({"set": r["same"][a.set - 1], "task": text}, ensure_ascii=False, indent=1) if a.json else "\n".join(map(clean, text.split("\n"))))
         return 0
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=1))
@@ -150,7 +150,7 @@ def _code(a, line) -> int:
     print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets, about {sum(s['do']['before'] - s['do']['after'] for s in r['same']):,} lines too many")
     for at, s in enumerate(r["same"][:20], 1):
         d = s["do"]
-        print(f"\n  {at}. {d['say']}. {d['before'] - d['after']:,} lines fewer\n    {name(s['items'][0]['file'])}")
+        print(f"\n  {at}. {clean(d['say'])}. {d['before'] - d['after']:,} lines fewer\n    {name(s['items'][0]['file'])}")
         for i in s["items"][1:6]:
             print(f"    {i['in']:>4.0%} of {name(i['file'])} is in it")
     print(f"\nFUNCTIONS WRITTEN MORE THAN ONCE: {len(r['helpers']):,}")

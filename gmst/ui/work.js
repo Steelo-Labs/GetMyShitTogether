@@ -37,6 +37,7 @@ export function workMode({ act, api, area, blank, copy, dialog, h, leaf, main, m
     const box = dialog(h("div", { className: "row between" }, h("h2", {}, "Side by side"), h("button", { onclick: () => box.close() }, "Close")),
       pair(got, [a, b].map((i) => nameOf(d, i)), parts ? parts.map(([x, y]) => `Lines ${x} to ${y}`) : got.sides.map((s) => `${percent(s.share)} of it is in the other one too, apart from names`)));
     box.classList.add("duo");
+    box.querySelector(".lines").focus({ preventScroll: true });  // so that N and P work at once
   }
 
   /** Which of two goes on the left: always the one to keep. */

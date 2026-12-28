@@ -214,16 +214,17 @@ class App:
     # ---- work mode: only looks, at repositories the person added ----
 
     def get_work(self, q) -> dict:
-        found, there = work.load("found"), {r["path"] for r in work.load("repos", [])}
+        found = work.load("found")
         if found and any("do" not in s for s in found["same"]):  # an older version found these, and did not say what to do
             try:
                 sets.judge(found)
+                found["same"].sort(key=lambda s: s["do"]["after"] - s["do"]["before"])
                 work.save("found", found)
             except (OSError, ValueError):
                 found = None  # the repository has gone or no longer has them
         repos = [r | {"there": os.path.isdir(r["path"])} for r in work.load("repos", [])]
         return {"git": repo.there(), "repos": repos, "found": found, "picks": work.load("picks", {}), "products": bool(work.load("products", False)),
-                "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["path"] in there}}
+                "old": bool(found) and {(r["path"], r["version"]) for r in found["repos"]} != {(r["path"], r["version"]) for r in repos if r["on"] and r["there"]}}
 
     def get_sides(self, q) -> dict:
         parts = [int(q.get(k, 0)) for k in ("af", "at", "bf", "bt")]

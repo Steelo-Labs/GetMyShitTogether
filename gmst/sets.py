@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import posixpath
 import re
+import textwrap
 import warnings
 from bisect import bisect_left
 from collections import Counter, defaultdict
@@ -22,6 +23,8 @@ WHOLE = .8   # from here on a file is mostly the other one. Below it, both have 
 FEW = 5      # fewer lines than this are not worth a file of their own
 _TEST = {"it", "test", "testWidgets", "specify", "scenario", "fit", "xit", "blocTest", "testGoldens"}
 _HOOK = {"beforeEach", "beforeAll", "afterEach", "afterAll", "setUp", "setUpAll", "tearDown", "tearDownAll", "before", "after"}
+_GROUP = {"describe", "suite", "context", "group", "fdescribe", "xdescribe"}
+_NOTES = re.compile(r"('(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/", re.S)
 _DECLARED = re.compile(r"^[ \t]*(?:export\s+)?(?:const|let|var|final|late|async function|function|class)\s+(?:[\w<>?]+\s+(?=\w+\s*=))?([\w$]+|\{[^}\n]*\})", re.M)
 _DART_DECLARED = re.compile(r"^[ \t]*(?!return\b|await\b|throw\b|else\b|new\b)(?:[\w<>?,]+[ \t]+){1,4}(\w+)(?=\()", re.M)
 _IMPORTED = re.compile(r"^import\s+([^;'\"]{0,4000}?)(?:\s*from\s*)?['\"]([^'\"\n]+)['\"]", re.M)
@@ -140,37 +143,67 @@ def beside(one: str, two: str, ends: tuple[str, str], parts: tuple | None = None
 
 # ---- the tests of a file ----
 
-def _flat(text: str) -> str:
-    return " ".join(text.split())
+def _same(text: str) -> str:
+    """Word for word and with its layout, which counts in Python. Only how far in all of it starts does not."""
+    return textwrap.dedent("\n".join(x.rstrip() for x in text.split("\n") if x.strip()))
 
 
-def _test(first: int, last: int, title: str, raw: str, plain: list[str]) -> dict:
-    return {"title": title, "from": first, "to": last, "raw": _flat(raw), "plain": tuple(plain)}
+def _said(text: str) -> str:
+    """On one line and without what a terminal or a list would take for a command: it is shown, and given to an agent."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
 
 
-def _py_tests(text: str) -> tuple[list[dict], list[str]]:
+def _test(first: int, last: int, title: str, raw: str, plain: list[str], within: list[tuple[int, int]] = ()) -> dict:
+    return {"title": _said(title), "from": first, "to": last, "raw": _same(raw), "plain": tuple(plain), "within": tuple(within)}
+
+
+def _tree(text: str) -> ast.Module | None:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            tree = ast.parse(text)
+            return ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return [], []
-    lines, out, hooks = text.split("\n"), [], []
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-        raw = "\n".join(lines[first - 1:node.end_lineno])
-        if node.name.startswith("test"):
-            body = raw.replace(node.name, "", 1)
-            out.append(_test(first, node.end_lineno, node.name, body, work.nameless(work.tokens(body, ".py")[0])))
-        elif node.decorator_list and "fixture" in raw[:200] or re.match(r"set_?up|tear_?down", node.name, re.I):
-            hooks.append(_flat(raw))
-    return sorted(out, key=lambda t: t["from"]), sorted(hooks)
+        return None
 
 
-def tests(text: str, ext: str, words: list[str], at) -> tuple[list[dict], list[str]]:
-    """Each test of a file, and what runs before and after each of them."""
+def _py_tests(text: str) -> tuple[list[dict], list[str], Callable[[dict], str]]:
+    tree = _tree(text)
+    if tree is None:
+        return [], [], lambda t: ""
+    lines, out, hooks, kinds = text.split("\n"), [], [], []
+
+    def go(body: list, within: tuple) -> None:
+        for node in body:
+            first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
+            if isinstance(node, ast.ClassDef):
+                kinds.append((first, node.end_lineno))
+                go(node.body, (*within, (first, node.end_lineno)))
+            elif isinstance(node, (ast.If, ast.Try, ast.With)):
+                go([*node.body, *getattr(node, "orelse", [])], within)
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            raw = "\n".join(lines[first - 1:node.end_lineno])
+            if node.name.startswith("test"):
+                body_ = raw.replace(node.name, "", 1)
+                deep = [len(x) - len(x.lstrip()) for x in _same(body_).split("\n")]
+                out.append(_test(first, node.end_lineno, node.name, body_, [*work.nameless(work.tokens(body_, ".py")[0]), *map(str, deep)], within))
+            elif node.decorator_list and "fixture" in raw[:200] or re.match(r"set_?up|tear_?down", node.name, re.I):
+                hooks.append(_same(raw))
+    go(tree.body, ())
+    # What its names stand for is compared by itself: functions, classes and what is imported by name.
+    named = [(min([n.lineno, *(d.lineno for d in getattr(n, "decorator_list", []))]), n.end_lineno) for n in tree.body
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) or isinstance(n, ast.Import) or isinstance(n, ast.ImportFrom) and n.names[0].name != "*"]
+    return sorted(out, key=lambda t: t["from"]), sorted(hooks), lambda t: _around(lines, t, out, kinds, named)
+
+
+def _around(lines: list[str], t: dict, every: list[dict], groups: list[tuple[int, int]], named: list[tuple[int, int]] = ()) -> str:
+    """All of a file that can count for one of its tests: not the other tests, and not the groups that it does not stand in."""
+    out = {n for a, b in [*((x["from"], x["to"]) for x in every), *(g for g in groups if g not in t["within"]), *named] for n in range(a, b + 1)}
+    return _same("\n".join(x for n, x in enumerate(lines, 1) if n not in out))
+
+
+def tests(text: str, ext: str, words: list[str], at, folder: str = "") -> tuple[list[dict], list[str], Callable[[dict], str]]:
+    """Each test of a file, what runs before and after each of them, and a question: what else in the file can count for this one?"""
     if ext == ".py":
         return _py_tests(text)
     lines, ends, open_ = text.split("\n"), {}, []
@@ -179,7 +212,16 @@ def tests(text: str, ext: str, words: list[str], at) -> tuple[list[dict], list[s
             open_.append(i)
         elif w in (")", "}", "]") and open_:
             ends[open_.pop()] = i
+    groups = []
+    for i, w in enumerate(words):
+        if w in _GROUP and words[i - 1:i] != ["."]:
+            j = next((j for j in range(i + 1, min(i + 6, len(words))) if words[j] == "("), -1)
+            if j in ends and {"{", "=>"} & set(words[j:ends[j]]):
+                groups.append((at[i], at[ends[j]]))
     out, hooks, i = [], [], -1
+
+    def within(a: int, b: int) -> list[tuple[int, int]]:
+        return [g for g in groups if g[0] <= a and b <= g[1]]
     while (i := i + 1) < len(words):
         w = words[i]
         if ext == ".go":
@@ -200,14 +242,17 @@ def tests(text: str, ext: str, words: list[str], at) -> tuple[list[dict], list[s
         end = ends[j]
         raw = "\n".join(lines[at[i] - 1:at[end]])
         if w in _HOOK:
-            hooks.append(_flat(raw))
+            hooks.append(_same(raw))
         elif words[j + 1] == '"' and {"{", "=>"} & set(words[j:end]):
             m = work._TITLES.search(raw)
-            out.append(_test(at[i], at[end], m[2] if m else "", raw[:m.start(1)] + raw[m.end():] if m else raw, work.nameless(words, i, end + 1)))
+            out.append(_test(at[i], at[end], m[2] if m else "", raw[:m.start(1)] + raw[m.end():] if m else raw, work.nameless(words, i, end + 1), within(at[i], at[end])))
         else:
             continue
         i = end
-    return out, sorted(hooks)
+    bare = _NOTES.sub(lambda m: m[1] or "\n" * m[0].count("\n"), text)  # a comment says nothing about what a test does
+    bare = _IMPORTED.sub(lambda m: "\n" * m[0].count("\n") if re.search(r"[\w$*]", m[1]) else m[0], bare)
+    bare = re.sub(r"""(['"])(\.\.?/[^'"\n]*)\1""", lambda m: f'"{posixpath.normpath(posixpath.join(folder, m[2]))}"', bare)
+    return out, sorted(hooks), lambda t: _around(bare.split("\n"), t, out, groups)
 
 
 def _to_end(text: str, at: int) -> int:
@@ -228,29 +273,25 @@ def _given(path: str, text: str) -> tuple[dict[str, str], str]:
     """What each name of a file stands for, word for word, and what counts for every test in it: its mocks."""
     out, folder = defaultdict(set), posixpath.dirname(path)
     if path.endswith(".py"):
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                tree = ast.parse(text)
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
+        if (tree := _tree(text)) is None:
             return {}, path  # nothing is sure
         lines = text.split("\n")
         for node in tree.body:
-            said = _flat("\n".join(lines[min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))]) - 1:node.end_lineno]))
+            said = _same("\n".join(lines[min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))]) - 1:node.end_lineno]))
             names = [node.name] if hasattr(node, "name") else [(a.asname or a.name).split(".")[0] for a in node.names] if isinstance(node, (ast.Import, ast.ImportFrom)) else [n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
             for name in names:
                 out[name].add(said + (folder if isinstance(node, ast.ImportFrom) and node.level else ""))
         return {k: "\n".join(sorted(v)) for k, v in out.items()}, folder  # a conftest.py counts for its folder
     dart = path.endswith(".dart")
     for m in [*_DECLARED.finditer(text), *(_DART_DECLARED.finditer(text) if dart else ())]:
-        said = _flat(text[m.start():_to_end(text, m.end())])
+        said = _same(text[m.start():_to_end(text, m.end())])
         for name in re.findall(r"[\w$]+", m[1]):
             out[name].add(said)
     for m in _IMPORTED.finditer(text):
         where = posixpath.normpath(posixpath.join(folder, m[2])) if m[2].startswith(".") else m[2]
         for name in re.findall(r"[\w$]+", m[1]) or ["*"]:
             out[name].add(where)
-    mocks = sorted(_flat(text[m.start():_to_end(text, m.end() - 1)]) for m in _MOCK.finditer(text))
+    mocks = sorted(_same(text[m.start():_to_end(text, m.end() - 1)]) for m in _MOCK.finditer(text))
     for_all = "\n".join(mocks) + (folder if path.endswith(".go") else "")
     if dart:  # there, a name does not say which file it comes from
         for_all += "\n".join(sorted(posixpath.normpath(posixpath.join(folder, x)) if ":" not in x else x for x in re.findall(r"^import\s+['\"]([^'\"\n]+)", text, re.M)))
@@ -318,14 +359,15 @@ def verdict(files: list[dict], texts: list[str], names: list[str]) -> dict:
 
 
 def _tests(files, texts, names, read, code, shared) -> dict:
-    every = [tests(t, f["ext"], *r) for f, t, r in zip(files, texts, read)]
-    given = [_given(f["path"], t) for f, t in zip(files, texts)]
-    lines = [set().union(*(range(t["from"], t["to"] + 1) for t in some)) for some, _ in every]
+    every = [tests(t, f["ext"], *r, posixpath.dirname(f["path"])) for f, t, r in zip(files, texts, read)]
+    # What a name stands for inside another test does not count.
+    given = [_given(f["path"], "\n".join("" if n in its else x for n, x in enumerate(t.split("\n"), 1))) for f, t, its in zip(files, texts, [{n for t in some for n in range(t["from"], t["to"] + 1)} for some, *_ in every])]
+    lines = [set().union(*(range(t["from"], t["to"] + 1) for t in some)) for some, *_ in every]
     seen, table, twice, look, parts = defaultdict(list), defaultdict(list), [], [], []
 
     def long(i: int, t: dict) -> int:
         return len(code[i] & set(range(t["from"], t["to"] + 1)))
-    for i, (some, hooks) in enumerate(every):
+    for i, (some, hooks, around) in enumerate(every):
         hit = shared(i, 0) if i else set().union(*(shared(0, k) for k in range(1, len(files))))
         spots, gone = _spans((hit & code[i]) - lines[i]), 0
         setup = len((hit & code[i]) - lines[i])
@@ -334,7 +376,7 @@ def _tests(files, texts, names, read, code, shared) -> dict:
                 k, o = twin
                 entry = {"title": t["title"], "at": [[k, o["from"], o["to"]], [i, t["from"], t["to"]]]}
                 # The same steps are the same test only when all that they go by is the same too.
-                if hooks == every[k][1] and given[i][1] == given[k][1] and _stands_for(t["raw"], given[i][0]) == _stands_for(t["raw"], given[k][0]):
+                if hooks == every[k][1] and given[i][1] == given[k][1] and _stands_for(t["raw"], given[i][0]) == _stands_for(t["raw"], given[k][0]) and around(t) == every[k][2](o):
                     twice.append(entry)
                     gone += long(i, t)
                 else:
@@ -357,14 +399,31 @@ def _tests(files, texts, names, read, code, shared) -> dict:
     if twice:
         steps.append(f"Remove {_n(len(twice), 'test')} that {'is' if len(twice) == 1 else 'are'} there twice, word for word and with the same set-up: {_titles(twice)}.")
     if look:
-        steps.append(f"Look at {_n(len(look), 'test')} with the same steps but another set-up: {_titles(look)}. {'It' if len(look) == 1 else 'They'} may test something else.")
+        steps.append(f"Look at {_n(len(look), 'test')} with the same steps, but with something else around {'it' if len(look) == 1 else 'them'}: {_titles(look)}. {'It' if len(look) == 1 else 'They'} may test something else.")
     if could:
         steps.append(f"{_n(sum(map(len, could)), 'test')} differ only in names and values. {'They' if len(could) == 1 else f'In {len(could):,} groups, they'} could be tables of cases, about {_n(rows, 'line')} fewer.")
     if stay:
         steps.append(f"Keep {'the other ' if twice else 'all '}{_n(stay, 'test')}: no two are word for word the same with the same set-up.")
     say = ("One set-up instead of " + str(len(use) + 1) if use else f"{_n(len(twice), 'test')} fewer" if twice else "Only look") + (f". {_n(stay, 'test')} {'stays' if stay == 1 else 'stay'}" if stay else "")
-    return {"kind": "tests", "say": say, "steps": steps, "parts": parts, "tests": total, "twice": twice[:40], "look": look[:40], "keep": 0, "less": moved + sum(p["twice"] for p in parts), "mocks": mocks if use else 0,
-            "table": [[[i, t["from"], t["title"]] for i, t in g] for g in could[:20]]}
+    return {"kind": "tests", "say": say, "steps": steps, "parts": parts, "tests": total, "twice": twice, "look": look, "keep": 0, "less": moved + sum(p["twice"] for p in parts), "mocks": mocks if use else 0,
+            "table": [[[i, t["from"], t["title"]] for i, t in g] for g in could]}
+
+
+def _differ(one: str, two: str, mine: list[int], there: list[int], indents: bool) -> list[int]:
+    """The lines of the one that the other does not have, word for word and in the same order."""
+    def plain(text: str, at: list[int]) -> list[str]:
+        lines = text.split("\n")
+        return [lines[n - 1].rstrip() if indents else " ".join(lines[n - 1].split()) for n in at]
+    a, b = plain(one, mine), plain(two, there)
+    left = iter(b)
+    if all(x in left for x in a):  # all of it, in its order, with perhaps something in between
+        return []
+    has = Counter(b)
+    if out := [n for n, x in zip(mine, a) if x not in has]:
+        return out
+    same = SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+    kept = {n for m in same for n in range(m.a, m.a + m.size)}
+    return [n for k, n in enumerate(mine) if k not in kept]
 
 
 def _tools(files, texts, names, read, code, shared) -> dict:
@@ -381,22 +440,29 @@ def _tools(files, texts, names, read, code, shared) -> dict:
             mine = code[i] & set(range(a, b + 1))
             if i != keep and len(mine & hit) < .9 * len(mine):
                 own.append([name, a, b])
-        parts.append({"setup": len(hit), "twice": 0, "only": len(code[i]) - len(hit), "functions": len(every[i]), "own": own[:40], "spots": _spans(hit), "hit": sorted(hit)})
+        parts.append({"setup": len(hit), "twice": 0, "only": len(code[i]) - len(hit), "functions": len(every[i]), "own": own, "differ": [], "spots": _spans(hit), "hit": sorted(hit)})
         if i != keep:
             less += len(hit)
-            (whole if len(hit) >= WHOLE * len(code[i]) else share).append(i)
+            if len(hit) < WHOLE * len(code[i]):
+                share.append(i)
+                continue
+            whole.append(i)
+            own[:] = [o for o in own if o[0] not in {x[0] for x in every[keep]}]  # with the same name there: a few lines differ
+            parts[-1]["differ"] = _differ(texts[i], texts[keep], sorted(code[i] - {n for _, a, b in own for n in range(a, b + 1)}), sorted(code[keep]), files[i]["ext"] == ".py")
     by = _users(files[keep])
     steps = []
     if whole:
         why = f"it is used by {_list(by, 9)}" if by else "it is the biggest. Check first who uses them, as another file puts together a name that fits" if any(f.get("used", {}).get("maybe") for f in files) else "nobody uses any of them, and it is the biggest" if not any(map(_users, files)) else "it is the biggest"
         steps.append(f"Keep {names[keep]}: {why}.")
         for i in whole:
-            own, left, who = parts[i]["own"], parts[i]["only"], _users(files[i])
-            steps.append(f"{names[i]}: " + (f"bring over {_list([o[0] for o in own])}" if own else f"look at the {_n(left, 'line')} that only it has" if left else "nothing is only in it") + (f", change who uses it ({_list(who, 9)})" if who else "") + ", then it can go.")
+            own, other, who = parts[i]["own"], parts[i]["differ"], _users(files[i])
+            do = [*([f"bring over {_list([o[0] for o in own])}"] if own else []), *([f"look at {_n(len(other), 'line')} of it that {names[keep]} does not have like that, such as line {other[0]}, as {'it' if len(other) == 1 else 'they'} may do something else"] if other else [])]
+            steps.append(f"{names[i]}: " + (", and ".join(do) or "nothing is only in it") + (f", change who uses it ({_list(who, 9)})" if who else "") + (f". It can go only when {names[keep]} does all that it does." if do else ", then it can go."))
     if share:
         one = len(share) == 1
         steps.append(f"{_list([names[i] for i in share], 5)} {'has' if one else 'have'} a job of {'its' if one else 'their'} own too: put the shared part into one helper, let {names[keep]} use it as well, and keep the files.")
-    say = "One file could do it all" if not share else "One helper for the part they share" if not whole else f"{_n(len(whole), 'file')} could go into {names[keep]}, and the rest share a helper"
+    differ = sum(len(p["differ"]) + len(p["own"]) for p in parts)
+    say = ("One file could do it all" + (", once it does what differs" if differ else "")) if not share else "One helper for the part they share" if not whole else f"{_n(len(whole), 'file')} could go into {names[keep]}, and the rest share a helper"
     return {"kind": "tools", "say": say, "steps": steps, "parts": parts, "keep": keep, "whole": whole, "less": less}
 
 
@@ -405,6 +471,7 @@ def _one(found: dict, s: dict, texts: list[str]) -> dict:
     one = len({f["repo"] for f in files}) == 1
     above = posixpath.commonpath([posixpath.dirname(f["path"]) for f in files]) if one else ""
     names = [posixpath.relpath(f["path"], above) if above else ("" if one else found["repos"][f["repo"]]["name"] + ": ") + f["path"] for f in files]
+    names = [_said(x) for x in names]
     return verdict(files, texts, names)
 
 
@@ -463,8 +530,8 @@ def task(number: int) -> str:
     found, s, texts = _set(number)
     d, files = _one(found, s, texts), [found["files"][i["file"]] for i in s["items"]]
     repos, tested = [found["repos"][f["repo"]] for f in files], d["kind"] == "tests"
-    at = [(f"{r['name']}: " if len({x["path"] for x in repos}) > 1 else "") + f["path"] for f, r in zip(files, repos)]
-    out = [f"# {d['say']}", "", f"About {d['before'] - d['after']:,} of {d['before']:,} lines of code fewer. In {', '.join(dict.fromkeys(r['path'] + ' (' + r['version'] + ')' for r in repos))}.", "", "## The files", ""]
+    at = [_said((f"{r['name']}: " if len({x["path"] for x in repos}) > 1 else "") + f["path"]) for f, r in zip(files, repos)]
+    out = [f"# {d['say']}", "", f"About {d['before'] - d['after']:,} of {d['before']:,} lines of code fewer. In {', '.join(dict.fromkeys(_said(r['path']) + ' (' + r['version'] + ')' for r in repos))}.", "", "## The files", ""]
     for i, p in enumerate(d["parts"]):
         spots = ", ".join(f"{a}-{b}" if b > a else str(a) for a, b in sorted(sorted(p["spots"], key=lambda x: x[0] - x[1])[:12]))
         out.append(f"{i + 1}. `{at[i]}`: " + (_n(p["tests"], "test") if tested else "to keep" if i == d["keep"] else _n(p["functions"], "function")) + (f". {'Set-up' if tested else 'Code'} that the others have too: lines {spots}" + (" and shorter ones" if len(p["spots"]) > 12 else "") if spots else ""))
@@ -472,6 +539,8 @@ def task(number: int) -> str:
     if tested:
         if d["twice"]:
             out += ["", "## There twice: remove the second one", ""] + [f"- “{t['title']}”: {at[t['at'][0][0]]}:{t['at'][0][1]} and {at[t['at'][1][0]]}:{t['at'][1][1]}" for t in d["twice"]]
+        if d["look"]:
+            out += ["", "## The same steps, with something else around them: look, and keep what tests something else", ""] + [f"- “{t['title']}”: {at[t['at'][0][0]]}:{t['at'][0][1]} and {at[t['at'][1][0]]}:{t['at'][1][1]}" for t in d["look"]]
         if d["table"]:
             out += ["", "## Could be one table of cases", ""] + ["- " + ", ".join(f"{at[g[0][0]]}:{'/'.join(str(x[1]) for x in g if x[0] == g[0][0])}" for g in [[y for y in g if y[0] == k] for k in dict.fromkeys(x[0] for x in g)]) for g in d["table"]]
         out += ["", "## Done when", "", f"- The same tests pass as before, {d['tests']:,} in all{f', without the {len(d['twice'])} that were there twice' if d['twice'] else ''}. Run them first, to know what passes now.",
@@ -480,5 +549,7 @@ def task(number: int) -> str:
         own = [(i, o) for i, p in enumerate(d["parts"]) for o in p["own"]]
         if own:
             out += ["", "## Only in one of them", ""] + [f"- `{o[0]}`: {at[i]}:{o[1]}-{o[2]}" for i, o in own]
+        if any(p["differ"] for p in d["parts"]):
+            out += ["", f"## Not like that in {at[d['keep']]}: do these do something else?", ""] + [f"- {at[i]}: lines {', '.join(f'{a}-{b}' if b > a else str(a) for a, b in _spans(set(p['differ'])))}" for i, p in enumerate(d["parts"]) if p["differ"]]
         out += ["", "## Done when", "", "- Everything that called one of these files or its functions still works, and the tests pass as before.", "- Nothing that only one of them could do is lost.", "- What they share stands in one place."]
     return "\n".join(out) + "\n"

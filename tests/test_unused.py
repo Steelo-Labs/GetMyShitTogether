@@ -227,6 +227,18 @@ def test_a_package_for_others_offers_what_they_can_see(about, left):
     assert {k.split(":")[1] for k in look(files)} == left
 
 
+@pytest.mark.parametrize("about, public", [("[[tool.uv.index]]\nurl = 'https://garden.example/simple'\n", False), ("[project.urls]\nHome = 'https://garden.example'\n", True), ("[tool.poetry]\nhomepage = 'https://garden.example'\n", True), ("[project\n", False)])
+def test_only_what_speaks_of_the_package_itself_makes_it_public(about, public):
+    assert unused._is_public("pyproject.toml", about) == public
+    assert unused._is_public("setup.cfg", "[metadata]\nname = garden\nurl = https://garden.example\n") and not unused._is_public("setup.cfg", "[shed]\nurl = x\n")
+
+
+def test_many_files_that_nobody_brings_in_take_no_time():
+    began = time.time()
+    look({"main.py": ""} | {f"garden/bed{i}/rows{i}.py": "x = 1\n" for i in range(4000)})
+    assert time.time() - began < 6
+
+
 def test_what_measures_is_not_unused():
     assert not look({"main.py": "", "benchmarks/beds.py": "class Beds:\n    def setup(self):\n        pass\n\n    def time_water(self):\n        pass\n"})
 

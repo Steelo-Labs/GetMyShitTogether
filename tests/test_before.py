@@ -405,3 +405,8 @@ def test_other_words_for_the_same_thing_find_more(shop, capsys):
 def test_a_class_does_not_get_the_words_of_what_comes_after_it():
     lines = "class Bed(Plot):\n    rows = 3\n\n\ndef dig(x):\n    \"\"\"Turn the soil.\"\"\"\n".split("\n")
     assert before._inside(lines, 1, 2) == "" and before._inside(lines, 5, 6) == "Turn the soil."
+
+
+def test_a_wording_that_says_nothing_is_left_out():
+    assert before._asked("split a list / do it / chunks") == ["split a list", "chunks"] and before._asked("do it") == ["do it"]
+    assert len(before._asked(" / ".join(f"bed{i}" for i in range(12)))) == 8

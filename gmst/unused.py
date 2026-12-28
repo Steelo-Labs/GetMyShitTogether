@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import ast
 import bisect
+import configparser
 import posixpath
 import re
+import tomllib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 
@@ -47,6 +49,22 @@ _ASKED = {"getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialP
           "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "default"}  # a web framework asks a page for these
 _FOR_TESTS = re.compile(r"(?:(?:^|_)for_?|For_?)[tT]est(?:s|ing)?$|(?:(?:^|_)t|T)ests?_?(?:[oO]nly|[hH]elpers?|[uU]tils?|[hH]ooks?|[sS]eams?)$|^__tests?(?![a-z])|(?:^|_)(?:FOR_TESTS?|TESTS?_ONLY)$")  # resetCacheForTest
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
+
+
+def _is_public(name: str, text: str) -> bool:
+    """Does a pyproject.toml or setup.cfg speak of a package that others can get? Then it has a class or a page on the web."""
+    if "Private ::" in text:
+        return False
+    try:
+        if name == "setup.cfg":
+            cfg = configparser.ConfigParser(interpolation=None, strict=False)
+            cfg.read_string(text)
+            return cfg.has_section("metadata") and any(re.fullmatch(r"classifiers?|url|home[-_]?page|project_urls", k) for k in cfg["metadata"])
+        d = tomllib.loads(text)
+        tool = d.get("tool", {})
+        return any(isinstance(x, dict) and {"classifiers", "urls", "homepage", "home-page", "repository"} & x.keys() for x in (d.get("project"), tool.get("poetry"), tool.get("flit", {}).get("metadata")))
+    except (configparser.Error, ValueError, AttributeError, RecursionError):
+        return False
 
 
 class Piece:
@@ -669,7 +687,7 @@ class Repo:
             if not re.search(r"^publish_to:\s*['\"]?none", text, re.M):
                 self.library.add(posixpath.join(folder, "lib"))
         elif name in ("pyproject.toml", "setup.cfg"):
-            if re.search(r"^\s*(?:classifiers?|url|home-?page|repository)\s*=|^\[(?:project|tool\.poetry)\.urls\]", text, re.M | re.I) and "Private ::" not in text:
+            if _is_public(name, text):
                 self.shared.add(folder)
             for m in re.finditer(r"=\s*['\"]?([\w.]+):(\w+)", text):
                 self.commands.add(m[2])
@@ -884,9 +902,10 @@ class Repo:
     def _loaded(self, f: File) -> str:
         """The other file that puts a name together that fits this one, and loads that."""
         folder, name = posixpath.split(f.path)
-        for by in self.files:
-            here = posixpath.dirname(by.path)
-            for says in by.loads if by is not f and by.role != "test" and (by.ext == ".py") == (f.ext == ".py") else ():
+        if not hasattr(self, "loaders"):  # only a few do that
+            self.loaders = [(by, posixpath.dirname(by.path)) for by in self.files if by.loads and by.role != "test"]
+        for by, here in self.loaders:
+            for says in by.loads if by is not f and (by.ext == ".py") == (f.ext == ".py") else ():
                 own = not says or says[0] == "."
                 *above, start = says.replace(".", "/").strip("/").split("/") if by.ext == ".py" else re.sub(r"^(?:\.*/)+", "", says).split("/")
                 if by.ext == ".py" and says[-1:] == "." and start:  # “garden.plugs.” + name

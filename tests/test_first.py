@@ -136,3 +136,21 @@ def test_only_the_repository_that_was_ticked_is_added(computer):
     assert [r["path"] for r in app.post_repos({"add": str(out), "only": True})["repos"]] == [str(out)]
     assert len(app.post_repos({"add": str(out)})["repos"]) == 2
     assert "found" not in app.get_repos({})
+
+
+def test_two_looks_at_other_code_are_not_mixed(computer):
+    a, b = repo(computer / "a", {"one.py": SAME, "two.py": SAME}), repo(computer / "b", {"main.py": "print(1)\n", "src/x.py": "def rust():\n    return 1\n"})
+    from gmst import tools
+    work.find([{"path": str(a), "version": "HEAD"}])
+    assert [r["name"] for r in first.code()["repos"]] == ["a"]
+    tools.look([{"path": str(b), "version": "HEAD"}])
+    d = first.code()
+    assert [r["name"] for r in d["repos"]] == ["b"] and d["missing"] == ["same"] and "same" not in {c["kind"] for c in d["cards"]}
+
+
+def test_a_repository_that_has_gone_does_not_ask_for_a_new_look_for_ever(computer):
+    a, b = repo(computer / "a", {"one.py": SAME, "two.py": SAME}), repo(computer / "b")
+    work.save("repos", [{"path": str(p), "version": "HEAD", "versions": ["HEAD"], "on": True} for p in (a, b)])
+    b.rename(computer.parent / "moved")
+    work.find([{"path": str(a), "version": "HEAD"}])
+    assert server.App.get_work(None, {})["old"] is False
