@@ -85,3 +85,58 @@ def test_the_command(tmp_path, capsys):
     assert cli.main(["commands", at, "--json"]) == 0
     got = json.loads(capsys.readouterr().out)
     assert got["total"] >= len(got["items"]) and all(e["every"] for e in got["items"])
+
+
+def risks(tmp_path, files):
+    commit(tmp_path / "x", files)
+    return {e["name"]: {r["what"] for r in e["risk"]} for e in front.look(str(tmp_path / "x"))["items"]}
+
+
+@pytest.mark.parametrize("files, name", [
+    ({"justfile": "publ:\n    npm publish\nzed: publ\n    echo done\n"}, "zed"),
+    ({"Makefile": "publ:\n\tnpm publish\nzed: publ\n"}, "zed"),
+    ({"Makefile": "publ:\n\tnpm publish\nzed:\n\t$(MAKE) publ\n"}, "zed"),
+    ({"Taskfile.yml": "tasks:\n  publ:\n    cmds:\n      - npm publish\n  zed:\n    deps: [publ]\n"}, "zed"),
+    ({"Taskfile.yml": "tasks:\n  publ:\n    cmds:\n      - npm publish\n  zed:\n    cmds:\n      - task: publ\n"}, "zed"),
+    ({"package.json": json.dumps({"scripts": {"zed": "tsc", "postzed": "git push origin main"}})}, "zed"),
+    ({"composer.json": json.dumps({"scripts": {"zed": ["@send"], "send": "git push"}})}, "zed"),
+    ({"package.json": json.dumps({"scripts": {"zed": "bash scripts/x.sh", "send": "firebase deploy"}}), "scripts/x.sh": "set -e\nnpm run send\n"}, "zed"),
+    ({"package.json": json.dumps({"scripts": {"zed": "node scripts/x.mjs", "send": "firebase deploy"}}), "scripts/x.mjs": "execSync('npm run send');\n"}, "zed"),
+    ({"package.json": json.dumps({"scripts": {"send": "firebase deploy"}}), "scripts/zed.sh": "npm run send\n"}, "zed.sh"),
+    ({"package.json": json.dumps({"scripts": {"zed": "run-s a send", "a": "tsc", "send": "firebase deploy"}})}, "zed"),
+    ({"package.json": json.dumps({"scripts": {"zed": "pnpm --filter web run send", "send": "echo no"}}), "web/package.json": json.dumps({"scripts": {"send": "firebase deploy"}})}, "zed"),
+    ({"package.json": json.dumps({"scripts": {"zed": "yarn workspace web send"}}), "web/package.json": json.dumps({"scripts": {"send": "firebase deploy"}})}, "zed")])
+def test_it_follows_a_command_all_the_way(tmp_path, files, name):
+    assert "live" in risks(tmp_path, files)[name]
+
+
+def test_what_a_script_only_speaks_of(tmp_path):
+    got = risks(tmp_path, {"package.json": json.dumps({"scripts": {"send": "firebase deploy"}}), "scripts/a.sh": "# npm run send\necho \"now npm run send\"\n", "scripts/b.mjs": "console.log(process.argv, 'then: npm run send');\n"})
+    assert got["a.sh"] == got["b.mjs"] == set()
+
+
+@pytest.mark.parametrize("line, what", [
+    ('echo "Deploying" && firebase deploy', "live"), ("echo Deploying; firebase deploy", "live"), ('echo "first a; then git push"', None), ('echo "DROP TABLE beds" | psql', "takes"), ("print('git push')", None),
+    ("rm -rf data tmp", "takes"), ('rm -rf "$TMPDIR/x"', None), ("rm -rf tmp 2>/dev/null || true", None), ("shutil.rmtree(tmp_dir, ignore_errors=True)", None), ("shutil.rmtree(data, onerror=tmp)", "takes"),
+    ("fs.rmSync(path.join(tmpdir, 'x'), { recursive: true })", None), ("Remove-Item $tmp -Recurse -ErrorAction SilentlyContinue", None), ("Remove-Item data, tmp -Recurse", "takes"),
+    ("kubectl -n shop delete pod x", "live"), ("git -C site push", "live"), ("kubectl get pods", None), ("npm --workspace web publish", "live")])
+def test_a_line_of_a_script(line, what):
+    assert [r["what"] for r in front._risks("x", [("a.sh", line)], [])] == ([what] if what else [])
+
+
+def test_npm_starts_none_of_what_it_adds(tmp_path):
+    some = ["install", "prepare", "publish", "prebuild", "view"]
+    commit(tmp_path / "x", {"package.json": json.dumps({"scripts": {"build": "tsc", "preview": "vite"}}), "README.md": "\n".join(f"Run scripts/{n}.sh and `scripts/{n}.sh`" for n in some)} | {f"scripts/{n}.sh": f"echo {n}\n" for n in some})
+    d = front.look(str(tmp_path / "x"))
+    assert set(json.loads(front.write(d, "package.json"))["scripts"]) == {"install-script", "prepare-script", "publish-script", "prebuild-2", "view-2"}
+    assert "\ninstall:\n" in front.write(d, "make")  # there it is a name like any other
+
+
+def test_a_name_that_would_break_out(tmp_path):
+    odd = ["scripts/my tool.sh", "scripts/a;echo no.sh", "scripts/$(no).sh"]
+    commit(tmp_path / "x", {"package.json": "{}", **{p: "echo 1\n" for p in odd}})
+    d = front.look(str(tmp_path / "x"))
+    assert {e["call"] for e in d["items"]} == {'bash "scripts/my tool.sh"', 'bash "scripts/a;echo no.sh"', "bash 'scripts/$(no).sh'"}
+    for e in d["items"]:
+        e["every"] = True
+    assert json.loads(front.write(d, "package.json")) == {"scripts": {}}

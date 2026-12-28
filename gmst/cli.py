@@ -304,12 +304,17 @@ def _untangle(a, line) -> int:
     if not d["imports"]:
         print("It found no file here that brings in another one. It can follow JavaScript, TypeScript, Python and Dart.")
         return 0
+    for x in d["skipped"]:
+        print(clean(f"NOT LOOKED AT: {x['in'] or 'the top folder'} has {x['folders']:,} folders in it that use each other, and that is too many to put in order. The folders inside those were looked at."))
+    if not d["circles"] and d["skipped"]:
+        print("No circles in the other folders.")
+        return 0
     if not d["circles"]:
         print(f"NO CIRCLES. {d['files']:,} files, {d['imports']:,} imports between them, and no two folders that need each other.")
         return 0
     print(f"\nIN A CIRCLE: folders that need each other, in {len(d['circles']):,} {'place' if len(d['circles']) == 1 else 'places'}. {d['wrong']:,} of {d['imports']:,} imports go against the best order.")
     for c in d["circles"][:None if a.all else 4]:
-        print(clean(f"\n  in {c['in'] or 'the top folder'}: {', '.join(c['folders'][:10])}{' …' if len(c['folders']) > 10 else ''}. {c['wrong']:,} of {c['imports']:,} imports go the wrong way"))
+        print("\n" + clean(f"  in {c['in'] or 'the top folder'}: {', '.join(c['folders'][:10])}{' …' if len(c['folders']) > 10 else ''}. {c['wrong']:,} of {c['imports']:,} imports go the wrong way"))
         for e in c["ends"][:None if a.all else 3]:
             print(clean(f"    {e['from']} should not need {e['to']}: {e['n']:,} {'import' if e['n'] == 1 else 'imports'}"))
             for x in e["imports"][:None if a.all else 1]:
@@ -323,9 +328,15 @@ def _untangle(a, line) -> int:
         print(f"       ends {x['ends']:,}, and {x['left']:,} are left. {x['used_by']:,} {'file uses' if x['used_by'] == 1 else 'files use'} it, and it needs {x['needs']:,}")
         if x["part"]:
             print(clean(f"       perhaps only a part of it has to go: {', '.join(x['part'][:6])}"))
+        if x["by_hand"]:
+            print(clean(f"       to do by hand, as it {x['by_hand']}"))
     if d["moves"]:
-        x = d["moves"][0]
-        print(clean(f"\nThis is a plan, and nothing was changed. Whether a file belongs there is for you or your agent to say.\nTo see every line that changes with a move, and to try it on a branch with your tests:\n  gmst tidy {json.dumps(d['repo'], ensure_ascii=False) if ' ' in d['repo'] else d['repo']} --move {x['path']}={x['to']}/{x['path'].rsplit('/', 1)[-1]} --try"))
+        print("\nThis is a plan, and nothing was changed. Whether a file belongs there is for you or your agent to say.")
+        if x := next((x for x in d["moves"] if not x["by_hand"]), None):
+            print("To see every line that changes with a move, and to try it on a branch with your tests:")
+            print(clean(f"  gmst tidy {tools.quoted(d['repo'])} --move {tools.quoted(x['path'] + '=' + x['to'] + '/' + x['path'].rsplit('/', 1)[-1])}{' --shared' if a.shared else ''} --try"))
+        else:
+            print("gmst tidy cannot make these moves for you, for the reasons above. Move the file with git mv, then correct the imports that your type check or your tests point to.")
     else:
         print("\nNo move of one file makes it better. So these need a split: take out what the other folder uses, and put that where both can reach it. Nothing was changed.")
     return 0
@@ -385,6 +396,7 @@ def _tidy(a, line) -> int:
                 print(clean(f"    {c['by']}{':' + str(c['line']) if c['line'] else ''}: each {c['why']}"))
             if len(x["changes"]) > 4 and not a.all:
                 print(f"    … and {len(x['changes']) - 4:,} more. --all shows them.")
+        print("  Then look again: only then does it read all that would change with them, and that can hold back one more.")
     if d["moves"] and (some := d.get("unread")):
         print("\n" + clean(f"NOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
     if a.attempt and d["moves"]:

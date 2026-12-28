@@ -15,7 +15,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import git, keep, tools, unused, work
+from . import git, keep, tidy, tools, unused, work
 from .scan import Cancelled, Progress
 
 MOVES = 8      # that it proposes. After those, look again
@@ -182,7 +182,9 @@ def look(repo: str, version: str = "HEAD", most: int = MOVES, progress: Progress
     stays = keep.read(repo, at)
     m = Map(ties)
     there = {f.path.lower() for f in known.files}
-    levels = {top: t for top, t in m.levels().items() if len({x for k in t for x in k}) <= WIDE}
+    levels = m.levels()
+    wide = {top: n for top, t in levels.items() if (n := len({x for k in t for x in k})) > WIDE}
+    levels = {top: t for top, t in levels.items() if top not in wide}
     found = []
     counts: dict[str, int] = {}
     for top, t in levels.items():
@@ -203,7 +205,7 @@ def look(repo: str, version: str = "HEAD", most: int = MOVES, progress: Progress
         for path, to in _tries(m, levels, counts, known, stays, there):
             new = f"{to}/{posixpath.basename(path)}"
             m.at[path] = new
-            changed = _changed(m, levels, path, new, before=m_before(m, path, ties))
+            changed = _changed(m, levels, wide, path, before=m_before(m, path, ties))
             gain = sum(counts.get(top, 0) - n for top, (_, n) in changed.items())
             rank = (gain, -len(m.near[path]), path)
             if gain > 0 and (best is None or rank > best[0]):
@@ -219,8 +221,14 @@ def look(repo: str, version: str = "HEAD", most: int = MOVES, progress: Progress
         for top, (t, n) in changed.items():
             levels[top], counts[top] = t, n
         now -= gain
+    if moves:  # which of them can “gmst tidy” make, and what does a person have to do by hand?
+        progress(stage="Looking which it can make for you")
+        got = tidy.plan(repo, at, {x["path"]: f"{x['to']}/{posixpath.basename(x['path'])}" for x in moves}, cancelled=cancelled)
+        why = {s["path"]: s["why"] + (f" ({s['by']}{':' + str(s['line']) if s['line'] else ''})" if s["by"] and s["by"] != s["path"] else "") for s in got["stays"]}
+        for x in moves:
+            x["by_hand"] = why.get(x["path"], "")
     out = {"at": time.time(), "took": round(time.time() - began, 1), "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "version": version, "commit": at, "files": len(known.files), "imports": len(ties),
-           "circles": found, "wrong": before, "moves": moves, "left": now}
+           "circles": found, "wrong": before, "moves": moves, "left": now, "skipped": [{"in": top, "folders": n} for top, n in sorted(wide.items())]}
     work.save("untangle", out)
     return out
 
@@ -236,7 +244,7 @@ def m_before(m: Map, path: str, ties: dict) -> dict[str, Counter]:
     return out
 
 
-def _changed(m: Map, levels: dict, path: str, new: str, before: dict[str, Counter]) -> dict[str, tuple[dict, int]]:
+def _changed(m: Map, levels: dict, wide: dict[str, int], path: str, before: dict[str, Counter]) -> dict[str, tuple[dict, int]]:
     """The levels that are not the same after this move, and what goes the wrong way in each."""
     after: dict[str, Counter] = defaultdict(Counter)
     for a, b in m.near[path]:
@@ -244,12 +252,12 @@ def _changed(m: Map, levels: dict, path: str, new: str, before: dict[str, Counte
             after[s[0]][s[1], s[2]] += m.ties[a, b]
     out = {}
     for top in before.keys() | after.keys():
-        if before.get(top) != after.get(top):
+        if before.get(top) != after.get(top) and top not in wide:
             t = Counter(levels.get(top, {}))
             t.subtract(before.get(top, {}))
             t.update(after.get(top, {}))
             t = {k: n for k, n in t.items() if n > 0}
-            out[top] = t, _level(t)[1] if len({x for k in t for x in k}) <= WIDE else 0
+            out[top] = t, _level(t)[1]
     return out
 
 

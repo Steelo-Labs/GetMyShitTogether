@@ -13,6 +13,7 @@ import json
 import math
 import os
 import re
+import shlex
 import threading
 import time
 from collections import Counter, defaultdict
@@ -826,6 +827,12 @@ def _once(notes: list[dict]) -> list[dict]:
     return list({(n["what"], n["repo"], n["path"], n["name"], n["says"]): n for n in notes}.values())
 
 
+def quoted(word: str) -> str:
+    """As one word on a command line. A name can hold a space, or a sign that starts something else. Double quotes work in every shell, but not around a $ or a `."""
+    word = f"./{word}" if word.startswith("-") else word
+    return word if re.fullmatch(r"[\w@%+=:,./-]+", word) else shlex.quote(word) if re.search(r"[\"$`!%]|\\$", word) else f'"{word}"'
+
+
 def _call(path: str, name: str, text: str = "", there: set[str] | frozenset = frozenset()) -> str:
     """What a person types to start this command, from the top folder of the repository."""
     folder, _, file = path.rpartition("/")
@@ -839,7 +846,7 @@ def _call(path: str, name: str, text: str = "", there: set[str] | frozenset = fr
         for part, h in (("tool.poe.tasks", "poe"), ("tool.taskipy.tasks", "task"), ("tool.pdm.scripts", "pdm run")):
             if (m := re.search(rf"^\[{re.escape(part)}\]\n([\s\S]*?)(?=^\[|\Z)", text, re.M)) and re.search(rf"^[\"']?{re.escape(name)}[\"']?[ \t]*=", m[1], re.M):
                 how = h
-    return (f"cd {folder} && " if folder else "") + f"{how} {name}".strip()
+    return (f"cd {quoted(folder)} && " if folder else "") + f"{how} {quoted(name)}".strip()
 
 
 _ONE = threading.RLock()

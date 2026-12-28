@@ -217,7 +217,7 @@ It never merges, pushes or removes anything. You look through the change and mer
 
 A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop` shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
 
-- **A warning where it matters.** It follows each command into the scripts that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
+- **A warning where it matters.** It follows each command into the scripts and the other commands that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
 - **All the others:** `gmst commands --find "seed the database"`, or `--all`.
 - **As a file:** `gmst commands --write md > COMMANDS.md` makes a page for people and agents. `--write package.json`, `make` or `just` prints what to add, so that the scripts without a command get one.
 
@@ -239,7 +239,7 @@ When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or mov
 
 - **Which imports go the wrong way:** it looks for the order of the folders that the fewest imports go against, and shows those.
 - **Which moves help most:** it tries to move one file at a time, counts again after each, and shows the ones that end the most, one after the other, with the count before and after. A file goes where most of its ties are, or to a shared folder when several folders use it.
-- **Then you or your agent decide.** `gmst tidy C:\code\shop --move FROM=TO --try` makes one of the moves on a branch, with every import that changes with it, and runs your tests.
+- **Then you or your agent decide.** `gmst tidy C:\code\shop --move FROM=TO --try` makes one of the moves on a branch, with every import that changes with it, and runs your tests. It cannot follow every way to name a file, such as `@/cart/money`: `gmst untangle` says for each move whether you have to do it by hand, and why.
 
 `gmst tidy` does the same for scripts that are stuck: it says which few lines hold back the most of them.
 

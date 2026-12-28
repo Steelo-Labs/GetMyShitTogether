@@ -85,8 +85,36 @@ def test_the_command(tmp_path, capsys):
     commit(tmp_path / "shop", SHOP)
     assert cli.main(["untangle", str(tmp_path / "shop")]) == 0
     out = capsys.readouterr().out
-    assert "stock should not need cart: 2 imports" in out and "1. src/cart/money.ts  ->  src/stock/" in out and "--move src/cart/money.ts=src/stock/money.ts --try" in out
+    assert "stock should not need cart: 2 imports" in out and "1. src/cart/money.ts  ->  src/stock/" in out and "--move src/cart/money.ts=src/stock/money.ts --try\n" in out and "\ufffd" not in out
     assert cli.main(["untangle", str(tmp_path / "shop"), "--json"]) == 0 and json.loads(capsys.readouterr().out)["wrong"] == 2
     assert cli.main(["tidy", str(tmp_path / "shop"), "--move", "src/cart/money.ts=src/stock/money.ts"]) == 0
     out = capsys.readouterr().out
     assert "COULD MOVE: 1" in out and "+ import { money } from './money';" in out and "+ import { money } from '../stock/money';" in out
+    assert cli.main(["untangle", str(tmp_path / "shop"), "--shared"]) == 0 and "money.ts --shared --try\n" in capsys.readouterr().out
+
+
+def test_a_move_that_it_cannot_make_itself(tmp_path, capsys):
+    short = SHOP["src/page/page.ts"] + "import { money } from '@/cart/money';\nmoney;\n"
+    [x] = look(tmp_path, SHOP | {"src/page/page.ts": short, "tsconfig.json": '{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}'})["moves"]
+    assert x["path"] == "src/cart/money.ts" and x["by_hand"].startswith("is brought in under a short name") and x["by_hand"].endswith("(src/page/page.ts:3)")
+    assert cli.main(["untangle", str(tmp_path / "shop")]) == 0
+    out = capsys.readouterr().out
+    assert "to do by hand, as it is brought in under a short name" in out and "--move" not in out and "git mv" in out
+
+
+def test_a_folder_with_too_many_folders(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(untangle, "WIDE", 2)
+    d = look(tmp_path, {f"src/{a}/a.ts": f"import {{ x }} from '../{b}/a';\nexport const {a} = x;\n" for a, b in ("de", "ef", "fd")})
+    assert (d["circles"], d["moves"], d["skipped"]) == ([], [], [{"in": "src", "folders": 3}])
+    assert cli.main(["untangle", str(tmp_path / "shop")]) == 0
+    out = capsys.readouterr().out
+    assert "NOT LOOKED AT: src has 3 folders" in out and "NO CIRCLES" not in out
+
+
+def test_all_that_holds_a_script_back(tmp_path):
+    """One that stays for its own words may be held back by somebody else as well, and then one change is not enough."""
+    commit(tmp_path / "shop", {"scripts/a.py": "import os\nTOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\nx = open(TOP + '/scripts/' + 'b.txt')\nimport c\n", "scripts/c.py": "x = 1\n", "run.sh": "python scripts/$1.py\npython scripts/a\n", "README.md": "Run scripts/a.py\n"})
+    got = tidy.plan(str(tmp_path / "shop"), git.ask(str(tmp_path / "shop"), "rev-parse", "HEAD").strip(), {"scripts/a.py": "scripts/x/a.py"})
+    assert not got["moves"], got
+    [x] = got["frees"]
+    assert {c["by"] for c in x["changes"]} == {"scripts/a.py", "run.sh"}, got
