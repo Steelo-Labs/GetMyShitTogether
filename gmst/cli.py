@@ -129,6 +129,8 @@ def _read(folders: list[str], shared: bool, line, how: str) -> bool:
         return False
     tools.look(repos, line)
     line.end()
+    if not work.load("repos"):  # the first look: then the app shows the same ones
+        work.save("repos", [{"path": r["path"], "versions": some, "version": own if (own := r["version"].removeprefix("refs/remotes/")) in some else some[0], "on": True} for r in repos if (some := repo.versions(r["path"]))])
     return True
 
 
