@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -26,14 +27,14 @@ def size(n: float) -> str:
 PARTS = {"copies": "dupe", "folders": "tidy", "unclear": "review", "discards": "clear"}
 
 
-def _sure(question: str, n: int) -> bool:
+def _sure(question: str, n: int, other: str = "Run it in a terminal.") -> bool:
     """Typing the number takes a person who read it. A key pressed by accident does not do it."""
     try:
         if not sys.stdin or not sys.stdin.isatty():
             raise EOFError
         answer = input(f"{question} Type {n} to go ahead: ")
     except EOFError:  # Windows calls an empty input a terminal too
-        raise ValueError("Nobody is here to say yes, so nothing was moved. Run it in a terminal.") from None
+        raise ValueError(f"Nobody is here to say yes, so nothing was moved. {other}") from None
     if answer.strip().replace(",", "") == str(n):
         return True
     print("Nothing was moved.")
@@ -141,24 +142,30 @@ def clean(text: str) -> str:
 VERDICTS = {"ready": "READY TO LOOK AT", "broke": "DO NOT USE THIS BRANCH", "unsure": "CANNOT TELL", "untested": "NOT TESTED"}
 
 
-def _attempt(a, repos: list[dict], d: dict, line, fixes: bool = False) -> int:
-    """The plan on a branch of its own, with the tests before and after."""
+def _commands(a, d: dict) -> tuple[list[dict], list[str]] | None:
+    """What --try would run for this plan: the picked ones, and every command as a line to read, with what sets up the folder first."""
     runs = branch.offers(d["repo"], d["commit"])
     picked = [r for r in runs if (r["say"] in a.run or r["id"] in a.run if a.run else r["on"] and not a.no_run)]
     if a.run and (bad := [x for x in a.run if not any(x in (r["say"], r["id"]) for r in runs)]):
         print(clean(f"This repository has no {bad[0]}. It has: {', '.join(r['id'].removeprefix(': ') for r in runs) or 'no tests that were found'}"), file=sys.stderr)
-        return 2
-    print("\nA new branch, in a new folder beside the project. The folder you work in is not touched, and nothing is merged or pushed.")
+        return None
     firsts = dict.fromkeys((r["first"]["say"], r["first"]["folder"]) for r in picked if r["first"] and not a.no_setup)
-    for say, folder in [*firsts, *((r["say"], r["folder"]) for r in picked)]:
-        print(clean(f"  runs there, before and with the change: {say}" + (f" (in {folder})" if folder else "")))
-    if not picked:
-        print("  no tests run")
-    if fixes and a.yes:  # an agent has no terminal. It says yes to the very plan that it was shown
+    return picked, [say + (f" (in {folder})" if folder else "") for say, folder in [*firsts, *((r["say"], r["folder"]) for r in picked)]]
+
+
+def _attempt(a, repos: list[dict], d: dict, line, fixes: bool = False, runs: tuple[list[dict], list[str]] | None = None) -> int:
+    """The plan on a branch of its own, with the tests before and after."""
+    if not (runs := runs or _commands(a, d)):
+        return 2
+    picked, says = runs
+    print("\nA new branch, in a new folder beside the project. The folder you work in is not touched, and nothing is merged or pushed.")
+    for x in says or ["no test"]:
+        print(clean(f"  runs there, before and with the change: {x}"))
+    if fixes and a.yes:  # an agent has no terminal. It says yes to the very plan and commands that it was shown
         if a.yes != d["id"]:
             print(clean(f"The plan is {d['id']} now, and not {a.yes}. Look at it again first."), file=sys.stderr)
             return 2
-    elif not _sure(f"Make {len(d['fixes']):,} fixes there?" if fixes else f"Move {len(d['moves']):,} there?", len(d["fixes" if fixes else "moves"])):
+    elif not _sure(f"Make {len(d['fixes']):,} fixes there?" if fixes else f"Move {len(d['moves']):,} there?", len(d["fixes" if fixes else "moves"]), *([f"To say yes without a terminal, add: --yes {d['id']}"] if fixes else [])):
         return 0
     got = branch.attempt(repos, d["repo"], [r["id"] for r in picked], not a.no_setup, line, fixes=fixes)
     line.end()
@@ -185,13 +192,20 @@ def _fix(a, line) -> int:
     if not (own := _one(str(scanner.real(a.path)))):
         return 2
     version = (repo.main_line(own) if a.shared else "") or "HEAD"
+    if a.most < 1:
+        print("--most takes 1 or more.", file=sys.stderr)
+        return 2
     d = fix.look(own, version, a.most, a.product, line)
     line.end()
+    if not (runs := _commands(a, d)):
+        return 2
+    d["runs"] = runs[1]
+    d["id"] = hashlib.sha1("\0".join([d["id"], *runs[1]]).encode()).hexdigest()[:8]  # whoever says yes to it says yes to the commands too
     if a.json and not a.attempt:
         print(json.dumps(d, ensure_ascii=False, indent=1))
         return 0
     if d["fixes"]:
-        print(f"\nCAN BE ONE: {len(d['fixes']):,} functions, {sum(f['saves'] for f in d['fixes']):,} lines" + (f". And {d['more']:,} more after these" if d["more"] else ""))
+        print(f"\nCAN BE ONE: {len(d['fixes']):,} function{'s' * (len(d['fixes']) != 1)}, {sum(f['saves'] for f in d['fixes']):,} lines" + (f". And {d['more']:,} more after these" if d["more"] else ""))
     for f in d["fixes"]:
         print("\n" + clean(f"  {f['name']}: {f['lines']} lines, in {len(f['at'])} files  ->  {f['keep']}{' (a new file)' if f['new'] else ''}"))
         for p, n in f["at"][:None if a.all else 3]:
@@ -207,9 +221,11 @@ def _fix(a, line) -> int:
     if len(d["edges"]) > 8 and not a.all:
         print(f"  … and {len(d['edges']) - 8:,} more. --all shows them.")
     if a.attempt and d["fixes"]:
-        return _attempt(a, [{"path": own, "version": version}], d, line, True)
+        return _attempt(a, [{"path": own, "version": version}], d, line, True, runs)
     if d["fixes"]:
-        print(f"\nThis is a plan, and nothing was changed. Its id is {d['id']}.\nTo make it on a branch of its own, with your tests before and after: --try. Without a terminal: --try --yes {d['id']}")
+        print(f"\nThis is a plan, and nothing was changed. Its id is {d['id']}.\nTo make it on a branch of its own, with your tests before and after: --try. Without a terminal: the same command with --try --yes {d['id']}\nThat runs, in a new folder beside the project, before and with the change:")
+        for x in d["runs"] or ["no test"]:
+            print(clean(f"  {x}"))
     else:
         print("\nThere is nothing that it can make one of for certain. Nothing was changed.")
     return 0

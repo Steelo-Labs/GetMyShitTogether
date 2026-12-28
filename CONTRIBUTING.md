@@ -47,6 +47,7 @@ People run this on drives with no backup. A change must never make it possible t
 | `mentions.py` | Who names a file, and whether that place is understood. For Tidy code: what is not understood is a stop |
 | `tidy.py` | Tidy code: which scripts could go into folders, and what would have to change with them. A plan: it only reads |
 | `fix.py` | One of what was written again: which functions are the same for certain, and what each file would be without its copy. A plan: it only reads |
+| `names.py` | Which names a piece of JavaScript or TypeScript makes itself, and which come from outside. When it is not sure, they come from outside |
 | `branch.py` | Tries a plan of `tidy.py` or `fix.py`: a new branch in a new folder, with the project's own tests before and after |
 | `work.py`, `git.py` | Work mode. `git.py` may only ask git questions, and a test holds it to that |
 | `words.py`, `words.toml` | The words for things in eleven languages |

@@ -217,13 +217,13 @@ It never merges, pushes or removes anything. You look through the change and mer
 
 The same helper in nine test files? `gmst fix C:\code\shop` shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
 
-- **It takes only what is certain:** the same text, with the same numbers and words in it, where every name from outside means the same thing in each file.
+- **It takes only what is certain:** the same text, with the same numbers and words in it, where every name from outside means the same thing in each file. A name that it does not know is a reason to leave it.
 - **All else is for you or your agent,** with the reason: it uses something that its own file makes, it is used while a mock is set up, it goes by its own place, or it is in two packages.
 - **One that is there already is used** when others can bring it in. Else it makes a small file near all of them, such as `tests/helpers/make-bed.ts`. Imports that only the old copy used go too.
 
 This is a plan, and it changes nothing. `--try` makes it on a new branch, in a new folder beside your project, with **one commit for each function**. It runs your own tests there before and after. When they do not pass, it looks for the one that breaks them, leaves that one out and says so. The folder you work in is not touched, and git keeps the old version of every line. You or your agent look through it, take on what is left, and merge.
 
-An agent has no terminal to type a yes in. It says yes to the plan that it was shown, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, the id is another one and nothing happens.
+An agent has no terminal to type a yes in. The plan shows the fixes and every command that would run. The agent says yes to exactly that, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, or with other commands, the id is another one and nothing happens.
 
 ## Free space
 

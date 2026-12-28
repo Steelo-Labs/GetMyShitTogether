@@ -520,9 +520,11 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
             return None
         bad = []
         for i in some:
-            for _ in range(2):  # what says no one time and yes the next is not about the change
+            for again in (False, True):
                 state, words = one(i)
                 if state == "passed":
+                    if again:
+                        steps[i]["after"] = "shaky"  # what says no one time and yes the next is not about the change
                     break
                 why[commit] = words
             else:
@@ -562,9 +564,9 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
             out["out"].append({k: chain[high - 1][0][k] for k in ("id", "name", "keep", "at")} | {"why": f"“{steps[bad[0]]['say']}” did not pass with it"})
             left = {f["id"] for f, _ in (chain[:low] if len(gone) >= TRIES else chain)} - gone
             commits(fix.plan(repo, at, gone, plan["most"], plan["product"], progress, cancelled, left)["fixes"])
-        for i in sure:
-            steps[i]["after"] = "passed"
-        new = chain[-1][1] if chain else at
+            new = chain[-1][1] if chain else at  # right away: when it ends early, the branch has what the list says
+        for i in sure if chain else ():
+            steps[i]["after"] = steps[i]["after"] or "passed"
         return ""
     ready = all_of("before")
     if fixes:

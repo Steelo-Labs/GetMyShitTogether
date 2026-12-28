@@ -1,13 +1,14 @@
 """One of what was written again: only what is certain, and only on a branch. All repositories here are made up."""
 
 import json
+import re
 import shutil
 import subprocess
 
 import pytest
 from test_branch import TEST, ask, commit, everything
 
-from gmst import branch, cli, fix, git, keep, work
+from gmst import branch, cli, fix, git, keep, names, shape, work
 
 pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
 NODE = shutil.which("node")
@@ -103,8 +104,87 @@ def test_what_is_not_certain_is_left_to_people(tmp_path, a, b, why):
     assert got["fixes"] == [] and ([why in e["why"] for e in got["edges"]] == [True] if why else got["edges"] == [])
 
 
+USES = BED.replace("'raised'", "kind")
+RAISED = "const kind = 'raised';\n"
+DRAWS = "function makeBed(label: string) {\n  return (\n    <p className=\"bed\" title={label}>%s</p>\n  );\n}\n"
+
+
+@pytest.mark.parametrize("a, b, why", [
+    # Something stands above it that is easy to read past. Then “kind” is not the same thing, or nobody knows what it is.
+    (spec("const sizes = [1, 2] as const\nconst kind = 'raised'\n" + USES), spec("const sizes = [1, 2] as const\nconst kind = 'flat'\n" + USES), "uses kind"),
+    (spec("const el = q('a')!\n" + RAISED + USES), spec("const el = q('a')!\n" + RAISED + USES), "uses kind"),
+    (spec("const x = 1,\n  kind = 'flat';\n" + USES), spec("const x = 1,\n  kind = 'raised';\n" + USES), "uses kind"),
+    (spec("if (x) { var kind = 'flat'; }\n" + USES), spec("if (x) { var kind = 'raised'; }\n" + USES), "uses kind"),
+    (spec("const { a: { kind = 1 }, ...rest }: Some<A, B> = open();\n" + USES), spec("const [, kind] = open();\n" + USES), "uses kind"),
+    (spec("enum name { A }\n" + USES.replace("kind }", "fetch }")), spec("let a, fetch;\n" + USES.replace("kind }", "fetch }")), "uses fetch"),  # the name of something that is there everywhere
+    (spec(USES, "import { kind } from './a1.js'; // one\n"), spec(USES, "import { kind } from './b1.js'; // two\n"), "kind is not the same thing"),
+    (spec(USES, "import kind from './a.json' with { type: 'json' };\n"), spec(USES, "import kind from './b.json' with { type: 'json' };\n"), "cannot read"),
+    (spec(USES, "import { x } from './x'; import { kind } from './a1';\n"), spec(USES, "import { x } from './x'; import { kind } from './b1';\n"), "cannot read"),
+    (spec(USES, "import {\n  // the bed's\n  kind,\n} from './a1';\n"), spec(USES, "import {\n  // the bed's\n  kind,\n} from './b1';\n"), "cannot read"),
+    (spec("import kind = A.flat;\n" + USES), spec("import kind = A.raised;\n" + USES), "cannot read"),
+    (spec(USES, "\ufeffimport { kind } from './a1';\n"), spec(USES, "\ufeffimport { kind } from './b1';\n"), "a mark that nobody sees"),
+    (spec("const page = `\nimport { kind } from './user';\n`;\n" + USES), spec("/*\nimport { kind } from './user';\n*/\n" + USES), "uses kind"),
+    # What it does is not the same in another file, or not twice
+    (spec("makeBed.n = 1;\n" + BED), spec(BED), "that it keeps"),
+    (spec(BED.replace("  return", "  makeBed.n = (makeBed.n || 0) + 1;\n  return")), spec(BED.replace("  return", "  makeBed.n = (makeBed.n || 0) + 1;\n  return")), "that it keeps"),
+    (spec(BED.replace("  return", "  vi.mock('axios');\n  return")), spec(BED.replace("  return", "  vi.mock('axios');\n  return")), "sets up a mock"),
+    (spec(USES, "// @ts-expect-error no types\nimport { kind } from 'k';\n"), spec(USES, "// @ts-expect-error no types\nimport { kind } from 'k';\n"), "comment for a tool"),
+    (spec(BED.replace("'raised'", "size++ / kind / 2")), spec(BED.replace("'raised'", "size++ / kind / 2")), "cannot read for certain"),
+])
+def test_a_name_that_nobody_knows_is_left_to_people(tmp_path, a, b, why):
+    got = planned(tmp_path, {"tests/a.test.ts": a, "tests/b.test.ts": b})
+    assert got["fixes"] == [] and [why in e["why"] for e in got["edges"]] == [True], got["edges"]
+
+
+@pytest.mark.parametrize("raw, out", [
+    ("function f<T extends Bed>({ a: { b }, c = d, ...rest }: Some<T, U>, [g]: V[] = h) {\n  return b + c + rest + g;\n}", {"Bed", "Some", "U", "V", "d", "h"}),
+    ("const f = async (x: number) => {\n  for (const [k, v] of rows) put(k, v);\n  try { go(); } catch (e) { say(e); }\n  return x.y?.z ?? k;\n}", {"rows", "put", "go", "say", "k"}),  # k holds in its loop only
+    ("function f(a) {\n  const g = b => b\n  const h = ({ i }) => ({ i, j: i as J, m(n) { return n; } })\n  return a ? g : (x): Y => x\n}", {"J", "Y"}),
+    ("function f() {\n  { const kind = 1; use(kind); }\n  return kind;\n}", {"use", "kind"}),
+    ("function f(x) {\n  type A = { b: string; [key: string]: C }\n  let y: A, z = `a${w}b`;\n  function g() { return z; }\n  return x is D ? case_ : g;\n}", {"C", "D", "w", "case_"}),
+    ("function f(a) {\n  return a ? (b) : c => c + b;\n}", {"b", "c"}),  # what is before the => could be a type, so it is not sure
+    ("function f(l) {\n  return <p className={l} data-x=\"a\" hidden><Bed.Leg size={n} /></p>;\n}", {"Bed", "n"}),
+])
+def test_which_names_come_from_outside(raw, out):
+    assert names.Names(shape.Words(raw, ".ts"), "</" in raw).outside() - names.EVERYWHERE == out
+
+
+@pytest.mark.parametrize("raw", ["function f(a: {b, c) { return a ]; }", "const { a = (b ] } = c; [", "(a: <b, ) => {", "x < (y } > z", "function f(a: B<(c>, d) {}"])
+def test_code_with_a_bracket_too_few_comes_to_an_end(raw):
+    names.Names(shape.Words(raw, ".ts"), True).outside()
+
+
+def test_a_mark_with_words_in_it(tmp_path):
+    def of(text, head="import React from 'react';\n"):
+        some = spec(DRAWS % text, "import { it } from 'vitest';\n" + head) + "render(<b/>);\n"
+        return {"tests/a.test.tsx": some, "tests/b.test.tsx": some}
+    assert "cannot read for certain" in planned(tmp_path / "1", of("Don't use {label} here"))["edges"][0]["why"]
+    [f] = planned(tmp_path / "2", of("{label}"))["fixes"]
+    assert f["added"]["tests/helpers/make-bed.tsx"].startswith("import React from 'react';\n\nexport function makeBed")
+    assert "import React from 'react';\n" in f["texts"]["tests/a.test.tsx"]  # there is another mark in it
+
+
+def test_an_import_in_a_text_is_none(tmp_path):
+    page = "const page = `\nimport { z } from './z';\n`;\n/*\nimport { y } from './y';\n*/\n"
+    [f] = planned(tmp_path, {"tests/a.test.ts": spec(page + BED), "tests/b.test.ts": spec(BED)})["fixes"]
+    assert f["texts"]["tests/a.test.ts"].startswith("import { it } from 'vitest';\nimport { makeBed } from './helpers/make-bed';\n\n" + page)
+
+
+def test_it_is_given_once(tmp_path):
+    [f] = planned(tmp_path, {"tests/helpers/beds.ts": BED + "\nexport { makeBed };\n", "tests/a.test.ts": spec(BED)})["fixes"]
+    assert f["keep"] == "tests/helpers/beds.ts" and list(f["texts"]) == ["tests/a.test.ts"]
+
+
+@pytest.mark.parametrize("ext, near, line", [("mjs", "./x.cjs", "./helpers/make-bed.mjs"), ("mjs", "./x.json", "./helpers/make-bed.mjs"), ("ts", "./x.json", "./helpers/make-bed"), ("ts", "./x.service", "./helpers/make-bed")])
+def test_how_the_file_is_named(tmp_path, ext, near, line):
+    body = spec(BED.replace(": string", ""), f"import {{ it }} from 'vitest';\nimport x from '{near}';\n")
+    [f] = planned(tmp_path, {f"tests/a.test.{ext}": body, f"tests/b.test.{ext}": body, "tests/x.json": "{}", "tests/x.cjs": "", "tests/x.service.ts": ""})["fixes"]
+    assert f"import {{ makeBed }} from '{line}';" in f["texts"][f"tests/a.test.{ext}"]
+
+
 @pytest.mark.parametrize("one, two, why", [
-    ("tests/a.test.ts", "e2e/b.test.ts", "far apart"), ("web/tests/a.test.ts", "api/tests/b.test.ts", "more than one package"), ("tests/__tests__/a.ts", "tests/__tests__/b.ts", "counts as a test"), ("src/routes/a.test.ts", "src/routes/b.test.ts", "counts as a page")])
+    ("tests/a.test.ts", "e2e/b.test.ts", "far apart"), ("web/tests/a.test.ts", "api/tests/b.test.ts", "more than one package"), ("tests/__tests__/a.ts", "tests/__tests__/b.ts", "counts as a test"), ("src/routes/a.test.ts", "src/routes/b.test.ts", "counts as a page"),
+    ("shop/management/commands/a.test.ts", "shop/management/commands/b.test.ts", "something of its own")])
 def test_no_place_for_it(tmp_path, one, two, why):
     got = planned(tmp_path, {one: spec(BED), two: spec(BED), "web/package.json": "{}", "api/package.json": "{}"})
     assert got["fixes"] == [] and why in got["edges"][0]["why"]
@@ -136,10 +216,45 @@ def test_python(tmp_path):
 
 
 @pytest.mark.parametrize("body, why", [(PY.replace("x.split(at)", "cut(x)"), "uses cut, and it cannot tell"), ("COUNT = 0\n\n\ndef rows(text):\n    global COUNT\n    COUNT += 1\n    print(COUNT)\n    return text\n", "its file keeps"),
-                                       ("@cached\n" + PY, "a mark above it"), ("SEP = '/'\n\n\n" + PY.replace("os.sep", "SEP"), "uses SEP, which its own file makes")])
+                                       ("@cached\n" + PY, "a mark above it"), ("SEP = '/'\n\n\n" + PY.replace("os.sep", "SEP"), "uses SEP, which its own file makes"),
+                                       (PY.replace("# a note", "print(__doc__)"), "__doc__"), ("from own import *\n\n\n" + PY, "with a *"), ("try:\n    from fast import sum\nexcept ImportError:\n    pass\n\n\n" + PY.replace("x.split(at)", "sum(x)"), "uses sum, which its own file makes"),
+                                       (PY.replace("# a note", "from .conf import RATE"), "its place next to it"), (PY.replace("os.sep", "[0]"), "and keeps it"), (PY.replace("# a note", "rows.n = 1"), "that it keeps")])
 def test_python_that_is_not_certain(tmp_path, body, why):
     got = planned(tmp_path, {"tests/test_a.py": case("a", body), "tests/test_b.py": case("b", body)})
     assert got["fixes"] == [] and why in got["edges"][0]["why"]
+
+
+def of_python(tmp_path, files):
+    got = planned(tmp_path, files)
+    return [f["keep"] for f in got["fixes"]], [e["why"] for e in got["edges"]]
+
+
+def test_a_new_python_file_has_a_name_of_its_own(tmp_path):
+    other = PY.replace("x.split(at)", "at")
+    keeps, _ = of_python(tmp_path / "1", {f"tests/{d}/test_{n}{d}.py": case(n, body) for d, body in (("unit", PY), ("web", other)) for n in "ab"})
+    assert keeps == ["tests/unit/rows.py", "tests/web/rows_2.py"]  # Python would take the first “rows” for both
+    keeps, _ = of_python(tmp_path / "2", {"tests/test_a.py": case("a"), "tests/test_b.py": case("b"), "tests/test_c.py": "import rows\n"})
+    assert keeps == ["tests/rows_2.py"]
+    for i, name in enumerate(("_", "class_", "test_it")):
+        keeps, _ = of_python(tmp_path / f"3{i}", {f"tests/test_{n}.py": case(n, PY.replace("rows", name)) for n in "ab"})
+        assert keeps == [{"_": "tests/helper.py", "class_": "tests/class_helper.py", "test_it": "tests/test_it_helper.py"}[name]] or name == "test_it" and keeps == []
+
+
+def test_a_python_file_that_cannot_be_brought_in(tmp_path):
+    keeps, why = of_python(tmp_path / "1", {"tests/helpers/0002_a.py": PY.replace("os.sep", "'/'"), "tests/helpers/0003_b.py": PY.replace("os.sep", "'/'")})
+    assert keeps == ["tests/helpers/rows.py"], why
+    keeps, _ = of_python(tmp_path / "2", {"tests/helpers/__init__.py": PY.replace("os.sep", "'/'"), "tests/helpers/b.py": PY.replace("os.sep", "'/'")})
+    assert keeps == ["tests/helpers/b.py"]
+
+
+def test_a_script_that_is_started_by_hand(tmp_path):
+    body = PY.replace("os.sep", "'/'")
+    script = body + "\n\nif __name__ == '__main__':\n    print(rows('a'))\n"
+    keeps, [why] = of_python(tmp_path / "1", {"scripts/__init__.py": "", "scripts/load.py": script, "scripts/save.py": script})
+    assert keeps == [] and "how one finds the other" in why
+    shown = "from scripts_common import x\n" + script
+    keeps, _ = of_python(tmp_path / "2", {"scripts/load.py": script, "scripts/save.py": shown, "scripts/scripts_common.py": "x = 1\n"})
+    assert keeps == ["scripts/rows.py"]  # another one there does it this way
 
 
 # ---- on a branch ----
@@ -188,7 +303,24 @@ def test_no_branch_when_none_of_them_works(shop, monkeypatch):
     one = TEST | {"command": ["python", "-c", "import sys, os; sys.exit(os.path.exists('tests/rows.py') or os.path.exists('tests/total.py') or os.path.exists('tests/last.py'))"]}
     monkeypatch.setattr(branch, "offers", lambda repo, at: [one])
     got = go(shop, TEST["id"])
-    assert got["verdict"] == "broke" and got["branch"] == "" and len(got["out"]) == 3 and "gmst-tidy" not in ask(shop, "for-each-ref")
+    assert got["verdict"] == "broke" and got["branch"] == "" and len(got["out"]) == 3 and got["steps"][0]["after"] == "" and "gmst-tidy" not in ask(shop, "for-each-ref")
+
+
+def test_a_branch_never_has_more_than_the_list(shop, monkeypatch):
+    # Two are bad. After the first is left out, what runs changes a file of the project. So the folder cannot go on to the next version.
+    one = TEST | {"command": ["python", "-c", "import os, sys\nhas = {n for n in ('rows', 'total', 'last') if os.path.exists(f'tests/{n}.py')}\nif len(has) == 2: open('seen', 'w')\nif not has and os.path.exists('seen'): open('tests/test_a.py', 'a').write('#')\nsys.exit(bool(has - {'last'}))"]}
+    monkeypatch.setattr(branch, "offers", lambda repo, at: [one])
+    got = go(shop, TEST["id"])
+    assert got["verdict"] == "unsure" and [f["name"] for f in got["out"]] == ["total"], got
+    there = ask(shop, "log", "--format=%s", f"main..{got['branch']}").split("\n")
+    assert sorted(x for x in there if x) == sorted(f"Bring in {f['name']} from one place" for f in got["fixes"])
+
+
+def test_no_and_then_yes_is_no_yes(shop, monkeypatch):
+    one = TEST | {"command": ["python", "-c", "import os, sys\nif os.path.exists('tests/rows.py') and not os.path.exists('seen'): open('seen', 'w'); sys.exit(1)"]}
+    monkeypatch.setattr(branch, "offers", lambda repo, at: [one])
+    got = go(shop, TEST["id"])
+    assert got["verdict"] == "unsure" and got["steps"][0]["after"] == "shaky" and "same answer" in got["why"]
 
 
 def test_tests_that_fail_before_say_nothing(shop, monkeypatch):
@@ -215,14 +347,22 @@ def test_the_command(shop, capsys):
     assert cli.main(["fix", str(shop)]) == 0
     out = capsys.readouterr().out
     assert "CAN BE ONE: 3 functions" in out and "tests/rows.py (a new file)" in out and not (shop.parent / "shop-tidy-1").exists()
-    plan = work.load("fix")["id"]
-    assert f"--yes {plan}" in out
-    assert cli.main(["fix", str(shop), "--try", "--no-run"]) == 2  # nobody said yes
+    with_tests = re.search(r"--yes (\w+)", out)[1]
+    assert "  python -m unittest" in out
+    assert cli.main(["fix", str(shop), "--no-run"]) == 0
+    out = capsys.readouterr().out
+    plan = re.search(r"--yes (\w+)", out)[1]
+    assert plan != with_tests and "  no test" in out
+    assert cli.main(["fix", str(shop), "--try", "--no-run"]) == 2 and f"--yes {plan}" in capsys.readouterr().err  # nobody said yes
+    assert cli.main(["fix", str(shop), "--try", "--no-run", "--yes", with_tests]) == 2  # that was a yes to other commands
+    assert cli.main(["fix", str(shop), "--most", "0"]) == 2
     assert cli.main(["fix", str(shop), "--try", "--no-run", "--yes", "abc"]) == 2 and not (shop.parent / "shop-tidy-1").exists()
     capsys.readouterr()
     assert cli.main(["fix", str(shop), "--try", "--no-run", "--yes", plan]) == 0
     assert "NOT TESTED" in capsys.readouterr().out and (shop.parent / "shop-tidy-1/tests/rows.py").exists()
-    assert cli.main(["fix", str(shop), "--json"]) == 0 and json.loads(capsys.readouterr().out)["id"] == plan
+    assert cli.main(["fix", str(shop), "--json"]) == 0
+    got = json.loads(capsys.readouterr().out)
+    assert (got["id"], got["runs"]) == (with_tests, ["python -m unittest"])
 
 
 @pytest.mark.skipif(not NODE, reason="node is not here")

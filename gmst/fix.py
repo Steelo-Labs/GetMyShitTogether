@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import builtins
 import hashlib
+import keyword
 import os
 import posixpath
 import re
@@ -21,17 +22,18 @@ import time
 from collections import defaultdict
 from collections.abc import Callable
 
-from . import git, keep, shape, tools, unused, work
+from . import git, keep, names, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
 LEAST = 3      # lines. A shorter one costs more to bring in than it saves
 MOST = 20      # fixes in one go: what a person can still look through
 HELPS = {"helpers", "helper", "support", "utils", "test-utils", "test_utils", "_helpers", "shared", "common"}
-_IMPORT = re.compile(r"^import[ \t]+((?:type[ \t]+)?[^'\";()=]*?)\s*\bfrom\s*(['\"])([^'\"\n]+)\2[ \t]*(;?)[ \t]*$", re.M)
-_ANY_IMPORT = re.compile(r"^import\b[ \t]*(?:[^'\";()=]*?\bfrom\s*)?(['\"])([^'\"\n]+)\1[ \t]*;?[^\n]*$", re.M)
+_IMPORT = re.compile(r"import\b[ \t]*+([^'\";()=]*)(?<![\w$])from\s*+(['\"])([^'\"\n]+)\2[ \t]*+(;?)[ \t]*+(?=//|$)", re.M)
+_LOADS = re.compile(r"import[ \t]*+(['\"])[^'\"\n]+\1[ \t]*+;?[ \t]*+(?=//|$)", re.M)
 _MOCKED = re.compile(r"\b(?:vi|jest)\s*\.\s*(?:mock|doMock|hoisted|unstable_mockModule|setMock)\s*(?:<[^()\n]*>)?\s*\(")
-_OWN_PLACE = re.compile(r"__dirname|__filename|__file__|__name__|\bimport\.meta\b|\brequire\s*\(|\bimport\s*\(|\bglobals\(\)|\blocals\(\)|\b(?:sys\._getframe|inspect)\b|['\"`]\.\.?/|\barguments\b|\bthis\b")
-_ODD = re.compile(r"^(?:export\s+)?(?:const|let|var)\s+(?:([\[{][^;=]*(?:=[^;=]*?)*?[\]}])\s*(?::[^=;]*)?=(?!=)|(\w+[^;\n]*,[^;\n]*))", re.M)  # const { a, b } = …  and  let a = 1, b = 2
+_OWN_PLACE = re.compile(r"__dirname|__filename|__file__|__name__|__doc__|__package__|__spec__|__loader__|__path__|__builtins__|\bimport\.meta\b|\brequire\s*\(|\bimport\s*\(|\bglobals\(\)|\blocals\(\)|\b(?:sys\._getframe|inspect)\b|['\"`]\.\.?/|\barguments\b|\bthis\b")
+_DRAWN = re.compile(r"</|/>")
+_ALL_COUNT = unused._BY_FOLDER | {"__tests__"}  # folders where a framework or a test runner takes every file for something of its own
 _TITLED = re.compile(r"\b(?:it|test|describe|suite)\s*(?:\.\w+)*\(\s*['\"`]|^[ \t]*(?:async )?def test_|^class Test", re.M)
 _PY_NOTE = re.compile(r"^\s*#(?!!)")
 _JS_NOTE = re.compile(r"^\s*(?://|/\*|\*)")
@@ -48,17 +50,33 @@ class Code:
     def __init__(self, path: str, text: str):
         self.path, self.text, self.ext = path, text, posixpath.splitext(path)[1].lower()
         self.lines = text.split("\n")
-        self.file = unused.read(path, text, self.ext)
         self.py = self.ext == ".py"
-        self.takes = _py_takes(text) if self.py else _js_takes(text)
+        w = None if self.py else shape.Words(text, self.ext)
+        self.file = unused.read(path, text, self.ext, words=w)
+        self.brings, _, self.odd = ([], 0, _star(text)) if self.py else _imports(text, w)  # odd: why nobody can be sure of the names in it
+        self.takes = _py_takes(text) if self.py else _js_takes(self.brings)
         self.titled = bool(_TITLED.search(text))
         self.own: dict[str, int] = defaultdict(int)
         for p in self.file.pieces:
             if p.of < 0:
                 self.own[p.name] += 1
-        for m in () if self.py else _ODD.finditer(text):
-            for w in set(re.findall(r"[A-Za-z_$][\w$]*", m[1]) if m[1] else re.findall(r"(?:^|,)\s*([A-Za-z_$][\w$]*)", m[2])):
-                self.own[w] = self.own.get(w, 1)
+        self._names: names.Names | set[str] | None = None
+
+    def makes(self, p: unused.Piece) -> set[str]:
+        """The names that this file makes itself, as far as this function sees them."""
+        if self._names is None:
+            if self.py:
+                try:
+                    self._names = {s.get_name() for s in symtable.symtable(self.text, "x", "exec").get_symbols() if s.is_assigned() or s.is_imported() and s.get_name() not in self.takes}
+                except (SyntaxError, ValueError):
+                    self._names = set()
+            else:
+                self._names = names.Names(shape.Words(self.text, self.ext))
+        return self.own.keys() | (self._names if self.py else self._names.around_line(p.line, p.end))
+
+    def gives(self, name: str) -> bool:
+        """Can others bring it in already?"""
+        return any(p.offered for p in self.file.pieces if p.name == name and p.of < 0) or any(name in some.values() for where, some in self.file.gives if not where and some)
 
     def functions(self):
         """(name, piece, its text without “export”) of each that begins and ends with its own lines."""
@@ -71,10 +89,28 @@ class Code:
                 yield p.name, p, re.sub(r"^export ", "", "\n".join(some))
 
 
-def _js_takes(text: str) -> dict[str, tuple[str, str, bool]]:
+def _imports(text: str, w: shape.Words | None = None) -> tuple[list[re.Match], int, str]:
+    """The imports with names, where the last import ends, and whether there is one that this cannot read. What stands in a text or a comment is none."""
+    w = w or shape.Words(text, ".ts")
+    out, end, odd = [], -1, "begins with a mark that nobody sees" if text.startswith("\ufeff") else ""
+    for i, x in enumerate(w.words):
+        if x != "import" or w.words[i - 1:i] == ["."] or w.words[i + 1:i + 2] in (["("], ["."], [":"], [","], ["="], ["}"], [")"]):
+            continue
+        at = w.at[i]
+        m = _IMPORT.match(text, at)
+        if (m or (loads := _LOADS.match(text, at))) and text[at - 1:at] in ("", "\n"):
+            out += [m] if m else []
+            end = text.find("\n", (m or loads).end())
+            end = len(text) if end < 0 else end
+        else:
+            odd = odd or f"has an import that this cannot read, on line {w.line(i)}"
+    return out, end, odd
+
+
+def _js_takes(some: list[re.Match]) -> dict[str, tuple[str, str, bool]]:
     """name here: (from where, its name there, whether it is only a type). “default” and “*” are names too."""
     out = {}
-    for m in _IMPORT.finditer(text):
+    for m in some:
         said, where = m[1].strip(), m[3]
         only = bool(re.match(r"type\s+(?!,|from\b)", said))
         said = re.sub(r"^type\s+", "", said) if only else said
@@ -103,10 +139,25 @@ def _py_takes(text: str) -> dict[str, tuple[str, str, bool]]:
     return out
 
 
-def _outside(c: Code, name: str, p: unused.Piece, raw: str) -> set[str]:
-    """The names that a function does not make itself. For JavaScript a few too many, which only makes it more careful."""
+def _star(text: str) -> str:
+    return "brings in all the names of another file, with a *" if any(isinstance(x, ast.ImportFrom) and x.names[0].name == "*" for x in ast.walk(shape.tree(text) or ast.Module([], []))) else ""
+
+
+def _plain(x: ast.AST | None) -> bool:
+    """A value that nobody can change, or one that has a name of its own."""
+    return x is None or isinstance(x, (ast.Constant, ast.Name)) or isinstance(x, ast.Attribute) and _plain(x.value) or isinstance(x, ast.UnaryOp) and _plain(x.operand) or isinstance(x, ast.Tuple) and all(map(_plain, x.elts))
+
+
+def _outside(c: Code, name: str, raw: str) -> set[str]:
+    """The names that a function does not make itself."""
     if not c.py:
-        return p.names - {name}
+        w, drawn = shape.Words(raw, ".ts"), bool(_DRAWN.search(raw))
+        if names.lost(raw, w, drawn):
+            raise Leave("has a text in it that this cannot read for certain")
+        return names.Names(w, drawn).outside() | ({"React"} if drawn and "React" in c.takes else set()) - {name}
+    for x in ast.walk(shape.tree(raw) or ast.Module([], [])):
+        if isinstance(x, ast.ImportFrom) and x.level:
+            raise Leave("brings in something by its place next to it")
     try:
         table = symtable.symtable(raw, "x", "exec")
     except (SyntaxError, ValueError):
@@ -200,8 +251,9 @@ def plan(repo: str, at: str, drop: set[str] | frozenset = frozenset(), most: int
             return {"fixes": fixes, "edges": edges, "more": len(some)}
         touched: set[str] = set()  # one that needs a file of this round waits for the next, as that file is another one then
         for f in some:
-            if len(fixes) < most and not touched & {f["keep"], *f["copies"]}:
-                touched |= {f["keep"], *f["copies"]}
+            its = {f["keep"], *f["copies"], *([posixpath.basename(f["keep"])] if f["new"] else [])}  # and two new files of one round never have the same name
+            if len(fixes) < most and not touched & its:
+                touched |= its
                 fixes.append(_apply(here, f))
 
 
@@ -248,28 +300,37 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
     raw, name, py = f["raw"], f["name"], copies[0][0].py
     if m := _OWN_PLACE.search(raw):
         raise Leave(f"goes by its own place, or by who calls it: {m[0].strip()}")
+    if not py and _MOCKED.search(raw):
+        raise Leave("sets up a mock, which works for the file that it is in")
+    if py and (top := shape.tree(raw)) and not all(map(_plain, [*top.body[0].args.defaults, *top.body[0].args.kw_defaults])):
+        raise Leave("makes something once, when its file is loaded, and keeps it")
+    keeps = re.compile(rf"(?<![\w$.]){re.escape(name)}\s*(?:\[|\.\s*(?!(?:call|apply|bind|name|length)\b)\w)")
     needs = None
     for c, p in copies:
         if p.marked or raw.startswith("@"):
             raise Leave("has a mark above it that does something")
         if "default" in p.also:
             raise Leave(f"is what a file gives by default: {c.path}")
-        if not py and not c.takes and not any(q.offered for q in c.file.pieces):
+        if c.odd:
+            raise Leave(f"is in a file that {c.odd}: {c.path}")
+        if keeps.search(c.text):
+            raise Leave(f"has something of its own that it keeps: {c.path}")
+        if not py and not c.takes and not c.file.gives and not any(q.offered for q in c.file.pieces):
             raise Leave(f"is in a file that brings in nothing and gives nothing, so it is no module: {c.path}")
         if not py and re.search(r"\brequire\s*\(|\bmodule\.exports\b", c.text):
             raise Leave(f"is in a file that uses require: {c.path}")
         if not py and _in_a_mock(c, name):
             raise Leave(f"is used while a mock is set up, before anything can be brought in: {c.path}")
-        mine = {}
-        for n in sorted(_outside(c, name, p, raw)):
-            if n in c.own:
+        mine, makes = {}, c.makes(p)
+        for n in sorted(_outside(c, name, raw)):
+            if n in makes:
                 raise Leave(f"uses {n}, which its own file makes")
             if n in c.takes:
                 where, there, _ = c.takes[n]
-                if re.search(rf"\b(?:const|let|var|function|class)\s+{re.escape(n)}\b", raw):
-                    raise Leave(f"has a name of its own that its file brings in too: {n}")
+                if not py and any(n in _js_takes([m]) and _noted(c.text, m) for m in c.brings):
+                    raise Leave(f"uses {n}, and a comment for a tool stands where that is brought in")
                 mine[n] = (tuple(here.places(c.path, where)) or (_spot(c, where) if where.startswith(".") else where), there)
-            elif py and not hasattr(builtins, n):
+            elif not (hasattr(builtins, n) if py else n in names.EVERYWHERE):
                 raise Leave(f"uses {n}, and it cannot tell where that comes from")
         if needs is not None and mine != needs:
             odd = next(n for n in sorted(mine.keys() | needs.keys()) if mine.get(n) != needs.get(n))
@@ -278,8 +339,8 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
     paths = {c.path for c, _ in copies}
 
     def able(c: Code) -> bool:
-        return not (c.titled or c.file.main or c.file.side) and not here.reach([c.path]) & (paths - {c.path}) and (not py or all(_module(here, x, c.path) for x in paths - {c.path}))
-    good = sorted(((c, p) for c, p in copies if (p.offered or HELPS & set(c.path.split("/")[:-1])) and able(c)), key=lambda x: (not x[1].offered, not HELPS & set(x[0].path.split("/")[:-1]), len(x[0].path), x[0].path))
+        return not (c.titled or c.file.main or c.file.side or c.path.endswith("__init__.py")) and not here.reach([c.path]) & (paths - {c.path}) and (not py or all(_module(here, x, c.path) for x in paths - {c.path}))
+    good = sorted(((c, p) for c, p in copies if (c.gives(name) or HELPS & set(c.path.split("/")[:-1])) and able(c)), key=lambda x: (not x[0].gives(name), not HELPS & set(x[0].path.split("/")[:-1]), len(x[0].path), x[0].path))
     f = f | {"needs": needs}
     if good:
         to = good[0][0].path
@@ -339,30 +400,47 @@ def _new_place(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> 
         raise Leave("is in files of more than one kind: " + ", ".join(sorted(ends)))
     if py:
         name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", f["name"]).lower().strip("_")
-        name = f"{name}_helper" if name in sys.stdlib_module_names or name.startswith("test") else name
+        name = f"{name}_helper".strip("_") if name in sys.stdlib_module_names or name.startswith("test") or not _can_be(name) else name
+        taken = {posixpath.splitext(posixpath.basename(p))[0].lower() for p in here.there | here.code.keys() if p.endswith(".py")} | {x.lower() for p in here.there for x in p.split("/")[:-1]} | {w.strip(".").split(".")[0].lower() for c in here.code.values() if c.py for w in c.file.takes}  # one name for two things, and Python takes the first that it finds
     else:
-        name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", "-", f["name"]).lower().strip("-$")
-        if some := {"__tests__", "routes", "pages"} & set(folder.split("/")):
-            raise Leave(f"has no helper file to go to, and in {min(some)} every file counts as a {'test' if '__tests__' in some else 'page'}")
+        name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", "-", f["name"]).lower().strip("-$") or "helper"
+        taken = set()
+    above = folder.lower().split("/")
+    last = max((i for i, x in enumerate(above) if x in ("test", "tests", "spec", "e2e")), default=-1)
+    if some := {"__tests__", "routes", "pages"} & set(above) or _ALL_COUNT & set(above[last + 1:]):
+        raise Leave(f"has no helper file to go to, and in {min(some)} every file counts as {'a test' if '__tests__' in some else 'a page' if some & {'routes', 'pages'} else 'something of its own'}")
+    if not py:
         inner = sorted({p[len(folder) + 1:].split("/")[0] for p in here.code if p.startswith(folder + "/") and "/" in p[len(folder) + 1:]} & HELPS)
         folder = folder if posixpath.basename(folder) in HELPS else posixpath.join(folder, inner[0] if inner else "helpers")
     stems = {posixpath.splitext(p)[0].lower() for p in here.there | here.code.keys()}
     for n in range(1, 50):
         stem = posixpath.join(folder, name + ("" if n == 1 else f"_{n}" if py else f"-{n}"))
-        if stem.lower() not in stems and not any(p.startswith(stem + "/") for p in here.there):
+        if stem.lower() not in stems and posixpath.basename(stem) not in taken and not any(p.startswith(stem + "/") for p in here.there):
             return stem + ext
     raise Leave("has no free name to go to")
 
 
 # ---- how one file brings in another ----
 
+def _can_be(name: str) -> bool:
+    return name.isidentifier() and not keyword.iskeyword(name)
+
+
 def _module(here: Repo, path: str, to: str) -> str:
     """Python: what stands behind “from”. Empty when it cannot be told."""
     folder, name = posixpath.dirname(path), posixpath.splitext(posixpath.basename(to))[0]
+    if not _can_be(name):
+        return ""
+    main = here.code[path].file.main  # started by hand, or with -m? What works for the one need not work for the other
+    near = {p: c for p, c in here.code.items() if c.py and posixpath.dirname(p) == folder and (c.file.main or not main)}
     if folder == posixpath.dirname(to):
-        return f".{name}" if posixpath.join(folder, "__init__.py") in here.there else name
-    for p, c in here.code.items():  # the way a neighbour does it
-        if c.py and posixpath.dirname(p) == folder:
+        dot = "." * (posixpath.join(folder, "__init__.py") in here.there)
+        if main and not any(where.startswith(".") == bool(dot) and any(posixpath.dirname(x) == folder for x in here.places(p, where)) for p, c in near.items() for where, _, _ in c.takes.values() if dot or "." not in where):
+            return ""
+        if dot or not any(p != to and posixpath.basename(p) == posixpath.basename(to) for p in here.there):
+            return dot + name
+    for p, c in near.items():  # the way a neighbour does it
+        if c.py:
             for where in {w for w, _, _ in c.takes.values()}:
                 if where.rpartition(".")[2] == name and to in here.places(p, where):
                     return where
@@ -379,7 +457,8 @@ def _spec(here: Repo, c: Code, to: str) -> str:
             for where, _, _ in x.takes.values():
                 if where.startswith("."):
                     end = posixpath.splitext(where)[1]
-                    return "ts" if end in (".ts", ".tsx", ".mts") else "js" if end in (".js", ".jsx", ".mjs") else ""
+                    if end in unused.READS or _spot(x, where) not in here.there:  # ./beds.json says nothing about ./beds
+                        return "ts" if end in shape.TS else "js" if end in shape.JS else ""
         return None
     how = style([c])
     if how is None:
@@ -388,8 +467,9 @@ def _spec(here: Repo, c: Code, to: str) -> str:
         d = posixpath.dirname(c.path)
         while d and d not in here.modern:
             d = posixpath.dirname(d)
-        how = "js" if here.modern.get(d) or c.ext in (".mts", ".mjs") else ""
-    return stem + ("" if not how else ext if how == "ts" else {".ts": ".js", ".tsx": ".js", ".mts": ".mjs"}.get(ext, ext))
+        how = "js" if here.modern.get(d) else ""
+    how = how or "js" * (c.ext in (".mts", ".mjs"))  # Node asks for it there
+    return stem + ("" if not how else ext if how == "ts" else {".ts": ".js", ".tsx": ".js", ".mts": ".mjs", ".cts": ".cjs"}.get(ext, ext))
 
 
 # ---- the change itself ----
@@ -403,7 +483,7 @@ def _apply(here: Repo, f: dict) -> dict:
     if not f["new"]:
         c = here.code[to]
         p = next(p for p in c.file.pieces if p.name == name and p.of < 0)
-        if not c.py and not p.offered:
+        if not c.py and not c.gives(name):
             texts[to] = "\n".join([*c.lines[:p.line - 1], "export " + c.lines[p.line - 1], *c.lines[p.line:]])
     for path in f["copies"]:
         texts[path] = _brought(here, here.code[path], f, to)
@@ -429,7 +509,7 @@ def _above(c: Code, line: int) -> list[str]:
 
 
 def _style(c: Code) -> tuple[str, str]:
-    m = _IMPORT.search(c.text)
+    m = next(iter(c.brings), None)
     return (m[2], m[4]) if m else ("'", ";" if re.search(r";\s*$", c.text, re.M) else "")
 
 
@@ -453,8 +533,8 @@ def _whole(f: dict, first: Code, to: str, note: list[str]) -> str:
             out.append(f"import {'type ' if only else ''}{'* as ' if there == '*' else ''}{n} from {quote}{where}{quote}{end}")
         else:
             heads[where, only].append(there if there == n else f"{there} as {n}")
-    for (where, only), names in sorted(heads.items()):
-        out.append(f"from {where} import {', '.join(names)}" if first.py else f"import {'type ' if only else ''}{{ {', '.join(names)} }} from {quote}{where}{quote}{end}")
+    for (where, only), some in sorted(heads.items()):
+        out.append(f"from {where} import {', '.join(some)}" if first.py else f"import {'type ' if only else ''}{{ {', '.join(some)} }} from {quote}{where}{quote}{end}")
     gap = [""] * (1 + first.py) if out else []
     return "\n".join([*out, *gap, *note, ("" if first.py else "export ") + f["raw"], ""])
 
@@ -481,11 +561,11 @@ def _brought(here: Repo, c: Code, f: dict, to: str) -> str:
     text = _js_tidy("\n".join(lines), f["needs"])
     quote, end = _style(c)
     spec = _spec(here, c, to)
-    if m := next((m for m in _IMPORT.finditer(text) if m[3] == spec and re.fullmatch(r"\{[^{}\n]*\}", m[1].strip())), None):  # it brings in something from there already
+    if m := next((m for m in _imports(text)[0] if m[3] == spec and re.fullmatch(r"\{[^{}\n]*\}", m[1].strip())), None):  # it brings in something from there already
         inside = m[1].strip()[1:-1].strip().rstrip(",")
         text = f"{text[:m.start()]}import {{ {inside}, {name} }} from {m[2]}{spec}{m[2]}{m[4]}{text[m.end():]}"
     else:
-        at = max((m.end() for m in _ANY_IMPORT.finditer(text)), default=-1)
+        at = _imports(text)[1]
         line = f"import {{ {name} }} from {quote}{spec}{quote}{end}"
         if at >= 0:
             text = f"{text[:at]}\n{line}{text[at:]}"
@@ -493,17 +573,25 @@ def _brought(here: Repo, c: Code, f: dict, to: str) -> str:
             head = re.match(r"(?:#![^\n]*\n)?(?:[ \t]*(?://[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|['\"]use \w+['\"];?)[ \t]*\n)*\n?", text)
             text = f"{text[:head.end()]}{line}\n\n{text[head.end():]}"
     if p.offered:  # somebody may bring it in from here
-        at = max(m.end() for m in _ANY_IMPORT.finditer(text))
+        at = _imports(text)[1]
         text = f"{text[:at]}\n\nexport {{ {name} }}{end}{text[at:]}"
     return text
 
 
-def _js_tidy(text: str, names) -> str:
+def _noted(text: str, m: re.Match) -> bool:
+    """Is there a comment for a tool, above this import or behind it?"""
+    above = text[:m.start()].rstrip("\n").rpartition("\n")[2]
+    return bool(_JS_NOTE.match(above) and _FOR_A_TOOL.search(above) or _FOR_A_TOOL.search(text[m.end():].partition("\n")[0]))
+
+
+def _js_tidy(text: str, some_names) -> str:
     """Without the names that only the function used."""
-    for n in names:
-        for m in _IMPORT.finditer(text):
-            if n not in _js_takes(m[0]):
+    for n in some_names:
+        for m in _imports(text)[0]:
+            if n not in _js_takes([m]):
                 continue
+            if _noted(text, m) or text.startswith("//", m.end()) or n == "React" and _DRAWN.search(text):
+                break
             braces = re.search(r"\{([^{}]*)\}", m[1])
             some = [x for x in braces[1].split(",") if x.strip()] if braces else []
             left = [x for x in some if x.split()[-1] != n]
@@ -524,8 +612,8 @@ def _js_tidy(text: str, names) -> str:
     return text
 
 
-def _py_tidy(text: str, names) -> str:
-    for n in names:
+def _py_tidy(text: str, some_names) -> str:
+    for n in some_names:
         tree = shape.tree(text)
         for x in tree.body if tree else ():
             if not isinstance(x, (ast.Import, ast.ImportFrom)) or not any((a.asname or a.name.split(".")[0]) == n for a in x.names):
