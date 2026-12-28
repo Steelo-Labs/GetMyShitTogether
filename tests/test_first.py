@@ -148,6 +148,15 @@ def test_two_looks_at_other_code_are_not_mixed(computer):
     assert [r["name"] for r in d["repos"]] == ["b"] and d["missing"] == ["same"] and "same" not in {c["kind"] for c in d["cards"]}
 
 
+def test_one_version_under_two_names_is_the_same_code(computer):
+    a = repo(computer / "a", {"one.py": SAME, "two.py": SAME})
+    from gmst import tools
+    subprocess.run(["git", "branch", "-M", "main"], cwd=a, check=True)
+    work.find([{"path": str(a), "version": "main"}])
+    tools.look([{"path": str(a), "version": "refs/heads/main"}])
+    assert first.code()["missing"] == []
+
+
 def test_a_repository_that_has_gone_does_not_ask_for_a_new_look_for_ever(computer):
     a, b = repo(computer / "a", {"one.py": SAME, "two.py": SAME}), repo(computer / "b")
     work.save("repos", [{"path": str(p), "version": "HEAD", "versions": ["HEAD"], "on": True} for p in (a, b)])

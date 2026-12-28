@@ -132,7 +132,7 @@ def code() -> dict:
     same, debt, cards = work.load("found"), work.load("debt"), []
     if same and any("do" not in s for s in same["same"]):
         same = None  # an older version saw it, and could not say what to do
-    if same and debt and len({frozenset((r["path"], r["version"]) for r in x["repos"]) for x in (same, debt)}) > 1:  # two looks at other code: the last one counts
+    if same and debt and len({frozenset((os.path.normcase(r["path"]), r["version"].removeprefix("refs/remotes/").removeprefix("refs/heads/")) for r in x["repos"]) for x in (same, debt)}) > 1:  # two looks at other code: the last one counts
         same, debt = (same, None) if same["at"] > debt["at"] else (None, debt)
     repos = (same or debt or {"repos": []})["repos"]
 
