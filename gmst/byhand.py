@@ -6,6 +6,7 @@ The page has buttons for the same things. Nothing here moves a file: each choice
 from __future__ import annotations
 
 import os
+import re
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
@@ -71,28 +72,53 @@ def keep(store: Store, said: list[str]) -> None:
     store.set("stale", True)
 
 
+def _state(store: Store) -> dict[str, list]:
+    """What is chosen for each file that somebody or a rule chose for: is it the one that is kept, its folder, and was that by a rule."""
+    kept, went, rule = {r[0] for r in store.rows("SELECT path FROM keepers")}, dict(tuple(r) for r in store.rows("SELECT path,folder FROM overrides")), set(store.get("by_rule") or [])
+    return {p: [p in kept, went.get(p), p in rule] for p in kept | set(went) | rule}
+
+
 def keep_in(store: Store, folder: str) -> int:
-    folder = inside(store, folder)
-    before = dupes.keep_in(store, folder)
-    if not before["sets"]:
+    folder, was = inside(store, folder), _state(store)
+    sets = [[g["keep"], *g["extra"], *g["also"]] for g in dupes.groups(store)]
+    some = [every for every in sets if any(p.startswith(folder + "/") for p in every)]
+    if not some:
         raise ValueError(f"No set of copies has one in {folder}.")
-    store.set("keep_in", before)
+    dupes.keep_in(store, folder)
+    now = _state(store)
+    store.set("keep_in", [{p: [was.get(p), now.get(p)] for p in every} for every in some])
     store.set("stale", True)
-    return before["sets"]
+    return len(some)
 
 
-def keep_in_back(store: Store) -> None:
-    if not (before := store.get("keep_in")):
+def keep_in_back(store: Store) -> int:
+    """Each set as it was before the last --keep-in. A set where somebody chose something since stays as it is now. Says how many of those there are."""
+    if not (sets := store.get("keep_in")):
         raise ValueError("There is no --keep-in to take back.")
-    dupes.restore(store, before)
+    now, rule = _state(store), set(store.get("by_rule") or [])
+    ours = [s for s in sets if all(now.get(p) == then for p, (_, then) in s.items())]
+    with store.db as db:
+        for p, (was, _) in (x for s in ours for x in s.items()):
+            kept, folder, by_rule = was or [False, None, False]
+            db.execute("DELETE FROM keepers WHERE path=?", (p,))
+            db.execute("DELETE FROM overrides WHERE path=?", (p,))
+            if kept:
+                db.execute("INSERT INTO keepers VALUES(?)", (p,))
+            if folder:
+                db.execute("INSERT INTO overrides VALUES(?,?)", (p, folder))
+            rule = rule | {p} if by_rule else rule - {p}
+    store.set("by_rule", sorted(rule))
     store.set("keep_in", None)
     store.set("stale", True)
+    return len(sets) - len(ours)
 
 
 def folder_id(store: Store, said: str) -> str:
     """The folder of the recipe that a person means: by its id, its path, or the last part of that when only one ends so."""
-    every, low = plan.current_recipe(store)["folders"], said.replace("\\", "/").strip("/").lower()
-    for some in ([f for f in every if f["id"].lower() == low or f["path"].lower() == low], [f for f in every if f["path"].lower().rsplit("/", 1)[-1] == low]):
+    def bare(path: str) -> str:  # “Tax and pay/{year}” is Tax and pay to a person
+        return re.sub(r"(/\{[^/]*\})+$", "", path.replace("\\", "/").strip("/").lower())
+    every, low = plan.current_recipe(store)["folders"], bare(said)
+    for some in ([f for f in every if low in (f["id"].lower(), bare(f["path"]))], [f for f in every if bare(f["path"]).rsplit("/", 1)[-1] == low]):
         if len(some) == 1:
             return some[0]["id"]
     raise ValueError(f"There is no folder {said} in this plan. It has: {', '.join(f['path'] for f in every)}")

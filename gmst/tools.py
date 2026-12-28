@@ -830,6 +830,8 @@ def _once(notes: list[dict]) -> list[dict]:
 def quoted(word: str) -> str:
     """As one word on a command line. A name can hold a space, or a sign that starts something else. Double quotes work in every shell, but not around a $ or a `."""
     word = f"./{word}" if word.startswith("-") else word
+    if word.endswith("\\") and (os.sep == "\\" or re.match(r"[A-Za-z]:", word)):  # E:\ is E:/, as a \ before the closing quote is read as a part of the word
+        word = word.rstrip("\\") + "/"
     return word if re.fullmatch(r"[\w@%+=:,./-]+", word) else shlex.quote(word) if re.search(r"[\"$`!%]|\\$", word) else f'"{word}"'
 
 

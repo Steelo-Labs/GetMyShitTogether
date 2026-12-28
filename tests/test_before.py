@@ -379,3 +379,11 @@ func Map[T any, U any](in []T, do func(T) U) map[string]interface{} {
 }
 """
     assert [f[:3] for f in work.functions(code, ".go", *work.tokens(code, ".go"))] == [("Rows", 3, 6), ("Map", 7, 10)]
+
+
+@pytest.mark.parametrize("ending", ["export { planks, other as more };", "export default planks;", "module.exports = {\n  planks,\n  other: 1,\n};", "module.exports = planks;", "exports.planks = planks;"])
+def test_what_a_file_gives_away_at_its_end_can_be_used(tmp_path, ending):
+    r = Repo(tmp_path / "garden")
+    r.commit({"src/fence.js": FENCE.replace("export ", "").replace(": number", "") + "function hidden(a) {\n  const b = a + 1;\n  return b * 2;\n}\n" + ending + "\n"})
+    got = {e["name"]: e["open"] for e in before.look(str(r.root))["items"]}
+    assert got == {"planks": True, "hidden": False}

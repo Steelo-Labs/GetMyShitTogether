@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import cli
+from gmst import cli, tools
 from gmst.cli import main
 
 
@@ -121,12 +121,62 @@ def test_which_copy_stays(shop, capsys):
     assert ask(capsys, "dupes", root, "--find", "nothing")["sets"] == []
 
 
+def test_back_leaves_what_was_chosen_since(drive, capsys):
+    """Taking back a rule for a folder is not taking back what a person said about one file after it."""
+    for n in range(3):
+        drive.put(f"Desktop/a{n}.txt", f"text {n}" * 40)
+        drive.put(f"Downloads/a{n}.txt", f"text {n}" * 40)
+    root = str(drive.root)
+    main(["scan", root])
+    main(["plan", root])
+    first = main(["dupes", root, "--keep", "Downloads/a2.txt"])
+    capsys.readouterr()
+    was = ask(capsys, "dupes", root)["sets"]
+    assert first == 0 and main(["dupes", root, "--keep-in", "Desktop"]) == 0
+    assert main(["plan", root]) == 0
+    capsys.readouterr()
+    plan = ask(capsys, "plan", root)["id"]
+    assert main(["place", root, "Downloads/a0.txt", "--stay"]) == 0
+    assert main(["apply", root, "--plan", plan]) == 2  # that was another plan
+    main(["plan", root])
+    capsys.readouterr()
+    plan = ask(capsys, "plan", root)["id"]
+    assert main(["dupes", root, "--keep", "Downloads/a1.txt"]) == 0 and main(["apply", root, "--plan", plan]) == 2
+    assert main(["dupes", root, "--back"]) == 0 and "2 sets stay as now" in capsys.readouterr().err
+    now = {s["keep"]: s for s in ask(capsys, "dupes", root)["sets"]}
+    assert now["Desktop/a0.txt"]["stay_too"] == ["Downloads/a0.txt"] and "Downloads/a1.txt" in now
+    assert now["Downloads/a2.txt"] == next(s for s in was if s["keep"] == "Downloads/a2.txt")
+
+
+def test_a_program_gets_all_of_it(drive, capsys):
+    for n in range(25):
+        drive.put(f"Downloads/setup{n}.exe", f"{n}" * 300)
+    drive.put("Downloads/notes.txt", "about the garden")
+    root = str(drive.root)
+    main(["scan", root])
+    main(["plan", root])
+    capsys.readouterr()
+    for g in ask(capsys, "clear", root)["groups"]:
+        assert len(g["items"]) == g["n"] > 20
+    capsys.readouterr()
+    assert main(["apply", root, "--dry-run"]) == 0
+    drive.put("Downloads/notes.txt", "about the garden and the pond")
+    assert main(["apply", root, "--dry-run"]) == 1 and main(["apply", root, "--dry-run", "--json"]) == 1
+
+
+def test_a_whole_drive_in_a_command_to_copy():
+    """The Command Prompt knows no single quotes, and takes a \\ before the last quote as a part of the word."""
+    assert tools.quoted("E:\\") == "E:/" and tools.quoted("E:\\my files\\") == '"E:\\my files/"'
+
+
 def test_where_a_file_goes(shop, capsys):
     root = str(shop.root)
     main(["scan", root])
     assert main(["place", root]) == 2 and "Make a plan first" in capsys.readouterr().err
     main(["plan", root])
     assert main(["place", root, "Downloads/odd.zzz"]) == 2 and "Say where it goes" in capsys.readouterr().err
+    assert main(["place", root, "Downloads/odd.zzz", "--in", "Tax and pay"]) == 0 and main(["place", root, "Downloads/odd.zzz", "--back"]) == 0  # its path ends in the year
+    capsys.readouterr()
     assert main(["place", root, "Downloads/odd.zzz", "--in", "Nowhere"]) == 2 and "It has: Documents" in capsys.readouterr().err
     assert main(["place", root, "Downloads/gone.zzz", "--stay"]) == 2 and main(["place", root, str(shop.root.parent / "x"), "--stay"]) == 2
     capsys.readouterr()

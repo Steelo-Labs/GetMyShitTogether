@@ -336,7 +336,7 @@ gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
 gmst show  E:\            what is in it, the biggest first. gmst show E:\ Photos looks in one folder
 gmst plan  E:\ --full     where everything would go
-gmst place E:\ E:\a.pdf --in Documents/Tax   say yourself where a file goes. --stay, --back and --unlearn too
+gmst place E:\ E:\a.pdf --in "Tax and pay"   say yourself where a file goes. --stay, --back and --unlearn too
 gmst folders E:\          the folders of the plan. --name KEY=NAME gives one another name
 gmst settings E:\         how to sort. gmst settings E:\ NAME=VALUE changes it
 gmst dupes E:\            copies of the same file. --keep FILE says which one stays, --keep-in FOLDER says it once for all
@@ -368,7 +368,7 @@ An agent can do the whole job for you, with your files as well as your code. Put
 
 ```
 gmst scan E:\ --json
-gmst plan E:\ --json            the plan has an id
+gmst plan E:\ --json --full     every move, and the id of the plan
 gmst apply E:\ --plan 1f0c62d9   carries out that plan and no other
 gmst undo E:\ RUN               the run is in the answer of apply, and in gmst runs E:\
 ```

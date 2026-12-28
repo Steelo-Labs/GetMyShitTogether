@@ -750,7 +750,8 @@ def _show(a, store: Store) -> int:
 
 def _dupes(a, store: Store) -> int:
     if a.back:
-        byhand.keep_in_back(store)
+        if left := byhand.keep_in_back(store):
+            print(f"{left:,} {'set stays' if left == 1 else 'sets stay'} as now, because you chose something for {'it' if left == 1 else 'them'} since.", file=sys.stderr)
     if a.keep:
         byhand.keep(store, a.keep)
     if a.keep_in:
@@ -833,7 +834,7 @@ def _settings(a, store: Store) -> int:
     if a.json:
         return _json(d)
     for k, v in d.items():
-        print(clean(f"  {k + '=' + ({True: 'on', False: 'off'}.get(v, v) or '(none)'):<22}{byhand.ABOUT[k]}"))
+        print(clean(f"  {k + '=' + ({True: 'on', False: 'off'}.get(v, v) or '(none)'):<22}  {byhand.ABOUT[k]}"))
     if a.set:
         print(_again(a))
     return 0
@@ -865,8 +866,9 @@ STARTS = """Begin with your files:            Begin with your code, inside a rep
   gmst apply E:\\                    gmst debt .
 """
 AGENTS = """For agents and scripts:
-  --json gives all of it for a program. Only the answer goes to the standard output.
-  Only apply, undo, free --move, fix --try and tidy --try change something, and never without a yes. Without a terminal, the yes is
+  --json gives the answer for a program, and only that goes to the standard output. gmst plan --json --full has every move in it.
+  Only apply, undo, free --move, fix --try and tidy --try change something, and never without a yes. free --back asks nothing, as it
+  only puts back what free --move set aside. What you choose before that only changes the plan. Without a terminal, the yes is
   the id of the plan that a person or you have read: gmst apply E:\\ --plan ID, gmst fix --try --yes ID, gmst undo E:\\ RUN,
   gmst free --move 1,2 --folders 2.
   It ends with 0 when all went well, 1 when something was left alone or found by a check, and 2 when it could not do it."""
@@ -1188,9 +1190,9 @@ def main(argv: list[str] | None = None) -> int:
                 r = mover.rehearse(store, line, parts=parts)
                 line.end()
                 if a.json:
-                    return _json({"ready": r["ready"], "skipped": r["skipped"]})
-                _report({"moved": r["ready"], "skipped": r["skipped"]}, "Nothing was moved. Ready to move")
-                return 0
+                    _json({"ready": r["ready"], "skipped": r["skipped"]})
+                    return 1 if r["skipped"] else 0
+                return _report({"moved": r["ready"], "skipped": r["skipped"]}, "Nothing was moved. Ready to move")
             if a.plan and a.plan != store.get("plan").get("id"):
                 raise ValueError("That is the id of another plan. Run gmst plan and read it first.")
             if a.json and not a.plan:
@@ -1222,7 +1224,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.choice:
                 clear.choose(store, a.item, None if a.choice == "forget" else a.choice)
                 store.set("stale", True)
-            o = clear.offers(store, a.most)
+            o = clear.offers(store, 10**9 if a.json else a.most)
             if a.json:
                 return _json(o)
             for g in o["groups"]:
