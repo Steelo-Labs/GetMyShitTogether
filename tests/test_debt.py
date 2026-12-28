@@ -236,4 +236,4 @@ def test_the_plan_says_how_long_a_file_is_itself(repo):
                 "src/old.ts": "import { rake } from './beds';\nexport function mow() {\n  return rake();\n}\n"})
     d = look(repo)
     [step] = [s for p in steps.make(d, reports.shown(d)) for s in p["steps"] if s["kind"] == "unused"]
-    assert step["where"][0][2] == "3 lines, and 3 more that can go with it" and step["why"].startswith("6 lines, with what can go with it. No other code")
+    assert step["where"][0][2] == "4 lines, and 3 more that can go with it" and step["why"].startswith("7 lines, with what can go with it. No other code")
