@@ -80,9 +80,20 @@ def test_a_key_in_a_report_is_not_kept(repo):
     assert "hunter2" not in json.dumps(work.load("reports"))
 
 
+def test_what_the_code_allows_is_said(repo):
+    repo.write({"src/my beds.ts": "a();\n"})
+    got = reports.add("mole.sarif", json.dumps(SARIF).encode(), 5, [{"path": str(repo.root), "version": "HEAD"}], str)
+    quiet = {"runs": [{"tool": {"driver": {"name": "Mole"}}, "results": [SARIF["runs"][0]["results"][0] | {"suppressions": [{"kind": "inSource"}]}]}]}
+    shop = Repo(repo.root.parent / "shop")
+    shop.write({"b.ts": "b();\n"})
+    only = reports.add("quiet.sarif", json.dumps(quiet).encode(), 5, [{"path": str(r.root), "version": "HEAD"} for r in (shop, repo)], str)
+    assert only["repo"] == str(repo.root) and only["allowed"] == 1  # what is allowed still says where it looked
+    assert got["count"] == {"error": 1} and "1 error, 1 allowed in the code" in steps.said(got | {"old": False})
+
+
 def test_which_checks_are_set_up():
-    got = reports.setups(["app/eslint.config.mjs", "app/web/.eslintrc.json", "app/tsconfig.json", "node_modules/x/tsconfig.json", ".semgrep/rules/a.yml", "tsconfig.base.json"], {"py/pyproject.toml": "[tool.ruff]\n"})
-    assert [(x["tool"], x["folder"]) for x in got] == [("ESLint", "app"), ("TypeScript", "app"), ("Semgrep", ""), ("Ruff", "py")] and "--config .semgrep " in got[2]["run"]
+    got = reports.setups(["app/eslint.config.mjs", "app/web/.eslintrc.json", "app/tsconfig.json", "node_modules/x/tsconfig.json", "tsconfig.base.json"], {"py/pyproject.toml": "[tool.ruff]\n", "app/.semgrep/a.yml": "rules:\n", ".semgrep/other.yml": "name: x\n"})
+    assert [(x["tool"], x["folder"]) for x in got] == [("ESLint", "app"), ("Ruff", "py"), ("Semgrep", ""), ("TypeScript", "app")] and "--config app/.semgrep/a.yml " in got[2]["run"]
 
 
 # ---- the plan ----
@@ -135,7 +146,7 @@ def test_on_the_page(page, repo):
     look(repo)
     assert page("/api/report", {"name": "a.txt", "text": "hello", "at": 5})[0] == 400
     status, got = page("/api/report", {"name": "tsc.txt", "text": "src/beds.ts(2,3): error TS1: Mud.\n" * 300_000, "at": 5})  # more than other questions may send
-    assert status == 200 and got == {"tool": "TypeScript", "count": {"error": 300_000}, "files": 1, "gone": 0}
+    assert status == 200 and got == {"tool": "TypeScript", "count": {"error": 300_000}, "files": 1, "gone": 0, "of": "garden"}
     [r] = page("/api/debt")[1]["given"]["here"]
     assert r["old"] and r["rules"][0]["n"] == 300_000 and page("/api/debt")[1]["plans"][0]["steps"][1]["kind"] == "reports"
     assert page("/api/report", {"off": {"tool": r["tool"], "file": r["file"], "repo": str(repo.root)}})[0] == 200

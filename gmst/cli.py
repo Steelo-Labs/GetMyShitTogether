@@ -237,7 +237,7 @@ def _debt(a, line) -> int:
     for name in a.report:
         for file in _reports(Path(name)):
             got = reports.add(file.name, file.read_bytes() if file.stat().st_size <= reports.MOST else b"", file.stat().st_mtime, d["repos"], tools.hush, d.get("checks", []), str(scanner.real(a.of)) if a.of else "")
-            print(clean(f"{file.name}: {got['tool']}, {sum(got['count'].values()):,} findings"), file=sys.stderr)
+            print(clean(f"{file.name}: {got['tool']} for {next(r['name'] for r in d['repos'] if r['path'] == got['repo'])}, {sum(got['count'].values()):,} findings"), file=sys.stderr)
     given = reports.shown(d)
     plans = steps.make(d, given)
     if a.json:

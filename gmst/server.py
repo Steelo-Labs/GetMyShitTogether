@@ -260,7 +260,7 @@ class App:
             return {}
         found = work.load("debt") or {"repos": []}
         got = reports.add(str(b["name"])[:200], str(b["text"]).encode(), float(b.get("at") or 0) or time.time(), found["repos"], tools.hush, found.get("checks", []), str(b.get("of", "")))
-        return {k: got[k] for k in ("tool", "count", "files", "gone")}
+        return {k: got[k] for k in ("tool", "count", "files", "gone")} | {"of": next(r.get("name", "") for r in found["repos"] if r["path"] == got["repo"])}
 
     def post_debt(self, b) -> dict:
         return self.run("debt", lambda _, progress, stop: tools.look(self._repos(), progress, stop), own=False)

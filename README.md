@@ -177,15 +177,25 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 
 ## Code debt
 
-What was left for later, and where does it cost the most? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`.
+What should you do first about your code? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`. You get a short plan for each repository, in three parts, with the files to begin with:
 
-- **Scripts that may have done their one job.** Backfills, one-off fixes and the like that nothing in your repositories starts and that have not changed for two months. It goes by their name and their first lines, so look before one goes.
-- **Tests that are switched off,** and a forgotten `.only`, which keeps the other tests of its file from running. A test that hangs on a condition, such as the system or a setting, is not counted. It knows the tests of JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C# and Ruby.
-- **Big files that change all the time.** Long, and changed often in the last 12 months, by git. That is where tidying pays.
-- **Notes for later:** TODO, FIXME, HACK and XXX, the ones in long untouched files first.
-- **Checks that were told to be quiet,** such as `eslint-disable`, `@ts-ignore` and `noqa`.
+1. **What can hide a mistake.** Errors that are caught and that nobody hears of, a forgotten `.only`, and the errors that your other checks found.
+2. **What may be able to go.** Files, functions and types that nobody uses, code that only tests use, scripts that may have done their one job, and tests that are switched off.
+3. **What makes the work slow.** Functions that are hard to follow, big files that change all the time, types that are switched off, and old notes.
 
-Each list can be copied as a to-do list, for yourself or an agent. When you look again it says whether there is more or less than a month ago. It changes nothing, and it cannot see who starts a script by hand, so ask before one goes.
+Below the plan are the whole lists. What each goes by:
+
+- **Errors that nobody hears of:** an empty `catch`, one that only writes a line in a log, or one that gives back something plain after a call to a server. One with a comment is left out, as somebody thought about it.
+- **Code that nobody uses:** it begins where the program or a script begins, and follows every import and name from there, in TypeScript, JavaScript, Dart and Python. With each one you see what only that uses, so it can go in one change. Code that is found by a name that is put together while it runs can be on the list by mistake, so build and run the tests after you remove something.
+- **Functions that are hard to follow:** each `if`, loop and the like is a point, and more points the deeper it lies. 25 points, or 15 in more than 150 lines.
+- **Types that are switched off:** `any`, `as unknown as`, `dynamic` and `Any`. Not `Map<String, dynamic>` and its like, which are the way to read JSON.
+- **Scripts that may have done their one job:** backfills, one-off fixes and the like that nothing in your repositories starts and that have not changed for two months.
+- **Tests that are switched off,** for JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C# and Ruby. A test that hangs on a condition is not counted.
+- **Big files that change all the time,** by git. **Notes for later:** TODO, FIXME, HACK and XXX. **Checks that were told to be quiet,** such as `eslint-disable` and `noqa`.
+
+**Your other checks, in one place.** Add a report of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff or mypy, or any SARIF file, and its findings are on the same page and in the plan (`gmst debt --report eslint-report.json`). It does not start them. For each check that is set up in a repository it shows the command that makes the report. As long as there is none, it says so, and never that nothing was found.
+
+The plan and each list can be copied as a to-do list, for yourself or an agent. `gmst debt --plan` prints the plan, and `gmst debt --page > debt.html` makes one web page of all of it, to send or to keep. When you look again it says whether there is more or less than a month ago. It changes nothing.
 
 ## Tidy code
 
@@ -274,7 +284,7 @@ gmst mess                 what developer programs left behind, and how it comes 
 gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
 gmst pc                    how this computer is doing: drives, memory, what starts and what was left running
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
-gmst debt  C:\code        what was left for later: old one-time scripts, tests that are switched off, big files that change all the time
+gmst debt  C:\code        what to do first about your code: hidden errors, code that nobody uses, hard functions and more. --report adds what other checks found
 gmst tidy  C:\code\shop   which scripts could go into folders, and what would change with them
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again

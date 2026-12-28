@@ -569,7 +569,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
         there, base = {p for p, _, _ in every} | set(links) | {f"{p}/" for p in links}, {p.rsplit("/", 1)[-1] for p in [*(p for p, _, _ in every), *links]}
         bases.append(base)
         uses.append(uses_ := unused.Repo())
-        pyproject: dict[str, str] = {}
+        told: dict[str, str] = {}  # settings that can say which checks there are
         kept, defined, mine, seen = [], [], [], {}
         for i, ((path, blob, ext), raw) in enumerate(zip(want, git.read(repo["path"], [w[1] for w in want]))):
             if i % 200 == 0:
@@ -577,8 +577,8 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
                     raise Cancelled
                 progress(stage=f"Reading {names[at]}", done=i, total=len(want), at=path)
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-            if path.rsplit("/", 1)[-1] == "pyproject.toml":
-                pyproject[path] = text
+            if reports.tells(path):
+                told[path] = text
             words = top = None
             if ext in unused.READS and "\0" not in text[:4000]:
                 made = work.aside(path) or bool(_GENERATED.search(text[:600]))
@@ -626,7 +626,7 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             e["_code"] = frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8) if what in ("tool", "hook") else frozenset()
             seen[blob] = e
             mine.append(e)
-        checks += [c | {"repo": at} for c in reports.setups([p for p, _, _ in every], pyproject)]
+        checks += [c | {"repo": at} for c in reports.setups([p for p, _, _ in every], told)]
         repo_last = max((x[0] for x in past.values()), default=0)
         when.append((repo_last, {p: x[0] for p, x in past.items()}))
         by_name: dict[str, list[str]] = defaultdict(list)

@@ -87,14 +87,14 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const pick = h("input", { type: "file", multiple: true, accept: ".json,.sarif,.txt,.log", hidden: true, onchange: act(async () => {
       const bad = [], good = [];
       for (const f of pick.files) {
-        try { const got = await api("report", { name: f.name, text: await f.text(), at: f.lastModified / 1000, of }); good.push(got.tool); } catch (e) { bad.push(e.message); }
+        try { const got = await api("report", { name: f.name, text: await f.text(), at: f.lastModified / 1000, of }); good.push(`${got.tool} for ${got.of}`); } catch (e) { bad.push(e.message); }
       }
       if (!bad.length) { await renderDebt(); open("debt-reports"); return toast(`Added: ${good.join(", ")}.`); }
       left.hidden = false; left.textContent = bad.join(" "); pick.value = "";
       if (good.length) toast(`Added: ${good.join(", ")}.`);
     }) });
     const found = (c) => ["error", "warning", "note"].filter((k) => c[k]).map((k) => many(c[k], k)).join(", ") || "Nothing found";
-    const one = (r) => h("details", { className: "report" }, h("summary", {}, h("b", {}, r.tool), d.repos.length > 1 && ` in ${d.repos[r.repo].name}`, h("small", { className: "muted" }, `${found(r.count)}${r.score != null ? `, tests notice ${r.score}% of the changes` : ""}. Report of ${day(r.at)}${r.gone ? `. ${many(r.gone, "finding")} in files that are not there any more` : ""}`)),
+    const one = (r) => h("details", { className: "report" }, h("summary", {}, h("b", {}, r.tool), d.repos.length > 1 && ` in ${d.repos[r.repo].name}`, h("small", { className: "muted" }, `${found(r.count)}${r.allowed ? `, and ${n(r.allowed)} that a comment in the code allows` : ""}${r.score != null ? `, tests notice ${r.score}% of the changes` : ""}. Report of ${day(r.at)}${r.gone ? `. ${many(r.gone, "finding")} in files that are not there any more` : ""}`)),
       r.old && h("p", { className: "muted" }, "The code changed after this report was made. Make a new one to be sure."),
       h("ul", { className: "places toolset" }, r.rules.slice(0, 40).map((x) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, x.rule), " ", h("span", { className: "num muted" }, `${x.level}, ${many(x.n, "time")} in ${many(x.files, "file")}`)), x.says && h("div", {}, x.says),
         h("small", { className: "muted" }, soft(x.where.slice(0, 3).map(([p, line]) => `${p}${line ? `:${line}` : ""}`).join(", ")))),
@@ -102,7 +102,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       r.rules.length > 40 && h("p", { className: "muted" }, `and ${n(r.rules.length - 40)} more rules`),
       h("button", { onclick: act(async () => { await api("report", { off: { tool: r.tool, file: r.file, repo: d.repos[r.repo].path } }); await renderDebt(); open("debt-reports"); }) }, "Take this report off the page"));
     const none = (c) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, c.tool), h("small", { className: "muted" }, `Set up in ${d.repos[c.repo].name}${c.folder ? `, ${c.folder}` : ""}. No report here yet, so this page cannot say what it finds.`)), h("code", {}, c.run)),
-      h("div", { className: "row" }, h("button", { "aria-label": `Add the report of ${c.tool} for ${d.repos[c.repo].name}`, onclick: () => { of = d.repos[c.repo].path; pick.click(); } }, "Add its report"), h("button", { "aria-label": `Copy the command for ${c.tool}`, onclick: act(async () => { await copy(c.run); toast("Copied. Run it there, then add the file here."); }) }, "Copy the command")));
+      h("div", { className: "row" }, h("button", { "aria-label": `Add its report: ${c.tool}, ${d.repos[c.repo].name}`, onclick: () => { of = d.repos[c.repo].path; pick.click(); } }, "Add its report"), h("button", { "aria-label": `Copy the command for ${c.tool}`, onclick: act(async () => { await copy(c.run); toast("Copied. Run it there, then add the file here."); }) }, "Copy the command")));
     return h("details", { className: "copyset code debt", id: "debt-reports" }, h("summary", {}, h("b", {}, "Your other checks"), " ", h("span", { className: "num muted" }, [here.length && many(here.length, "report"), missing.length && `${n(missing.length)} without a report`].filter(Boolean).join(", "))),
       h("p", { className: "muted" }, "What ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff and mypy found, in one place. It does not start them. You or your build make a report, and you add the file here. Any other check that writes SARIF works too."),
       h("div", { className: "row" }, h("button", { onclick: () => { of = ""; pick.click(); } }, "Add a report"), pick), left, here.map(one), missing.length > 0 && h("ul", { className: "places toolset" }, missing.map(none)));

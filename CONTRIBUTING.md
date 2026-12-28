@@ -36,6 +36,10 @@ People run this on drives with no backup. A change must never make it possible t
 | `running.py` | Which programs are running, and in which folder |
 | `meaning.py` | The language model that finds a tool by what it means. Without it the search goes by words |
 | `debt.py` | Code debt: what each file has of it, and which of it is worth a look. `tools.py` reads the files |
+| `shape.py` | One file of code taken apart: its functions, the errors that nobody hears of, the types that are switched off |
+| `unused.py` | Code that nobody uses: follows every import and name from where a program begins |
+| `reports.py` | What other checks found: reads their reports, and says which checks have none |
+| `steps.py` | The plan of what to do first, as a list, in Markdown and as a page |
 | `tools.py` | Your tools: the list of scripts, tests, hooks and commands, the search in it, and what is worth a look |
 | `mentions.py` | Who names a file, and whether that place is understood. For Tidy code: what is not understood is a stop |
 | `tidy.py` | Tidy code: which scripts could go into folders, and what would have to change with them. A plan: it only reads |

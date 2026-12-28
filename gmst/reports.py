@@ -24,7 +24,6 @@ _SET: list[tuple[str, re.Pattern, str]] = [
     ("ESLint", re.compile(r"^(eslint\.config\.\w+|\.eslintrc(\.\w+)?)$"), "npx eslint . -f json -o eslint-report.json"),
     ("TypeScript", re.compile(r"^tsconfig\.json$"), "npx tsc --noEmit --pretty false --diagnostics > tsc-report.txt"),
     ("Dart", re.compile(r"^analysis_options\.yaml$"), "dart analyze --format=json > dart-report.json"),
-    ("Semgrep", re.compile(r"^\.semgrep(\.ya?ml)?$"), "semgrep scan --config {} --sarif -o semgrep-report.sarif"),
     ("Stryker", re.compile(r"^(stryker\.conf(ig)?\.\w+|\.stryker\.conf(ig)?\.\w+)$"), "npx stryker run --reporters json"),
     ("Knip", re.compile(r"^\.?knip\.(jsonc?|ts|js)$"), "npx knip --reporter json > knip-report.json"),
     ("Ruff", re.compile(r"^\.?ruff\.toml$"), "ruff check --output-format json -o ruff-report.json"),
@@ -32,8 +31,17 @@ _SET: list[tuple[str, re.Pattern, str]] = [
 ]
 
 
-def setups(paths: list[str], pyproject: dict[str, str]) -> list[dict]:
-    """The checks that a repository has, each at the place nearest to its top."""
+_IN_TEXT = [("Ruff", re.compile(r"(^|/)pyproject\.toml$"), "[tool.ruff", "ruff check --output-format json -o ruff-report.json"), ("mypy", re.compile(r"(^|/)pyproject\.toml$"), "[tool.mypy", "mypy . > mypy-report.txt"),
+            ("Semgrep", re.compile(r"semgrep[^\n]*\.ya?ml$"), "\nrules:", "semgrep scan --config {} --sarif -o semgrep-report.sarif")]
+
+
+def tells(path: str) -> bool:
+    """Can only the text of this file say whether a check is set up?"""
+    return any(name.search(path) for _, name, _, _ in _IN_TEXT)
+
+
+def setups(paths: list[str], told: dict[str, str]) -> list[dict]:
+    """The checks that a repository has, each at the place nearest to its top. told: the text of the files that tells() picks."""
     found: dict[str, tuple[int, str, str]] = {}
 
     def add(tool: str, folder: str, run: str) -> None:
@@ -41,15 +49,14 @@ def setups(paths: list[str], pyproject: dict[str, str]) -> list[dict]:
         found[tool] = min(found.get(tool, at), at)
     for path in paths:
         parts = path.split("/")
-        for i in {len(parts) - 1, 0 if parts[0] == ".semgrep" else len(parts) - 1}:
-            for tool, name, run in _SET:
-                if name.match(parts[i]) and not work.ASIDE & set(parts[:i]):
-                    add(tool, "/".join(parts[:i]), run.format(parts[i]))
-    for path, text in pyproject.items():
-        for tool, mark, run in (("Ruff", "[tool.ruff", _SET[6][2]), ("mypy", "[tool.mypy", _SET[7][2])):
-            if mark in text:
-                add(tool, os.path.dirname(path), run)
-    return [{"tool": tool, "folder": found[tool][1], "run": found[tool][2]} for tool, _, _ in _SET if tool in found]
+        for tool, name, run in _SET:
+            if name.match(parts[-1]) and not work.ASIDE & set(parts[:-1]):
+                add(tool, "/".join(parts[:-1]), run)
+    for path, text in sorted(told.items()):
+        for tool, name, mark, run in _IN_TEXT:
+            if name.search(path) and mark in "\n" + text and not work.ASIDE & set(path.split("/")):
+                add(tool, "" if tool == "Semgrep" else os.path.dirname(path), run.format(path))
+    return [{"tool": tool, "folder": folder, "run": run} for tool, (_, folder, run) in sorted(found.items())]
 
 
 # ---- reading a report ----
@@ -77,11 +84,16 @@ def _sarif(d: dict) -> tuple[str, list[tuple], dict]:
         for from_ in run.get("versionControlProvenance", []):
             more.setdefault("commit", str(from_.get("revisionId", ""))[:40])
         for r in run.get("results", []):
-            if any(s.get("status", "accepted") == "accepted" for s in r.get("suppressions") or []) or r.get("kind", "fail") not in ("fail", "review", "open"):
-                continue  # somebody said that this one is fine
+            if r.get("kind", "fail") not in ("fail", "review", "open"):
+                continue
             at = ((r.get("locations") or [{}])[0].get("physicalLocation") or {})
+            path = unquote(str(at.get("artifactLocation", {}).get("uri", "")))
+            if any(s.get("status", "accepted") == "accepted" for s in r.get("suppressions") or []):  # somebody said that this one is fine
+                more["allowed"] = more.get("allowed", 0) + 1
+                more.setdefault("looked", []).append(path)
+                continue
             rule = str(r.get("ruleId") or (r.get("rule") or {}).get("id") or "")
-            out.append((unquote(str(at.get("artifactLocation", {}).get("uri", ""))), _number(at.get("region", {}).get("startLine")), rule, _level(r.get("level") or rules.get(rule, "warning")), str(r.get("message", {}).get("text", ""))))
+            out.append((path, _number(at.get("region", {}).get("startLine")), rule, _level(r.get("level") or rules.get(rule, "warning")), str(r.get("message", {}).get("text", ""))))
     return tool or "SARIF", out, more
 
 
@@ -145,7 +157,7 @@ def parse(text: str) -> tuple[str, list[tuple], dict] | None:
                 return _knip(d)
         elif isinstance(d, list) and all(isinstance(x, dict) for x in d):
             if d and all("filePath" in x and "messages" in x for x in d):
-                return "ESLint", [(x["filePath"], _number(m.get("line")), str(m.get("ruleId") or "could not be read"), _level(m.get("severity")), str(m.get("message", ""))) for x in d for m in x["messages"]], {"looked": [x["filePath"] for x in d]}
+                return "ESLint", [(x["filePath"], _number(m.get("line")), str(m.get("ruleId") or "could not be read"), _level(m.get("severity")), str(m.get("message", ""))) for x in d for m in x["messages"]], {"looked": [x["filePath"] for x in d], "allowed": sum(len(x.get("suppressedMessages", [])) for x in d)}
             if d and all("filename" in x and "code" in x for x in d):
                 return "Ruff", [(x["filename"], _number(x["location"]["row"]), str(x["code"]), "warning", x["message"]) for x in d], {}
     except (KeyError, TypeError, AttributeError, IndexError):
