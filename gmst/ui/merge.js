@@ -43,7 +43,7 @@ export function mergeView({ act, api, h, many, n, query }) {
     const files = some.map((_, at) => h("li", { className: leaves(at) ? "leaves" : "" }, h("button", { className: "look", "aria-label": `See ${name(at)} side by side with another one`, onclick: act(() => open(at)) }), about(at)));
     const box = h("div", { className: "merge" }, h("ul", {}, files), less > 0 && h("div", { className: "into", "aria-hidden": "true" }, "→"),
       less > 0 && h("div", { className: "result" }, one, h("b", {}, tests ? "One set-up" : d.whole.length === s.items.length - 1 ? name(d.keep) : "One helper"),
-        h("small", {}, tests ? `${many(d.parts[0].setup, "line")}, used by all of them` : d.whole.length === s.items.length - 1 ? "does it all" : "used by all of them")));
+        h("small", {}, tests ? `${many(d.parts[0].setup, "line")}, used by all of them` : d.whole.length === s.items.length - 1 ? (d.parts.some((p) => p.own?.length || p.differ?.length) ? "if it takes over what differs" : "does it all") : "used by all of them")));
     const turn = (then) => {
       box.classList.toggle("then", then);
       for (const b of sides.children) b.setAttribute("aria-pressed", String((b.dataset.then === "1") === then));

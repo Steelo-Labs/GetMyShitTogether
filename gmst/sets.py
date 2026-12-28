@@ -252,7 +252,11 @@ def tests(text: str, ext: str, words: list[str], at, folder: str = "") -> tuple[
     bare = _NOTES.sub(lambda m: m[1] or "\n" * m[0].count("\n"), text)  # a comment says nothing about what a test does
     bare = _IMPORTED.sub(lambda m: "\n" * m[0].count("\n") if re.search(r"[\w$*]", m[1]) else m[0], bare)
     bare = re.sub(r"""(['"])(\.\.?/[^'"\n]*)\1""", lambda m: f'"{posixpath.normpath(posixpath.join(folder, m[2]))}"', bare)
-    return out, sorted(hooks), lambda t: _around(bare.split("\n"), t, out, groups)
+    left = [x.strip() for x in bare.split("\n")]
+    for a, b in groups:  # what a group is called, and how deep it lies, changes nothing for a test. A mark such as .skip does
+        if a <= len(left) and b <= len(left) and re.fullmatch(r"""(?:describe|suite|context|group)\(\s*(['"`]).*\1,\s*(?:\(\)(?:\s*=>)?|function\s*\(\))\s*\{""", left[a - 1]) and re.fullmatch(r"\}\);?", left[b - 1]):
+            left[a - 1] = left[b - 1] = ""
+    return out, sorted(hooks), lambda t: _around(left, t, out, groups)
 
 
 def _to_end(text: str, at: int) -> int:
@@ -462,7 +466,7 @@ def _tools(files, texts, names, read, code, shared) -> dict:
         one = len(share) == 1
         steps.append(f"{_list([names[i] for i in share], 5)} {'has' if one else 'have'} a job of {'its' if one else 'their'} own too: put the shared part into one helper, let {names[keep]} use it as well, and keep the files.")
     differ = sum(len(p["differ"]) + len(p["own"]) for p in parts)
-    say = ("One file could do it all" + (", once it does what differs" if differ else "")) if not share else "One helper for the part they share" if not whole else f"{_n(len(whole), 'file')} could go into {names[keep]}, and the rest share a helper"
+    say = ("One file could do it all" + (", if it takes over what differs" if differ else "")) if not share else "One helper for the part they share" if not whole else f"{_n(len(whole), 'file')} could go into {names[keep]}, and the rest share a helper"
     return {"kind": "tools", "say": say, "steps": steps, "parts": parts, "keep": keep, "whole": whole, "less": less}
 
 

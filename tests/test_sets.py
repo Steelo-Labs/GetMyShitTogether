@@ -193,6 +193,11 @@ def test_what_stands_around_a_test_counts(was, now):
     assert not d["twice"] and len(d["look"]) == 2
 
 
+def test_the_name_of_a_group_is_no_difference():
+    one = suite(DRY, RAIN)
+    assert len(judge(one, one.replace("describe('water', () => {", "describe('the garden', () => {\n describe('wet', () => {") + "});\n")["twice"]) == 2
+
+
 def test_another_group_beside_it_is_no_difference():
     more = suite(RAIN) + "describe('snow', () => {\n  beforeEach(() => { tap.rust(); });\n  it('melts', () => {\n    expect(tap.drip).toBe(3);\n  });\n});\n"
     assert not judge(more, suite(RAIN))["twice"]  # what runs before a test may count for all
@@ -235,7 +240,7 @@ def test_a_script_that_does_something_else_does_not_just_go(was, now):
     one = COUNT + "\n\ndef sweep(db):\n    db.open('staging')\n    for row in db.rows:\n        row.mark(db)\n        db.archive(row)\n    db.close()\n"
     assert was in one and "nothing is only in it" in judge(one, one, ext=".py", role="tool")["steps"][1]
     d = judge(one, one.replace(was, now), ext=".py", role="tool")
-    assert len(d["parts"][1]["differ"]) == 1 and "look at 1 line of it" in d["steps"][1] and "It can go only when" in d["steps"][1] and "once it does what differs" in d["say"]
+    assert len(d["parts"][1]["differ"]) == 1 and "look at 1 line of it" in d["steps"][1] and "It can go only when" in d["steps"][1] and "if it takes over what differs" in d["say"]
 
 
 def test_two_scripts_with_a_job_each_stay():
