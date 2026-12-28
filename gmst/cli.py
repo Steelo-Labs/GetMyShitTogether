@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, added, alike, before, branch, clear, dupes, free, health, keep, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
+from . import __version__, added, alike, before, branch, clear, dupes, fix, free, health, keep, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -141,7 +141,7 @@ def clean(text: str) -> str:
 VERDICTS = {"ready": "READY TO LOOK AT", "broke": "DO NOT USE THIS BRANCH", "unsure": "CANNOT TELL", "untested": "NOT TESTED"}
 
 
-def _attempt(a, repos: list[dict], d: dict, line) -> int:
+def _attempt(a, repos: list[dict], d: dict, line, fixes: bool = False) -> int:
     """The plan on a branch of its own, with the tests before and after."""
     runs = branch.offers(d["repo"], d["commit"])
     picked = [r for r in runs if (r["say"] in a.run or r["id"] in a.run if a.run else r["on"] and not a.no_run)]
@@ -154,13 +154,23 @@ def _attempt(a, repos: list[dict], d: dict, line) -> int:
         print(clean(f"  runs there, before and with the change: {say}" + (f" (in {folder})" if folder else "")))
     if not picked:
         print("  no tests run")
-    if not _sure(f"Move {len(d['moves']):,} there?", len(d["moves"])):
+    if fixes and a.yes:  # an agent has no terminal. It says yes to the very plan that it was shown
+        if a.yes != d["id"]:
+            print(clean(f"The plan is {d['id']} now, and not {a.yes}. Look at it again first."), file=sys.stderr)
+            return 2
+    elif not _sure(f"Make {len(d['fixes']):,} fixes there?" if fixes else f"Move {len(d['moves']):,} there?", len(d["fixes" if fixes else "moves"])):
         return 0
-    got = branch.attempt(repos, d["repo"], [r["id"] for r in picked], not a.no_setup, line)
+    got = branch.attempt(repos, d["repo"], [r["id"] for r in picked], not a.no_setup, line, fixes=fixes)
     line.end()
-    print("\n" + clean(f"{VERDICTS[got['verdict']]}: {got['why']}") + "\n" + clean(f"  branch {got['branch']} in {got['folder']}"))
+    print("\n" + clean(f"{VERDICTS[got['verdict']]}: {got['why']}") + "\n" + clean(f"  branch {got['branch']} in {got['folder']}" if got["branch"] else f"  what was tried is in {got['folder']}"))
+    if fixes:
+        print(f"  {len(got['fixes']):,} {'fix' if len(got['fixes']) == 1 else 'fixes, one commit for each'}, {sum(f['saves'] for f in got['fixes']):,} lines fewer that say the same" if got["fixes"] else "  no fix stayed")
+        for f, said in zip(got["out"], got["left"]):
+            print(clean(f"  left out: {f['name']}. {f['why']}"))
+            for x in said.split("\n")[-6:] if said else []:
+                print(clean(f"    | {x}"))
     for s, said in zip(got["steps"], got["said"]):
-        print(clean(f"  {s['say']}: {s['before'] or 'did not run'} before, {s['after'] or 'did not run'} with the change"))
+        print(clean(f"  {s['say']}: {s['before'] or 'did not run'}" + ("" if fixes and s["setup"] else f" before, {s['after'] or 'did not run'} with the change")))
         for x in said.split("\n")[-15:] if said else []:
             print(clean(f"    | {x}"))
     if got["changed"]:
@@ -168,6 +178,41 @@ def _attempt(a, repos: list[dict], d: dict, line) -> int:
     if got["show"]:
         print(f"Every changed line: {got['show']}")
     return 0 if got["verdict"] in ("ready", "untested") else 1
+
+
+def _fix(a, line) -> int:
+    """Functions that were written again, and one place for each."""
+    if not (own := _one(str(scanner.real(a.path)))):
+        return 2
+    version = (repo.main_line(own) if a.shared else "") or "HEAD"
+    d = fix.look(own, version, a.most, a.product, line)
+    line.end()
+    if a.json and not a.attempt:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return 0
+    if d["fixes"]:
+        print(f"\nCAN BE ONE: {len(d['fixes']):,} functions, {sum(f['saves'] for f in d['fixes']):,} lines" + (f". And {d['more']:,} more after these" if d["more"] else ""))
+    for f in d["fixes"]:
+        print("\n" + clean(f"  {f['name']}: {f['lines']} lines, in {len(f['at'])} files  ->  {f['keep']}{' (a new file)' if f['new'] else ''}"))
+        for p, n in f["at"][:None if a.all else 3]:
+            print(clean(f"      {p}:{n}"))
+        if len(f["at"]) > 3 and not a.all:
+            print(f"      … and {len(f['at']) - 3:,} more. --all shows them.")
+    if d["edges"]:
+        print(f"\nFOR YOU OR YOUR AGENT, AS IT TAKES A CHOICE: {len(d['edges']):,}")
+    for e in d["edges"][:None if a.all else 8]:
+        print(clean(f"  {e['name']}, {e['lines']} lines in {len(e['at'])} files: it {e['why']}"))
+        for p, n in e["at"] if a.all else e["at"][:2]:
+            print(clean(f"      {p}:{n}"))
+    if len(d["edges"]) > 8 and not a.all:
+        print(f"  … and {len(d['edges']) - 8:,} more. --all shows them.")
+    if a.attempt and d["fixes"]:
+        return _attempt(a, [{"path": own, "version": version}], d, line, True)
+    if d["fixes"]:
+        print(f"\nThis is a plan, and nothing was changed. Its id is {d['id']}.\nTo make it on a branch of its own, with your tests before and after: --try. Without a terminal: --try --yes {d['id']}")
+    else:
+        print("\nThere is nothing that it can make one of for certain. Nothing was changed.")
+    return 0
 
 
 def _tidy(a, line) -> int:
@@ -615,6 +660,18 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
     s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("fix", help="functions that were written again, word for word: makes one of them, and all the others bring it in. A plan, and with --try a new branch that has it, one commit for each")
+    s.add_argument("path", nargs="?", default=".", help="the repository. Without it: the one you are in")
+    s.add_argument("--product", action="store_true", help="in the code of the product too, and not only in tests and scripts")
+    s.add_argument("--most", type=int, default=fix.MOST, help="how many in one go")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--all", action="store_true", help="show every file and every one that takes a choice")
+    s.add_argument("--try", dest="attempt", action="store_true", help="make a new branch with them, in a new folder beside the project, and run the project's tests there. What does not pass is left out. The folder you work in is not touched")
+    s.add_argument("--yes", metavar="ID", default="", help="with --try, when there is no terminal: yes to the plan with this id")
+    s.add_argument("--run", action="append", metavar="COMMAND", default=[], help="with --try: run this command of the project, such as \"npm run test\", and not the ones it picks itself. May be given more than once")
+    s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
+    s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
+    s.add_argument("--json", action="store_true", help="the plan for a program")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
     s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
@@ -686,6 +743,8 @@ def main(argv: list[str] | None = None) -> int:
             return _tools(a, line)
         if a.cmd == "before":
             return _before(a, line)
+        if a.cmd == "fix":
+            return _fix(a, line)
         if a.cmd == "new":
             return _new(a, line)
         if a.cmd == "keep":

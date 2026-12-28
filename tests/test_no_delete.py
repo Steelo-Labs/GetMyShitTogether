@@ -107,7 +107,7 @@ def test_a_branch_is_all_that_git_may_write():
     assert branch.STEPS == [("config", "--list", "--includes", "--show-scope", "-z"), ("hash-object", "-w", "--stdin"), ("mktree", "-z", "--batch"), ("commit-tree", "-p", some, "-m", words, some),
                             ("update-ref", f"refs/heads/{new}", some, "0{40,64}"), ("worktree", "add", "--detach", words, some), ("switch", "--no-guess", new), ("switch", "--detach", some)]
     switched = [ast.unparse(n.args[0]) for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_write" and getattr(n.args[1], "value", "") == "switch"]
-    assert switched == ["folder"] * 3  # never where a person works
+    assert switched == ["folder"] * 4  # never where a person works
 
 
 A = "a" * 40
