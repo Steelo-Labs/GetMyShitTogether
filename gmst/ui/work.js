@@ -1,7 +1,7 @@
 // Work mode: what was written more than once in a few repositories. It only looks, and keeps a list of what a person wants to look into.
 // app.js gives it what the rest of the page uses too.
 
-export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, watch }) {
+export function workMode({ act, api, area, blank, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork, watch }) {
   const TABS = { same: "Same code", helpers: "Could be one helper", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
@@ -95,7 +95,7 @@ export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf,
     const brief = h("button", { className: "act", onclick: act(async () => { await copy((await api(`task?${query({ set: number })}`)).text); toast("Copied: the files, the lines, the steps, and when it is done. Give it to an agent or a colleague."); }) }, "Copy the job for an agent");
     return h("section", { className: "copyset set", id: `set-${number}` },
       merging(s, number, { open, about, name: (at) => leaf(f.files[s.items[at].file].path) }),
-      h("details", { open: number === 1 }, h("summary", {}, "What to do, step by step"), h("ol", { className: "todo" }, s.do.steps.map((x) => h("li", {}, soft(x))))),
+      h("details", { open: number === 1 }, h("summary", {}, "What to do, step by step"), h("ol", { className: "steplist" }, s.do.steps.map((x) => h("li", {}, soft(x))))),
       h("div", { className: "row" }, brief, h("button", { onclick: act(() => open(0)) }, "Compare side by side"), note(d, "same", s, "this set")));
   }
 
@@ -181,39 +181,19 @@ export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf,
     list: (d) => `${many(Object.keys(d.picks).length, "thing")} to look into`,
   };
 
-  /** The first page, and the one behind “Change”: which repositories to look at. */
-  function setup(d, again) {
-    const wrong = h("div", { className: "wrong plain-wrong", role: "alert" });
-    const change = async (body) => { Object.assign(d, await api("repos", body)); };
-    const redraw = () => { main.querySelector(".setup").replaceWith(setup(d, again)); };
-    const on = d.repos.filter((r) => r.on && r.there);
-    return h("div", { className: "setup" },
-      d.repos.length > 0 && h("ul", { className: "repos" }, d.repos.map((r) => h("li", {},
-        h("label", { className: "tick" }, h("input", { type: "checkbox", checked: r.on, disabled: !r.there, onchange: act(async (e) => { await change({ change: [{ path: r.path, on: e.target.checked }] }); redraw(); }) }),
-          h("span", { className: "path" }, h("b", {}, r.path.split(/[\\/]/).pop()), h("br"), h("small", { className: "muted" }, r.there ? soft(r.path) : "Not there any more"))),
-        r.versions.length > 1 ? h("select", { "aria-label": `Which version of ${leaf(r.path.replaceAll("\\", "/"))}`, onchange: act((e) => change({ change: [{ path: r.path, version: e.target.value }] })) },
-          r.versions.map((v) => h("option", { value: v, selected: v === r.version }, v === "HEAD" ? "What is checked out here" : `What everyone has (${v})`))) : h("span"),
-        h("button", { className: "quiet", "aria-label": `Remove the repository ${r.path} from this page`, onclick: act(async () => { await change({ forget: [r.path] }); redraw(); }) }, "Remove")))),
-      h("div", { className: "row" }, h("button", { className: d.repos.length ? "" : "act", onclick: act(() => browse("", act(async (path) => {
-        wrong.replaceChildren();
-        try { await change({ add: path }); redraw(); } catch (err) { wrong.replaceChildren(err.message); }  // said here, and it stays
-      }), "Choose a repository, or a folder with some in it", "Add this one")) }, d.repos.length ? "Add another…" : "Add a repository…"), wrong),
-      h("label", { className: "tick" }, h("input", { type: "checkbox", checked: d.products, onchange: act((e) => change({ products: e.target.checked })) }), h("span", {}, "Look at the code of the product itself too, such as its screens and services. Without this, only scripts, tools and tests are compared. It takes longer.")),
-      h("div", { className: "row" }, on.length > 0 && h("button", { className: "act", onclick: act(async () => { await api("work", {}); await watch(); }) }, on.length > 1 ? `Look through these ${n(on.length)}` : "Look through it"), again && h("button", { onclick: act(() => renderWork()) }, "Back")),
-      h("p", { className: "muted" }, "It reads what was committed, and changes nothing. Nothing leaves this computer."));
-  }
-
   const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("code"), ...more);
 
-  async function renderWork(choose = false) {
+  async function renderWork(tab) {
+    if (TABS[tab]) Object.assign(work, { tab, kind: "", seek: "" });
     const d = work.data = await api("work"), f = d.found;
     document.title = "Work · GetMyShitTogether";
     document.body.classList.remove("home");
     const sheet = (...content) => h("section", { className: "sheet" }, ...content);
     if (!d.git) return main.replaceChildren(bar(), sheet(blank("This needs git", "Work mode reads repositories through git, and it was not found on this computer.")));
-    if (!f || choose) {
+    if (!f) {
       return main.replaceChildren(bar(), sheet(h("div", { className: "headline" }, h("div", {}, h("h1", {}, "What was written twice?"),
-        h("p", { className: "muted" }, "For repositories with too many scripts, tools and tests. It finds files that share code, functions that could be one helper, and tests that seem to test the same thing."))), setup(d, Boolean(f))));
+        h("p", { className: "muted" }, "It finds files that share code, functions that could be one helper, and tests that seem to test the same thing."))),
+      h("div", {}, d.repos.length ? h("button", { className: "act", onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look for it") : h("button", { className: "act", onclick: act(() => toWork("first")) }, "Choose your code first"))));
     }
     work.pairs.clear();
     const body = h("div", { className: "copies" }), sky = h("div"), more = h("button", {}, "Show more");
@@ -260,9 +240,7 @@ export function workMode({ act, api, area, blank, browse, copy, dialog, h, leaf,
       every.textContent = all.every(([key]) => key in d.picks) ? `Remove all ${n(all.length)} from my list` : `Put all ${n(all.length)} on my list`;
     };
     const head = h("h1"), lead = h("p", { className: "muted" }), c = f.counts, left = Object.entries(f.left).map(([why, x]) => `${n(x)} ${why}`).join(", ");
-    const names = f.repos.map((r) => r.name);
-    main.replaceChildren(bar(h("b", { className: "path", title: names.join(", ") }, names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${n(names.length - 2)} more` : names.join(", ")),
-      h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again"), h("button", { onclick: act(() => renderWork(true)) }, "Change repositories")), tabs, h("section", { className: "sheet", role: "tabpanel" },
+    main.replaceChildren(bar(h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")), tabs, h("section", { className: "sheet", role: "tabpanel" },
       d.old && h("div", { className: "stale" }, "You changed which repositories to look at.", h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")),
       h("div", { className: "headline" }, h("div", {}, head, lead)), sky, h("div", { className: "kinds" }, kinds, tools, every),
       body, h("div", {}, more),

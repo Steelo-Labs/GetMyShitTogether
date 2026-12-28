@@ -121,7 +121,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     return [h("div", { className: "headline" }, h("h2", {}, "The whole lists"), d.repos.length > 1 && by), box];
   }
 
-  async function renderDebt() {
+  async function renderDebt(kind) {
     const d = await api("debt");
     document.title = "Code debt · GetMyShitTogether";
     document.body.classList.remove("home");
@@ -129,8 +129,9 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const head = (title, about) => h("div", { className: "headline" }, h("div", {}, h("h1", {}, title), h("p", { className: "muted" }, about)));
     if (!d.found) {
       return main.replaceChildren(bar(), sheet(head("What to do first about your code?", "It finds errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more, and makes a short plan of it. It only looks."),
-        d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
+        d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First choose your repositories, under Start.")));
     }
+    if (kind) only = null;
     const f = d.found, there = Object.keys(KINDS).filter((id) => f[id]?.length), cut = f.repos.filter((r) => r.shallow).map((r) => r.name), any = there.length > 0 || d.plans.some((p) => p.steps.length);
     main.replaceChildren(bar(h("button", { onclick: act(look) }, "Look again")), sheet(
       head(any ? "What to do first about your code" : "Nothing to point out", `In ${f.repos.map((r) => r.name).join(", ")}, seen ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. It points these out, and changes nothing. Code that was written twice is under Repeated code.`),
@@ -138,6 +139,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       cut.length > 0 && h("p", { className: "stale" }, `Only a part of the history of ${cut.join(", ")} is on this computer. There, things can be older and can have changed more often than it says here.`),
       !f.silent && h("p", { className: "stale" }, "This was seen by an earlier version. Look again, and it finds much more."),
       ...(any ? [plan(f, d), ...lists(f, there)] : [blank("Nothing to point out", "None of the things that it looks for is in these repositories.")]), checks(f, d.given)));
+    if (there.includes(kind)) open(`debt-${kind}`);
   }
   return { renderDebt };
 }

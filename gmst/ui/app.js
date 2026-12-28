@@ -4,6 +4,7 @@ import { layout } from "./treemap.js";
 import { codeMode } from "./code.js";
 import { debtMode } from "./debt.js";
 import { tidyMode } from "./tidy.js";
+import { firstMode } from "./first.js";
 import { healthMode } from "./health.js";
 import { mergeView } from "./merge.js";
 import { pairView } from "./pair.js";
@@ -325,10 +326,12 @@ async function start() {
   const name = (f) => (f === places.folders[0] ? "Your user folder" : f.split(/[\\/]/).pop());
   main.replaceChildren(h("section", { className: "start" },
     h("div", { className: "hero" }, h("div", {}, h("div", { className: "row" }, swap(), h("button", { className: "quiet", onclick: help }, "Help")),
-      h("h1", {}, "Which drawer needs sorting?"),
-      h("p", { className: "lead" }, "Pick a drive or a folder. You get a map of what is in it, a list of the duplicates, and a plan for where everything should go.")),
+      h("h1", {}, "Let’s see the damage"),
+      h("p", { className: "lead" }, "A first glance at this computer. Nothing was opened and nothing was moved. Begin with what bothers you the most.")),
     h("div", {}, $("logo").content.cloneNode(true))),
     ui.state?.scan && ui.state.root && h("div", { className: "row chips" }, h("button", { onclick: act(async () => { await refresh(); }) }, `← Back to ${ui.state.root}`)),
+    glance(),
+    h("div", {}, h("h2", {}, "Or open a drawer yourself"), h("p", { className: "lead" }, "You get a map of what is in it, a list of the duplicates, and a plan for where everything could go.")),
     h("div", { className: "cabinet" }, places.drives.map((d) => {
       const part = d.used / d.total;
       return h("button", { className: "drawer", onclick: () => open(d.path) },
@@ -379,10 +382,10 @@ async function browse(from, open, title = "Choose a folder", label = "Open this 
 
 // ---- jobs ----
 
-const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess", work: "Reading your code", tools: "Making a list of your tools", free: "Looking for what can be made again", discover: "Looking for your projects", setaside: "Setting aside", freeback: "Putting back",
+const VERBS = { scan: "Looking through everything", plan: "Working out the plan", apply: "Moving files", undo: "Putting files back", suggest: "Asking the local model", alike: "Looking at your photos", mess: "Looking for dev mess", everything: "Reading your code", work: "Reading your code", tools: "Making a list of your tools", free: "Looking for what can be made again", discover: "Looking for your projects", setaside: "Setting aside", freeback: "Putting back",
   debt: "Reading your code", tidy: "Working out the plan", try: "Trying it on a branch", health: "Looking at this computer", everyday: "Looking which commands people use", before: "Looking whether it is here already", new: "Looking at what your branch adds", fix: "Looking for what was written again", tryfix: "Trying it on a branch", untangle: "Looking for folders that need each other" };
 /** The jobs of work mode, and the screen that shows what came of each: [the area, the part of it]. */
-const AT = { work: ["code"], tools: ["tools"], debt: ["debt"], tidy: ["tidy", "scripts"], try: ["tidy", "scripts"], everyday: ["tools", "everyday"], before: ["tools", "before"], new: ["tools", "new"], fix: ["tidy", "fix"], tryfix: ["tidy", "fix"], untangle: ["tidy", "untangle"] };
+const AT = { everything: ["first"], work: ["code"], tools: ["tools"], debt: ["debt"], tidy: ["tidy", "scripts"], try: ["tidy", "scripts"], everyday: ["tools", "everyday"], before: ["tools", "before"], new: ["tools", "new"], fix: ["tidy", "fix"], tryfix: ["tidy", "fix"], untangle: ["tidy", "untangle"] };
 const SPACE = ["free", "discover", "setaside", "freeback"];
 
 async function watch() {
@@ -1622,16 +1625,19 @@ async function renderHistory() {
 // ---- go ----
 
 /** What to look at in work mode. */
-const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["code", "Repeated code"], ["tools", "Your tools"], ["debt", "Code debt"], ["tidy", "Tidy code"], ["space", "Free space"]].map(([id, label]) =>
+const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["first", "Start"], ["code", "Repeated code"], ["tools", "Your tools"], ["debt", "Code debt"], ["tidy", "Tidy code"], ["space", "Free space"]].map(([id, label]) =>
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); main.querySelector(".areas [aria-pressed=true]")?.focus(); }) }, label)));
-const renderCode = workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, watch });
+const renderCode = workMode({ act, api, area, blank, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork: (...to) => toWork(...to), watch });
 const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
 const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
 const code = codeMode({ act, api, copy, h, n, query, soft, toast, watch });
 const { renderTools } = toolsMode({ code, act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch });
 const { renderDebt } = debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, toast, watch });
 const { renderTidy } = tidyMode({ code, act, api, area, blank, copy, h, main, n, soft, swap, toast, watch });
-const renderWork = (part) => ({ space: renderSpace, tools: renderTools, debt: renderDebt, tidy: renderTidy }[ui.area] ?? (() => renderCode()))(part);
+const { glance, renderFirst } = firstMode({ act, api, area, browse, copy, h, main, n, openPlace, soft, swap, toast, toHealth: () => { ui.work = "pc"; return renderHealth(true); }, toWork: (...to) => toWork(...to), watch });
+const renderWork = (part) => ({ code: renderCode, space: renderSpace, tools: renderTools, debt: renderDebt, tidy: renderTidy }[ui.area] ?? (() => renderFirst()))(part);
+/** To a place in work mode, and a part of it. */
+const toWork = async (where, part) => { ui.work = "code"; ui.area = where; await renderWork(part); scrollTo(0, 0); if (part && where === "debt") document.getElementById(`debt-${part}`)?.scrollIntoView(); };
 
 $("home").onclick = act(async (e) => { e.preventDefault(); if ((await api("state")).job.state === "running") return toast("Wait for the current job to finish, or stop it."); await start(); });
 $("another").onclick = act(() => start());

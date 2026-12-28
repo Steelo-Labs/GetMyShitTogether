@@ -13,7 +13,7 @@ export function codeMode({ act, api, copy, h, n, query, soft, toast, watch }) {
 
   /** Which repository, and the button that starts the work. */
   function pick(d, label, go, main, ...more) {
-    if (!d.known.length) return h("p", {}, "First add your repositories, under Repeated code.");
+    if (!d.known.length) return h("p", {}, "First choose your repositories, under Start.");
     const repo = d.known.find((r) => r.path === chosen) ?? d.known.find((r) => r.path === d.found?.repo) ?? d.known[0];
     chosen = repo.path;
     const name = () => label === "Look again" && d.found && chosen !== d.found.repo ? `Look at ${leaf(chosen)}` : label;

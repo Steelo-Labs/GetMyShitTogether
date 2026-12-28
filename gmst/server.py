@@ -28,6 +28,7 @@ from . import (
     clear,
     dupes,
     extract,
+    first,
     fix,
     flow,
     free,
@@ -239,6 +240,8 @@ class App:
         known = work.load("repos", [])
         if b.get("add"):
             every = work.repositories(folder := str(scanner.real(b["add"])))
+            if b.get("only"):  # this one, and not those that lie in it
+                every = [p for p in every if os.path.normcase(p) == os.path.normcase(folder)]
             new = [p for p in every if p not in {r["path"] for r in known}]
             if not every:
                 raise ValueError(f"There is no git repository in {folder}, or right inside it. Choose the folder that holds the code: it has a hidden folder “.git” in it.")
@@ -253,6 +256,25 @@ class App:
         if "products" in b:
             work.save("products", b["products"] is True)
         return self.get_work({})
+
+    # ---- where to begin ----
+
+    def get_glance(self, q) -> dict:
+        return {"found": first.glance()}
+
+    def get_near(self, q) -> dict:
+        return {"repos": first.near()}
+
+    def get_first(self, q) -> dict:
+        return first.code()
+
+    def get_repos(self, q) -> dict:
+        d = self.get_work({})
+        return {k: d[k] for k in ("git", "repos", "products", "old")}
+
+    def post_everything(self, b) -> dict:
+        repos, products = self._repos(), bool(work.load("products", False))
+        return self.run("everything", lambda _, progress, stop: first.everything(repos, products, progress, stop), own=False)
 
     def post_work(self, b) -> dict:
         repos = [{"path": r["path"], "version": r["version"]} for r in work.load("repos", []) if r["on"]]

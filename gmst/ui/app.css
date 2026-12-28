@@ -656,8 +656,8 @@ kbd { font: 600 13px/1.6 var(--body); background: var(--well-2); border-radius: 
 .merge.then .result { opacity: 1; transform: none; }
 .merge.then .one { border: 2px solid var(--same-2); background: color-mix(in srgb, var(--same) 55%, var(--well)); }
 .merge.then .one rect { transform: none; opacity: 1; transition-delay: calc(var(--wait) + .5s); }
-.todo { margin: 10px 0 0; padding-left: 1.4em; display: grid; gap: 8px; max-width: 84ch; }
-.todo li::marker { font-weight: 700; color: var(--act); }
+.steplist { margin: 10px 0 0; padding-left: 1.4em; display: grid; gap: 8px; max-width: 84ch; }
+.steplist li::marker { font-weight: 700; color: var(--act); }
 
 /* All of them at once */
 .skyline { display: grid; gap: 18px; margin: 6px 0 26px; }
@@ -678,3 +678,34 @@ kbd { font: 600 13px/1.6 var(--body); background: var(--well-2); border-radius: 
   .lines .two { grid-template-columns: minmax(0, 1fr); } .lines .two.same .cell + .cell, .lines .cell.none { display: none; }
   .cell + .cell { margin-left: 0; box-shadow: none; } .cell { padding-left: 7.5ch; } .two.names { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
+
+/* Where to begin */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.start h2 { font: 700 24px/1.2 var(--label); margin: 0; }
+.start h2 + .lead { margin-top: 4px; max-width: none; }
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 14px; position: relative; }
+.find { display: flex; flex-direction: column; align-items: start; gap: 8px; padding: 22px 24px 20px; border-radius: 8px; background: var(--drawer); color: var(--ink); border: 1px solid var(--drawer-line); min-height: 236px; animation: rise .6s var(--ease) var(--wait, 0ms) backwards; }
+.find .huge { font: 700 clamp(40px, 5vw, 62px)/1 var(--label); }
+.find h2 { font-size: 20px; }
+.find p { color: var(--ink-2); font-size: 15px; margin: 0 0 6px; }
+.find button { margin-top: auto; }
+.find.most { background: var(--pink); color: var(--pink-ink); border-color: transparent; }
+.find.most p { color: inherit; }
+.find.most .pick { background: var(--pink-ink); color: #fff; border-color: transparent; font: 700 16px/1.2 var(--label); }
+.find.wait { opacity: .35; animation: none; }
+.glance .also { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; }
+.glance .also li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 8px 2px; border-top: 1px solid var(--shell-2); }
+.glance .also .quiet { color: var(--shell-ink); }
+.glance .calm { grid-column: 1 / -1; font-size: 17px; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+.nearby { display: grid; gap: 10px; } .nearby h2 { font: 700 19px/1.2 var(--label); margin: 0; } .nearby details .repos { margin-top: 10px; }
+.nearby li { grid-template-columns: minmax(0, 1fr); }
+.begin { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.begin li { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) auto; gap: 6px 26px; align-items: center; padding: 18px 24px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; animation: rise .5s var(--ease) var(--wait, 0ms) backwards; }
+.begin .huge { font: 700 clamp(32px, 4vw, 50px)/1 var(--label); }
+.begin h2 { font: 700 20px/1.25 var(--label); margin: 0 0 2px; } .begin p { margin: 0; max-width: 70ch; }
+.begin .most { padding-block: 28px; border: 2px solid var(--act); }
+.begin .most .huge { font-size: clamp(40px, 5.4vw, 70px); color: var(--act); } .begin .most h2 { font-size: 24px; }
+.handover { display: flex; justify-content: space-between; align-items: center; gap: 14px 30px; flex-wrap: wrap; margin-top: 22px; padding: 18px 24px; border-radius: 8px; background: var(--well); }
+.handover h2 { font: 700 19px/1.2 var(--label); margin: 0 0 4px; } .handover p { margin: 0; max-width: 70ch; }
+@media (max-width: 760px) { .begin li { grid-template-columns: minmax(0, 1fr); padding: 16px; } .begin li button { justify-self: start; margin-top: 6px; } .find { min-height: 0; } }

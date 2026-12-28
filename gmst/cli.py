@@ -22,6 +22,7 @@ from . import (
     byhand,
     clear,
     dupes,
+    first,
     fix,
     free,
     front,
@@ -83,6 +84,43 @@ def _found(rows: list[dict], as_json: bool) -> int:
     if not rows and not as_json:
         print("Nothing found. It may be on a drive that was not scanned.")
     return 0 if rows else 1
+
+
+def _first(a, line) -> int:
+    """Where to begin: on this computer, and in the code that was looked at."""
+    if a.path:
+        repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
+        if not repos:
+            raise ValueError("There is no git repository in there.")
+        first.everything(repos, a.product, line)
+        line.end()
+    d = first.code()
+    here = [] if a.path else first.glance()
+    near = first.near()[:20] if not a.path and not d["at"] else []
+    run = {"code": "gmst first PATH", "pc": "gmst pc"}
+    if a.json:
+        print(json.dumps(d | {"computer": [x | {"run": run.get(x["go"]["to"]) or f'gmst scan "{x["go"]["path"]}"'} for x in here], "near": near}, ensure_ascii=False, indent=1))
+        return 0
+    if here := [x for x in here if x["go"]["to"] != "code" or not d["cards"]]:
+        print("THIS COMPUTER")
+        for x in here:
+            print(clean(f"  {x['number']} {x['title']}. {x['says']}".replace("  ? ", "  ").replace("?.", "?")) + "\n" + clean(f"      {run.get(x['go']['to']) or 'gmst scan ' + chr(34) + x['go']['path'] + chr(34)}"))
+        print()
+    if near:
+        print("REPOSITORIES THAT ARE HERE, the last used first")
+        for r in near:
+            print(clean(f"  {r['path']}"))
+        print("\nLook through some of them: gmst first PATH PATH")
+    if d["at"]:
+        print(clean(f"YOUR CODE: {', '.join(r['name'] for r in d['repos'])}, seen {time.strftime('%Y-%m-%d', time.localtime(d['at']))}"))
+        for n, c in enumerate(d["cards"], 1):
+            print(f"\n  {n}. " + "\n     ".join(clean(x) for x in (f"{c['number']} {c['title']}", c["why"], c["run"])))
+        if not d["cards"]:
+            print("  Nothing to point out.")
+        if d["missing"]:
+            print("\nNot all of it was looked for yet: gmst first PATH")
+    print("\nNothing was changed.")
+    return 0
 
 
 def _code(a, line) -> int:
@@ -862,6 +900,7 @@ def _report(result: dict, verb: str) -> int:
 
 
 HELP = {
+    "Where to begin": {"first": "what stands out on this computer and in your code, and the command to go on with"},
     "Files: tidy a drive or a folder": {
         "scan": "list the files and find what is there twice. Start here", "show": "what is in it, the biggest first", "plan": "propose a place for every file", "folders": "the folders of the plan. Give one another name",
         "place": "say yourself where a file goes", "dupes": "copies of the same file, and which one stays", "alike": "photos that look the same", "clear": "what you may not need: keep it or set it aside", "leave": "leave whole folders alone",
@@ -873,9 +912,9 @@ HELP = {
     "The app": {"ui": "open it. The same as gmst with nothing after it"},
 }
 STARTS = """Begin with your files:            Begin with your code, inside a repository:
-  gmst scan  E:\\                    gmst commands
-  gmst plan  E:\\                    gmst before "retry a call"
-  gmst apply E:\\                    gmst debt .
+  gmst scan  E:\\                    gmst first .
+  gmst plan  E:\\                    gmst commands
+  gmst apply E:\\                    gmst before "retry a call"
 """
 AGENTS = """For agents and scripts:
   --json gives the answer for a program, and only that goes to the standard output. gmst plan --json --full has every move in it.
@@ -997,6 +1036,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--most", type=int, default=50, help="how many sets to show")
     s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
     s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("first", help="where to begin: what stands out on this computer and in your code, with the command to go on with; changes nothing")
+    s.add_argument("path", nargs="*", help="look through these repositories, or a folder with some in it. Without it: a first glance, and what the last look found")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--product", action="store_true", help="compare the code of the product too, and not only tests and scripts")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("code", help="work mode: what was written twice in the scripts, tools and tests of your repositories; changes nothing")
     s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
     s.add_argument("--set", type=int, metavar="NUMBER", help="all that is needed to do one of the sets: the files, the lines, the steps, and when it is done")
@@ -1112,6 +1156,8 @@ def main(argv: list[str] | None = None) -> int:
             return _found(where.find(" ".join(a.what)), a.json)
         if a.cmd == "recent":
             return _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json)
+        if a.cmd == "first":
+            return _first(a, line)
         if a.cmd == "code":
             return _code(a, line)
         if a.cmd == "free":
