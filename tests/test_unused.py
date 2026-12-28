@@ -143,3 +143,16 @@ def test_many_files_take_no_time():
 @pytest.mark.parametrize("text", ["export {", "import {{ from", "class A { b( }", "export default", "export * from", "function", "part of", "enum {", "}" * 99, "const { a, b: { c } } ="])
 def test_broken_code_gives_no_error(text):
     look({"a.ts": text, "b.dart": text, "c.py": text, "tsconfig.json": "{", "package.json": text})
+
+
+def test_what_is_made_for_the_tests_and_says_so_is_no_question():
+    got = look(START | {"src/index.ts": "import { water } from './beds';\nwater();\n", "tests/a.test.ts": "import { resetForTests, dig, Bed } from '../src/beds';\nresetForTests();\ndig();\nBed.emptyForTest();\n",
+                        "src/beds.ts": "export function water() { new Bed(); }\nexport function resetForTests() { sweep(); rake(); }\nfunction sweep() {}\nexport function rake() {}\nexport function dig() {}\nexport function mowForTesting() {}\nexport class Bed {\n  static emptyForTest() {}\n}\n"})
+    assert got == {"src/beds.ts:rake": "tests", "src/beds.ts:dig": "tests", "src/beds.ts:mowForTesting": "nobody"}
+
+
+def test_what_dart_marks_for_the_tests_is_no_question():
+    got = look({"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/main.dart": "import 'package:garden/beds.dart';\nvoid main() { water(); Bed(); }\n",
+                "lib/beds.dart": "void water() {}\n@visibleForTesting\nvoid dig() {}\nvoid mow() {}\nclass Bed {\n  @visibleForTesting\n  int get depth => 1;\n  int get width => 1;\n}\n",
+                "test/beds_test.dart": "import 'package:garden/beds.dart';\nvoid main() { dig(); mow(); Bed().depth; Bed().width; }\n"})
+    assert got == {"lib/beds.dart:mow": "tests", "lib/beds.dart:Bed.width": "tests"}

@@ -67,7 +67,7 @@ def _goes(of: dict[str, list[dict]], step) -> None:
              "Begin with the longest ones. What only they used is listed with them, and can go in the same change.", [[x["path"], x["line"], f"{x['name']}, {many(x['all'], 'line')}"] for x in parts[:5]], len(parts) - 5)
     if kept := sorted(of["tested"], key=lambda x: -x["all"]):
         step(1, "tested", f"Decide about {many(len(kept), 'thing')} that only tests use", f"{many(sum(x['all'] for x in kept), 'line')}, and the tests for them. The product does not run this code.",
-             "Was it meant to be used? Then something is missing. If not, it can go together with its tests. A helper that is there for tests can stay.", [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {many(x['all'], 'line')}"] for x in kept[:5]], len(kept) - 5)
+             "Was it meant to be used? Then something is missing. If not, it can go together with its tests. What says in its name that it is for tests is left out.", [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {many(x['all'], 'line')}"] for x in kept[:5]], len(kept) - 5)
     if done := of["done"]:
         step(1, "done", f"Go through {many(len(done), 'script')} that may have done {'its' if len(done) == 1 else 'their'} one job", "Nothing in your repositories starts them. The oldest come first.",
              "Ask who ran it last. Nobody can see here whether somebody starts it by hand.", [[x["path"], 0, x["why"]] for x in done[:5]], len(done) - 5)
