@@ -32,6 +32,7 @@ from . import (
     plan,
     recipe,
     reports,
+    sets,
     steps,
     table,
     tidy,
@@ -85,12 +86,20 @@ def _found(rows: list[dict], as_json: bool) -> int:
 
 
 def _code(a, line) -> int:
-    repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
-    if not repos:
-        raise ValueError("There is no git repository in there.")
-    work.find(repos, a.product, line)
-    line.end()
+    if a.path:
+        repos = [{"path": p, "version": repo.versions(p)[-1 if a.shared else 0]} for d in a.path for p in work.repositories(str(scanner.real(d))) if repo.versions(p)]
+        if not repos:
+            raise ValueError("There is no git repository in there.")
+        work.find(repos, a.product, line)
+        line.end()
     r = work.load("found")
+    if not r or any("do" not in s for s in r["same"]):
+        raise ValueError("Nothing was looked at yet. Say which repository: gmst code PATH")
+    repos = r["repos"]
+    if a.set is not None:
+        text = sets.task(a.set)
+        print(json.dumps({"set": r["same"][a.set - 1], "task": text}, ensure_ascii=False, indent=1) if a.json else text)
+        return 0
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=1))
         return 0
@@ -100,9 +109,10 @@ def _code(a, line) -> int:
         f = r["files"][i]
         return "".join(c if c.isprintable() else "\ufffd" for c in (r["repos"][f["repo"]]["name"] + ": " if many else "") + f["path"])
     print(f"{r['counts'].get('test', 0):,} tests and {r['counts'].get('tool', 0):,} scripts and tools" + (f", and {r['counts'].get('product', 0):,} files of the product" if a.product else "") + ".")
-    print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets")
-    for s in r["same"][:20]:
-        print(f"\n  {name(s['items'][0]['file'])}")
+    print(f"\nFILES THAT SHARE CODE: {len(r['same']):,} sets, about {sum(s['do']['before'] - s['do']['after'] for s in r['same']):,} lines too many")
+    for at, s in enumerate(r["same"][:20], 1):
+        d = s["do"]
+        print(f"\n  {at}. {d['say']}. {d['before'] - d['after']:,} lines fewer\n    {name(s['items'][0]['file'])}")
         for i in s["items"][1:6]:
             print(f"    {i['in']:>4.0%} of {name(i['file'])} is in it")
     print(f"\nFUNCTIONS WRITTEN MORE THAN ONCE: {len(r['helpers']):,}")
@@ -127,6 +137,8 @@ def _code(a, line) -> int:
         print(f"\n  {work.CARE}")
     if r["silent"]:
         print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
+    if r["same"]:
+        print("\nTo get one of these done: gmst code --set 1 (which files, which lines, what to do, and when it is done).")
     print("\nNothing was changed. To see them side by side: gmst ui, then Work.")
     return 0
 
@@ -986,7 +998,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--films", action="store_true", help="films too: Windows opens those that are as long as another one, to make a picture")
     s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("code", help="work mode: what was written twice in the scripts, tools and tests of your repositories; changes nothing")
-    s.add_argument("path", nargs="+", help="a repository, or a folder with some in it")
+    s.add_argument("path", nargs="*", help="a repository, or a folder with some in it. Without it: what the last look found")
+    s.add_argument("--set", type=int, metavar="NUMBER", help="all that is needed to do one of the sets: the files, the lines, the steps, and when it is done")
     s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
     s.add_argument("--product", action="store_true", help="the code of the product too")
     s.add_argument("--json", action="store_true", help="for a program")

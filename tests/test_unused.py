@@ -174,3 +174,24 @@ def test_a_key_of_a_map_in_dart_is_a_use():
     got = look({"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/main.dart": "import 'package:garden/beds.dart';\nvoid main() { print({...old, kDepth: 1}); paint(depth: 2); }\n",
                 "lib/beds.dart": "const kDepth = 1;\nconst depth = 2;\n"})
     assert got == {"lib/beds.dart:depth": "nobody"}
+
+
+@pytest.mark.parametrize("files", [
+    {"garden/beds/__init__.py": "from importlib import import_module\ndef load(v):\n    name = f\".bed{v}\"\n    return import_module(name, 'garden.beds').rows\n", "garden/beds/bed12.py": "rows = [1]\n"},
+    {"garden/start.py": "import importlib\ndef load(v):\n    return importlib.import_module('garden.plugs.' + v)\n", "garden/plugs/hose.py": "def run():\n    pass\n"},
+    {"garden/tools/__init__.py": "import pkgutil\nfor m in pkgutil.iter_modules(__path__):\n    print(m)\n", "garden/tools/rake.py": "def run():\n    pass\n"},
+    {"src/index.ts": "export const load = (l: string) => import(`./words/${l}.ts`);\n", "src/words/nl.ts": "export const bed = 'bed';\n"},
+    {"src/index.js": "module.exports = (l) => require('./words/' + l);\n", "src/words/nl.js": "exports.bed = 'bed';\n"},
+    {"src/index.ts": "export const all = import.meta.glob('./words/*.ts');\n", "src/words/nl.ts": "export const bed = 'bed';\n"},
+])
+def test_what_is_loaded_by_a_name_that_is_put_together_is_in_use(files):
+    assert not {k for k in look(START | {"garden/__init__.py": "", "main.py": "from garden import beds, start, tools\nbeds.load(1); start.load(2)\n"} | files) if k in files or k.split(":")[0] in list(files)[1:]}
+
+
+def test_a_name_that_is_put_together_saves_only_what_it_fits():
+    files = {"main.py": "from garden.beds import load\nload(1)\n", "garden/__init__.py": "", "garden/beds/__init__.py": "from importlib import import_module\ndef load(v):\n    print(f'loading {v}')\n    return import_module(f'garden.beds.bed{v}')\n",
+             "garden/beds/bed1.py": "rows = [1]\n", "garden/shed/old.py": "def rust():\n    pass\n", "garden/beds/bed2.txt.py": "rows = 2\n"}
+    assert "garden/shed/old.py" in look(files) and "garden/beds/bed1.py" not in look(files)
+    # A name that stands there in full is an import like any other, and saves nobody else.
+    files["garden/beds/__init__.py"] = "from importlib import import_module\ndef load(v):\n    return import_module('garden.beds.bed1')\n"
+    assert "garden/beds/bed2.txt.py" in look(files)

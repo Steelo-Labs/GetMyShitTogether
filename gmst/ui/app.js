@@ -5,6 +5,8 @@ import { codeMode } from "./code.js";
 import { debtMode } from "./debt.js";
 import { tidyMode } from "./tidy.js";
 import { healthMode } from "./health.js";
+import { mergeView } from "./merge.js";
+import { pairView } from "./pair.js";
 import { spaceMode } from "./space.js";
 import { toolsMode } from "./tools.js";
 import { workMode } from "./work.js";
@@ -39,7 +41,7 @@ function h(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props ?? {})) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "style") Object.assign(el.style, v);
+    else if (k === "style") for (const [name, x] of Object.entries(v)) name.startsWith("--") ? el.style.setProperty(name, x) : (el.style[name] = x);
     else if (k in el && k !== "list" && !k.startsWith("aria")) el[k] = v;
     else el.setAttribute(k, v);
   }
@@ -1622,7 +1624,7 @@ async function renderHistory() {
 /** What to look at in work mode. */
 const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["code", "Repeated code"], ["tools", "Your tools"], ["debt", "Code debt"], ["tidy", "Tidy code"], ["space", "Free space"]].map(([id, label]) =>
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); main.querySelector(".areas [aria-pressed=true]")?.focus(); }) }, label)));
-const renderCode = workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, n, query, soft, swap, toast, watch });
+const renderCode = workMode({ act, api, area, blank, browse, copy, dialog, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, watch });
 const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
 const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
 const code = codeMode({ act, api, copy, h, n, query, soft, toast, watch });

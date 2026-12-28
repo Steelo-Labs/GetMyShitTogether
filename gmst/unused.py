@@ -28,6 +28,10 @@ _CODE_FILE = re.compile(r"[\w@./\\-]{2,300}\.(?:[cm]?[jt]sx?|py|dart)\b")
 _FIRST = re.compile(r"^(index|main|app|server|cli|worker|sw|service-worker|setup|manage|wsgi|asgi|conftest|settings|urls|admin|apps|models|signals|tasks|__init__|__main__|noxfile|fabfile|gulpfile|gruntfile)\.\w+$", re.I)
 _BY_NAME = re.compile(r"(?:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|\+\w+(\.\w+)?)\.\w+$", re.I)
 _BY_FOLDER = {"pages", "routes", "api", "migrations", "commands", "plugins", "seeds", "templates", "examples", "example", "public", "static", "alembic", "versions", "templatetags", "management"}
+# A name that is put together, and then loaded: import_module(f".beds{size}"), import(`./beds/${name}.js`), require("./beds/" + name).
+_LOADS = re.compile(r"(?:(?<![\w.$])(?:import|require|__import__)|\b(?:import_module|run_module|run_path|spec_from_file_location))\(\s{0,99}(?!\s|[rbu]?(?:'[^'\n]*'|\"[^\"\n]*\"|`[^`$\n]*`)\s{0,99}[,)])")
+_ALL_OF = re.compile(r"\b(?:iter_modules|walk_packages)\(|\bimport\.meta\.glob(?:Eager)?\(|\brequire\.context\(")
+_BEFORE_HOLE = re.compile(r"f['\"]([\w@./-]{0,200})\{|`([\w@./-]{0,200})\$\{|['\"]([\w@./-]{1,200})(?:\{|%s|['\"]\s{0,9}\+)|(?:glob(?:Eager)?|context)\(\s{0,99}\[?\s{0,99}['\"`]([\w@./-]{1,200})")
 # Marks that say something to a reader or a compiler. With any other mark a program may find the thing by itself.
 _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "deprecated", "mustCallSuper", "override", "internal", "experimental", "optionalTypeArgs", "useResult", "nonVirtual", "sealed", "doNotStore", "literal",
                 "staticmethod", "classmethod", "property", "dataclass", "lru_cache", "cache", "total_ordering", "unique", "abstractmethod", "contextmanager", "wraps", "cached_property", "final", "overload", "setter", "getter"}
@@ -52,7 +56,7 @@ class Piece:
 
 
 class File:
-    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long")
+    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads")
 
     def __init__(self, path: str, ext: str, made: bool):
         self.path, self.ext, self.role, self.made = path, ext, work.role(path), made
@@ -70,6 +74,7 @@ class File:
         self.whole: list[str] = []       # brought in as one thing, so every name of it may be used
         self.part_of: list[str] = []     # Dart: the other parts of this library
         self.long = 0                    # lines
+        self.loads: list[str] = []       # how the names begin that it puts together and then loads
 
 
 # ---- reading one file ----
@@ -77,6 +82,8 @@ class File:
 def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> File:
     f = File(path, ext, made)
     f.main, f.long = text.startswith("#!"), text.count("\n") + (text[-1:] not in ("", "\n"))
+    if ext != ".dart" and (_LOADS.search(text) or _ALL_OF.search(text)):
+        f.loads = sorted({next((x for x in m.groups() if x is not None), "") for m in _BEFORE_HOLE.finditer(text)} | {""})
     if ext == ".py":
         if top := top or shape.tree(text):
             _python(f, top)
@@ -808,7 +815,22 @@ class Repo:
     def _found(self, f: File) -> bool:
         """No other file brings it in. Could a program find it by its name or its folder?"""
         *above, name = f.path.split("/")
-        return f.ext != ".dart" and (f.side and not any(p.offered for p in f.pieces if f.ext != ".py") or self._is_named(f.path) or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}))
+        return f.ext != ".dart" and (self._loaded(f) or f.side and not any(p.offered for p in f.pieces if f.ext != ".py") or self._is_named(f.path) or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}))
+
+    def _loaded(self, f: File) -> bool:
+        """Does another file put a name together that fits this one, and load that?"""
+        folder, name = posixpath.split(f.path)
+        for by in self.files:
+            here = posixpath.dirname(by.path)
+            for says in by.loads if by is not f and by.role != "test" and (by.ext == ".py") == (f.ext == ".py") else ():
+                own = not says or says[0] == "."
+                *above, start = says.replace(".", "/").strip("/").split("/") if by.ext == ".py" else re.sub(r"^(?:\.*/)+", "", says).split("/")
+                if by.ext == ".py" and says[-1:] == "." and start:  # “garden.plugs.” + name
+                    above, start = [*above, start], ""
+                where = "/".join(above)
+                if name.startswith(start) and (f"/{folder}".endswith(f"/{where}") if where else folder == here and (own or len(start) > 2)):
+                    return True
+        return False
 
     def _walk(self, begin: list[int], known: set[tuple[int, int]]) -> set[tuple[int, int]]:
         """Everything that can be reached from there: (file, piece), and (file, -1) for a file that is loaded."""
