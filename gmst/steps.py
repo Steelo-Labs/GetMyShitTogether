@@ -143,7 +143,8 @@ def said(r: dict) -> str:
     found = ", ".join(many(c[k], k) for k in ("error", "warning", "note") if c.get(k)) or "nothing found"
     fine = f", {r['allowed']:,} allowed in the code" if r.get("allowed") else ""
     score = f", tests notice {r['score']}% of changes" if r.get("score") is not None else ""
-    return f"{found}{fine}{score}, {time.strftime('%Y-%m-%d', time.localtime(r['at']))}{', older than the newest change' if r['old'] else ''}"
+    part = ", but it could not look at everything" if r.get("partial") else ""
+    return f"{found}{fine}{score}{part}, {time.strftime('%Y-%m-%d', time.localtime(r['at']))}{', older than the newest change' if r['old'] else ''}"
 
 
 _STYLE = """:root{--ink:#10201a;--soft:#3c4b44;--line:#cbd6ce;--sheet:#fbfcfa;--well:#e6ede8;--act:#0d4a38}

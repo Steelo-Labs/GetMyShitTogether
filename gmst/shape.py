@@ -320,7 +320,7 @@ def silent(w: Words) -> list[list]:
                 name, k = words[k], k + 1
             else:
                 continue
-            while first and words[first - 1] not in (";", "{", "}"):
+            while first > i - 400 and first and words[first - 1] not in (";", "{", "}"):
                 first = mate[first - 1] if words[first - 1] in (")", "]") and first - 1 in mate else first - 1
             above = w.line(first) - 1
             if any(w.on(y - 1) in (above, above + 1) for x_, y in w.notes[max(0, bisect_right(w.notes, (w.at[first], 0)) - 1):bisect_right(w.notes, (w.at[end], 0))]) or w.note(w.at[first], w.at[end]):

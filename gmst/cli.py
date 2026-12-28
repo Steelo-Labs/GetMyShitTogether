@@ -269,7 +269,7 @@ def _debt(a, line) -> int:
         print("\n" + clean(f"Only a part of the history of {', '.join(cut)} is here. There, things can be older and can have changed more often than it says."))
     if d["skipped"]:
         print("\n" + clean(f"Could not be read: {', '.join(d['skipped'])}"))
-    print("\nNothing was changed. Somebody may still start a script by hand, so ask before one goes." if any(d["count"].values()) else "Nothing to point out in these repositories.")
+    print("\nNothing was changed. Somebody may still start a script by hand, so ask before one goes." if any(d["count"].values()) or any(p["steps"] for p in plans) else "Nothing to point out in these repositories.")
     return 0
 
 

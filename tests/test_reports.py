@@ -1,6 +1,7 @@
 """What other checks found, and the plan. All reports and repositories here are made up."""
 
 import json
+import time
 
 import pytest
 from test_debt import look, repo  # noqa: F401
@@ -70,8 +71,54 @@ def test_a_report_that_found_nothing(repo, tmp_path):
     got = reports.add("tsc.txt", clean, 5, both, str, [], str(shop.root))
     assert got["repo"] == str(shop.root) and got["count"] == {}
     for how in ({"executionSuccessful": False}, {"executionSuccessful": True, "toolExecutionNotifications": [{"level": "error"}]}):
-        with pytest.raises(ValueError, match="did not get to the end"):  # that is not the same as nothing found
+        with pytest.raises(ValueError, match="could not look at everything"):  # that is not the same as nothing found
             reports.add("a.sarif", json.dumps({"runs": [{"tool": {"driver": {"name": "Mole"}}, "invocations": [how], "results": []}]}).encode(), 5, both, str)
+
+
+@pytest.mark.parametrize("text", ['{"runs": []}', '{"results": [], "errors": [{"level": "warn", "message": "Timeout"}]}', "error TS18003: No inputs were found in config file.\nFiles:   0\nTotal time:  0.1s\n"])
+def test_nothing_found_is_only_said_when_it_is_known(repo, text):
+    repo.write({"a.ts": "a();\n"})
+    with pytest.raises(ValueError, match="could not look at everything"):
+        reports.add("x.json", text.encode(), 5, [{"path": str(repo.root), "version": "HEAD"}], str)
+
+
+def test_a_report_with_something_and_an_error_says_both():
+    got = reports.parse(json.dumps({"errors": [{"level": "error"}], "results": [{"check_id": "hole", "path": "a.py", "start": {"line": 1}, "extra": {"severity": "ERROR", "message": "Hole."}}]}))
+    assert got[2] == {"partial": True} and "could not look at everything" in steps.said({"count": {"error": 1}, "at": 5, "old": False, "partial": True})
+
+
+def test_the_repository_that_a_person_chose_counts(repo, tmp_path):
+    shop = Repo(tmp_path / "shop")
+    for r in (repo, shop):
+        r.write({"src/index.ts": "a();\n"})
+    shop.write({"src/till.ts": "a();\n"})
+    both = [{"path": str(r.root), "version": "HEAD"} for r in (repo, shop)]
+    text = b"src/index.ts(1,1): error TS1: Mud.\n"
+    assert [reports.add("tsc.txt", text, 5, both, str, [], str(r.root))["repo"] for r in (repo, shop)] == [str(repo.root), str(shop.root)]
+    with pytest.raises(ValueError, match="not in garden"):
+        reports.add("tsc.txt", b"src/till.ts(1,1): error TS1: Mud.\n", 5, both, str, [], str(repo.root))
+
+
+def test_ruff_that_found_nothing(repo):
+    repo.write({"a.py": "a()\n"})
+    one = [{"path": str(repo.root), "version": "HEAD"}]
+    assert reports.add("ruff.json", b"[]", 5, one, str, [{"repo": 0, "tool": "Ruff"}])["count"] == {}
+    with pytest.raises(ValueError, match="not a report"):
+        reports.add("some.json", b"[]", 5, one, str)
+
+
+@pytest.mark.parametrize("text", ['[{"filePath": 1, "messages": [{"message": "a"}]}]', '[{"filename": "a.py", "code": 1, "message": 2, "location": {"row": 1e999}}]'])
+def test_odd_values_are_no_report(text, repo):
+    repo.write({"a.py": "a()\n"})
+    with pytest.raises(ValueError, match="not a report"):
+        reports.add("some.json", text.encode(), 5, [{"path": str(repo.root), "version": "HEAD"}], str)
+
+
+def test_odd_reports_take_no_time():
+    began = time.time()
+    for text in ("\n" * 40_000, " " * 40_000, "error - " * 9_000, "a.ts(" * 9_000):
+        reports.parse(text)
+    assert time.time() - began < 5
 
 
 def test_a_key_in_a_report_is_not_kept(repo):
@@ -127,6 +174,14 @@ def test_nothing_to_do(repo, capsys):
     d = look(repo)
     assert steps.make(d, reports.shown(d))[0]["steps"] == [] and "Nothing to do" in steps.text(d, steps.make(d, reports.shown(d)))
     assert cli.main(["debt"]) == 0 and "Nothing to point out" in capsys.readouterr().out
+
+
+def test_a_report_counts_when_there_is_nothing_else(repo, capsys, tmp_path):
+    repo.write({"a.go": "package a\n"})
+    look(repo)
+    (tmp_path / "a.sarif").write_text(json.dumps(SARIF).replace("src/my%20beds.ts", "a.go"))
+    assert cli.main(["debt", "--report", str(tmp_path / "a.sarif")]) == 0
+    assert "Look at the 1 error that Mole found" in (out := capsys.readouterr().out) and "Nothing to point out" not in out
 
 
 def test_what_an_older_version_saved(page, repo):

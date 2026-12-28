@@ -87,14 +87,15 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
     const pick = h("input", { type: "file", multiple: true, accept: ".json,.sarif,.txt,.log", hidden: true, onchange: act(async () => {
       const bad = [], good = [];
       for (const f of pick.files) {
-        try { const got = await api("report", { name: f.name, text: await f.text(), at: f.lastModified / 1000, of }); good.push(`${got.tool} for ${got.of}`); } catch (e) { bad.push(e.message); }
+        const raw = new Uint8Array(await f.arrayBuffer()), text = new TextDecoder(raw[0] === 255 && raw[1] === 254 ? "utf-16le" : raw[0] === 254 && raw[1] === 255 ? "utf-16be" : "utf-8").decode(raw);  // PowerShell writes the first one
+        try { const got = await api("report", { name: f.name, text, at: f.lastModified / 1000, of }); good.push(`${got.tool} for ${got.of}`); } catch (e) { bad.push(e.message); }
       }
       if (!bad.length) { await renderDebt(); open("debt-reports"); return toast(`Added: ${good.join(", ")}.`); }
       left.hidden = false; left.textContent = bad.join(" "); pick.value = "";
       if (good.length) toast(`Added: ${good.join(", ")}.`);
     }) });
     const found = (c) => ["error", "warning", "note"].filter((k) => c[k]).map((k) => many(c[k], k)).join(", ") || "Nothing found";
-    const one = (r) => h("details", { className: "report" }, h("summary", {}, h("b", {}, r.tool), d.repos.length > 1 && ` in ${d.repos[r.repo].name}`, h("small", { className: "muted" }, `${found(r.count)}${r.allowed ? `, and ${n(r.allowed)} that a comment in the code allows` : ""}${r.score != null ? `, tests notice ${r.score}% of the changes` : ""}. Report of ${day(r.at)}${r.gone ? `. ${many(r.gone, "finding")} in files that are not there any more` : ""}`)),
+    const one = (r) => h("details", { className: "report" }, h("summary", {}, h("b", {}, r.tool), d.repos.length > 1 && ` in ${d.repos[r.repo].name}`, h("small", { className: "muted" }, `${found(r.count)}${r.allowed ? `, and ${n(r.allowed)} that a comment in the code allows` : ""}${r.score != null ? `, tests notice ${r.score}% of the changes` : ""}${r.partial ? ", but it could not look at everything" : ""}. Report of ${day(r.at)}${r.gone ? `. ${many(r.gone, "finding")} in files that are not there any more` : ""}`)),
       r.old && h("p", { className: "muted" }, "The code changed after this report was made. Make a new one to be sure."),
       h("ul", { className: "places toolset" }, r.rules.slice(0, 40).map((x) => h("li", {}, h("div", { className: "path" }, h("div", {}, h("b", {}, x.rule), " ", h("span", { className: "num muted" }, `${x.level}, ${many(x.n, "time")} in ${many(x.files, "file")}`)), x.says && h("div", {}, x.says),
         h("small", { className: "muted" }, soft(x.where.slice(0, 3).map(([p, line]) => `${p}${line ? `:${line}` : ""}`).join(", ")))),
@@ -129,13 +130,13 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
       return main.replaceChildren(bar(), sheet(head("What to do first about your code?", "It finds errors that nobody hears of, code that nobody uses, functions that are hard to follow, tests that are switched off and more, and makes a short plan of it. It only looks."),
         d.known.length ? h("div", { className: "row" }, h("button", { className: "act", onclick: act(look) }, `Look at ${d.known.length === 1 ? "my repository" : `my ${n(d.known.length)} repositories`}`)) : h("p", {}, "First add your repositories, under Repeated code.")));
     }
-    const f = d.found, there = Object.keys(KINDS).filter((id) => f[id]?.length), cut = f.repos.filter((r) => r.shallow).map((r) => r.name);
+    const f = d.found, there = Object.keys(KINDS).filter((id) => f[id]?.length), cut = f.repos.filter((r) => r.shallow).map((r) => r.name), any = there.length > 0 || d.plans.some((p) => p.steps.length);
     main.replaceChildren(bar(h("button", { onclick: act(look) }, "Look again")), sheet(
-      head(there.length ? "What to do first about your code" : "Nothing to point out", `In ${f.repos.map((r) => r.name).join(", ")}, seen ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. It points these out, and changes nothing. Code that was written twice is under Repeated code.`),
+      head(any ? "What to do first about your code" : "Nothing to point out", `In ${f.repos.map((r) => r.name).join(", ")}, seen ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. It points these out, and changes nothing. Code that was written twice is under Repeated code.`),
       f.skipped.length > 0 && h("p", { className: "stale" }, `Could not be read: ${f.skipped.join(", ")}.`),
       cut.length > 0 && h("p", { className: "stale" }, `Only a part of the history of ${cut.join(", ")} is on this computer. There, things can be older and can have changed more often than it says here.`),
       !f.silent && h("p", { className: "stale" }, "This was seen by an earlier version. Look again, and it finds much more."),
-      ...(there.length ? [plan(f, d), ...lists(f, there)] : [blank("Nothing to point out", "None of the things that it looks for is in these repositories.")]), checks(f, d.given)));
+      ...(any ? [plan(f, d), ...lists(f, there)] : [blank("Nothing to point out", "None of the things that it looks for is in these repositories.")]), checks(f, d.given)));
   }
   return { renderDebt };
 }

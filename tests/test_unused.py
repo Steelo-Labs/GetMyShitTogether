@@ -53,6 +53,51 @@ def test_ways_to_use_it(files):
     assert "src/beds.ts:water" not in (got := look(START | {"src/beds.ts": "export function water() {}\nexport const x = 1;\n"} | files)) and "src/beds.ts" not in got
 
 
+PY = {"manage.py": "import garden.settings\n", "garden/__init__.py": ""}
+
+
+@pytest.mark.parametrize("files", [
+    # a mark on a line of its own
+    {"src/index.ts": "import { AppModule } from './app';\nstart(AppModule);\n", "src/app.ts": "import { Users } from './users';\n@Module({\n  providers: [Users],\n})\nexport class AppModule {}\n", "src/users.ts": "export class Users {}\n"},
+    {"src/index.ts": "import { Beds } from './beds';\nstart(Beds);\n", "src/beds.ts": "import { help } from './help';\nexport class Beds {\n  @Get()\n  async findAll() { return help(); }\n  @Get('x')\n  create() {}\n}\n", "src/help.ts": "export function help() {}\n"},
+    # what runs when a file is loaded
+    {"src/index.ts": "import { start } from './start';\nconst server = start();\n", "src/start.ts": "export function start() {}\n"},
+    {"src/index.ts": "import express from 'express'\nimport { routes } from './routes'\nconst app = express()\napp.use(routes)\nstart(app)\nfunction start(a) {}\n", "src/routes.ts": "export const routes = 1\n"},
+    {"src/main.tsx": "import { App } from './App'\nconst root = createRoot(at)\nroot.render(<App />)\n", "src/App.tsx": "export function App() { return null }\n", "index.html": '<script src="/src/main.tsx"></script>'},
+    {"src/index.ts": "import { b } from './b';\nb();\n", "src/b.ts": "import { reg } from './reg';\nconst _x = reg();\nexport function b() {}\n", "src/reg.ts": "export function reg() {}\n"},
+    # a text that says what to load
+    PY | {"garden/settings.py": "T = {'x': ['garden.context.season']}\nM = ['garden.middle.Wet']\n", "garden/context.py": "def season(request): pass\n", "garden/middle.py": "class Wet:\n    def process_view(self): pass\n"},
+    PY | {"garden/urls.py": "from django.urls import include\nurlpatterns = [include('garden.shop_urls')]\n", "garden/shop_urls.py": "from . import views\nurlpatterns = [views.till]\n", "garden/views.py": "def till(request): pass\n"},
+    {"setup.py": "setup(entry_points={'console_scripts': ['garden = garden.run:main']})\n", "garden/__init__.py": "", "garden/run.py": "def main(): pass\n"}, {"main.py": "import importlib\nimportlib.import_module('garden.plugs.one')\n", "garden/plugs/one.py": "def go(): pass\n"},
+    {"main.py": "import uvicorn\nuvicorn.run('garden.web:api')\n", "garden/web.py": "api = 1\n"}, PY | {"garden/templatetags/pots.py": "from django import template\nregister = template.Library()\n"},
+    {"main.py": "from plants import *\nwater()\n", "plants.py": "def water(): pass\n"}, {"main.py": "import cli\ncli.top()\n", "cli.py": "import click\n@click.group()\ndef top(): pass\n@top.command()\ndef mow(): pass\n"},
+    # names that only a build knows
+    {"src/index.ts": "import { B } from './Button';\nB();\n", "src/Button.ios.tsx": "export function B() {}\n", "src/Button.android.tsx": "export function B() {}\n"}, {"src/index.ts": "import { q } from '$lib/q';\nq();\n", "src/lib/q.ts": "export function q() {}\n"},
+    {"web/src/main.ts": "import { q } from '@/q';\nq();\n", "web/src/q.ts": "export function q() {}\n", "index.html": '<script src="web/src/main.ts"></script>'},
+    {"src/index.ts": "import { q } from '#x/q';\nq();\n", "old/q.ts": "export function q() {}\n", "tsconfig.json": '{"compilerOptions": {"paths": {"#x/*": ["gone/*", "old/*"]}}}'},
+    # what a framework asks for
+    {"pages/a.tsx": "import { q } from '../lib/q';\nexport default function A() {}\nexport const getServerSideProps = async () => q();\n", "pages/b.tsx": "import A from './a';\nexport default function B() { return A; }\n", "lib/q.ts": "export function q() {}\n"},
+    {"src/index.ts": "a();\n", "src/Page.vue": "<script setup>\nimport load from './things'\nload()\n</script>\n", "src/things.ts": "export default function fetchThings() {}\n"}])
+def test_ways_that_frameworks_use_it(files):
+    assert look({"package.json": '{"main": "src/index.ts", "dependencies": {"express": "1"}}'} | files) == {}
+
+
+def test_a_package_from_elsewhere_is_not_a_file_from_here():
+    got = look({"package.json": '{"main": "src/index.ts", "dependencies": {"lodash": "4"}}', "src/index.ts": "import { chunk } from 'lodash/chunk';\nchunk();\n", "src/chunk.ts": "export function chunk() {}\n"})
+    assert got == {"src/chunk.ts": "nobody"}
+
+
+@pytest.mark.parametrize("more, use", [("extension Wet on Bed {\n  void soak() {}\n}\n", "Bed().soak();"), ("mixin Wet {\n  void soak() {}\n}\nclass Pot with Wet {}\n", "Pot().soak();"), ("class Pot {\n  Pot();\n  factory Pot.of(Map x) => Pot();\n  Map toJson() => {};\n}\n", "Pot.of({});"),
+                                       ("enum Kind { a, b;\n  static Kind of(int x) => a;\n}\n", "Kind.of(1);"), ("class Pot {\n  static const size = 3;\n  int get deep => 1;\n  set deep(int x) {}\n}\n", "Pot().deep = Pot.size;"), ("typedef Dig = void Function(int);\n", "Dig? d;")])
+def test_ways_to_use_it_in_dart(more, use):
+    assert look({"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/main.dart": "import 'beds.dart';\nvoid main() { Bed(); " + use + " }\n", "lib/beds.dart": "class Bed {}\n" + more}) == {}
+
+
+def test_a_file_for_each_system_in_dart():
+    assert look({"pubspec.yaml": "name: garden\npublish_to: none\n", "lib/main.dart": "import 'hose_none.dart'\n    if (dart.library.io) 'hose_io.dart'\n    if (dart.library.js) 'hose_web.dart';\nvoid main() { hose(); }\n",
+                 "lib/hose_none.dart": "void hose() {}\n", "lib/hose_io.dart": "void hose() {}\n", "lib/hose_web.dart": "void hose() {}\n"}) == {}
+
+
 def test_the_same_name_elsewhere_is_no_use_of_it():
     got = look(START | {"src/index.ts": "import { water } from './beds';\nwater();\n", "src/beds.ts": "export function water() {}\n", "src/pots.ts": "export function water() {}\n"})
     assert got == {"src/pots.ts": "nobody"}

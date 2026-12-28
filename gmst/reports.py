@@ -69,7 +69,7 @@ def _level(x: object) -> str:
 def _number(x: object) -> int:
     try:
         return max(0, int(x))  # type: ignore[call-overload]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -79,8 +79,8 @@ def _sarif(d: dict) -> tuple[str, list[tuple], dict]:
         driver = run.get("tool", {}).get("driver", {})
         tool = tool or str(driver.get("name", ""))
         rules = {r.get("id"): r.get("defaultConfiguration", {}).get("level", "warning") for r in driver.get("rules", [])}
-        if any(x.get("executionSuccessful") is False or any(y.get("level") == "error" for y in x.get("toolExecutionNotifications", [])) for x in run.get("invocations", [])) and not run.get("results"):
-            raise ValueError(f"{tool or 'This check'} did not get to the end, says its own report. So nothing is known of what it would find.")
+        if any(x.get("executionSuccessful") is False or any(y.get("level") == "error" for y in x.get("toolExecutionNotifications", [])) for x in run.get("invocations", [])):
+            more["partial"] = True
         for from_ in run.get("versionControlProvenance", []):
             more.setdefault("commit", str(from_.get("revisionId", ""))[:40])
         for r in run.get("results", []):
@@ -94,6 +94,8 @@ def _sarif(d: dict) -> tuple[str, list[tuple], dict]:
                 continue
             rule = str(r.get("ruleId") or (r.get("rule") or {}).get("id") or "")
             out.append((path, _number(at.get("region", {}).get("startLine")), rule, _level(r.get("level") or rules.get(rule, "warning")), str(r.get("message", {}).get("text", ""))))
+    if not d["runs"]:
+        more["partial"] = True
     return tool or "SARIF", out, more
 
 
@@ -126,11 +128,12 @@ _LINES = [  # reports in plain text: one finding on each line
     ("TypeScript", re.compile(r"^(?P<path>[^\n(]{1,300}?)\((?P<line>\d+),\d+\): (?P<level>error|warning) (?P<rule>TS\d+): (?P<text>.*)$", re.M)),
     ("TypeScript", re.compile(r"^(?P<path>[^\n:]{1,300}\.[cm]?[jt]sx?):(?P<line>\d+):\d+ - (?P<level>error|warning) (?P<rule>TS\d+): (?P<text>.*)$", re.M)),
     ("Dart", re.compile(r"^(?P<level>ERROR|WARNING|INFO)\|\w+\|(?P<rule>\w+)\|(?P<path>[^|\n]{1,400})\|(?P<line>\d+)\|\d+\|\d+\|(?P<text>.*)$", re.M)),
-    ("Dart", re.compile(r"^\s*(?P<level>error|warning|info)\s+[•-]\s+(?P<text>[^\n]{1,900}?)\s+[•-]\s+(?P<path>[^\s:][^\n:]{0,300}\.dart):(?P<line>\d+):\d+\s+[•-]\s+(?P<rule>\w+)", re.M)),
-    ("Dart", re.compile(r"^\s*(?P<level>error|warning|info)\s+[•-]\s+(?P<path>[^\s:][^\n:]{0,300}\.dart):(?P<line>\d+):\d+\s+[•-]\s+(?P<text>[^\n]{1,900}?)\s+[•-]\s+(?P<rule>\w+)", re.M)),
+    ("Dart", re.compile(r"^[ \t]*(?P<level>error|warning|info)[ \t]+[•-][ \t]+(?P<text>[^\n]{1,900}?)\s+[•-]\s+(?P<path>[^\s:][^\n:]{0,300}\.dart):(?P<line>\d+):\d+\s+[•-]\s+(?P<rule>\w+)", re.M)),
+    ("Dart", re.compile(r"^[ \t]*(?P<level>error|warning|info)[ \t]+[•-][ \t]+(?P<path>[^\s:][^\n:]{0,300}\.dart):(?P<line>\d+):\d+\s+[•-]\s+(?P<text>[^\n]{1,900}?)\s+[•-]\s+(?P<rule>\w+)", re.M)),
     ("mypy", re.compile(r"^(?P<path>[^\n:]{1,300}\.pyi?):(?P<line>\d+)(?::\d+)?: (?P<level>error|warning): (?P<text>.*?)(?:  \[(?P<rule>[\w-]+)\])?$", re.M)),
 ]
 # What they say when they found nothing. TypeScript says nothing at all then, unless it is asked how long it took.
+_FAILED = re.compile(r"^error TS\d+: ", re.M)  # about the settings, and not about a file
 _CLEAN = [("TypeScript", re.compile(r"^Files:\s+\d+[\s\S]*^Total time:", re.M)), ("Dart", re.compile(r"^No issues found", re.M)), ("mypy", re.compile(r"^Success: no issues found", re.M))]
 
 
@@ -141,7 +144,9 @@ def parse(text: str) -> tuple[str, list[tuple], dict] | None:
     except (ValueError, RecursionError):
         for tool, rule in _LINES:
             if some := [(m["path"].strip(), int(m["line"]), m["rule"] or "", _level(m["level"]), m["text"]) for m in rule.finditer(text)]:
-                return tool, some, {}
+                return tool, some, {"partial": True} if tool == "TypeScript" and _FAILED.search(text) else {}
+        if _FAILED.search(text):
+            return "TypeScript", [], {"partial": True}
         return next(((tool, [], {}) for tool, says in _CLEAN if says.search(text)), None)
     try:
         if isinstance(d, dict):
@@ -150,11 +155,13 @@ def parse(text: str) -> tuple[str, list[tuple], dict] | None:
             if "diagnostics" in d:
                 return "Dart", [(x["location"]["file"], _number(x["location"].get("range", {}).get("start", {}).get("line")), x["code"], _level(x["severity"]), x["problemMessage"]) for x in d["diagnostics"]], {}
             if "results" in d and "errors" in d:
-                return "Semgrep", [(x["path"], _number(x["start"]["line"]), x["check_id"].rsplit(".", 1)[-1], _level(x["extra"]["severity"]), x["extra"]["message"]) for x in d["results"] if not x["extra"].get("is_ignored")], {}
+                return "Semgrep", [(x["path"], _number(x["start"]["line"]), x["check_id"].rsplit(".", 1)[-1], _level(x["extra"]["severity"]), x["extra"]["message"]) for x in d["results"] if not x["extra"].get("is_ignored")], {"partial": True} if d["errors"] else {}
             if "files" in d and "schemaVersion" in d:
                 return _stryker(d)
             if "issues" in d and isinstance(d["issues"], list):
                 return _knip(d)
+        elif d == []:
+            return "Ruff", [], {"bare": True}  # so says Ruff when it found nothing
         elif isinstance(d, list) and all(isinstance(x, dict) for x in d):
             if d and all("filePath" in x and "messages" in x for x in d):
                 return "ESLint", [(x["filePath"], _number(m.get("line")), str(m.get("ruleId") or "could not be read"), _level(m.get("severity")), str(m.get("message", ""))) for x in d for m in x["messages"]], {"looked": [x["filePath"] for x in d], "allowed": sum(len(x.get("suppressedMessages", [])) for x in d)}
@@ -199,13 +206,22 @@ def place(paths: list[str], repos: list[tuple[str, list[str]]]) -> tuple[int, di
 def add(name: str, raw: bytes, made: float, repos: list[dict], clean: Callable[[str], str], checks: list[dict] = [], of: str = "") -> dict:  # noqa: B006
     """Take one report in. repos: as in the list of a person. clean: takes out what could be a key. checks: which checks are set up where.
     of: the repository that a person said it is about, for a report that names no file."""
+    bad = ValueError(f"{name} is not a report that can be read here. It reads the reports of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff and mypy, and every SARIF file.")
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
-    if not (got := parse(text)):
-        raise ValueError(f"{name} is not a report that can be read here. It reads the reports of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff and mypy, and every SARIF file.")
+    got = parse(text)
+    if not got or not all(isinstance(x[0], str) and isinstance(x[2], str) and isinstance(x[4], str) for x in got[1]):
+        raise bad
     tool, some, more = got
-    looked = more.pop("looked", [])
+    looked = [x for x in more.pop("looked", []) if isinstance(x, str)]
+    if more.pop("bare", False) and not any(c["tool"] == "Ruff" and of in ("", repos[c["repo"]]["path"]) for c in checks):
+        raise bad
+    if more.get("partial") and not some:
+        raise ValueError(f"{tool} could not look at everything, says its own report ({name}). So nothing is known of what it would find.")
     files = []
     for r in repos:
+        if of and r["path"] != of:  # a person said which one
+            files.append((r["path"], []))
+            continue
         try:
             files.append((r["path"], [p for p, _, _ in git.files(r["path"], r["version"])]))
         except ValueError:
@@ -215,7 +231,7 @@ def add(name: str, raw: bytes, made: float, repos: list[dict], clean: Callable[[
         can = [i for i, r in enumerate(repos) if r["path"] == of] or [i for i in range(len(repos)) if len(repos) == 1 or any(c["repo"] == i and c["tool"].lower() in tool.lower() for c in checks)]
         home = (can[0], {}) if len(can) == 1 else None
     if not home:
-        raise ValueError(f"{name} is about files that are in none of your repositories here." if some or looked else f"{name} found nothing, and does not say in which repository it looked. Add it at the name of the check there.")
+        raise ValueError(f"{name} is about files that are not in {os.path.basename(of)}." if of and (some or looked) else f"{name} is about files that are in none of your repositories here." if some or looked else f"{name} found nothing, and does not say in which repository it looked. Add it at the name of the check there.")
     at, where = home
     rules: dict[tuple[str, str], dict] = {}
     count, gone, inside = Counter(), 0, set()

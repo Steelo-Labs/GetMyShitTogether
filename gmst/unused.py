@@ -27,11 +27,14 @@ _CODE_FILE = re.compile(r"[\w@./\\-]{2,300}\.(?:[cm]?[jt]sx?|py|dart)\b")
 # Files that a program finds by their name or their folder.
 _FIRST = re.compile(r"^(index|main|app|server|cli|worker|sw|service-worker|setup|manage|wsgi|asgi|conftest|settings|urls|admin|apps|models|signals|tasks|__init__|__main__|noxfile|fabfile|gulpfile|gruntfile)\.\w+$", re.I)
 _BY_NAME = re.compile(r"(?:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|\+\w+(\.\w+)?)\.\w+$", re.I)
-_BY_FOLDER = {"pages", "routes", "api", "migrations", "commands", "plugins", "seeds", "templates", "examples", "example", "public", "static", "alembic", "versions"}
+_BY_FOLDER = {"pages", "routes", "api", "migrations", "commands", "plugins", "seeds", "templates", "examples", "example", "public", "static", "alembic", "versions", "templatetags", "management"}
 # Marks that say something to a reader or a compiler. With any other mark a program may find the thing by itself.
 _QUIET_MARKS = {"immutable", "visibleForTesting", "protected", "Deprecated", "deprecated", "mustCallSuper", "override", "internal", "experimental", "optionalTypeArgs", "useResult", "nonVirtual", "sealed", "doNotStore", "literal",
                 "staticmethod", "classmethod", "property", "dataclass", "lru_cache", "cache", "total_ordering", "unique", "abstractmethod", "contextmanager", "wraps", "cached_property", "final", "overload", "setter", "getter"}
-_CALLED = {"constructor", "toString", "toJSON", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
+_ASKED = {"getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialProps", "generateMetadata", "generateStaticParams", "generateViewport", "metadata", "viewport", "revalidate", "dynamic", "dynamicParams", "fetchCache", "runtime", "preferredRegion", "maxDuration",
+          "loader", "clientLoader", "action", "clientAction", "meta", "links", "headers", "handle", "shouldRevalidate", "ErrorBoundary", "HydrateFallback", "config", "load", "actions", "prerender", "ssr", "csr", "entries", "handler", "middleware", "matcher", "register",
+          "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "default"}  # a web framework asks a page for these
+_CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
 
 
 class Piece:
@@ -103,15 +106,21 @@ _GOES_ON = {"=", "(", ",", "|", "&", "=>", "+", "-", "?", ":", "export", "defaul
             "extends", "implements", "const", "@", "return", "await", "new", "get", "set", "import", "type", "from", "typeof", "keyof", "in", "of", "!", "as", "*"}
 
 
+_JOINS = {"in", "of", "instanceof", "as", "satisfies", "extends", "implements", "is", "else", "catch", "finally", "while", "from", "keyof"}
+_GOES_ON |= {"function", "class", "interface", "enum", "namespace", "extends", "instanceof", "satisfies", "else", "do", "case", "throw", "delete", "void", "yield", "let", "var", "is", "infer", "asserts"}
+
+
 def _statements(w: shape.Words, a: int, b: int, dart: bool) -> list[tuple[int, int]]:
     """Where each thing at this level begins and ends."""
-    words, mate, out, i, start = w.words, w.mate, [], a, a
+    words, mate, out, i, start, marks = w.words, w.mate, [], a, a, a
     value = False  # is it name = …? Then it ends with a ;, and not with a }
     while i < b:
         x = words[i]
         if i == start:
             value = False
-        elif not dart and x in _BEGINS and words[i - 1] not in _GOES_ON and w.line(i) > w.line(i - 1):  # nobody wrote a ; here
+            marks = _marks(words, mate, i, b)[0] if x == "@" else i  # a @mark belongs to what comes after it
+        elif not dart and i > marks and words[i - 1] not in _GOES_ON and (x in _BEGINS or x not in _JOINS and _WORD.fullmatch(x) and (words[i - 1] in (")", "]", "}", '"') or words[i - 1][0].isalnum() or words[i - 1][0] in "_$")) \
+                and w.line(i) > w.line(i - 1):  # nobody wrote a ; here
             out.append((start, i))
             start, value = i, False
         value = value or x in ("=", "=>")
@@ -253,7 +262,11 @@ def _script(f: File, w: shape.Words) -> None:
         p = Piece(words[at], kind, w.line(a), w.line(b - 1), offered, marked)
         p.also = ("default",) if first else ()
         f.pieces.append(p)
+        if kind == "value" and not offered and any(words[k] in (")", "new", "await") for k in _level(w, at + 1, b)):  # const server = start(): that runs when the file is loaded
+            f.side = True
+            f.top.names.add(p.name)
         if kind == "class":
+            _uses(w, a, at, p)  # its marks name things too: @Module({ providers: [Users] })
             _members(f, w, p, at, b, False)
         else:
             _uses(w, a, b, p, at)
@@ -393,6 +406,7 @@ def _dart(f: File, w: shape.Words) -> None:
                 continue
             p = Piece(words[at], kind, w.line(a), w.line(b - 1), not words[at].startswith("_"), marked)
             f.pieces.append(p)
+            _uses(w, a, i, p)
             if words[k] == "typedef":
                 _uses(w, a, b, p, at)
             else:
@@ -453,8 +467,8 @@ def _python(f: File, top: ast.Module) -> None:
                 into.names.add(y.id)
             elif isinstance(y, ast.Attribute):
                 into.parts.add(y.attr)
-            elif isinstance(y, ast.Constant) and isinstance(y.value, str) and len(y.value) < 300 and _ALONE.fullmatch(y.value):
-                into.says.add(y.value)
+            elif isinstance(y, ast.Constant) and isinstance(y.value, str) and len(y.value) < 300 and _ALONE.fullmatch(one := y.value.rpartition("=")[2].strip()):  # “garden = garden.run:main” offers a command
+                into.says.add(one)
             elif isinstance(y, (ast.Import, ast.ImportFrom)):
                 brings(y)
             todo += ast.iter_child_nodes(y)
@@ -501,6 +515,10 @@ def _python(f: File, top: ast.Module) -> None:
         elif isinstance(x, (ast.Assign, ast.AnnAssign)) and isinstance(t := x.target if isinstance(x, ast.AnnAssign) else x.targets[0], ast.Name) and len(getattr(x, "targets", "1")) == 1 and not t.id.startswith("__"):
             p = Piece(t.id, "value", x.lineno, x.end_lineno, not t.id.startswith("_"))
             f.pieces.append(p)
+            for y in (y for y in ast.walk(x) if isinstance(y, ast.Call)):  # that runs when the file is loaded
+                uses(y.func, f.top)
+                if t.id.startswith("_") and isinstance(y.func, ast.Name):
+                    f.top.names.add(t.id)
             for y in filter(None, (x.value, getattr(x, "annotation", None))):
                 uses(y, p)
         elif isinstance(x, (ast.Import, ast.ImportFrom)):
@@ -532,6 +550,7 @@ class Repo:
         self.roots: dict[str, list[tuple[str, str]]] = {}  # folder with a tsconfig: what a short name stands for
         self.packs: dict[str, str] = {}  # name of a package: its folder
         self.begins: set[str] = set()    # files that a package says it begins with
+        self.needs: set[str] = set()     # packages that it takes from elsewhere
         self.commands: set[str] = set()  # functions of Python that a project offers as a command
         self.library: set[str] = set()   # folders of Dart packages that others can bring in
 
@@ -564,16 +583,22 @@ class Repo:
         folder, name = posixpath.split(path)
         if ext in PAGES:
             self.said.update(_WORD.findall(text))
+            if some := re.findall(r"^[ \t]*import\b[^;'\"<>]{0,2000}['\"][^'\"\n]+['\"]", text, re.M):  # what the code in it brings in, perhaps under another name
+                f = read(path + ".ts", ";\n".join(some) + ";", ".ts", True)
+                f.top.names |= {*f.firsts, *f.swaps}
+                f.whole += f.spaces.values()
+                self.files.append(f)
         self._name(path, set(_CODE_FILE.findall(text)))
         if name.startswith("tsconfig") and ext == ".json" or name == "jsconfig.json":
             base = re.search(r'"baseUrl"\s*:\s*"([^"]*)"', text)
             at = posixpath.normpath(posixpath.join(folder, base[1])) if base else folder
-            some = [(m[1], posixpath.normpath(posixpath.join(at, m[2]))) for m in re.finditer(r'"([^"\n]+)"\s*:\s*\[\s*"([^"\n]+)"', text[text.find('"paths"'):])] if '"paths"' in text else []
+            some = [(m[1], posixpath.normpath(posixpath.join(at, x))) for m in re.finditer(r'"([^"\n]+)"\s*:\s*\[([^\]]*)\]', text[text.find('"paths"'):]) for x in re.findall(r'"([^"\n]+)"', m[2])] if '"paths"' in text else []
             self.roots.setdefault(folder, []).extend(some + ([("*", posixpath.normpath(posixpath.join(at, "*")))] if base else []))
         elif name == "package.json":
             if m := re.search(r'"name"\s*:\s*"([^"]+)"', text):
                 self.packs[m[1]] = folder
             self.begins.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text))
+            self.needs.update(re.findall(r'"([@\w./-]+)"\s*:\s*"', text))
         elif name == "pubspec.yaml":
             if m := re.search(r"^name:\s*(\w+)", text, re.M):
                 self.packs["package:" + m[1]] = posixpath.join(folder, "lib")
@@ -614,7 +639,14 @@ class Repo:
                 for x in (rest, f"src/{rest}") if rest else ("src/index", "index", "src/main", "lib/index"):
                     if got := self._at(posixpath.normpath(posixpath.join(at, x))):
                         return got
-        return self._at(posixpath.join("src", re.sub(r"^(@/|~/|#/?|src/)", "", where))) if where.startswith(("@/", "~/", "#", "src/")) else []
+        if where.startswith(("@/", "~/", "#", "src/")) and (got := self._at(posixpath.join("src", re.sub(r"^(@/|~/|#/?|src/)", "", where)))):
+            return got
+        # A short name that only a build knows, such as $lib/beds. Then every file with such an end may be meant.
+        first, _, rest = where.partition("/")
+        if not rest or first.startswith("node:") or first in self.needs or "/".join(where.split("/")[:2]) in self.needs:
+            return []
+        name = re.sub(r"\.[cm]?[jt]sx?$", "", rest)
+        return sorted({i for e in _ENDINGS for i in self.by_name.get(posixpath.basename(name + e), ()) if f"/{self.files[i].path}".endswith(f"/{name}{e}")})
 
     def _at(self, path: str) -> list[int]:
         if path in self.at:
@@ -622,9 +654,9 @@ class Repo:
         base = re.sub(r"\.[cm]?jsx?$", "", path)
         # What a build makes in lib or dist comes from src.
         for b in dict.fromkeys((base, path, *(_BUILT.sub(rf"\1{to}", base, count=1) for to in ("src/", "")))):
-            for e in _ENDINGS:
-                if b + e in self.at:
-                    return [self.at[b + e]]
+            got = [self.at[b + e] for e in _ENDINGS if b + e in self.at][:1] + [self.at[b + x] for x in self.variants.get(b, ())]
+            if got:
+                return got
         return []
 
     def _module(self, f: File, where: str) -> list[int]:
@@ -645,6 +677,10 @@ class Repo:
         self.by_name: dict[str, list[int]] = defaultdict(list)
         for i, f in enumerate(files):
             self.by_name[posixpath.basename(f.path)].append(i)
+        self.variants: dict[str, list[str]] = defaultdict(list)  # Button.ios.tsx and Button.android.tsx are both ./Button
+        for f in files:
+            if f.ext in shape.JS and (m := re.search(r"\.(ios|android|native|web|macos|windows|desktop|mobile|server|client|electron)\.[cm]?[jt]sx?$", f.path)):
+                self.variants[f.path[:m.start()]].append(m[0])
         self._link()
         taken = {j for i, f in enumerate(files) if f.role != "test" for where in f.takes for j in self.place(i, where) if j != i}
         first = self._walk([i for i, f in enumerate(files) if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))], set())
@@ -749,6 +785,20 @@ class Repo:
                     if sees is None or x[0] in sees:
                         reach(x)
 
+        def by_path(i: int, says: str) -> None:
+            """Python: “garden.plugs.one” or “garden.web:api”. Programs are often told in a text what to load."""
+            parts = re.split(r"[.:]", says)
+            for n in range(len(parts), 0, -1) if len(parts) > 1 else ():
+                if to := self._module(files[i], ".".join(parts[:n])) if n > 1 or parts[0] + ".py" in self.by_name else []:
+                    for j in to:
+                        reach((j, -1))
+                        if n == len(parts):
+                            offer(j)
+                        for k, q in enumerate(files[j].pieces):
+                            if n < len(parts) and (q.name if q.of < 0 else files[j].pieces[q.of].name) == parts[n]:  # what it loads it can call by any name
+                                reach((j, k))
+                    return
+
         def offer(first: int) -> None:
             """Everything that this file offers may be used by somebody we cannot see."""
             some = [first]
@@ -788,8 +838,9 @@ class Repo:
                         offer(j)
                 for where in f.later:
                     by_name("default", set(self.place(i, where)))
+                page = f.ext in shape.JS and ({"pages", "routes", "app"} & set(f.path.split("/")[:-1]) or _BY_NAME.search(posixpath.basename(f.path)))
                 for j, q in enumerate(f.pieces):
-                    if q.marked:
+                    if q.marked or page and q.offered and (q.name in _ASKED or "default" in q.also):
                         reach((i, j))
             else:
                 reach((i, -1))
@@ -810,6 +861,8 @@ class Repo:
                 method(name)
                 if f.spaces or f.ext == ".py":
                     by_name(name, sees)
+            for says in p.says if f.ext == ".py" else ():
+                by_path(i, says)
             for name in (n for says in p.says for n in _WORD.findall(says) if n != p.name):
                 method(name)
                 by_name(name, sees)

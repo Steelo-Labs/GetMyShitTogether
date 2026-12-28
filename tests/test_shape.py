@@ -58,7 +58,7 @@ def test_broken_code_gives_no_error(text):
 
 def test_odd_code_takes_no_time():
     began = time.time()
-    for text in ("(" * 60_000, "`${" * 20_000, "'" * 60_001, "/*" * 30_000, "if(a){" * 10_000, "try{}catch(e){}" * 5_000, "a<" * 30_000, "/" * 60_000, "a?b:" * 20_000):
+    for text in ("(" * 60_000, "`${" * 20_000, "'" * 60_001, "/*" * 30_000, "if(a){" * 10_000, "try{}catch(e){}" * 5_000, "a<" * 30_000, "/" * 60_000, "a?b:" * 20_000, "a.catch(()=>{})\n" * 4_000):
         for ext in (".ts", ".dart"):
             facts(text, ext)
     assert time.time() - began < 25

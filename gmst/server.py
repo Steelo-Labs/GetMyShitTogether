@@ -705,8 +705,11 @@ def handler(app: App, token: str, port: int):
         def _json(self, code: int, data):
             self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"))
 
+        def _known(self) -> bool:
+            return hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode())
+
         def _api(self, prefix: str, name: str, arg):
-            if not hmac.compare_digest(self.headers.get("X-GMST-Token", "").encode(), token.encode()):
+            if not self._known():
                 return self._json(403, {"error": "Open the page from the link in the terminal."})
             self._json(*answer(app, prefix, name, arg))
 
@@ -727,6 +730,9 @@ def handler(app: App, token: str, port: int):
             if self.headers.get("Host") not in hosts or length > (2 * reports.MOST if self.path.partition("?")[0] == "/api/report" else 8 << 20):
                 self.close_connection = True
                 return self._json(403, {"error": "Refused."})
+            if not self._known():  # before anything of it is read
+                self.close_connection = True
+                return self._json(403, {"error": "Open the page from the link in the terminal."})
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
