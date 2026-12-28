@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, added, alike, before, branch, clear, dupes, fix, free, health, keep, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
+from . import __version__, added, alike, before, branch, clear, dupes, fix, free, front, health, keep, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -228,6 +228,42 @@ def _fix(a, line) -> int:
             print(clean(f"  {x}"))
     else:
         print("\nThere is nothing that it can make one of for certain. Nothing was changed.")
+    return 0
+
+
+def _front(a, line) -> int:
+    """The commands for every day, and a search in all the others."""
+    if not (own := _one(str(scanner.real(a.path)))):
+        return 2
+    d = front.look(own, (repo.main_line(own) if a.shared else "") or "HEAD", a.most, line)
+    line.end()
+    if a.write:  # only the text, so it can go straight into a file
+        print(front.write(d, a.write), end="")
+        return 0
+    some = front.find(d, a.find, a.most) if a.find else d["items"] if a.all else [e for e in d["items"] if e["every"]]
+    if a.json:
+        print(json.dumps({k: v for k, v in d.items() if k != "items"} | {"total": len(d["items"]), "items": some}, ensure_ascii=False, indent=1))
+        return 0
+    title = None
+    for e in some:
+        if not a.find and e["job"] != title:
+            title = e["job"]
+            print(f"\n{title.upper()}")
+        print(clean(f"  {e['call']}"))
+        if about := e["does"] or e["runs"]:
+            print(clean(f"      {about if e['does'] else 'runs: ' + about}"[:160]))
+        if e["risk"]:
+            print(clean(f"      CAREFUL: it {front.warns(e)}"))
+        if e["once"]:
+            print(clean(f"      perhaps for one job that is done: {e['once']}"))
+    if not some:
+        print("Nothing here speaks of that." if a.find else "No commands and no scripts were found in this repository.")
+    elif not a.find and not a.all:
+        bare = sum(e["kind"] == "script" for e in some)
+        print(f"\n{len(some):,} of {len(d['items']):,}, by what the documents, the checks and other commands use." + (f" {bare:,} of them are scripts that have no command yet." if bare else ""))
+        print("Find another one: --find \"what it does\". All of them: --all. As a file to keep: --write md" + (f", and what to add to your {front.AS[d['fits']]}: --write {d['fits']}" if bare and d["fits"] != "md" else ""))
+    if some:
+        print("A warning says what was found in a command and in the scripts that it starts. No warning is no promise.")
     return 0
 
 
@@ -688,6 +724,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
     s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
     s.add_argument("--json", action="store_true", help="the plan for a program")
+    s = sub.add_parser("commands", help="the few commands of a repository for every day, by the job they do, with a warning where one may change what is live or take something away; changes nothing")
+    s.add_argument("path", nargs="?", default=".", help="the repository. Without it: the one you are in")
+    s.add_argument("--find", metavar="WORDS", default="", help="look in all commands and scripts for what you need, in your own words")
+    s.add_argument("--all", action="store_true", help="every command and script, and not only the ones for every day")
+    s.add_argument("--write", choices=list(front.AS), help="print it as a file: md is a page with all of it, the others are what to add so that the scripts without a command get one. For example: --write md > COMMANDS.md")
+    s.add_argument("--most", type=int, default=front.MOST, help="how many to show")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
     s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
@@ -759,6 +803,8 @@ def main(argv: list[str] | None = None) -> int:
             return _tools(a, line)
         if a.cmd == "before":
             return _before(a, line)
+        if a.cmd == "commands":
+            return _front(a, line)
         if a.cmd == "fix":
             return _fix(a, line)
         if a.cmd == "new":

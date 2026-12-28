@@ -213,6 +213,14 @@ This is a plan for what was committed, and it changes nothing. Copy it for yours
 
 It never merges, pushes or removes anything. You look through the change and merge it the way you always do. A test says nothing about a script that it does not run, and nobody can see a script that somebody starts by hand or from another computer.
 
+## The commands for every day
+
+A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop` shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
+
+- **A warning where it matters.** It follows each command into the scripts that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
+- **All the others:** `gmst commands --find "seed the database"`, or `--all`.
+- **As a file:** `gmst commands --write md > COMMANDS.md` makes a page for people and agents. `--write package.json`, `make` or `just` prints what to add, so that the scripts without a command get one.
+
 ## One of what was written again
 
 The same helper in nine test files? `gmst fix C:\code\shop` shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
