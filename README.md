@@ -255,7 +255,7 @@ Under **Work: code**, press **Free space**. It finds what your tools can make ag
 
 ## Work mode
 
-For developers with too many scripts, tools and tests. Choose **Work: code** at the top. **Start** shows the repositories that it finds on this computer. Tick them, press one button, and it looks at all of it. Then it says what to do first, each with a number, the reason and the way to it. **Hand it to an agent** copies the same as a task. On the command line this is `gmst first C:\code`.
+For developers with too many scripts, tools and tests. Choose **Work: code** at the top. **Start** shows the repositories that it finds on this computer. Tick them, press one button, and it looks at all of it. Then it says what to do first, each with a number, the reason and the way to it. **Copy it for my agent** copies the same as a task. On the command line this is `gmst first C:\code`.
 
 Work mode answers three questions about what was written twice:
 
