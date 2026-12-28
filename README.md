@@ -23,7 +23,7 @@ pip install "getmyshittogether[app,pdf,photos,scans] @ git+https://github.com/St
 gmst
 ```
 
-Pick a drawer. The app has a window of its own: no browser, and no web address on your computer. Where the window cannot open, such as on a Linux without GTK or Qt, the same thing opens in your browser. `gmst ui --browser` asks for that.
+It opens with what stands out: a drive that is nearly full, a Downloads folder that is out of hand, code that was written again. Pick one of those, or open a drawer yourself. The app has a window of its own: no browser, and no web address on your computer. Where the window cannot open, such as on a Linux without GTK or Qt, the same thing opens in your browser. `gmst ui --browser` asks for that.
 
 `app` is the window. `pdf` lets it read PDF files and `photos` lets it compare pictures. `scans` lets it read scans and photos of papers. It needs about 300 MB, and nothing is fetched later. The downloads can do all of it.
 
@@ -186,7 +186,7 @@ What should you do first about your code? Under **Work: code**, press **Code deb
 Below the plan are the whole lists. What each goes by:
 
 - **Errors that nobody hears of:** an empty `catch`, one that only writes a line in a log, or one that gives back something plain after a call to a server. One with a comment is left out, as somebody thought about it.
-- **Code that nobody uses:** it begins where the program or a script begins, and follows every import and name from there, in TypeScript, JavaScript, Dart and Python. With each one you see what only that uses, so it can go in one change. Code that is found by a name that is put together while it runs can be on the list by mistake, so build and run the tests after you remove something.
+- **Code that nobody uses:** it begins where the program or a script begins, and follows every import and name from there, in TypeScript, JavaScript, Dart and Python. With each one you see what only that uses, so it can go in one change. It also lists what a search would call unused but is in use, and why: such as a name that is put together while the program runs. In a package that is made for others, what they may use is not on the list. It can still be wrong, so build and run the tests after you remove something.
 - **Functions that are hard to follow:** each `if`, loop and the like is a point, and more points the deeper it lies. 25 points, or 15 in more than 150 lines.
 - **Types that are switched off:** `any`, `as unknown as`, `dynamic` and `Any`. Not `Map<String, dynamic>` and its like, which are the way to read JSON.
 - **Scripts that may have done their one job:** backfills, one-off fixes and the like that nothing in your repositories starts and that have not changed for two months.
@@ -255,11 +255,17 @@ Under **Work: code**, press **Free space**. It finds what your tools can make ag
 
 ## Work mode
 
-For developers with too many scripts, tools and tests. Choose **Work: code** at the top, add your repositories, and it answers three questions:
+For developers with too many scripts, tools and tests. Choose **Work: code** at the top. **Start** shows the repositories that it finds on this computer. Tick them, press one button, and it looks at all of it. Then it says what to do first, each with a number, the reason and the way to it. **Hand it to an agent** copies the same as a task. On the command line this is `gmst first C:\code`.
+
+Work mode answers three questions about what was written twice:
 
 - **Same code.** Which files have a good part of their code in common, and how much? Like photos that look the same: side by side, with what they share in colour. Other names for variables, other texts, other comments and another layout do not hide a copy.
 - **Could be one helper.** Which function was written again in another file, even under another name?
 - **Might do the same job.** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
+
+**Side by side** puts what is the same on the same line, in one scroll for both. Lines that are the same are green. Lines that differ only by a name or a value are a soft red, with that very word marked. Lines that the other file has in another place are blue. The rest is folded behind `{…}`, and one click shows what differs instead.
+
+Each set also says what could become of it: which file stays, what would go, how many lines that saves, and the steps, with a task that you can give to an agent (`gmst code --set 1`). The number of lines is an estimate.
 
 With every file you see who uses it (CI, the commands of the project, other files, or nobody), and when it last changed. Put what you want to look into on a list, and copy that list for yourself, a colleague or an agent.
 
@@ -302,13 +308,15 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 - **Use this one.** It is there: the file and line, what it says it does, and who uses it.
 - **Merge first.** It is there more than once: which one to keep, what the others can do that it cannot, and which files have to move.
 - **Look first.** These come close. Perhaps one of them does a part of it.
-- **Build it.** Nothing clearly does this. It shows what comes closest, and where things like it live.
+- **Build it, it seems.** Nothing clearly does this. It shows what comes closest, and where things like it live.
 
 In Python, JavaScript, TypeScript and Dart it knows who uses what. In Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell, shell scripts, Vue and Svelte it knows the functions, but not who uses them, and it leaves out very short ones. It says so when there is code that it could not read.
 
 The first time it reads the whole repository, which takes about half a minute for ten thousand files. After a new commit it takes about ten seconds, and else a few. It can be wrong. In a test with 32 questions about things that were there, in two real repositories, it said “build it” for 6. So look at what it shows as well. `--shared` asks about the main version that everybody shares, and `--json` is for programs.
 
-For an agent, put this in its instructions: “Before you write a function or a script, run `gmst before "what it should do" --json`.”
+Ask in more than one way: `gmst before "escape text for an email" --or "html entities" --or escapeHtml`. That finds much more, as it goes by words and names.
+
+For an agent, put this in its instructions: “Before you write a function or a script, run `gmst before "what it should do" --or "the same in other words" --or theNameYouWouldGiveIt`, and read what comes close before you build.”
 
 **Stop new repeats.** `gmst new`, or **What my branch adds** in the app, compares your branch with the main line, and lists the functions it adds that the repository has already, also under another name. What moved or was only edited does not count, and neither does what was there twice before. A file that it cannot read is named, and does not make the check fail. In a check on pull requests:
 
@@ -331,6 +339,7 @@ Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs withou
 All that the app does with your files and your code, you can do here too. `gmst --help` shows every command by what it is for, and `gmst plan --help` one of them.
 
 ```
+gmst first C:\code        what stands out on this computer and in your code, and the command to go on with
 gmst scan  E:\            what is there, and how much of it twice
 gmst scan  E:\ --quick    the same, much faster for a whole Windows drive
 gmst leave E:\ "Dad"      leave a whole folder alone
@@ -343,10 +352,10 @@ gmst dupes E:\            copies of the same file. --keep FILE says which one st
 gmst alike E:\            photos that look the same but are not the same file. --keep FILE sets the others aside
 gmst clear E:\            what you may not need: keep it or set it aside
 gmst mess                 what developer programs left behind, and how it comes back
-gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees
+gmst code  C:\code        what was written twice in the scripts, tools and tests of your repositories, and their worktrees. --set 1 gives all that is needed to do the first one
 gmst pc                    how this computer is doing: drives, memory, what starts and what was left running
 gmst free  C:\code        what your tools can make again, and how much room it takes. --move sets it aside, --back returns it
-gmst debt  C:\code        what to do first about your code: hidden errors, code that nobody uses, hard functions and more. --report adds what other checks found
+gmst debt  C:\code        what to do first about your code: hidden errors, code that nobody uses, hard functions and more. --report adds what other checks found, --only unused gives one list
 gmst tidy  C:\code\shop   which scripts could go into folders, and what would change with them
 gmst fix   C:\code\shop   functions that were written again, word for word, and one place for each. --try makes it on a new branch and runs your tests
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look

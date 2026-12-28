@@ -11,7 +11,7 @@ export function debtMode({ act, api, area, blank, copy, h, main, n, soft, swap, 
   /** Each kind: its title, what it goes by, one line about a file on the page, and one for the to-do list. */
   const HOW = { empty: "nothing is done about it", log: "only a log hears of it", default: "it goes on as if all went well" };
   const at = (line, ...more) => h("div", { className: "line" }, h("span", { className: "muted" }, `Line ${n(line)}: `), ...more);
-  const long = (x) => many(x.lines, "line") + (x.all > x.lines ? `, and ${n(x.all - x.lines)} more that can go with it` : "");
+  const long = (x) => many(x.lines, "line") + (x.all > x.lines ? `, and ${n(x.all - x.lines)} more that can go with it${x.with?.length ? ` (${x.with.slice(0, 4).map((w) => w[2] || w[0].split("/").pop()).join(", ")}${x.with.length > 4 ? " …" : ""})` : ""}` : "");
   const unused = (x) => [h("small", { className: "muted" }, [x.kind === "file" ? `The whole file, ${long(x)}` : `Line ${n(x.line)}, ${x.kind}, ${long(x)}`, `changed ${ago(x.last)}`].join(", ")),
     x.also > 0 && h("details", { className: "along" }, h("summary", {}, `${many(x.also, "thing")} that only ${x.kind === "file" ? "this file" : "it"} uses`), x.with.map(([path, line, name, lines]) => h("div", { className: "line" }, name || "The whole file", h("span", { className: "muted" }, ` ${path}${line ? `:${line}` : ""}, ${many(lines, "line")}`))), x.also > x.with.length && h("small", { className: "muted" }, `and ${n(x.also - x.with.length)} more`))];
   const whole = (x) => `${x.path}${x.line ? `:${x.line} ${x.name}` : ""} (${long(x)})`;

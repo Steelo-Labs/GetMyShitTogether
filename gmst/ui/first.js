@@ -68,7 +68,8 @@ export function firstMode({ act, api, area, browse, copy, h, main, n, openPlace,
 gmst knows this code already. Nothing below changes a file, apart from --try, which works on a new branch.
   gmst first                    what to do first, with the command for each
   gmst code --set 1             all you need for the first set of copies: files, lines, steps, and when it is done
-  gmst before "what you need"   ask this before you write anything new
+  gmst before "what you need"   ask this before you write anything new.
+      Say it in two or three ways with --or "other words": that finds much more
 
 Begin with these:
 ${d.cards.slice(0, 4).map((c, i) => `${i + 1}. ${c.number} ${c.title}: ${c.run}`).join("\n")}

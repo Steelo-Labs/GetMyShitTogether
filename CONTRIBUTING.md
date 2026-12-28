@@ -35,6 +35,8 @@ People run this on drives with no backup. A change must never make it possible t
 | `health.py` | This computer: `look` gathers the facts, `judge` says what they mean. Only looks |
 | `running.py` | Which programs are running, and in which folder |
 | `meaning.py` | The language model that finds a tool by what it means. Without it the search goes by words |
+| `first.py` | Where to begin: a first glance at the computer, and what to do first about your code |
+| `sets.py` | What a set of copies could become: the kind of set, the steps, the lines that go, and the task for an agent |
 | `debt.py` | Code debt: what each file has of it, and which of it is worth a look. `tools.py` reads the files |
 | `shape.py` | One file of code taken apart: its functions, the errors that nobody hears of, the types that are switched off |
 | `unused.py` | Code that nobody uses: follows every import and name from where a program begins |

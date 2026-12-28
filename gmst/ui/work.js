@@ -212,7 +212,7 @@ export function workMode({ act, api, area, blank, copy, dialog, h, leaf, main, m
       if (work.tab === "list") { more.hidden = true; return body.replaceChildren(...list(d)); }
       if (work.tab === "trees") { more.hidden = true; return body.replaceChildren(...worktrees(d)); }
       const sets = sorted(d, work.tab);
-      sky.replaceChildren(...(work.tab === "same" && sets.length ? [skyline(d.found.same.filter((s) => sets.includes(s)), (s) => { const at = sets.indexOf(s); while (body.childElementCount <= at) add(); const el = main.querySelector(`#set-${d.found.same.indexOf(s) + 1}`); el.scrollIntoView({ block: "start" }); el.querySelector("button")?.focus({ preventScroll: true }); })] : []));
+      sky.replaceChildren(...(work.tab === "same" && sets.length > 2 ? [skyline(d.found.same.filter((s) => sets.includes(s)), (s) => { const at = sets.indexOf(s); while (body.childElementCount <= at) add(); const el = main.querySelector(`#set-${d.found.same.indexOf(s) + 1}`); el.scrollIntoView({ block: "start" }); el.querySelector("button")?.focus({ preventScroll: true }); })] : []));
       const add = () => { const at = body.childElementCount; body.append(...sets.slice(at, at + PAGE).map((x) => make[work.tab](d, x))); more.hidden = body.childElementCount >= sets.length; };
       body.replaceChildren();
       more.onclick = add;

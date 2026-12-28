@@ -223,6 +223,20 @@ def test_the_command(repo, capsys, tmp_path):
     assert cli.main(["debt", "--json"]) == 0 and json.loads(capsys.readouterr().out)["count"]["later"] == 1
 
 
+def test_one_list_at_a_time_and_why_the_rest_is_in_use(repo, capsys):
+    repo.write({"pyproject.toml": '[project]\nname = "garden"\n[project.scripts]\ngarden = "garden.main:run"\n', "garden/__init__.py": "",
+                "garden/main.py": "from garden.beds import Bed\n# FIXME mow\ndef run():\n    kind = input()\n    return getattr(Bed(), f'_as_{kind}')()\n",
+                "garden/beds.py": "class Bed:\n    def _as_text(self):\n        return 'bed'\n\n\ndef rake():\n    return 1\n"})
+    assert cli.main(["debt", str(repo.root), "--only", "unused"]) == 0
+    out = capsys.readouterr().out
+    listed, spared = out.split("LOOKS UNUSED TO A SEARCH, BUT IS IN USE")
+    assert "rake" in listed and "_as_text" not in listed and "_as_text" in spared and "garden/main.py" in spared
+    assert "FIXME" not in out and "START HERE" not in out
+    with pytest.raises(SystemExit):
+        cli.main(["debt", "--only", "weeds"])
+    assert "unused" in capsys.readouterr().err
+
+
 def test_the_page(repo, page):
     assert page("/api/debt")[1]["found"] is None
     repo.write({"a.py": "# FIXME mow\n"})
@@ -236,4 +250,4 @@ def test_the_plan_says_how_long_a_file_is_itself(repo):
                 "src/old.ts": "import { rake } from './beds';\nexport function mow() {\n  return rake();\n}\n"})
     d = look(repo)
     [step] = [s for p in steps.make(d, reports.shown(d)) for s in p["steps"] if s["kind"] == "unused"]
-    assert step["where"][0][2] == "4 lines, and 3 more that can go with it" and step["why"].startswith("7 lines, with what can go with it. No other code")
+    assert step["where"][0][2] == "4 lines, and 3 more that can go with it (rake)" and step["why"].startswith("7 lines, with what can go with it. No other code")

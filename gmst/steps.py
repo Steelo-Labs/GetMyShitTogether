@@ -24,7 +24,7 @@ def many(x: int, one: str, more: str = "") -> str:
 
 def long(x: dict) -> str:
     """How long an unused thing is itself, and what would go with it."""
-    return many(x["lines"], "line") + (f", and {x['all'] - x['lines']:,} more that can go with it" if x["all"] > x["lines"] else "")
+    return many(x["lines"], "line") + (f", and {x['all'] - x['lines']:,} more that can go with it" + (f" ({', '.join(w[2] or w[0] for w in x['with'][:4])}{' …' if len(x['with']) > 4 else ''})" if x.get("with") else "") if x["all"] > x["lines"] else "")
 
 
 def make(d: dict, given: dict) -> list[dict]:
