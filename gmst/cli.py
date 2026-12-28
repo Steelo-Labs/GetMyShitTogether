@@ -10,7 +10,32 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, added, alike, before, branch, clear, dupes, fix, free, health, keep, mess, mover, plan, recipe, reports, steps, table, tidy, tools, where, work
+from . import (
+    __version__,
+    added,
+    alike,
+    before,
+    branch,
+    clear,
+    dupes,
+    fix,
+    free,
+    front,
+    health,
+    keep,
+    mess,
+    mover,
+    plan,
+    recipe,
+    reports,
+    steps,
+    table,
+    tidy,
+    tools,
+    untangle,
+    where,
+    work,
+)
 from . import git as repo
 from . import scan as scanner
 from .store import Store
@@ -231,6 +256,92 @@ def _fix(a, line) -> int:
     return 0
 
 
+def _front(a, line) -> int:
+    """The commands for every day, and a search in all the others."""
+    if not (own := _one(str(scanner.real(a.path)))):
+        return 2
+    d = front.look(own, (repo.main_line(own) if a.shared else "") or "HEAD", a.most, line)
+    line.end()
+    if a.write:  # only the text, so it can go straight into a file
+        print(front.write(d, a.write), end="")
+        return 0
+    some = front.find(d, a.find, a.most) if a.find else d["items"] if a.all else [e for e in d["items"] if e["every"]]
+    if a.json:
+        print(json.dumps({k: v for k, v in d.items() if k != "items"} | {"total": len(d["items"]), "items": some}, ensure_ascii=False, indent=1))
+        return 0
+    title = None
+    for e in some:
+        if not a.find and e["job"] != title:
+            title = e["job"]
+            print(f"\n{title.upper()}")
+        print(clean(f"  {e['call']}"))
+        if about := e["does"] or e["runs"]:
+            print(clean(f"      {about if e['does'] else 'runs: ' + about}"[:160]))
+        if e["risk"]:
+            print(clean(f"      CAREFUL: it {front.warns(e)}"))
+        if e["once"]:
+            print(clean(f"      perhaps for one job that is done: {e['once']}"))
+    if not some:
+        print("Nothing here speaks of that." if a.find else "No commands and no scripts were found in this repository.")
+    elif not a.find and not a.all:
+        bare = sum(e["kind"] == "script" for e in some)
+        print(f"\n{len(some):,} of {len(d['items']):,}, by what the documents, the checks and other commands use." + (f" {bare:,} of them are scripts that have no command yet." if bare else ""))
+        print("Find another one: --find \"what it does\". All of them: --all. As a file to keep: --write md" + (f", and what to add to your {front.AS[d['fits']]}: --write {d['fits']}" if bare and d["fits"] != "md" else ""))
+    if some:
+        print("A warning says what was found in a command and in the scripts that it starts. No warning is no promise.")
+    return 0
+
+
+def _untangle(a, line) -> int:
+    """Folders that need each other, and the moves that help most."""
+    if not (own := _one(str(scanner.real(a.path)))):
+        return 2
+    d = untangle.look(own, (repo.main_line(own) if a.shared else "") or "HEAD", a.most, line)
+    line.end()
+    if a.json:
+        print(json.dumps(d, ensure_ascii=False, indent=1))
+        return 0
+    if not d["imports"]:
+        print("It found no file here that brings in another one. It can follow JavaScript, TypeScript, Python and Dart.")
+        return 0
+    for x in d["skipped"]:
+        print(clean(f"NOT LOOKED AT: {x['in'] or 'the top folder'} has {x['folders']:,} folders in it that use each other, and that is too many to put in order. The folders inside those were looked at."))
+    if not d["circles"] and d["skipped"]:
+        print("No circles in the other folders.")
+        return 0
+    if not d["circles"]:
+        print(f"NO CIRCLES. {d['files']:,} files, {d['imports']:,} imports between them, and no two folders that need each other.")
+        return 0
+    print(f"\nIN A CIRCLE: folders that need each other, in {len(d['circles']):,} {'place' if len(d['circles']) == 1 else 'places'}. {d['wrong']:,} of {d['imports']:,} imports go against the best order.")
+    for c in d["circles"][:None if a.all else 4]:
+        print("\n" + clean(f"  in {c['in'] or 'the top folder'}: {', '.join(c['folders'][:10])}{' …' if len(c['folders']) > 10 else ''}. {c['wrong']:,} of {c['imports']:,} imports go the wrong way"))
+        for e in c["ends"][:None if a.all else 3]:
+            print(clean(f"    {e['from']} should not need {e['to']}: {e['n']:,} {'import' if e['n'] == 1 else 'imports'}"))
+            for x in e["imports"][:None if a.all else 1]:
+                print(clean(f"      {x['path']} takes {', '.join(x['names'][:3]) or 'something'} from {x['takes']}"))
+    if len(d["circles"]) > 4 and not a.all:
+        print(f"\n  … and {len(d['circles']) - 4:,} more. --all shows them.")
+    if d["moves"]:
+        print(f"\nMOVES THAT HELP MOST, one after the other. From {d['wrong']:,} imports the wrong way to {d['left']:,}:")
+    for n, x in enumerate(d["moves"], 1):
+        print(clean(f"  {n}. {x['path']}  ->  {x['to']}/"))
+        print(f"       ends {x['ends']:,}, and {x['left']:,} are left. {x['used_by']:,} {'file uses' if x['used_by'] == 1 else 'files use'} it, and it needs {x['needs']:,}")
+        if x["part"]:
+            print(clean(f"       perhaps only a part of it has to go: {', '.join(x['part'][:6])}"))
+        if x["by_hand"]:
+            print(clean(f"       to do by hand, as it {x['by_hand']}"))
+    if d["moves"]:
+        print("\nThis is a plan, and nothing was changed. Whether a file belongs there is for you or your agent to say.")
+        if x := next((x for x in d["moves"] if not x["by_hand"]), None):
+            print("To see every line that changes with a move, and to try it on a branch with your tests:")
+            print(clean(f"  gmst tidy {tools.quoted(d['repo'])} --move {tools.quoted(x['path'] + '=' + x['to'] + '/' + x['path'].rsplit('/', 1)[-1])}{' --shared' if a.shared else ''} --try"))
+        else:
+            print("gmst tidy cannot make these moves for you, for the reasons above. Move the file with git mv, then correct the imports that your type check or your tests point to.")
+    else:
+        print("\nNo move of one file makes it better. So these need a split: take out what the other folder uses, and put that where both can reach it. Nothing was changed.")
+    return 0
+
+
 def _tidy(a, line) -> int:
     """Which scripts could go into folders, and every line that would change with them."""
     folder = str(scanner.real(a.path))
@@ -277,6 +388,15 @@ def _tidy(a, line) -> int:
             print(clean(f"    {p}"))
         if len(x["paths"]) > 3 and not a.all:
             print(f"    … and {len(x['paths']) - 3:,} more. --all shows them.")
+    if some := [x for x in d.get("frees", ()) if len(x["paths"]) > 1][:None if a.all else 3]:
+        print("\nCHANGE THIS FIRST, AND MORE CAN MOVE:")
+        for x in some:
+            print(f"  {len(x['paths']):,} scripts, when {'this place' if len(x['changes']) == 1 else f'these {len(x['changes']):,} places'} no longer {'holds' if len(x['changes']) == 1 else 'hold'} them back:")
+            for c in x["changes"][:None if a.all else 4]:
+                print(clean(f"    {c['by']}{':' + str(c['line']) if c['line'] else ''}: each {c['why']}"))
+            if len(x["changes"]) > 4 and not a.all:
+                print(f"    … and {len(x['changes']) - 4:,} more. --all shows them.")
+        print("  Then look again: only then does it read all that would change with them, and that can hold back one more.")
     if d["moves"] and (some := d.get("unread")):
         print("\n" + clean(f"NOT READ, SO LOOK YOURSELF WHETHER THEY NAME ONE OF THESE: {len(some):,}, such as {', '.join(some[:3])}"))
     if a.attempt and d["moves"]:
@@ -688,6 +808,20 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--no-run", action="store_true", help="with --try: only make the branch")
     s.add_argument("--no-setup", action="store_true", help="with --try: do not install the packages of the project first")
     s.add_argument("--json", action="store_true", help="the plan for a program")
+    s = sub.add_parser("commands", help="the few commands of a repository for every day, by the job they do, with a warning where one may change what is live or take something away; changes nothing")
+    s.add_argument("path", nargs="?", default=".", help="the repository. Without it: the one you are in")
+    s.add_argument("--find", metavar="WORDS", default="", help="look in all commands and scripts for what you need, in your own words")
+    s.add_argument("--all", action="store_true", help="every command and script, and not only the ones for every day")
+    s.add_argument("--write", choices=list(front.AS), help="print it as a file: md is a page with all of it, the others are what to add so that the scripts without a command get one. For example: --write md > COMMANDS.md")
+    s.add_argument("--most", type=int, default=front.MOST, help="how many to show")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("untangle", help="folders that need each other: which imports go the wrong way, and which moves of one file end the most of them; changes nothing")
+    s.add_argument("path", nargs="?", default=".", help="the repository. Without it: the one you are in")
+    s.add_argument("--most", type=int, default=untangle.MOVES, help="how many moves to propose")
+    s.add_argument("--all", action="store_true", help="show every circle and every import")
+    s.add_argument("--shared", action="store_true", help="read the main version that others share (origin/main), not what is checked out here")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("tools", help="do we have this already? One list of the scripts, tests, hooks and commands in your repositories, and a search in plain words; changes nothing")
     s.add_argument("question", nargs="*", help="what it should do, in your own words. Without it: what is worth a look")
     s.add_argument("--look", action="append", metavar="FOLDER", default=[], help="make the list again, from the repositories in this folder. May be given more than once")
@@ -759,6 +893,10 @@ def main(argv: list[str] | None = None) -> int:
             return _tools(a, line)
         if a.cmd == "before":
             return _before(a, line)
+        if a.cmd == "commands":
+            return _front(a, line)
+        if a.cmd == "untangle":
+            return _untangle(a, line)
         if a.cmd == "fix":
             return _fix(a, line)
         if a.cmd == "new":

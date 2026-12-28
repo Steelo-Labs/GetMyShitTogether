@@ -278,36 +278,42 @@ def plan(repo: str, at: str, moves: dict[str, str], others: list[dict] = (), pro
     tree = tree or read(repo, at, progress, cancelled)
     stays: dict[str, dict] = {}
 
-    def stop(p: str, why: str, path: str = "", line: int = 0) -> None:
+    every: dict[str, set[tuple[str, str, int]]] = defaultdict(set)  # all that holds it back, and not only the first thing
+    never: set[str] = set()  # no change of one line would help these
+
+    def stop(p: str, why: str, path: str = "", line: int = 0, firm: bool = False) -> None:
         stays.setdefault(p, {"path": p, "to": moves[p], "why": why, "by": path, "line": line})
+        every[p].add((why, path or p, line))
+        never.update({p} if firm else ())
     low = Counter(new.lower() for new in moves.values())
     lower = {p.lower(): p for p in tree.files}
     for p, new in moves.items():
         ext = posixpath.splitext(p)[1].lower()
         if p not in tree.files:
-            stop(p, "is not in this version")
+            stop(p, "is not in this version", firm=True)
         elif not _good(new) or posixpath.basename(new) != posixpath.basename(p):
-            stop(p, "would get a name that does not work everywhere")
+            stop(p, "would get a name that does not work everywhere", firm=True)
         elif low[new.lower()] > 1 or lower.get(new.lower(), p) != p or any(d.lower() in lower for d in above(new)):
-            stop(p, "would land on another file")
+            stop(p, "would land on another file", firm=True)
         elif not re.fullmatch(r"[\w@.+/-]+", p):
-            stop(p, "has a space or a sign in its path that makes it hard to find who names it")
+            stop(p, "has a space or a sign in its path that makes it hard to find who names it", firm=True)
         elif rule := mentions.ignored(tree, p, new):
-            stop(p, f"would land where a rule in {rule} leaves it out", rule)
+            stop(p, f"would land where a rule in {rule} leaves it out", rule, firm=True)
         elif ext not in FOLLOWS:
-            stop(p, "is in a language that it cannot follow yet")
+            stop(p, "is in a language that it cannot follow yet", firm=True)
         elif p not in tree.texts:
-            stop(p, "has letters that cannot be read")
+            stop(p, "has letters that cannot be read", firm=True)
         elif posixpath.splitext(posixpath.basename(p))[0].lower() in ("index", "__init__", "__main__", "conftest"):
-            stop(p, "has a name that stands for its folder")
+            stop(p, "has a name that stands for its folder", firm=True)
         elif why := beside(tree, p, new, tree.texts[p]):
             stop(p, why)
     some = [p for p in moves if p not in stays]
     hits = find(tree, some, progress, cancelled)
-    for h in hits:
-        if h.how == "stop" and h.of not in stays:
+    also = [p for p in stays if p not in never]  # these stay for what they say themselves. Who names them is still worth to know
+    for h in [*hits, *(find(tree, also, progress, cancelled) if also else [])]:
+        if h.how == "stop":
             stop(h.of, h.why, h.path, _line(tree.texts.get(h.path, ""), h.at) if h.end else 0)
-    for p, (path, said) in mentions.patterns(tree, {p: moves[p] for p in some}).items():
+    for p, (path, said) in mentions.patterns(tree, {p: moves[p] for p in [*some, *also]}).items():
         stop(p, f"is taken in by the pattern {said[:80]}", path)
     if others and some:
         progress(stage="Looking in your other repositories")
@@ -330,7 +336,7 @@ def plan(repo: str, at: str, moves: dict[str, str], others: list[dict] = (), pro
         if lines:
             shown.append({"path": p, "to": good.get(p, p), "lines": lines})
     return {"repo": repo, "commit": at, "moves": [{"from": p, "to": new} for p, new in sorted(good.items(), key=lambda x: (x[1], x[0]))], "edits": shown,
-            "stays": sorted(stays.values(), key=lambda s: s["path"]), "unread": sorted(tree.unread), "texts": {p: t for p, t in texts.items() if t != tree.texts[p]}}
+            "stays": sorted(stays.values(), key=lambda s: s["path"]), "frees": frees({p: r for p, r in every.items() if p not in never}), "unread": sorted(tree.unread), "texts": {p: t for p, t in texts.items() if t != tree.texts[p]}}
 
 
 def _good(path: str) -> bool:
@@ -454,6 +460,23 @@ def suggest(items: list[dict], tree: Tree, now: float, twins: set[str] = frozens
             have = next((there[n] for n in names if n in there), "")
             if have or len(mine) >= GROUP:
                 out += [{"from": e["path"], "to": f"{have or f'{d}/{names[0]}'}/{posixpath.basename(e['path'])}", "why": why, "does": e["does"]} for e, why in mine]
+    return out
+
+
+def frees(every: dict[str, set[tuple[str, str, int]]], most: int = 5) -> list[dict]:
+    """What to change first, and how many scripts could move then. A script moves only when all that holds it back is gone, so some changes only help together."""
+    out, done, left = [], set(), dict(every)
+    while left and len(out) < most:
+        best = None
+        for need in {frozenset(r - done) for r in left.values()}:
+            some = sorted(p for p, r in left.items() if r <= done | need)
+            rank = (len(some) / len(need), len(some), sorted(need))
+            if best is None or rank > best[0]:
+                best = rank, need, some
+        _, need, some = best
+        out.append({"changes": [{"why": why, "by": path, "line": line} for why, path, line in sorted(need)], "paths": some})
+        done |= need
+        left = {p: r for p, r in left.items() if p not in some}
     return out
 
 

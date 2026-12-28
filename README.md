@@ -213,6 +213,14 @@ This is a plan for what was committed, and it changes nothing. Copy it for yours
 
 It never merges, pushes or removes anything. You look through the change and merge it the way you always do. A test says nothing about a script that it does not run, and nobody can see a script that somebody starts by hand or from another computer.
 
+## The commands for every day
+
+A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop` shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
+
+- **A warning where it matters.** It follows each command into the scripts and the other commands that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
+- **All the others:** `gmst commands --find "seed the database"`, or `--all`.
+- **As a file:** `gmst commands --write md > COMMANDS.md` makes a page for people and agents. `--write package.json`, `make` or `just` prints what to add, so that the scripts without a command get one.
+
 ## One of what was written again
 
 The same helper in nine test files? `gmst fix C:\code\shop` shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
@@ -224,6 +232,16 @@ The same helper in nine test files? `gmst fix C:\code\shop` shows which function
 This is a plan, and it changes nothing. `--try` makes it on a new branch, in a new folder beside your project, with **one commit for each function**. It runs your own tests there before and after. When they do not pass, it looks for the one that breaks them, leaves that one out and says so. The folder you work in is not touched, and git keeps the old version of every line. You or your agent look through it, take on what is left, and merge.
 
 An agent has no terminal to type a yes in. The plan shows the fixes and every command that would run. The agent says yes to exactly that, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, or with other commands, the id is another one and nothing happens.
+
+## Folders that are tangled
+
+When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or move one of them alone. `gmst untangle C:\code\shop` finds these circles between the folders of your code, for JavaScript, TypeScript, Python and Dart.
+
+- **Which imports go the wrong way:** it looks for the order of the folders that the fewest imports go against, and shows those.
+- **Which moves help most:** it tries to move one file at a time, counts again after each, and shows the ones that end the most, one after the other, with the count before and after. A file goes where most of its ties are, or to a shared folder when several folders use it.
+- **Then you or your agent decide.** `gmst tidy C:\code\shop --move FROM=TO --try` makes one of the moves on a branch, with every import that changes with it, and runs your tests. It cannot follow every way to name a file, such as `@/cart/money`: `gmst untangle` says for each move whether you have to do it by hand, and why.
+
+`gmst tidy` does the same for scripts that are stuck: it says which few lines hold back the most of them.
 
 ## Free space
 
