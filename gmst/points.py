@@ -28,7 +28,7 @@ def ready() -> bool:
     try:
         _cv()
         import numpy  # noqa: F401
-    except Exception:
+    except Exception:  # it can fail in many ways on a computer that lacks a part, and each of them means no
         return False
     return True
 

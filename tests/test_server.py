@@ -3,6 +3,8 @@
 import http.client
 import json
 import re
+import shutil
+import subprocess
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -192,12 +194,27 @@ def test_bad_input_is_explained(drive, page):
 def test_the_window_has_every_script():
     """In a window the page is one text. A script that is forgotten there leaves an empty window, and the browser does not show it."""
     from gmst import window
-    page, app = window.page(), (server.UI / "app.js").read_text("utf-8")
-    asked = [name.strip() for some in re.findall(r"^import \{([^}]+)\} from", app, re.M) for name in some.split(",")]
-    assert "tidyMode" in asked and "codeMode" in asked
-    for name in asked:
-        assert re.search(rf"^const \{{[^}}]*\b{name}\b[^}}]*\}} = \(\(\) =>", page, re.M), name
+    page, asked = window.page(), set()
+    for file in server.UI.glob("*.js"):
+        for some, part in re.findall(r'^import \{([^}]+)\} from "\./(\w+)\.js";', file.read_text("utf-8"), re.M):
+            made, used = page.index(f"\nconst from_{part} = (() =>"), page.index(f"\nconst {{{some.replace(' as ', ': ')}}} = from_{part};")
+            assert made < used, (file.name, part)  # a script is there before the first that needs it
+            hands_on = re.search(r"\nreturn \{ (.*) \};\n\}\)\(\);", page[made:])[1].split(", ")
+            assert {name.split(" as ")[0].strip() for name in some.split(",")} <= set(hands_on), (file.name, part)
+            asked.add(part)
+    assert {"tidy", "code", "say"} <= asked
     assert not re.search(r"^(?:import|export) ", page, re.M)
+    if node := shutil.which("node"):
+        script = re.search(r'<script type="module"[^>]*>(.*)</script>', page, re.S)[1]
+        said = subprocess.run([node, "--check", "--input-type=module", "-"], input=script, capture_output=True, text=True, encoding="utf-8")
+        assert not said.returncode, said.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is not here")
+def test_how_long_ago():
+    ask_it = "import { ago } from './say.js'; const now = Date.now() / 1000; console.log(JSON.stringify([0, 13, 23, 25, 37, 60, 24 * 59, 24 * 90, 24 * 800].map((h) => ago(now - h * 3600))))"
+    said = subprocess.run(["node", "--input-type=module", "-e", ask_it], cwd=server.UI, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    assert json.loads(said) == ["today", "today", "today", "yesterday", "yesterday", "3 days ago", "59 days ago", "3 months ago", "2 years ago"]
 
 
 @pytest.mark.skipif(not git.there(), reason="git is not here")

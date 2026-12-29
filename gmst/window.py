@@ -24,15 +24,21 @@ def page() -> str:
     def read(name: str) -> str:
         return (UI / name).read_text("utf-8")
 
-    def module(name: str) -> str:
-        code = read(name)
-        out = re.findall(r"^export (?:async )?function (\w+)", code, re.M)
-        return f"const {{ {', '.join(out)} }} = (() => {{\n{re.sub(r'^export ', '', code, flags=re.M)}\nreturn {{ {', '.join(out)} }};\n}})();\n"
+    inside: dict[str, str] = {}
+
+    def without_imports(name: str) -> str:
+        """A script that names what it needs, instead of loading it. What it needs goes in before it, whoever asks, so that none can be forgotten here."""
+        def there(m: re.Match) -> str:
+            if m[2] not in inside:
+                code = without_imports(m[2])
+                out = ", ".join(re.findall(r"^export (?:(?:async )?function|const) (\w+)", code, re.M))
+                inside[m[2]] = f"const from_{m[2]} = (() => {{\n{re.sub(r'^export ', '', code, flags=re.M)}\nreturn {{ {out} }};\n}})();\n"
+            return f"const {{{m[1].replace(' as ', ': ')}}} = from_{m[2]};"
+        return re.sub(r'^import \{([^}]+)\} from "\./(\w+)\.js";$', there, read(f"{name}.js"), flags=re.M)
     once = secrets.token_urlsafe(16)
     rules = f"default-src 'none'; script-src 'nonce-{once}' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
-    app = read("app.js")
-    parts = re.findall(r'^import .* from "\./([\w-]+\.js)";$', app, re.M)  # all that it asks for, so that none can be forgotten here
-    script = "window.inApp = true;\n" + "".join(map(module, parts)) + re.sub(r"^import .*\n", "", app, flags=re.M)
+    app = without_imports("app")
+    script = "window.inApp = true;\n" + "".join(inside.values()) + app
     html = read("index.html")
     for old, new in (('<link rel="icon" href="icon.svg">', f'<meta http-equiv="Content-Security-Policy" content="{rules}">'),
                      ('<link rel="stylesheet" href="app.css">', f"<style>{read('app.css')}</style>"),
@@ -70,7 +76,7 @@ def can() -> bool:
             from webview.platforms import winforms
             return winforms.is_chromium
         return bool(webview)
-    except Exception:
+    except Exception:  # whatever is wrong with it, the browser works
         return False
 
 

@@ -14,7 +14,6 @@ It reads what was committed, and changes nothing. It can be wrong, so it always 
 from __future__ import annotations
 
 import ast
-import hashlib
 import os
 import posixpath
 import re
@@ -226,17 +225,10 @@ def _mean(result: dict, before: dict | None, progress: Progress, cancelled: Call
     """What each one means, in numbers. What was read the last time is not read again."""
     if not meaning.ready():
         return
-    texts = [_text(e) for e in result["items"]]
-    sums = [hashlib.sha1(t.encode("utf-8", "replace")).hexdigest()[:16] for t in texts]
-    known: dict = {}
-    if before and before.get("rows") and before.get("model") == meaning.MODEL:
-        known = dict(zip(before["sums"], meaning.unpack(before["rows"])))
-    new = {s: t for s, t in zip(sums, texts) if s not in known}
-    got = meaning.read(list(new.values()), lambda done, total: progress(stage="Reading what it all means", done=done, total=total), cancelled) if new else []
-    if got is None:
+    note = meaning.noted([_text(e) for e in result["items"]], before, lambda done, total: progress(stage="Reading what it all means", done=done, total=total), cancelled)
+    if note is None:
         raise Cancelled
-    known.update(zip(new, meaning.small(got) if len(got) else []))
-    result.update(model=meaning.MODEL, sums=sums, rows=meaning.pack([known[s] for s in sums]) if sums else "")
+    result.update(note)
 
 
 # ---- the question ----

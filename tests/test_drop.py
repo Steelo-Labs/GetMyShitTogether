@@ -6,10 +6,10 @@ import subprocess
 import sys
 
 import pytest
+from made import GIT
 
 from gmst import drop, git, unused
 
-GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
 START = {"package.json": json.dumps({"name": "garden", "main": "src/index.ts"})}
 
 

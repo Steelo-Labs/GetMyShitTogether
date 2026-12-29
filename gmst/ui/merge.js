@@ -1,10 +1,12 @@
 // What copied code could become, as a picture that moves: the part that is the same leaves every file and becomes one.
 
+import { many, n } from "./say.js";
+
 const NS = "http://www.w3.org/2000/svg";
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const KIND = { s: "setup", t: "alike", w: "twice" };
 
-export function mergeView({ act, api, h, many, n, query }) {
+export function mergeView({ act, api, h, query }) {
   const svg = (tag, attrs, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
 
   /** Count from one number to the other, in the time that the picture takes. */

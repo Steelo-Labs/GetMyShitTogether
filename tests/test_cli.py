@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import cli, tools
+from gmst import options, tools
 from gmst.cli import main
 
 
@@ -222,7 +222,7 @@ def test_the_help_knows_every_command(capsys):
         main(["--help"])
     out = capsys.readouterr().out
     assert e.value.code == 0 and max(map(len, out.split("\n"))) < 140
-    named = {name for some in cli.HELP.values() for name in some}
+    named = {name for some in options.HELP.values() for name in some}
     with pytest.raises(SystemExit):
         main(["scann"])
     assert "Do you mean scan?" in capsys.readouterr().err
@@ -230,11 +230,11 @@ def test_the_help_knows_every_command(capsys):
         with pytest.raises(SystemExit) as e:
             main([name, "--help"])
         assert e.value.code == 0 and f"usage: gmst {name}" in capsys.readouterr().out
-    source = Path(cli.__file__).read_text(encoding="utf-8")
-    assert set(re.findall(r'add_parser\("([a-z]+)"', source)) | {"scan", "plan", "apply", "runs"} == named
+    source = Path(options.__file__).read_text(encoding="utf-8")
+    assert set(re.findall(r'add_parser\("([a-z]+)"', source)) == named
 
 
-@pytest.mark.parametrize("name", [n for title, some in cli.HELP.items() for n in some if n not in ("ui", "keep")])
+@pytest.mark.parametrize("name", [n for title, some in options.HELP.items() for n in some if n not in ("ui", "keep")])
 def test_every_command_speaks_to_programs(name, capsys):
     with pytest.raises(SystemExit):
         main([name, "--help"])

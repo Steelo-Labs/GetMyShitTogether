@@ -10,13 +10,12 @@ import ast
 import posixpath
 import re
 import textwrap
-import warnings
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from difflib import SequenceMatcher
 
-from . import git, work
+from . import git, shape, work
 
 MOST = 6000  # lines of one file that are shown
 WHOLE = .8   # from here on a file is mostly the other one. Below it, both have a job of their own
@@ -157,17 +156,8 @@ def _test(first: int, last: int, title: str, raw: str, plain: list[str], within:
     return {"title": _said(title), "from": first, "to": last, "raw": _same(raw), "plain": tuple(plain), "within": tuple(within)}
 
 
-def _tree(text: str) -> ast.Module | None:
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-
-
 def _py_tests(text: str) -> tuple[list[dict], list[str], Callable[[dict], str]]:
-    tree = _tree(text)
+    tree = shape.tree(text)
     if tree is None:
         return [], [], lambda t: ""
     lines, out, hooks, kinds = text.split("\n"), [], [], []
@@ -277,7 +267,7 @@ def _given(path: str, text: str) -> tuple[dict[str, str], str]:
     """What each name of a file stands for, word for word, and what counts for every test in it: its mocks."""
     out, folder = defaultdict(set), posixpath.dirname(path)
     if path.endswith(".py"):
-        if (tree := _tree(text)) is None:
+        if (tree := shape.tree(text)) is None:
             return {}, path  # nothing is sure
         lines = text.split("\n")
         for node in tree.body:

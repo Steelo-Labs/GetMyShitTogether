@@ -1,8 +1,9 @@
 // One repository at a time: the commands for every day, is it here already, what a branch adds again, one of what is there twice, and folders that are tangled.
 // These are parts of “Your tools” and “Tidy code”. Each gives back what goes on the sheet. app.js gives it what the rest of the page uses too.
 
-export function codeMode({ act, api, copy, h, n, query, soft, toast, watch }) {
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
+import { many, n } from "./say.js";
+
+export function codeMode({ act, api, copy, h, query, soft, toast, watch }) {
   const leaf = (p) => p.replaceAll("\\", "/").split("/").pop();
   const day = (at) => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   const head = (title, about) => h("div", { className: "headline" }, h("div", {}, h("h1", {}, title), h("p", { className: "muted" }, about)));

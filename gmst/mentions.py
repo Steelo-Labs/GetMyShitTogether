@@ -36,6 +36,7 @@ PUT_TOGETHER = "may be called by a name that is put together while the code runs
 GOES_THROUGH = "is in a folder that a program goes through"
 BARE = "is named without its folder"
 BARE_MODULE = "is brought in by its bare name, which only works in one folder"
+UNCLEAR = "has the same name as another module, and it is not clear which one is meant"
 TOGETHER = "is brought in together with its folder"
 
 
@@ -738,129 +739,168 @@ def _known(tree: Tree, name: str) -> list[str]:
 _DOTTED = re.compile(r"(?<![\w./\\-])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 
 
-def _python(tree: Tree, t: Text, stems: dict[str, list[str]], out: list[Hit]) -> None:
+class _Modules:
     """Modules of Python, in whatever file they are named."""
-    text, path, py = t.text, t.path, t.ext == ".py"
-    mine = {p for ps in stems.values() for p in ps if p.endswith(".py")}
-    if not mine:
-        return
 
-    def stop(p: str, why: str, a: int = 0, b: int = 0) -> None:
-        if p != path:
-            out.append(Hit(path, a, b, p, "stop", why=why))
-    whole: set[str] = set()
-    bound: set[str] = set()
-    if py:
-        mod = module(text)
-        if not mod.good:
-            for m in re.finditer(r"\w+", text):
-                for p in stems.get(m[0], ()):
-                    if p in mine:
-                        stop(p, "may be brought in by a Python file that cannot be read", m.start(), m.end())
-            return
-        bound = mod.bound()
+    def __init__(self, tree: Tree, t: Text, stems: dict[str, list[str]], out: list[Hit]) -> None:
+        self.tree, self.t, self.stems, self.out = tree, t, stems, out
+        self.mine = {p for ps in stems.values() for p in ps if p.endswith(".py")}
+        self.whole: set[str] = set()  # brought in as “import scripts.check_a”, and named like that in the code
+        self.bound: set[str] = set()
+
+    def like(self, name: str) -> tuple[list[str], set[str]]:
+        """The files that this name can mean, and which of them may move."""
+        like = _known(self.tree, name)
+        return like, set(like) & self.mine
+
+    def stop(self, some, why: str, a: int = 0, b: int = 0) -> None:
+        self.out.extend(Hit(self.t.path, a, b, p, "stop", why=why) for p in some if p != self.t.path)
+
+    def hit(self, a: int, b: int, p: str, how: str, base: str = "") -> None:
+        self.out.append(Hit(self.t.path, a, b, p, how, base))
+
+    # ---- in Python itself ----
+
+    def python(self, mod) -> None:
+        self.bound = mod.bound()
         for name, _ in mod.plain:
-            like = _known(tree, name)
-            for p in set(like) & mine:
-                if "." not in name:
-                    at = re.search(rf"\bimport\b[^\n]{{0,300}}?\b{re.escape(name)}\b", text)
-                    stop(p, BARE_MODULE, *(at.span() if at else (0, 0)))
-                elif len(like) > 1:
-                    stop(p, "has the same name as another module, and it is not clear which one is meant")
-                else:
-                    whole.add(name)
+            self._import(name)
         for level, name, names, a, b in mod.froms:
-            head = re.match(r"from[ \t]{0,99}(\.{0,20})((?!import\b)[\w.]{0,300})", text[a:b])
-            if level:
-                base = join(t.here, "/".join([".."] * (level - 1)) or ".")
-                if base is None:
-                    continue
-                into = posixpath.join(base, name.replace(".", "/")) if name else base
-            else:
-                into = name.replace(".", "/")
-            like = ([f"{into}.py"] if f"{into}.py" in tree.files else []) if level else _known(tree, name)
-            for p in set(like) & mine:
-                if not head or head[1].count(".") != level or head[2] != name:
-                    stop(p, "cannot be named in the way it is there", a, b)
-                elif len(like) > 1:
-                    stop(p, "has the same name as another module, and it is not clear which one is meant", a, b)
-                elif level:
-                    out.append(Hit(path, a + head.start(1), a + head.end(2), p, "dotted"))
-                elif "." not in name:
-                    stop(p, BARE_MODULE, a, b)
-                else:
-                    out.append(Hit(path, a + head.start(2), a + head.end(2), p, "dots", p[:-len(name) - 3].rstrip("/")))
-            for x in names:
-                like = ([y] if (y := posixpath.join(into, f"{x}.py").removeprefix("/")) in tree.files else []) if level else _known(tree, f"{name}.{x}")
-                if x == "*" and not level:
-                    continue
-                for p in set(like) & mine:
-                    if len(names) > 1 or len(like) > 1 or not head or head[1].count(".") != level or head[2] != name:
-                        stop(p, TOGETHER, a, b)
-                    else:
-                        out.append(Hit(path, a + head.start(1 if level else 2), a + head.end(2), p, "from", "" if level else p[:-len(f"{name}.{x}") - 3].rstrip("/")))
+            self._from(level, name, names, a, b)
         for s in mod.strings:
-            if path.endswith("__init__.py") and s in stems:  # __all__ = ["check_a"]
-                for p in set(stems[s]) & mine:
-                    if posixpath.dirname(p) == t.here:
-                        stop(p, TOGETHER)
-            if "import" in s or s in stems and re.search(r"import_module|__import__|runpy|spec_from_file|run_module|py_modules|hiddenimports", text):
-                for w in set(re.findall(r"\w+", s)) & set(stems):
-                    for p in set(stems[w]) & mine:
-                        if s == w or re.search(rf"\bimport\b[^\n]{{0,300}}\b{w}\b|\bfrom\s{{1,9}}[\w.]{{0,200}}\b{w}\s{{1,9}}import\b", s):
-                            stop(p, PUT_TOGETHER)
-    calls = t.ext in work.C_LIKE
-    heads = sorted((a, b) for *_, a, b in module(text).froms) if py else []
-    for m in _DOTTED.finditer(text):
-        if heads and (i := bisect_right(heads, (m.start(), len(text)))) and m.start() < heads[i - 1][1]:
-            continue  # done above
-        parts = m[0].split(".")
-        if parts[-1] not in stems and not any(x in stems for x in parts[1:-1]):
-            continue
-        for n in range(len(parts), 1, -1):
-            if parts[n - 1] not in stems:
+            self._string(s)
+
+    def unreadable(self) -> None:
+        for m in re.finditer(r"\w+", self.t.text):
+            self.stop([p for p in self.stems.get(m[0], ()) if p in self.mine], "may be brought in by a Python file that cannot be read", m.start(), m.end())
+
+    def _import(self, name: str) -> None:
+        like, some = self.like(name)
+        if not some:
+            return
+        if "." not in name:
+            at = re.search(rf"\bimport\b[^\n]{{0,300}}?\b{re.escape(name)}\b", self.t.text)
+            self.stop(some, BARE_MODULE, *(at.span() if at else (0, 0)))
+        elif len(like) > 1:
+            self.stop(some, UNCLEAR)
+        else:
+            self.whole.add(name)
+
+    def _from(self, level: int, name: str, names: list[str], a: int, b: int) -> None:
+        """from … import …, with as many dots as level."""
+        head = re.match(r"from[ \t]{0,99}(\.{0,20})((?!import\b)[\w.]{0,300})", self.t.text[a:b])
+        as_said = head and head[1].count(".") == level and head[2] == name
+        into = name.replace(".", "/")
+        if level:
+            base = join(self.t.here, "/".join([".."] * (level - 1)) or ".")
+            if base is None:
+                return
+            into = posixpath.join(base, into) if name else base
+
+        def named(path: str, dotted: str) -> tuple[list[str], set[str]]:
+            if not level:
+                return self.like(dotted)
+            like = [path] if path in self.tree.files else []
+            return like, set(like) & self.mine
+        like, some = named(f"{into}.py", name)
+        if some and not as_said:
+            self.stop(some, "cannot be named in the way it is there", a, b)
+        elif some and len(like) > 1:
+            self.stop(some, UNCLEAR, a, b)
+        elif some and level:
+            self.hit(a + head.start(1), a + head.end(2), like[0], "dotted")
+        elif some and "." not in name:
+            self.stop(some, BARE_MODULE, a, b)
+        elif some:
+            self.hit(a + head.start(2), a + head.end(2), like[0], "dots", _above(like[0], name))
+        for x in names:
+            if x == "*" and not level:
                 continue
-            name = ".".join(parts[:n])
-            like = _known(tree, name)
-            if not set(like) & mine:
+            like, some = named(posixpath.join(into, f"{x}.py").removeprefix("/"), f"{name}.{x}")
+            if some and (len(names) > 1 or len(like) > 1 or not as_said):
+                self.stop(some, TOGETHER, a, b)
+            elif some:
+                self.hit(a + head.start(1 if level else 2), a + head.end(2), like[0], "from", "" if level else _above(like[0], f"{name}.{x}"))
+
+    def _string(self, s: str) -> None:
+        text, path = self.t.text, self.t.path
+        if path.endswith("__init__.py") and s in self.stems:  # __all__ = ["check_a"]
+            self.stop([p for p in set(self.stems[s]) & self.mine if posixpath.dirname(p) == self.t.here], TOGETHER)
+        if "import" in s or s in self.stems and re.search(r"import_module|__import__|runpy|spec_from_file|run_module|py_modules|hiddenimports", text):
+            for w in set(re.findall(r"\w+", s)) & set(self.stems):
+                if s == w or re.search(rf"\bimport\b[^\n]{{0,300}}\b{w}\b|\bfrom\s{{1,9}}[\w.]{{0,200}}\b{w}\s{{1,9}}import\b", s):
+                    self.stop(set(self.stems[w]) & self.mine, PUT_TOGETHER)
+
+    # ---- in any file ----
+
+    def dotted(self, heads: list[tuple[int, int]]) -> None:
+        """scripts.check_a. heads: where Python says from … import, which was read already."""
+        text, stems = self.t.text, self.stems
+        for m in _DOTTED.finditer(text):
+            if heads and (i := bisect_right(heads, (m.start(), len(text)))) and m.start() < heads[i - 1][1]:
                 continue
-            a, b = m.start(), m.start() + len(name)
-            around = text[a - 1:a] if a else ""
-            quoted = around in ("'", '"', "`")
-            back = text[max(0, a - 40):a]
-            started = bool(re.search(r"(?:^|[\s\"'])-m[\s\"',]{1,9}$", back))
-            called = started or bool(re.match(r":[A-Za-z_]", text[b:b + 2])) or bool(re.search(r"\b(?:patch|import_module|run_module)\(\s{0,9}['\"]$|-c\s['\"](?:from|import)\s$", back))
-            base = like[0][:-len(name) - 3].rstrip("/")
-            clear = len(like) == 1 and not t.long(a)
-            if py and not quoted and not started:
-                if name in whole:
-                    out.append(Hit(path, a, b, like[0], "dots", base))
-                elif parts[0] in bound and not t.talk(a):
-                    for p in set(like) & mine:
-                        stop(p, TOGETHER, a, b)
-            elif t.talk(a):
-                if clear and (called or base == ""):
-                    out.append(Hit(path, a, b, like[0], "dots", base))
-            elif called and clear:
-                out.append(Hit(path, a, b, like[0], "dots", base))
-            elif quoted or not calls:
-                for p in set(like) & mine:
-                    stop(p, PUT_TOGETHER, a, b)
-            break
-    # its bare name: python -m check_a, server:app, python -c "from scripts import check_a"
-    for m in re.finditer(r"(?:^|[\s\"'])-m[\s\"',]{1,9}(\w+)(?![\w.])|(?<![\w./:-])(\w+):[A-Za-z_]\w*(?![\w:/])", text):
-        w = m[1] or m[2]
-        if w in stems and not t.talk(m.start()) and (m[1] or t.ext not in work.CODE - SHELL - {".py", ".ps1"} | {".css", ".scss", ".html"}):
-            for p in set(stems[w]) & mine:
-                stop(p, BARE_MODULE, m.start(), m.end())
-    if not py:
-        for m in re.finditer(r"\bimport\s|\bpy_modules\b|\bhiddenimports\b", text) if not calls else re.finditer(r"-c\b", text):
-            a, b = t.line(m.start())
+            parts = m[0].split(".")
+            for n in range(len(parts), 1, -1):  # the longest name that means a file
+                if parts[n - 1] in stems and self.like(name := ".".join(parts[:n]))[1]:
+                    self._one_dotted(name, parts[0], m.start())
+                    break
+
+    def _one_dotted(self, name: str, first: str, a: int) -> None:
+        t, text, b = self.t, self.t.text, a + len(name)
+        like, some = self.like(name)
+        quoted, back = text[max(0, a - 1):a] in ("'", '"', "`"), text[max(0, a - 40):a]
+        started = bool(re.search(r"(?:^|[\s\"'])-m[\s\"',]{1,9}$", back))
+        called = started or bool(re.match(r":[A-Za-z_]", text[b:b + 2])) or bool(re.search(r"\b(?:patch|import_module|run_module)\(\s{0,9}['\"]$|-c\s['\"](?:from|import)\s$", back))
+        base = _above(like[0], name)
+        clear = len(like) == 1 and not t.long(a)
+        if t.ext == ".py" and not quoted and not started:
+            if name in self.whole:
+                self.hit(a, b, like[0], "dots", base)
+            elif first in self.bound and not t.talk(a):
+                self.stop(some, TOGETHER, a, b)
+        elif t.talk(a):
+            if clear and (called or base == ""):
+                self.hit(a, b, like[0], "dots", base)
+        elif called and clear:
+            self.hit(a, b, like[0], "dots", base)
+        elif quoted or t.ext not in work.C_LIKE:
+            self.stop(some, PUT_TOGETHER, a, b)
+
+    def bare(self) -> None:
+        """Its bare name: python -m check_a, server:app, python -c "from scripts import check_a"."""
+        t, text = self.t, self.t.text
+        for m in re.finditer(r"(?:^|[\s\"'])-m[\s\"',]{1,9}(\w+)(?![\w.])|(?<![\w./:-])(\w+):[A-Za-z_]\w*(?![\w:/])", text):
+            w = m[1] or m[2]
+            if w in self.stems and not t.talk(m.start()) and (m[1] or t.ext not in work.CODE - SHELL - {".py", ".ps1"} | {".css", ".scss", ".html"}):
+                self.stop(set(self.stems[w]) & self.mine, BARE_MODULE, m.start(), m.end())
+        if t.ext == ".py":
+            return
+        for m in re.finditer(r"-c\b" if t.ext in work.C_LIKE else r"\bimport\s|\bpy_modules\b|\bhiddenimports\b", text):
             if t.talk(m.start()):
                 continue
-            for w in set(re.findall(r"(?<![\w.])\w+(?![\w.])", text[max(a, m.start() - 300):min(b, m.end() + 600)])) & set(stems):
-                for p in set(stems[w]) & mine:
-                    stop(p, BARE_MODULE if m[0] != "-c" else PUT_TOGETHER, m.start(), m.end())
+            a, b = t.line(m.start())
+            for w in set(re.findall(r"(?<![\w.])\w+(?![\w.])", text[max(a, m.start() - 300):min(b, m.end() + 600)])) & set(self.stems):
+                self.stop(set(self.stems[w]) & self.mine, BARE_MODULE if m[0] != "-c" else PUT_TOGETHER, m.start(), m.end())
+
+
+def _above(path: str, name: str) -> str:
+    """The folder that a module is named from: tools for tools/scripts/a.py, when it is called scripts.a."""
+    return path[:-len(name) - 3].rstrip("/")
+
+
+def _python(tree: Tree, t: Text, stems: dict[str, list[str]], out: list[Hit]) -> None:
+    look = _Modules(tree, t, stems, out)
+    if not look.mine:
+        return
+    heads: list[tuple[int, int]] = []
+    if t.ext == ".py":
+        mod = module(t.text)
+        if not mod.good:
+            return look.unreadable()
+        look.python(mod)
+        heads = sorted((a, b) for *_, a, b in mod.froms)
+    look.dotted(heads)
+    look.bare()
 
 
 def _loaded(t: Text, targets: list[str], out: list[Hit]) -> None:

@@ -1,18 +1,19 @@
 // Work mode: what was written more than once in a few repositories. It only looks, and keeps a list of what a person wants to look into.
 // app.js gives it what the rest of the page uses too.
 
-export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork, watch }) {
+import { ago, many, n } from "./say.js";
+
+export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, pairView, query, soft, swap, toast, toWork, watch }) {
   const TABS = { same: "Same code", helpers: "Could be one helper", twice: "Same job, other code", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
   const times = (x) => (x === 1 ? "once" : x === 2 ? "twice" : `${n(x)} times`);
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const KINDS = { "": "Everything", tool: "Scripts and tools", test: "Tests" };
   const SORTS = { most: "Saves the most first", old: "Longest untouched first", name: "By name" };
   const work = { tab: "same", kind: "", seek: "", sort: "most", data: null, pairs: new Map() };
 
-  const pair = pairView({ h, n, soft });
-  const { merging, skyline } = mergeView({ act, api, h, many, n, query });
+  const pair = pairView({ h, soft });
+  const { merging, skyline } = mergeView({ act, api, h, query });
 
   const nameOf = (d, i) => { const f = d.files[i]; return (d.repos.length > 1 ? `${d.repos[f.repo].name}: ` : "") + f.path; };
   const keyOf = (d, i) => { const f = d.files[i]; return `${d.repos[f.repo].path}|${f.path}`; };
@@ -23,10 +24,9 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     const u = f.used, by = usedBy(f);
     const only = u.docs ? `Only mentioned in ${many(u.docs, "document")}` : u.data ? "Only mentioned in a list" : "No other file mentions it";
     const maybe = u.maybe && f.role !== "test" && h("div", {}, `Perhaps used: ${many(u.maybe, "file puts", "files put")} together a name that fits`);
-    const years = (Date.now() / 1000 - f.last) / 86400, ago = !f.last ? "" : years < 1 ? "today" : years < 60 ? `${many(Math.round(years), "day")} ago` : years < 730 ? `${Math.round(years / 30)} months ago` : `${Math.round(years / 365)} years ago`;
     return h("div", { className: "facts" },
       by.length ? h("div", {}, `Used by ${by.join(", ")}`) : f.role === "test" ? h("div", { className: "muted" }, "A test: the test runner finds it") : !maybe && h("div", { className: "lone" }, only), !by.length && maybe,
-      h("div", { className: "muted" }, `${many(f.code, "line")} of code${ago ? `, changed ${times(f.times)}, last ${ago}` : ""}`));
+      h("div", { className: "muted" }, `${many(f.code, "line")} of code${f.last ? `, changed ${times(f.times)}, last ${ago(f.last)}` : ""}`));
   }
 
   /** Both files next to each other. parts: [first line, last line] of each, to show only one function. */

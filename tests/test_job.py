@@ -7,10 +7,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from made import GIT, run, write
 
 from gmst import cli, done, drop, first, git, job, work
 
-GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
 TOTAL = "export function {name}(items) {{\n  let out = 0;\n  for (const item of items) {{\n    if (item.price > 0 && item.count > 0) {{\n      out += item.price * item.count;\n    }} else if (item.gift) {{\n      out += item.extra;\n    }}\n  }}\n  if (out > {most}) throw new Error('too much');\n  return out;\n}}\n"
 ONLY_A = "import { get, open } from 'node:http';\nconst place = process.argv[2] ?? 'http://localhost';\nget(place, (answer) => {\n  answer.on('data', (some) => process.stdout.write(some.toString().toUpperCase()));\n  answer.on('end', () => open('done'));\n});\nwhile (place.length > 9) { place.split('/').map((x) => x.trim()).filter(Boolean).forEach((x) => console.log(x)); }\n"
 ONLY_B = "const words = { red: 1, blue: 2, green: 3 };\nclass Paint {\n  constructor(tin) { this.tin = tin; }\n  mix(other) { return new Paint([...this.tin, ...other.tin].sort()); }\n  get shade() { return this.tin.reduce((a, b) => a * words[b], 1); }\n}\nconsole.table(new Paint(['red']).mix(new Paint(['blue', 'green'])).shade);\n"
@@ -26,18 +26,6 @@ FILES = {
     "tests/beds.test.ts": "import { water } from '../src/beds';\nit.only('waters', () => { water(); });\nit('waters twice', () => { water(); });\n",
     "docs/how.md": "Call mowLawn in spring.\n",
 }
-
-
-def run(path, *words):
-    return subprocess.run([*GIT, *words], cwd=path, check=True, capture_output=True, text=True).stdout
-
-
-def write(path, files, said):
-    for name, text in files.items():
-        (path / name).parent.mkdir(parents=True, exist_ok=True)
-        (path / name).write_bytes(text.encode())
-    run(path, "add", "-A")
-    run(path, "commit", "-qm", said)
 
 
 @pytest.fixture

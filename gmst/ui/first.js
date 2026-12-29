@@ -1,8 +1,8 @@
 // Where to begin: a first glance at this computer, and what to do first about the code of a person.
 
-export function firstMode({ act, api, area, browse, forAgent, h, main, n, openPlace, soft, swap, toast, toHealth, toWork, watch }) {
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
-  const ago = (at) => { const d = (Date.now() / 1000 - at) / 86400; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 60 ? `${n(Math.round(d))} days ago` : d < 730 ? `${n(Math.round(d / 30))} months ago` : `${n(Math.round(d / 365))} years ago`; };
+import { ago, many, n } from "./say.js";
+
+export function firstMode({ act, api, area, browse, forAgent, h, main, openPlace, soft, swap, toast, toHealth, toWork, watch }) {
   const nameOf = (path) => path.split(/[\\/]/).pop();
   const everything = async () => { await api("everything", {}); await watch(); };
 

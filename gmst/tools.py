@@ -9,7 +9,6 @@ changes nothing.
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import math
 import os
@@ -547,201 +546,256 @@ def learn(uses: unused.Repo, path: str, text: str, ext: str) -> tuple[shape.Word
     return None, None
 
 
-def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """repos: [{"path": …, "version": "HEAD"}]. Every script, test, hook and command in them, with what is known of each."""
-    if not repos:
-        raise ValueError("Choose at least one repository first.")
-    began, names = time.time(), work._short([r["path"] for r in repos])
-    out: list[dict] = []
-    notes: list[dict] = []
-    events: list[dict] = []
-    texts: list[list[tuple[str, str, str]]] = []  # of each repository: (path, ending, text) of what can name a tool
-    skipped: list[dict] = []
-    code: list[dict] = []  # what each file of code has of debt
-    uses: list[unused.Repo] = []  # of each repository: what its code brings in
-    checks: list[dict] = []  # the checks that are set up in them
-    bases: list[set[str]] = []  # the names of all files of each repository
-    cut: list[bool] = []  # is a part of its history not here?
-    when: list[tuple[float, dict[str, float]]] = []  # of each repository: when it last changed, and each file of it
-    left = 0  # files that a program made
-    for at, repo in enumerate(repos):
-        progress(stage=f"Asking git what is in {names[at]}")
-        try:
-            every = git.files(repo["path"], repo["version"])
-        except ValueError:  # nothing was committed in it yet, for example. The others can still be read
-            skipped.append({"name": names[at], "path": repo["path"]})
-            texts.append([])
-            uses.append(unused.Repo())
-            bases.append(set())
-            cut.append(False)
-            when.append((0, {}))
-            continue
-        cut.append(git.shallow(repo["path"]))
-        past, links = git.story(repo["path"], repo["version"]), git.elsewhere(repo["path"], repo["version"])
+class _Repo:
+    """One repository while it is read: what is in it, and which tools those are."""
+
+    def __init__(self, at: int, repo: dict, name: str, progress: Progress, cancelled: Callable[[], bool]) -> None:
+        self.at, self.repo, self.name, self.progress, self.cancelled = at, repo, name, progress, cancelled
+        self.uses = unused.Repo()     # what its code brings in
+        self.base: set[str] = set()   # the names of all its files
+        self.there: set[str] = set()  # their paths, and the folders that are there without being in it
+        self.past: dict = {}          # what git knows of each file
+        self.cut = False              # is a part of its history not here?
+        self.kept: list[tuple[str, str, str]] = []  # (path, ending, text) of what can name a tool
+        self.tools: list[dict] = []
+        self.of: dict[str, dict] = {}  # each path, also of a copy, and its tool
+        self.commands: list[tuple[str, str, str, str, str]] = []
+        self.events: list[dict] = []
+        self.notes: list[dict] = []
+        self.code: list[dict] = []    # what each file of code has of debt
+        self.checks: list[dict] = []  # the checks that are set up in it
+        self.told: dict[str, str] = {}  # settings that can say which checks there are
+        self.made = 0                 # files that a program made
+        self._blobs: dict[str, dict] = {}
+        self._by_name: dict[str, list[str]] = defaultdict(list)
+
+    def last(self, path: str) -> float:
+        return self.past.get(path, (0,))[0]
+
+    def _step(self, i: int, stage: str, total: int, path: str) -> None:
+        if i % 200 == 0:
+            if self.cancelled():
+                raise Cancelled
+            self.progress(stage=stage, done=i, total=total, at=path)
+
+    def read(self, every: list[tuple[str, str, int]]) -> None:
+        """every: what git.files gave."""
+        path, version = self.repo["path"], self.repo["version"]
+        self.cut, self.past = git.shallow(path), git.story(path, version)
+        links = git.elsewhere(path, version)
+        paths = [p for p, _, _ in every]
+        self.there = {*paths, *links, *(f"{p}/" for p in links)}
+        self.base = {p.rsplit("/", 1)[-1] for p in [*paths, *links]}
         ends = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in every]
-        want = [(p, b, ext) for p, b, ext, size in ends if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ]
-        longer: list[tuple[str, str, str]] = []
         long = [(p, b, ext) for p, b, ext, size in ends if ext in unused.READS and work.MOST < size <= LONGEST and not work.aside(p)]  # a test of ten thousand lines uses things too
-        for (path, _, ext), raw in zip(long, git.read(repo["path"], [x[1] for x in long])):
-            longer.append((path, raw.decode("utf-8", "replace"), ext))
-        there, base = {p for p, _, _ in every} | set(links) | {f"{p}/" for p in links}, {p.rsplit("/", 1)[-1] for p in [*(p for p, _, _ in every), *links]}
-        bases.append(base)
-        uses.append(uses_ := unused.Repo())
-        for x in longer:
-            uses_.big(*x)
-        told: dict[str, str] = {}  # settings that can say which checks there are
-        kept, defined, mine, seen = [], [], [], {}
-        for i, ((path, blob, ext), raw) in enumerate(zip(want, git.read(repo["path"], [w[1] for w in want]))):
-            if i % 200 == 0:
-                if cancelled():
-                    raise Cancelled
-                progress(stage=f"Reading {names[at]}", done=i, total=len(want), at=path)
-            text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-            if reports.tells(path):
-                told[path] = text
-            words, top = learn(uses_, path, text, ext)
-            if ext != ".json":  # nobody wrote a line that long
-                text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
-            if ext not in work.TEXT | SCRIPTS and "\0" in text[:4000]:
-                continue
-            if not _FOREIGN & set(path.lower().split("/")[:-1]) and not work.MADE.search(path.lower().rsplit("/", 1)[-1]):
-                kept.append((path, ext, text))
-            if path == ".gitignore":  # what git ignores may be made by a build
-                there |= {f"{x}/" for x in (line.strip().strip("/") for line in text.split("\n")) if re.fullmatch(r"[\w.-]+(/[\w.-]+)*", x)}
-            if _aside(path):
-                continue
-            if ext in work.CODE and not work.aside(path) and not _GENERATED.search(text[:600]):
-                have = debt.facts(path, text, ext, hush, words, top)
-                last, _, _, _, year = past.get(path, (0, 0, "", "", 0))
-                if len(have) > 1 or have["lines"] >= debt.LONG and year >= debt.OFTEN:
-                    code.append({"repo": at, "path": path, "last": last, "year": year, "role": work.role(path), "deep": debt.deep(text)} | have)
-            defined += [(path, *c, _call(path, c[0], text, there)) for c in commands(path, text)]
-            events += [h | {"repo": at} for h in hooks(path, text)]
-            what = _kind(path, ext, text) if ext in SCRIPTS else ""
-            if not what or len(text) < 20:
-                continue
-            if what != "hook" and _GENERATED.search(text[:600]):
-                left += 1
-                continue
-            if blob in seen and len(text) > 200:  # the same file twice in one repository is one tool
-                seen[blob]["also"].append(path)
-                continue
-            one, whole = (hush(x) for x in says(path, text, ext))
-            stem_ = os.path.basename(path).split(".")[0]
-            titles = [m[2] for m in work._TITLES.finditer(text)] + [(m[1] or m[2]).removeprefix("test_") for m in work._PY_TITLES.finditer(text)] if what == "test" else []
-            titles = [hush(t) for t in titles[:400]]
-            if not one and titles:
-                one = titles[0] if len(titles) == 1 else f"{titles[0]}, and {len(titles) - 1} more"
-            last, times, made, latest, _ = past.get(path, (0, 0, "", "", 0))
-            e = {"repo": at, "path": path, "kind": what, "does": one, "last": last, "times": times, "lines": text.count("\n") + 1, "calls": [], "used": {}, "also": [], "hooks": [],
-                 "words": {"name": stem_ if stem_.lower() not in PLAIN else f"{stem_} {os.path.basename(os.path.dirname(path))}", "does": one, "more": whole[len(one):] if whole.startswith(one) else whole,
-                           "folder": " ".join(path.split("/")[-3:-1]), "parts": " ".join(sorted({x for m in _DEF.findall(text) for x in m if x})[:80]) + " " + " ".join(sorted(set(_FLAG.findall(text)))[:40]),
-                           "prints": hush((" ".join(titles) if titles else " ".join(m[2] for m in _PRINTS.finditer(text)))[:2500]), "call": "", "told": "", "made": hush(_plain(". ".join(re.sub(r"^\w+(?:\([^)]*\))?!?:\s+", "", x) for x in dict.fromkeys((made, latest)))))}}
-            e["_code"] = frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8) if what in ("tool", "hook") else frozenset()
-            seen[blob] = e
-            mine.append(e)
-        checks += [c | {"repo": at} for c in reports.setups([p for p, _, _ in every], told)]
-        repo_last = max((x[0] for x in past.values()), default=0)
-        when.append((repo_last, {p: x[0] for p, x in past.items()}))
-        by_name: dict[str, list[str]] = defaultdict(list)
-        for e in mine:
-            for p in (e["path"], *e["also"]):
-                by_name[p.rsplit("/", 1)[-1]].append(p)
-        of = {p: e for e in mine for p in (e["path"], *e["also"])}
-        twice: dict[tuple[str, str], str] = {}
-        for i, (path, name, runs, said, call) in enumerate(defined):
-            if i % 50 == 0 and cancelled():
+        for (p, _, ext), raw in zip(long, git.read(path, [x[1] for x in long])):
+            self.uses.big(p, raw.decode("utf-8", "replace"), ext)
+        want = [(p, b, ext) for p, b, ext, size in ends if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ]
+        for i, ((p, blob, ext), raw) in enumerate(zip(want, git.read(path, [w[1] for w in want]))):
+            self._step(i, f"Reading {self.name}", len(want), p)
+            self._file(p, blob, ext, raw.decode("utf-8", "replace").replace("\r\n", "\n"))
+        self.checks = [c | {"repo": self.at} for c in reports.setups(paths, self.told)]
+        self.of = {p: e for e in self.tools for p in (e["path"], *e["also"])}
+        for p in self.of:
+            self._by_name[p.rsplit("/", 1)[-1]].append(p)
+
+    def _file(self, path: str, blob: str, ext: str, text: str) -> None:
+        if reports.tells(path):
+            self.told[path] = text
+        words, top = learn(self.uses, path, text, ext)
+        if ext != ".json":  # nobody wrote a line that long
+            text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
+        if ext not in work.TEXT | SCRIPTS and "\0" in text[:4000]:
+            return
+        if not _FOREIGN & set(path.lower().split("/")[:-1]) and not work.MADE.search(path.lower().rsplit("/", 1)[-1]):
+            self.kept.append((path, ext, text))
+        if path == ".gitignore":  # what git ignores may be made by a build
+            self.there |= {f"{x}/" for x in (line.strip().strip("/") for line in text.split("\n")) if re.fullmatch(r"[\w.-]+(/[\w.-]+)*", x)}
+        if _aside(path):
+            return
+        if ext in work.CODE and not work.aside(path) and not _GENERATED.search(text[:600]):
+            self._debt(path, text, ext, words, top)
+        self.commands += [(path, *c, _call(path, c[0], text, self.there)) for c in commands(path, text)]
+        self.events += [h | {"repo": self.at} for h in hooks(path, text)]
+        what = _kind(path, ext, text) if ext in SCRIPTS else ""
+        if not what or len(text) < 20:
+            return
+        if what != "hook" and _GENERATED.search(text[:600]):
+            self.made += 1
+        elif blob in self._blobs and len(text) > 200:  # the same file twice in one repository is one tool
+            self._blobs[blob]["also"].append(path)
+        else:
+            self._blobs[blob] = e = self._tool(path, text, ext, what)
+            self.tools.append(e)
+
+    def _debt(self, path: str, text: str, ext: str, words: shape.Words | None, top: ast.Module | None) -> None:
+        have = debt.facts(path, text, ext, hush, words, top)
+        year = self.past.get(path, (0, 0, "", "", 0))[4]
+        if len(have) > 1 or have["lines"] >= debt.LONG and year >= debt.OFTEN:
+            self.code.append({"repo": self.at, "path": path, "last": self.last(path), "year": year, "role": work.role(path), "deep": debt.deep(text)} | have)
+
+    def _tool(self, path: str, text: str, ext: str, what: str) -> dict:
+        """One script, test or hook, with the words that it is found by."""
+        one, whole = (hush(x) for x in says(path, text, ext))
+        titles = [m[2] for m in work._TITLES.finditer(text)] + [(m[1] or m[2]).removeprefix("test_") for m in work._PY_TITLES.finditer(text)] if what == "test" else []
+        titles = [hush(t) for t in titles[:400]]
+        if not one and titles:
+            one = titles[0] if len(titles) == 1 else f"{titles[0]}, and {len(titles) - 1} more"
+        last, times, made, latest, _ = self.past.get(path, (0, 0, "", "", 0))
+        name = os.path.basename(path).split(".")[0]
+        parts, flags = sorted({x for m in _DEF.findall(text) for x in m if x}), sorted(set(_FLAG.findall(text)))
+        words = {
+            "name": name if name.lower() not in PLAIN else f"{name} {os.path.basename(os.path.dirname(path))}",
+            "does": one, "more": whole[len(one):] if whole.startswith(one) else whole,
+            "folder": " ".join(path.split("/")[-3:-1]), "parts": f"{' '.join(parts[:80])} {' '.join(flags[:40])}",
+            "prints": hush(" ".join(titles or (m[2] for m in _PRINTS.finditer(text)))[:2500]), "call": "", "told": "",
+            "made": hush(_plain(". ".join(re.sub(r"^\w+(?:\([^)]*\))?!?:\s+", "", x) for x in dict.fromkeys((made, latest)))))}
+        code = frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8) if what in ("tool", "hook") else frozenset()
+        return {"repo": self.at, "path": path, "kind": what, "does": one, "last": last, "times": times, "lines": text.count("\n") + 1, "calls": [], "used": {}, "also": [], "hooks": [], "words": words, "_code": code}
+
+    def _note(self, what: str, path: str, name: str, says: str) -> None:
+        self.notes.append({"what": what, "repo": self.at, "path": path, "name": name, "says": says})
+
+    def start(self) -> None:
+        """Which commands and hooks start which of its tools, and what they start that is not there."""
+        first: dict[tuple[str, str], str] = {}  # the file that has a command of this name in this folder
+        for i, (path, name, runs, said, call) in enumerate(self.commands):
+            if i % 50 == 0 and self.cancelled():
                 raise Cancelled
             ci = work._user(path, "") == "ci"
             # A step can work in another folder, or in a second repository that the workflow fetched.
             sure = not ci or not re.search(r"^[ \t]*(?:working-directory|repository):", runs, re.M)
             runs = _steps(runs) if ci else runs
-            starts = _runs(runs, by_name, path)
-            for p in starts:
-                if not ci and call not in of[p]["calls"] and len(of[p]["calls"]) < 12:
-                    of[p]["calls"].append(call)
-            for gone in _missing(runs, there, base, path) if sure else ():
-                notes.append({"what": "gone", "repo": at, "path": path, "name": name, "says": gone})
-            runs, said = hush(runs[:3000]), hush(said[:3000])
+            starts = _runs(runs, self._by_name, path)
+            for calls in (self.of[p]["calls"] for p in starts if not ci):
+                if call not in calls and len(calls) < 12:
+                    calls.append(call)
+            for gone in _missing(runs, self.there, self.base, path) if sure else ():
+                self._note("gone", path, name, gone)
             if ci or len(starts) != 1:
-                mine.append({"repo": at, "path": path, "kind": "command", "name": name, "does": (said.split("\n")[0] or ("" if ci else re.sub(r"\s+", " ", runs)))[:198], "last": past.get(path, (0, 0))[0], "times": 0, "lines": 0,
-                             "calls": [call] if not ci else [], "used": {}, "also": [], "hooks": [], "words": {"name": name, "does": said, "more": "" if ci else runs[:600], "prints": " ".join(re.findall(r"- name:[ \t]*(.+)", runs))[:1500] if ci else ""}})
+                self.tools.append(self._command(path, name, hush(runs[:3000]), hush(said[:3000]), "" if ci else call))
             key = (os.path.dirname(path), name)
-            if key in twice and twice[key] != path and not ci:
-                notes.append({"what": "two", "repo": at, "path": path, "name": name, "says": twice[key]})
-            twice.setdefault(key, path)
-        for h in events:
-            if h["repo"] == at:
-                h["starts"] = _runs(h["runs"], by_name, h["file"])
-                for gone in _missing(h["runs"], there, base, h["file"]):
-                    notes.append({"what": "gone", "repo": at, "path": h["file"], "name": h["event"], "says": gone})
-                for p in h["starts"]:
-                    of[p]["hooks"].append(h["event"] + (f" ({h['only']})" if h["only"] else ""))
-        for e in mine:
+            if first.setdefault(key, path) != path and not ci:
+                self._note("two", path, name, first[key])
+        for h in self.events:
+            h["starts"] = _runs(h["runs"], self._by_name, h["file"])
+            for gone in _missing(h["runs"], self.there, self.base, h["file"]):
+                self._note("gone", h["file"], h["event"], gone)
+            for p in h["starts"]:
+                self.of[p]["hooks"].append(h["event"] + (f" ({h['only']})" if h["only"] else ""))
+        for e in self.tools:
             e["words"]["call"] = " ".join(e["calls"][:6]) + " " + " ".join(e["hooks"][:6])
-        out += mine
-        texts.append(kept)
-        # Who names it, in its own repository.
-        wanted, known = work._wanted([p for p in of]), {}
-        for i, (path, ext, text) in enumerate(kept):
-            if i % 200 == 0:
-                if cancelled():
-                    raise Cancelled
-                progress(stage=f"Looking who uses them in {names[at]}", done=i, total=len(kept), at=path)
+
+    def _command(self, path: str, name: str, runs: str, said: str, call: str) -> dict:
+        """A command that is a tool of its own. Without a call it is a job of a workflow, which nobody types."""
+        does = said.split("\n")[0] or (re.sub(r"\s+", " ", runs) if call else "")
+        words = {"name": name, "does": said, "more": runs[:600] if call else "", "prints": "" if call else " ".join(re.findall(r"- name:[ \t]*(.+)", runs))[:1500]}
+        return {"repo": self.at, "path": path, "kind": "command", "name": name, "does": does[:198], "last": self.last(path), "times": 0, "lines": 0, "calls": [call] if call else [], "used": {}, "also": [], "hooks": [], "words": words}
+
+    def name_users(self) -> None:
+        """Who names each tool, in its own repository."""
+        wanted, known = work._wanted(list(self.of)), {}
+        for i, (path, ext, text) in enumerate(self.kept):
+            self._step(i, f"Looking who uses them in {self.name}", len(self.kept), path)
             who = "test" if work.role(path) == "test" else work._user(path, ext)
-            named = work._mentions(path, text, ext, wanted) | (work._put_together(path, text, wanted, known) if who != "docs" else set()) | {p for m in re.findall(r"-m[\s\"',]{1,9}(\w+(?:\.\w+)*)", text) for p in _runs(f"python -m {m}", by_name, path)}
+            named = work._mentions(path, text, ext, wanted)
+            if who != "docs":
+                named |= work._put_together(path, text, wanted, known)
+            for m in re.findall(r"-m[\s\"',]{1,9}(\w+(?:\.\w+)*)", text):
+                named |= set(_runs(f"python -m {m}", self._by_name, path))
             if who == "data" and len(named) > work.MANY:  # a list of them all, and no use of one
                 who = "list"
             for p in named:
-                if path not in (of[p]["path"], *of[p]["also"]):
-                    of[p]["used"][who] = of[p]["used"].get(who, 0) + 1
-                    if who == "docs" and len(of[p]["words"]["told"]) < 900 and (said := _line_about(p, text)):
-                        of[p]["words"]["told"] += hush(said) + "\n"
+                if path in ((e := self.of[p])["path"], *e["also"]):
+                    continue
+                e["used"][who] = e["used"].get(who, 0) + 1
+                if who == "docs" and len(e["words"]["told"]) < 900 and (said := _line_about(p, text)):
+                    e["words"]["told"] += hush(said) + "\n"
+
+
+def _from_another(all_: list[_Repo], cancelled: Callable[[], bool]) -> None:
+    """Who names each tool from another repository."""
+    of = {(r.at, p): e for r in all_ for e in r.tools if e["kind"] in ("tool", "hook") for p in (e["path"], *e["also"])}
+    others = work.Others([r.repo["path"] for r in all_], [[p for at, p in of if at == r.at] for r in all_], [r.base for r in all_])
+    for r in all_:
+        if cancelled():
+            raise Cancelled
+        for path, ext, text in r.kept:
+            who = "told" if work._user(path, ext) == "docs" else "away"  # a document that names it does not start it
+            for key in others.named(r.at, text):
+                of[key]["used"][who] = of[key]["used"].get(who, 0) + 1
+
+
+def _finish(e: dict) -> None:
+    """What can only be said of a tool when all was read."""
+    if not e["does"] and e["kind"] != "test":  # it says nothing itself. So: what others say, and else what was said when it was made
+        e["does"], e["by"] = next(((w, by) for by in ("told", "made") if len((w := e["words"].get(by, "").split("\n")[0][:198]).split()) >= 4), ("", ""))
+    file = e["path"].rsplit("/", 1)[-1]
+    e["name"] = e.get("name") or file
+    by_git = e["kind"] == "hook" and file in GIT_HOOKS  # git itself starts those
+    if e["kind"] in ("tool", "hook") and not (e["used"] or e["calls"] or e["hooks"] or by_git):
+        e["alone"] = True
+
+
+def _idle(all_: list[_Repo], stays: list[list], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], list[dict]]:
+    """The code that nobody uses, and what looks like it but is in use."""
+    idle, spared = [], []
+    for r in all_:
+        progress(stage=f"Looking for code in {r.name} that nobody uses")
+        if cancelled():
+            raise Cancelled
+        for x in [*r.uses.look([o.uses for o in all_ if o is not r]), *r.uses.offered]:
+            if keep.why(stays[r.at], x["path"], x["name"]) is None:
+                idle.append(x | {"repo": r.at, "last": r.last(x["path"]), "with": x["with"][:200], "also": len(x["with"])})
+        spared += [x | {"repo": r.at} for x in r.uses.spared()[:200]]
+    return idle, spared
+
+
+def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+    """repos: [{"path": …, "version": "HEAD"}]. Every script, test, hook and command in them, with what is known of each."""
+    if not repos:
+        raise ValueError("Choose at least one repository first.")
+    began, names = time.time(), work._short([r["path"] for r in repos])
+    all_ = [_Repo(at, repo, names[at], progress, cancelled) for at, repo in enumerate(repos)]
+    skipped, unread = [], []
+    stays: list[list] = []  # of each repository: what people decided to keep, which is no question
+    for r in all_:
+        progress(stage=f"Asking git what is in {r.name}")
+        try:
+            every = git.files(r.repo["path"], r.repo["version"])
+        except ValueError:  # nothing was committed in it yet, for example. The others can still be read
+            skipped.append({"name": r.name, "path": r.repo["path"]})
+            continue
+        r.read(every)
+        r.start()
+        r.name_users()
+    if len(skipped) == len(repos):
+        raise ValueError("None of these repositories can be read with git. Perhaps nothing was committed in them yet.")
     if len(repos) > 1:
         progress(stage="Looking who uses them from another repository")
-        of_all = {(e["repo"], p): e for e in out if e["kind"] in ("tool", "hook") for p in (e["path"], *e["also"])}
-        others = work.Others([r["path"] for r in repos], [[p for r, p in of_all if r == at] for at in range(len(repos))], bases)
-        for at, kept in enumerate(texts):
-            if cancelled():
-                raise Cancelled
-            for path, ext, text in kept:
-                who = "told" if work._user(path, ext) == "docs" else "away"  # a document that names it does not start it
-                for key in others.named(at, text):
-                    of_all[key]["used"][who] = of_all[key]["used"].get(who, 0) + 1
+        _from_another(all_, cancelled)
+    out, events, notes = ([x for r in all_ for x in getattr(r, what)] for what in ("tools", "events", "notes"))
     for h in events:  # what is long and has no spaces in it can be a key, so that is not kept
         runs = re.sub(r"\s+", " ", re.sub(r"[\w+/=-]{24,}|(?<==)\S+", "…", hush(h.pop("runs")[:3000])))
         h["program"] = runs[:97] + "…" if len(runs) > 98 else runs
     for e in out:
-        if not e["does"] and e["kind"] != "test":  # it says nothing itself. So: what others say, and else what was said when it was made
-            e["does"], e["by"] = next(((w, by) for by in ("told", "made") if len((w := e["words"].get(by, "").split("\n")[0][:198]).split()) >= 4), ("", ""))
-        e["name"] = e.get("name") or e["path"].rsplit("/", 1)[-1]
-        if e["kind"] in ("tool", "hook") and not e["used"] and not e["calls"] and not e["hooks"] and not (e["kind"] == "hook" and e["path"].rsplit("/", 1)[-1] in GIT_HOOKS):  # git itself starts those
-            e["alone"] = True
-    if len(skipped) == len(repos):
-        raise ValueError("None of these repositories can be read with git. Perhaps nothing was committed in them yet.")
-    idle = []
-    stays, unread = [], []  # what people decided to keep is no question
-    for at, r in enumerate(repos):
+        _finish(e)
+    for r in all_:
         try:
-            stays.append(keep.read(r["path"], r["version"]) if bases[at] else [])
+            stays.append(keep.read(r.repo["path"], r.repo["version"]) if r.base else [])
         except ValueError as e:
             stays.append([])
-            unread.append(f"{names[at]}: {e}")
-    spared: list[dict] = []
-    for at, u in enumerate(uses):
-        progress(stage=f"Looking for code in {names[at]} that nobody uses")
-        if cancelled():
-            raise Cancelled
-        idle += [x | {"repo": at, "last": when[at][1].get(x["path"], 0), "with": x["with"][:200], "also": len(x["with"])} for x in [*u.look([o for o in uses if o is not u]), *u.offered]
-                 if keep.why(stays[at], x["path"], x["name"]) is None]
-        spared += [x | {"repo": at} for x in u.spared()[:200]]
+            unread.append(f"{r.name}: {e}")
+    idle, spared = _idle(all_, stays, progress, cancelled)
     known = {e["path"] for e in out if e["kind"] != "command"}  # one that another repository has was perhaps fetched from there
-    notes = [n for n in notes if n["what"] != "gone" or n["says"] not in known]
     out.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
     progress(stage="Comparing what they say they do")
-    worth = _worth(out, _once(notes))
-    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)], "items": out, "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": left}
-    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], code, [r | {"shallow": x, "last": w[0]} for r, x, w in zip(result["repos"], cut, when)], [*(r["name"] for r in skipped), *unread], result["at"], idle, checks, spared)
+    worth = _worth(out, _once([x for x in notes if x["what"] != "gone" or x["says"] not in known]))
+    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r.repo | {"name": r.name, "commit": git.commit(r.repo["path"], r.repo["version"])} for r in all_], "items": out,
+              "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": sum(r.made for r in all_)}
+    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], [x for r in all_ for x in r.code],
+                     [said | {"shallow": r.cut, "last": max(map(r.last, r.past), default=0)} for said, r in zip(result["repos"], all_)],
+                     [*(r["name"] for r in skipped), *unread], result["at"], idle, [x for r in all_ for x in r.checks], spared)
     work.save("tools", result)
     work.save("tools-at", result["at"])
     _mean(result, progress, cancelled)
@@ -900,22 +954,17 @@ def _mean(found: dict, progress: Progress, cancelled: Callable[[], bool]) -> Non
     Tests are left out: there are far more of them, and they are asked for by name."""
     if not meaning.ready():
         return
-    old, texts, of = work.load("tools-meaning") or {}, [], []
+    texts, of = [], []
     for i, e in enumerate(found["items"]):
         if e["kind"] != "test":
             for text in meaning.pieces(e["words"]["name"], e["does"], e["words"]):
                 texts.append(text)
                 of.append(i)
-    sums = [hashlib.sha1(t.encode("utf-8", "replace")).hexdigest()[:16] for t in texts]
-    rows = meaning.unpack(old["rows"]) if old.get("model") == meaning.MODEL else []
-    known = {s: rows[k] for k, s in enumerate(old["sums"])} if len(rows) else {}
-    new = {s: t for s, t in zip(sums, texts) if s not in known}
-    got = meaning.read(list(new.values()), lambda done, total: progress(stage="Reading what they mean", done=done, total=total), cancelled)
-    if got is None:
+    note = meaning.noted(texts, work.load("tools-meaning"), lambda done, total: progress(stage="Reading what they mean", done=done, total=total), cancelled)
+    if note is None:
         return
-    known.update(zip(new, meaning.small(got)))
     work.save("tools-meaning-at", 0)  # so that nobody reads the new numbers with the old time, or the other way round
-    work.save("tools-meaning", {"at": found["at"], "model": meaning.MODEL, "of": of, "sums": sums, "rows": meaning.pack([known[s] for s in sums])})
+    work.save("tools-meaning", note | {"at": found["at"], "of": of})
     work.save("tools-meaning-at", found["at"])
 
 

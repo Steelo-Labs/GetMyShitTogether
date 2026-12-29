@@ -43,7 +43,6 @@ NEAR = 12            # of the 128 bits, how many may differ
 NEAR_PART = 22       # the same for a part: its edges are never quite those of the crop
 TRIES = 8            # of the bigger photos, how many a possible crop is laid over. A burst may hold ten that nearly fit
 LONGER = 250         # thousandths of a second that the length of a film may differ after it was saved again
-MOMENT = 60          # seconds between shots that count as one moment
 
 
 def _reads() -> int:
@@ -84,7 +83,7 @@ def _taken(im) -> int | None:
         exif = im.getexif()
         when = exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132)
         return int((datetime.strptime(str(when).strip("\0 ")[:19], "%Y:%m:%d %H:%M:%S") - datetime(1970, 1, 1)).total_seconds())
-    except Exception:
+    except Exception:  # what a camera or a program wrote there can be anything, and the photo itself may be fine
         return None
 
 
