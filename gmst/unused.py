@@ -293,7 +293,21 @@ def _fits(text: str) -> list[str]:
 class Piece:
     """One thing with a name at the top of a file, or a method in a class."""
 
-    __slots__ = ("name", "kind", "line", "end", "offered", "marked", "names", "parts", "says", "of", "also", "helps")
+    __slots__ = (
+        "name",
+        "kind",
+        "line",
+        "end",
+        "offered",
+        "marked",
+        "names",
+        "parts",
+        "says",
+        "of",
+        "also",
+        "helps",
+        "chains",
+    )
 
     def __init__(
         self, name: str, kind: str, line: int, end: int, offered: bool = False, marked: bool = False, of: int = -1
@@ -310,6 +324,7 @@ class Piece:
         self.names: set[str] = set()  # what it calls or names
         self.parts: set[str] = set()  # what it asks of something else: .name
         self.says: set[str] = set()  # what stands between quotes, when that is one word
+        self.chains: set[str] = set()  # Python: garden.beds.mow, as it is written, when it begins with a name
         self.also: tuple[str, ...] = ()  # other names it can be brought in by
         self.helps = bool(_FOR_TESTS.search(name))  # somebody made it for the tests, and says so
 
@@ -339,6 +354,8 @@ class File:
         "any",
         "picks",
         "wide",
+        "exact",
+        "mixed",
     )
 
     def __init__(self, path: str, ext: str, made: bool):
@@ -362,6 +379,10 @@ class File:
         self.loads: list[str] = []  # how the names begin that it puts together and then loads
         self.asks: list[str] = []  # the same for what it asks of something by such a name
         self.picks: dict[str, list[tuple[str, str]]] = {}  # import {a as b}, and {a} too: b → [(a, where from)]
+        self.exact = (
+            False  # Python that was read as Python: then each name in it means one thing, and not all that is called so
+        )
+        self.mixed: list[str] = []  # Python: what a class here is built on together with something else
         self.wide = False  # it adds to what every file knows: declare global { … }
         self.any: list[str] = []  # patterns for the methods that it can ask for. "": any of its own classes
 
@@ -414,7 +435,7 @@ def unpack(d: dict) -> File:
     def full(some: list) -> Piece:
         p = Piece("", "", 0, 0)
         for k, v in zip(Piece.__slots__, some):
-            setattr(p, k, set(v) if k in ("names", "parts", "says") else tuple(v) if k == "also" else v)
+            setattr(p, k, set(v) if k in ("names", "parts", "says", "chains") else tuple(v) if k == "also" else v)
         return p
 
     f = File(d["path"], d["ext"], d["made"])
@@ -1068,6 +1089,8 @@ def _dart_name(words: list[str], mate: dict[int, int], i: int, b: int) -> tuple[
 
 
 def _python(f: File, top: ast.Module) -> None:
+    f.exact = True
+
     def uses(x: ast.AST, into: Piece) -> None:
         todo = [x]
         while todo:
@@ -1076,6 +1099,10 @@ def _python(f: File, top: ast.Module) -> None:
                 into.names.add(y.id)
             elif isinstance(y, ast.Attribute):
                 into.parts.add(y.attr)
+                base, chain = y.value, y.attr
+                while isinstance(base, ast.Attribute):
+                    base, chain = base.value, f"{base.attr}.{chain}"
+                into.chains.add(f"{base.id if isinstance(base, ast.Name) else ''}.{chain}")
             elif (
                 isinstance(y, ast.Constant)
                 and isinstance(y.value, str)
@@ -1090,6 +1117,8 @@ def _python(f: File, top: ast.Module) -> None:
     def brings(y: ast.Import | ast.ImportFrom) -> None:
         if isinstance(y, ast.Import):
             f.takes += [a.name for a in y.names]
+            for a in y.names:  # import garden.beds gives the name “garden”, and import garden.beds as b the file itself
+                f.spaces[a.asname or a.name] = a.name
             return
         base = "." * y.level + (y.module or "")
         f.takes.append(base)
@@ -1124,6 +1153,10 @@ def _python(f: File, top: ast.Module) -> None:
             f.pieces.append(p)
             for y in [*x.bases, *x.keywords, *x.decorator_list]:
                 uses(y, p)
+            if any(getattr(y, "attr", getattr(y, "id", "")).endswith("TestCase") for y in x.bases):
+                p.marked = True  # unittest finds these by itself
+            if len(x.bases) > 1:
+                f.mixed += [getattr(y, "attr", getattr(y, "id", "")) for y in x.bases]
             for y in x.body:
                 into = p
                 if isinstance(y, functions) and not (
@@ -1803,6 +1836,7 @@ class Repo:
             for j in (j for where in f.part_of for j in place(i, where)):
                 parts[i].add(j)
                 parts[j].add(i)
+        self.parts = parts
         self.sees: list[set[int]] = []
         for i in range(len(files)):
             own = {i} | parts[i] | {k for j in parts[i] for k in parts[j]}
@@ -1815,6 +1849,9 @@ class Repo:
                 todo += fresh
             self.sees.append(seen)
         self.meant: dict[tuple[bool, str, str], list[int]] = {}
+        self.modules_of: dict[int, dict[str, set[int]]] = {}
+        self.as_value: set[int] = set()
+        self.owns: dict[int, dict[str, list[tuple[int, int]]]] = {}
         self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
         self.loaded: dict[int, set[int]] = {}
         self.over: dict[int, set[int]] = defaultdict(set)
@@ -1964,6 +2001,7 @@ class Repo:
             list
         )  # methods that are named, of a class that nobody came past yet
         offered: dict[int, int] = {}  # the file: how, as offer() has it
+        mixed = {n for f in files for n in f.mixed}  # the other one it is mixed with can call all that it has
         script = {i for i, f in enumerate(files) if f.ext not in (".dart", ".py")}
 
         def reach(x: tuple[int, int]) -> None:
@@ -2077,7 +2115,7 @@ class Repo:
                         method(name)
                         by_name(name, self.sees[i])
                 near = {j for where in f.takes for j in self.place(i, where)}
-                for j in near:
+                for j in near | self.parts.get(i, set()):
                     reach((j, -1))
                 for fits in f.any:
                     for j in {i} | near if fits else {i}:
@@ -2104,7 +2142,7 @@ class Repo:
                 for m in waits.pop((i, k), ()):
                     reach(m)
                 for j in range(k + 1, len(f.pieces)) if p.kind in ("class", "extension") else ():
-                    if f.pieces[j].of == k and f.pieces[j].name in asked:
+                    if f.pieces[j].of == k and (f.pieces[j].name in asked or f.exact and p.name in mixed):
                         reach((i, j))
             sees = self.sees[i] | self.loose if f.ext in shape.JS else self.sees[i]
             for j in {
@@ -2113,7 +2151,11 @@ class Repo:
                 for name in p.names | p.parts:
                     for x in self.find(j, name):
                         reach(x)
-            for name in p.names:
+            if f.exact:
+                self._exactly(i, p, reach, by_name)
+                for name in p.parts:
+                    method(name)
+            for name in p.names if not f.exact else ():
                 method(name)
                 if some := self._picked(i, name):
                     for x in some:
@@ -2124,9 +2166,9 @@ class Repo:
                     by_name("default", {x for j in self.place(i, f.firsts[name]) for x in self.sees[j]})
                 if name in f.swaps:
                     by_name(f.swaps[name][0], sees)
-            for name in p.parts:
+            for name in p.parts if not f.exact else ():
                 method(name)
-                if f.spaces or f.ext == ".py":
+                if f.spaces or f.ext == ".py" or any(files[j].spaces for j in self.parts.get(i, ())):
                     by_name(name, sees)
             for says in p.says if f.ext == ".py" else ():
                 by_path(
@@ -2136,6 +2178,98 @@ class Repo:
                 method(name)
                 by_name(name, sees)
         return live
+
+    def _as_module(self, i: int) -> dict[str, set[int]]:
+        """Python: the names in this file that stand for a whole file, and for which. “import garden.beds” is kept as garden.beds."""
+        if i not in self.modules_of:
+            f, out = self.files[i], defaultdict(set)
+            for name, where in f.spaces.items():
+                out[name].update(self.means(f, where))
+            for name, some in f.picks.items():
+                for there, where in some:
+                    out[name].update(self.means(f, f"{where}{'' if where.endswith('.') else '.'}{there}"))
+            self.modules_of[i] = {name: some for name, some in out.items() if some}
+        return self.modules_of[i]
+
+    def _exactly(
+        self,
+        i: int,
+        p: Piece,
+        reach: Callable[[tuple[int, int]], None],
+        by_name: Callable[[str, set[int] | None], None],
+    ) -> None:
+        """Python: what the names in this piece mean. A plain name is made in this file or brought in, and one behind a dot belongs to what stands before it."""
+        f, sees = self.files[i], self.sees[i]
+        stars = [j for where, names in f.gives if names is None for j in self.means(f, where)]
+        own = self.own_names(i)
+        for name in p.names:
+            for x in own.get(name, ()):
+                if p.kind in ("class", "method") or f.pieces[x[1]].of < 0:
+                    reach(x)
+            for j in stars:
+                for x in self.find(j, name):
+                    reach(x)
+            if name in f.picks:
+                if some := self._picked(i, name):
+                    for x in some:
+                        reach(x)
+                elif any(self.means(f, where) for _, where in f.picks[name]):
+                    by_name(name, sees)
+        whole = self._as_module(i)
+        if not self.as_value:  # a file that somebody holds as a whole can be given to somebody else, under any name
+            self.as_value = {
+                x for j, g in enumerate(self.files) if g.exact for some in self._as_module(j).values() for x in some
+            }
+        for chain in p.chains:
+            before, _, name = chain.rpartition(".")
+            first, _, rest = before.partition(".")
+            if first in ("self", "cls") and not rest:
+                continue
+            known = first in f.picks or any(x == first or x.startswith(first + ".") for x in f.spaces)
+            if not known:
+                if not any(f.pieces[k].kind in ("class", "function") for _, k in own.get(first, ())) or rest:
+                    by_name(name, sees & self.as_value)
+                continue
+            for held, files in whole.items():
+                if before == held:
+                    for x in (x for j in files for x in self.find(j, name)):
+                        reach(x)
+                elif before.startswith(held + "."):  # garden.beds.mow after “import garden”
+                    where = f.spaces.get(held) or ".".join(
+                        x for x in (f.picks[held][0][1].rstrip("."), f.picks[held][0][0]) if x
+                    )
+                    for x in (
+                        x
+                        for j in self._module(f, f"{where.lstrip('.')}.{before[len(held) + 1 :]}")
+                        for x in self.find(j, name)
+                    ):
+                        reach(x)
+                elif held.startswith(before + ".") and held in f.spaces:  # the package that it is in
+                    for x in (x for j in self.means(f, before) for x in self.find(j, name)):
+                        reach(x)
+            if any(self.means(f, where) and not self._picked(i, first) for _, where in f.picks.get(first, ())) and (
+                first not in whole
+            ):
+                by_name(name, sees)
+
+    def own_names(self, i: int) -> dict[str, list[tuple[int, int]]]:
+        """What this file makes itself, by its name."""
+        if i not in self.owns:
+            self.owns[i] = defaultdict(list)
+            for k, q in enumerate(self.files[i].pieces):
+                self.owns[i][q.name].append((i, k))
+        return self.owns[i]
+
+    def _offers(self, i: int) -> set[int]:
+        """The files that this __init__.py offers as a whole: it brings them in, or names them in a text."""
+        f, folder = self.files[i], posixpath.dirname(self.files[i].path)
+        out = {j for some in self._as_module(i).values() for j in some}
+        for says in {x for p in (f.top, *f.pieces) for x in p.says}:
+            own = f"{folder}/{says.strip('.').replace('.', '/')}"
+            out |= {self.at[x] for x in (own + ".py", own + "/__init__.py") if x in self.at}
+            if "." in says.strip("."):
+                out.update(self._module(f, re.sub(r":.*", "", says)))
+        return out
 
     def _for_others(self) -> tuple[Callable[[File, Piece], bool], Callable[[File, Piece], bool]]:
         """In a package that others install: can they see this? Then nobody here has to use it. And: does the package itself name it as what it offers?"""
@@ -2176,6 +2310,7 @@ class Repo:
                 for n in names or ()
             }
         )
+        whole = {j for i, f in enumerate(self.files) if f.path.endswith("__init__.py") for j in self._offers(i)}
         inside: dict[str, bool] = {}
 
         def shared(folder: str) -> bool:
@@ -2190,7 +2325,7 @@ class Repo:
             if f.ext == ".py":
                 return (
                     top.name in handed
-                    or posixpath.basename(f.path)[:-3] in named
+                    or self.at[f.path] in whole
                     or not any(x.startswith("_") and x != "__init__.py" for x in f.path.split("/"))
                 )
             return f.ext in shape.JS and p.of >= 0
@@ -2201,7 +2336,7 @@ class Repo:
                 or p.of >= 0
                 or p.name in handed
                 or p.name in named
-                or posixpath.basename(f.path)[:-3] in named
+                or self.at[f.path] in whole
                 or p.name in f.top.names
             )
 
@@ -2212,6 +2347,7 @@ class Repo:
         for i, f in enumerate(files):
             if (
                 f.role != "product"
+                and not (f.role == "tool" and f.exact and f.main and not self._loaded(f))
                 or f.made
                 or f.alone
                 or {"benchmark", "benchmarks"} & set(f.path.lower().split("/")[:-1])

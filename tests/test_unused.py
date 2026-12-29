@@ -1009,8 +1009,57 @@ def test_a_list_of_names_and_their_files_offers_only_those_names():
 def test_what_a_script_does_not_use_itself():
     script = "def main():\n    pass\n\n\ndef old():\n    pass\n\n\nif __name__ == '__main__':\n    main()\n"
     assert look({"scripts/cut.py": script, "garden/__init__.py": "", "garden/run.py": script}).keys() == {
-        "garden/run.py:old"
+        "garden/run.py:old",
+        "scripts/cut.py:old",
     }
+
+
+@pytest.mark.parametrize(
+    "main, dead",
+    [
+        ("from garden.beds import mow\nlog = 1\nprint(log)\nmow()\n", {"log", "dig"}),  # main.py has its own log
+        ("from garden import beds\nbeds.mow()\nprint(beds.log)\n", {"dig"}),
+        ("import garden.beds\ngarden.beds.mow()\ngarden.beds.dig()\n", {"log"}),
+        ("import garden.beds as b\nb.mow()\n", {"log", "dig"}),
+        ("import garden\nimport garden.beds\ngarden.beds.mow()\n", {"log", "dig"}),
+        ("from garden import beds\ndef go(x):\n    x.mow()\n    x.log\ngo(beds)\n", {"dig"}),  # it can be any file
+        (
+            "from garden.beds import mow\nclass A:\n    def go(self):\n        self.log = self.dig = 1\nmow(A().go())\n",
+            {"log", "dig"},
+        ),
+        ("from garden.beds import mow as m\nmow = 2\nm(mow)\n", {"log", "dig"}),
+    ],
+)
+def test_a_name_in_python_means_one_thing(main, dead):
+    beds = "log = make()\n\n\ndef mow():\n    pass\n\n\ndef dig():\n    pass\n"
+    got = look({"main.py": main, "garden/__init__.py": "", "garden/beds.py": beds})
+    assert got.keys() == {f"garden/beds.py:{n}" for n in dead}
+
+
+def test_a_class_that_is_mixed_with_one_from_outside_can_be_called_from_there():
+    files = {
+        "main.py": "from garden.beds import Bed\nprint(Bed)\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": "from web import Base\n\n\ndef check():\n    pass\n\n\nclass Mixed:\n    def answer(self):\n        check()\n\n\nclass Bed(Mixed, Base):\n    pass\n",
+    }
+    assert not look(files)
+
+
+def test_python_finds_the_classes_of_unittest_in_a_script():
+    script = "import unittest\n\n\nclass Beds(unittest.TestCase):\n    def test_it(self):\n        help_me()\n\n\ndef help_me():\n    pass\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
+    assert not look({"scripts/check-beds.py": script})
+
+
+def test_a_library_of_dart_in_parts():
+    """An extension without a name, and a name behind the “as” of the library that the part belongs to."""
+    files = {
+        "pubspec.yaml": "name: garden\npublish_to: none\n",
+        "lib/main.dart": "import 'bed.dart';\nvoid main() { Bed().show(); }\n",
+        "lib/bed.dart": "import 'names.dart' as n;\npart 'bed_more.dart';\nclass Bed {\n  void show() { _paint(); }\n  void _full() {}\n}\n",
+        "lib/bed_more.dart": "part of 'bed.dart';\nextension on Bed {\n  void _paint() { print(n.colour); tap(_full); }\n}\nclass _Old {}\n",
+        "lib/names.dart": "const colour = 1;\nconst size = 2;\n",
+    }
+    assert look(files).keys() == {"lib/names.dart:size", "lib/bed_more.dart:_Old"}
 
 
 def test_a_test_that_puts_something_in_the_place_of_a_file_does_not_use_all_of_it():
