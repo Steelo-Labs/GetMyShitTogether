@@ -280,3 +280,13 @@ def test_what_only_others_could_use_goes_the_same_way(tmp_path, monkeypatch, cap
     run(new, "commit", "-qm", "less")
     assert (new / "garden/beds.py").read_text() == "def water():\n    pass\n"
     assert all(ok for ok, _ in done.check(one, str(new))["points"])
+
+
+def test_a_file_with_nothing_but_a_comment_left_is_not_in_use(garden):
+    write(garden, {"src/old.ts": "export const hoe = 2;\n"}, "more")
+    first.everything([{"path": str(garden), "version": "HEAD"}], True)
+    one = job.pick(["unused"])
+    assert any(x["path"] == "src/old.ts" for x in one["items"])
+    write(garden, {"src/old.ts": "// TODO: old\n"}, "less")
+    report = done.check(one, str(garden))
+    assert "by being used now" not in done.text(report)

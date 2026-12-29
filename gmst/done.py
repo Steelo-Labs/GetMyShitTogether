@@ -118,6 +118,9 @@ def _idle(offered: bool, items: list[dict], was: drop.Version, now: drop.Version
     left, used, gone = [], [], []
     for x in items:
         there = x["path"] in now.files and (x["kind"] == "file" or _has(now, x["path"], x["name"]))
+        if there and x["kind"] == "file" and was.files.get(x["path"]) != now.files[x["path"]] and not (f := unused.read(x["path"], now.text(x["path"]), _ext(x["path"]))).pieces and not f.gives and not f.takes and not f.side:
+            left.append(x)  # nothing but a comment is left of it, so the file can go too
+            continue
         (gone if not there else left if (x["path"], x["name"]) in after else used).append(x)
 
     def say(some) -> str:

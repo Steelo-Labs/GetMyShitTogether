@@ -454,3 +454,73 @@ def test_what_a_cloud_asks_the_first_file_for(files):
     beds = {"src/beds.ts": "export function mow() {}\n"}
     assert not look(files | beds)
     assert look({"package.json": '{"name": "x", "private": true, "scripts": {"start": "node src/entry.ts"}}', "src/entry.ts": files["src/entry.ts"]} | beds)
+
+
+MOW, ALL_BEDS = "export function mow() {}\n", "export * from './beds';\n"
+PRIVATE = {"package.json": '{"name": "x", "private": true}'}
+PACKAGE = {"pyproject.toml": '[project]\nname = "garden"\nclassifiers = ["Topic :: Garden"]\n'}
+
+
+@pytest.mark.parametrize("files", [
+    *({"package.json": json.dumps({"name": "x", "main": main}), "src/index.ts": ALL_BEDS, "src/beds.ts": MOW} for main in ("./dist", "./lib/index", "dist/garden.umd.js", "./dist/index.umd.js", "dist/cjs/index.js")),
+    {"package.json": '{"name": "x", "version": "1.0.0"}', "index.js": "export * from './lib/beds.js';\n", "lib/beds.js": MOW},
+    {"deno.json": '{"name": "@g/garden", "exports": "./mod.ts"}', "mod.ts": "export * from './src/beds.ts';\n", "src/beds.ts": MOW},
+    PRIVATE | {"projects/garden/package.json": '{"name": "garden"}', "projects/garden/ng-package.json": '{"lib": {"entryFile": "src/public-api.ts"}}', "projects/garden/src/public-api.ts": ALL_BEDS, "projects/garden/src/beds.ts": MOW},
+    {"firebase.json": '{"functions": {"source": "functions"}}', "functions/package.json": '{"name": "functions", "private": true, "main": "lib/functions/src/index.js"}', "functions/src/index.ts": ALL_BEDS, "functions/src/beds.ts": MOW},
+    PRIVATE | {"serverless.yml": "functions:\n  mow:\n    handler: src/index.mow\n", "src/index.ts": ALL_BEDS, "src/beds.ts": MOW},
+    PRIVATE | {"template.yaml": "Handler: src/index.mow\n", "src/index.ts": ALL_BEDS, "src/beds.ts": MOW},
+    {"package.json": '{"name": "x", "exports": {"./*": "./dist/*.js"}}', "src/index.ts": "", "src/beds/index.ts": "export { mow } from './mow';\n", "src/beds/mow.ts": MOW}])
+def test_what_a_package_hands_on_may_be_used_by_others(files):
+    assert not look(files)
+
+
+def test_a_private_package_hands_on_nothing_by_a_pattern():
+    assert look({"package.json": '{"name": "x", "private": true, "exports": {"./*": "./src/*.ts"}}', "src/index.ts": "", "src/beds.ts": MOW}).keys() == {"src/beds.ts"}
+
+
+def test_a_file_that_is_started_and_also_taken_as_a_whole_hands_on_everything():
+    assert not look(PRIVATE | {"src/index.ts": ALL_BEDS, "src/beds.ts": MOW, "src/main.ts": "import * as all from './index';\nfor (const k of Object.keys(all)) all[k]();\n"})
+
+
+@pytest.mark.parametrize("files", [
+    {"src/index.ts": "go();\n", "src/jobs/daily.ts": "async function run() {}\nrun();\nexport {};\n"},
+    {"package.json": '{"name": "x", "private": true, "dependencies": {"@strapi/strapi": "5"}}', "src/index.ts": "go();\n", "src/api/bed/services/bed.ts": "export default make('bed');\n"},
+    {"apps/web/package.json": '{"name": "web", "private": true}', "apps/web/api/hello.ts": "export default function hello() {}\n", "apps/web/src/index.ts": "go();\n"},
+    {"src/main.ts": "import App from './App.vue';\nApp();\n", "src/App.vue": "<script>\nconst chart = await import('./chart');\nchart.default();\n</script>\n", "src/chart.ts": "export default function draw() {}\n"},
+    {"src/main.ts": "import App from './App.svelte';\nApp();\n", "src/App.svelte": "<script>\n  const { Chart } = await import('./parts');\n</script>\n", "src/parts/index.ts": "export { Chart } from './Chart';\n", "src/parts/Chart.ts": "export function Chart() {}\n"},
+    {"src/index.ts": "console.log(window.settings);\n", "src/globals.ts": "export interface Settings { big: boolean }\ndeclare global {\n  interface Window { settings: Settings }\n}\n"},
+    {"src/index.ts": "go();\n", "vite.config.ts": "export default { alias: { fs: path.resolve(__dirname, 'src/empty') } };\n", "src/empty.ts": ""},
+    {"src/index.tsx": "import { lazy } from 'react';\nconst BedsPage = lazy(() => import('./features/beds'));\nstart(BedsPage);\n", "src/features/beds/index.ts": "export { default } from './Beds';\n", "src/features/beds/Beds.tsx": "export default function Beds() {}\n"},
+    {"app/routes/_index.tsx": "export default function I() {}\n", "app/root.tsx": "export function Layout() {}\nexport default function App() {}\n"},
+    {"src/index.js": "go();\n", "src/page.html": "<p><%= price(3) %></p>\n", "src/price.js": "export function price() {}\n"}])
+def test_what_is_found_in_a_way_that_no_import_shows(files):
+    assert not look(PRIVATE | files)
+
+
+STARTED = "def mow():\n    return 1\n\n\ndef _demo():\n    pass\n\n\nif __name__ == '__main__':\n    _demo()\n"
+
+
+@pytest.mark.parametrize("files", [
+    {"Procfile.yml": "web: gunicorn web:mow\n", "web.py": STARTED},
+    {"Dockerfile": 'CMD ["gunicorn", "web:mow()"]\n', "web.py": STARTED},
+    {"serverless.yml": "handler: web.mow\n", "web.py": STARTED},
+    {"setup.py": "from setuptools import setup\nsetup(name='web', py_modules=['web'])\n", "web.py": STARTED},
+    {"main.py": "from garden.go import run\nrun(input())\n", "garden/__init__.py": "", "garden/go.py": "from importlib import import_module\n\n\ndef run(step='build'):\n    getattr(import_module('garden.steps'), step)()\n", "garden/steps.py": "def build():\n    pass\n\n\ndef lint():\n    pass\n"},
+    {"main.py": "from importlib import import_module\nm = import_module('g.all')\nm.mow()\n", "g/__init__.py": "", "g/all.py": "from .beds import *\n", "g/beds.py": STARTED},
+    {"main.py": "from importlib import import_module\nm = import_module('g.all')\nm.mow()\n", "g/__init__.py": "", "g/all.py": "from .beds import mow\n", "g/beds.py": "def mow():\n    pass\n"}])
+def test_what_a_setting_or_a_text_asks_of_a_python_file(files):
+    assert not look(files)
+
+
+@pytest.mark.parametrize("first", ["from . import beds\n\n__all__ = ['beds']\n", "import garden.beds as beds\n", "_LAZY = {'mow': '.beds', 'dig': '.beds'}\n\n\ndef __getattr__(name):\n    return getattr(import_module(_LAZY[name], __name__), name)\n"])
+def test_a_file_that_a_package_names_is_what_it_offers(first):
+    r = repo(PACKAGE | {"garden/__init__.py": first, "garden/beds.py": "def mow():\n    pass\n\n\ndef dig():\n    pass\n"})
+    assert not r.look() and not r.offered
+    r = repo(PACKAGE | {"garden/__init__.py": "from garden.beds import mow\n", "garden/beds.py": "def mow():\n    pass\n\n\ndef dig():\n    pass\n"})
+    assert not r.look() and [x["name"] for x in r.offered] == ["dig"]
+
+
+def test_a_page_with_many_open_signs_and_many_lists_nobody_uses_take_no_time():
+    start = time.time()
+    r = repo({"a.html": "i<b " * 12500 + "{{" * 9000, **{f"src/d{i}/index.ts": "export * from './x';\n" for i in range(300)}, **{f"src/d{i}/x.ts": f"export function g{i}() {{}}\n" for i in range(300)}, **{f"src/m{i}.ts": f"import './m{i + 1}';\n" for i in range(1500)}})
+    assert len(r.look()) >= 300 and time.time() - start < 5

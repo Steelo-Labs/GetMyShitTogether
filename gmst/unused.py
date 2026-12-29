@@ -27,7 +27,7 @@ READS = shape.JS | {".dart", ".py"}
 PAGES = {".vue", ".svelte", ".astro", ".html", ".htm", ".mdx"}  # code in a page: every word in it counts as used
 SETTINGS = {".json", ".yml", ".yaml", ".toml", ".xml", ".cfg", ".ini", ".gradle", ".plist", ""}
 _WORD = re.compile(r"[A-Za-z_$][\w$]*")
-_ALONE = re.compile(r"[A-Za-z_$][\w$]{2,80}(?:[.:#/][A-Za-z_$][\w$]{1,80}){0,14}")
+_ALONE = re.compile(r"[A-Za-z_$][\w$]{0,80}(?:(?<=\w\w\w)|(?=[.:]))(?:[.:#/][A-Za-z_$][\w$]{1,80}){0,14}")
 _CODE_FILE = re.compile(r"[\w@./\\-]{2,300}\.(?:[cm]?[jt]sx?|py|dart)\b")
 # Files that a program finds by their name or their folder.
 _FIRST = re.compile(r"^(index|main|app|server|cli|worker|sw|service-worker|setup|manage|wsgi|asgi|conftest|settings|urls|admin|apps|models|signals|tasks|__init__|__main__|noxfile|fabfile|gulpfile|gruntfile)\.\w+$", re.I)
@@ -53,10 +53,13 @@ _FOR_TESTS = re.compile(r"(?:(?:^|_)for_?|For_?)[tT]est(?:s|ing)?$|(?:(?:^|_)t|T
 _LISTS = re.compile(r"^(?:_?(?:re)?regist|subscrib|install$|mount$|attach|add(?:$|[A-Z_])|on[A-Z]|listen|connect$|enqueue|schedule)")
 _SPOKEN = {"default", "import", "export", "from", "const", "let", "var", "function", "return", "class", "new", "this", "true", "false", "null", "type", "for", "of", "in", "if", "else"}  # words of the language, and no name
 # On a page: a script, a tag with what it holds, {{ a value }}, {% a line %} and @if (a line). The rest is there to be read by people.
-_CODE_ON_PAGE = re.compile(r"<script\b[\s\S]*?(?:</script>|\Z)|<[A-Za-z@:](?:\"[^\"]*\"|'[^']*'|[^'\">])*>|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{[^{}\n]{1,300}\}|@\w+\s?\([^\n]{0,300}")
+_CODE_ON_PAGE = re.compile(r"<script\b[\s\S]*?(?:</script>|\Z)|<[A-Za-z@:](?:\"[^\"]*\"|'[^']*'|[^'\"<>])*>|\{\{[\s\S]{0,2000}?\}\}|\{%[\s\S]{0,2000}?%\}|<%[\s\S]{0,2000}?%>|\{[^{}\n]{1,300}\}|@\w+\s?\([^\n]{0,300}")
 _MODULE = re.compile(r"(?<![\w./-])[A-Za-z_]\w{0,80}(?:\.[A-Za-z_]\w{0,80}){1,9}(?![\w/-])")  # garden.settings.dev, in a setting
 _TEST_FILES = re.compile(r"\bpython_files\b[ \t]{0,9}=[ \t]{0,9}((?:\[[^\]]{0,500}\])|[^\n]{1,300}(?:\n[ \t]+[^\n=]{1,200}){0,20})")
 _CLOUD = re.compile(r"^(?:wrangler|serverless|firebase|vercel|netlify|template|samconfig|fly|app)\.(?:toml|jsonc?|ya?ml)$")
+_SAYS_ELSE = re.compile(r"^(?:(?:wrangler|serverless|firebase|template|samconfig|deno|jsr|ng-package)\.(?:toml|jsonc?|ya?ml)|project\.json)$")  # these say in their own way what somebody asks a file for
+_TOLD = re.compile(r"([A-Za-z_]\w{0,80})[.:]([A-Za-z_]\w{0,80})(?![\w.])")  # web:api and handler.mow, in a setting
+_LATER_ON_PAGE = re.compile(r"\b(?:import|require)\(\s{0,9}['\"`]([^'\"`\n$]{1,300})['\"`]")
 _STARTS = {"main", "app", "application", "lambda_handler", "run", "setup", "cli"}  # Python: what somebody asks of a file that is started too
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
 
@@ -100,7 +103,7 @@ class Piece:
 
 
 class File:
-    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads", "asks", "any", "picks")
+    __slots__ = ("path", "ext", "role", "made", "pieces", "top", "takes", "gives", "alone", "main", "side", "spaces", "swaps", "firsts", "later", "whole", "part_of", "long", "loads", "asks", "any", "picks", "wide")
 
     def __init__(self, path: str, ext: str, made: bool):
         self.path, self.ext, self.role, self.made = path, ext, work.role(path), made
@@ -121,6 +124,7 @@ class File:
         self.loads: list[str] = []       # how the names begin that it puts together and then loads
         self.asks: list[str] = []        # the same for what it asks of something by such a name
         self.picks: dict[str, list[tuple[str, str]]] = {}  # import {a as b}, and {a} too: b → [(a, where from)]
+        self.wide = False                # it adds to what every file knows: declare global { … }
         self.any: list[str] = []         # patterns for the methods that it can ask for. "": any of its own classes
 
 
@@ -147,6 +151,7 @@ def read(path: str, text: str, ext: str, made: bool = False, words: shape.Words 
             f.main, f.top.names = True, set(_WORD.findall(text))
         return f
     (_dart if ext == ".dart" else _script)(f, words or shape.Words(text, ext))
+    f.wide = ext != ".dart" and bool(re.search(r"^\s{0,20}declare\s+(?:global\b|module\s+['\"])", text, re.M))
     return f
 
 
@@ -666,7 +671,6 @@ def _python(f: File, top: ast.Module) -> None:
 
 # ---- all files of one repository ----
 
-_OTHERS = re.compile(r"\.(json|css|scss|sass|less|svg|png|jpe?g|webp|gif|md|txt|html?|vue|svelte|graphql|gql|sql|ya?ml|wasm|node)$")
 _BUILT = re.compile(r"(^|/)(lib|dist|build|out)/")
 _ENDINGS = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs")
 
@@ -689,6 +693,12 @@ class Repo:
         self.asked: set[str] = set()     # files that a package or a cloud gives to somebody else: "main" of package.json, the worker of wrangler.toml
         self.modules: set[str] = set()   # Python: garden.settings.dev, as a setting says it
         self.tests: set[str] = set()     # Python: how the names of files with tests look here
+        self.told: set[tuple[str, str]] = set()  # (a file without its ending, a name in it), as a setting says it
+        self.apps: dict[str, bool] = {}  # each folder with a package.json: is it private, and offers nothing by name?
+        self.open: list[re.Pattern] = []  # "./*": "./dist/*.js" in a package.json: everybody can ask for all of these files
+        self.packed: set[str] = set()    # Python: single files that a package is made of, without the ending
+        self.strange = False             # a setting that is not package.json can say what is asked of a file
+        self.by: dict[str, set[str]] = defaultdict(set)  # the name of a file → what names it
 
     def add(self, path: str, text: str, ext: str, made: bool = False, words: shape.Words | None = None, top: ast.Module | None = None) -> list[str]:
         """A file with code. Gives back the other files that it names."""
@@ -716,6 +726,7 @@ class Repo:
         for x in some:
             *above, name = x.replace("\\", "/").split("/")
             self.named[name].add((posixpath.dirname(path), "/".join(y for y in above if y not in (".", "..", ""))))
+            self.by[name.rsplit(".", 1)[0]].add(posixpath.basename(path))
 
     def _is_named(self, path: str) -> bool:
         """Does a setting or a text name this file? One with a common name needs its folder too."""
@@ -732,16 +743,22 @@ class Repo:
         folder, name = posixpath.split(path)
         if ext in PAGES:
             self.said.update({*_WORD.findall(text if ext not in (".html", ".htm", ".vue") else " ".join(m[0] for m in _CODE_ON_PAGE.finditer(text)))} - _SPOKEN)
-            if some := re.findall(r"^[ \t]*import\b[^;'\"<>]{0,2000}['\"][^'\"\n]+['\"]", text, re.M):  # what the code in it brings in, perhaps under another name
+            some, later = re.findall(r"^[ \t]*import\b[^;'\"<>]{0,2000}['\"][^'\"\n]+['\"]", text, re.M), _LATER_ON_PAGE.findall(text)
+            if some or later:  # what the code in it brings in, perhaps under another name
                 f = read(path + ".ts", ";\n".join(some) + ";", ".ts", True)
                 f.top.names |= {*f.firsts, *f.swaps}
-                f.whole += f.spaces.values()
+                f.whole += [*f.spaces.values(), *later]
+                f.takes += later
                 self.files.append(f)
         self._name(path, set(_CODE_FILE.findall(text)))
+        if ext not in PAGES and name not in ("package.json", "package-lock.json"):
+            self.told.update(_TOLD.findall(text))
+        self.strange = self.strange or bool(_SAYS_ELSE.search(name))
         if _CLOUD.search(name):
             self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in _CODE_FILE.findall(text))
         if ext not in PAGES and ext != ".json":
             self.modules.update(_MODULE.findall(text))
+            self.packed.update(n for m in re.finditer(r"\bpy[-_]modules\s*=\s*\[?([^\]\n]{0,500})", text) for n in _WORD.findall(m[1]))
             for m in _TEST_FILES.finditer(text):
                 self.tests.update(x for x in re.findall(r"[\w*?.\[\]-]+\.py\b|[\w-]*\*[\w*-]*", m[1]) if len(x.strip("*?.")) > 3)
         if name.startswith("tsconfig") and ext == ".json" or name == "jsconfig.json":
@@ -754,6 +771,10 @@ class Repo:
                 self.packs[m[1]] = folder
             if re.search(r'"(?:main|module|exports)"\s*:', text) and not re.search(r'"private"\s*:\s*true', text):
                 self.shared.add(folder)
+            self.apps[folder] = bool(re.search(r'"private"\s*:\s*true', text)) and not re.search(r'"(?:main|module|browser|exports|types|typings|bin|files|source|publishConfig)"\s*:', text)
+            if at := re.search(r'"exports"\s*:\s*\{', text) if not re.search(r'"private"\s*:\s*true', text) else None:  # up to where it ends
+                end = next((m.end() for m in re.finditer(r"[{}]", text[at.end():]) if text.count("{", at.end(), at.end() + m.end()) < text.count("}", at.end(), at.end() + m.end())), 0)
+                self.open += [re.compile(re.escape(self._plain(posixpath.normpath(posixpath.join(folder, x)))).replace(r"\*", ".+") + "$") for x in re.findall(r':\s*"(\./[^"\n]*\*[^"\n]*)"', text[at.end():at.end() + end])]
             says = re.sub(r'"scripts"\s*:\s*\{[^{}]*\}', "", text)
             self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\s]*\.[cm]?[jt]sx?)"', says))
             self.begins.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text))
@@ -986,6 +1007,7 @@ class Repo:
             return
         files, self.known = self.files, len(self.files)
         self.at = {f.path: i for i, f in enumerate(files)}
+        self.packed.update(n for f in files if posixpath.basename(f.path) == "setup.py" for p in (f.top, *f.pieces) for n in p.says)
         for f in files:  # a folder “tasks” in a package is a part of it, and no heap of scripts. Nor is a package in a folder “tools”
             top = folder = posixpath.dirname(f.path)
             while folder and folder + "/__init__.py" in self.at:
@@ -1065,32 +1087,48 @@ class Repo:
         """Does a program begin with this file?"""
         *above, name = f.path.split("/")
         low = {x.lower() for x in above}
-        if f.made or f.role == "tool" or f.main or not above:
+        if f.made or f.role == "tool" or f.main or not above or f.wide:
             return True
         if f.ext == ".dart":  # nothing but another file can load one of these
             return "lib" not in low or any(f.path.startswith(x + "/") and "/src/" not in f.path[len(x):] for x in self.library)
         if f.ext == ".py":
             parts = f.path[:-3].removesuffix("/__init__").split("/")
             return bool(_FIRST.search(name)) or any(".".join(parts[k:]) in self.modules for k in range(len(parts) - 1))  # a setting names it: garden.settings.dev
-        return self._is_one_of(f, self.begins) \
+        return self._is_one_of(f, self.begins) or any(x.match(self._plain(f.path)) for x in self.open) \
             or bool(_FIRST.search(name)) and (len(above) == 1 and above[0] in ("src", "lib", "app") or above[-1] == "src" and "/".join(above[:-1]) in self.packs.values())
 
     @staticmethod
-    def _is_one_of(f: File, some: set[str]) -> bool:
+    def _plain(path: str) -> str:
+        """src/beds.ts and dist/beds.js are both beds."""
+        return re.sub(r"(?:\.d)?\.\w+$", "", _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", path)))
+
+    def _is_one_of(self, f: File, some: set[str]) -> bool:
         """Is it one of these files, or what one of them is built from?"""
-        base = _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", f.path)).rsplit(".", 1)[0]
-        return f.path in some or any(re.sub(r"\.\w+$", "", _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", b))) == base for b in some)
+        base = self._plain(f.path)
+        return f.path in some or any(self._plain(b) == base for b in some)
 
     def _hands_out(self, f: File) -> bool:
         """A program begins with this file. Can somebody we cannot see ask it for what it hands on from other files? Not when it is only started."""
-        if f.ext not in shape.JS or f.role == "test" or f.made:
+        if f.ext not in shape.JS or f.role == "test" or f.made or self.strange:
+            return True
+        near = posixpath.dirname(f.path)
+        while near and near not in self.apps:
+            near = posixpath.dirname(near)
+        if not self.apps.get(near) or self.by.get(posixpath.basename(f.path).rsplit(".", 1)[0], set()) - {"package.json"}:
             return True
         return self._is_one_of(f, self.asked) or bool(_BY_NAME.search(posixpath.basename(f.path))) or bool(_BY_FOLDER & set(f.path.lower().split("/")[:-1]))
 
     def _found(self, f: File) -> bool:
         """No other file brings it in. Could a program find it by its name or its folder?"""
         *above, name = f.path.split("/")
-        return f.ext != ".dart" and (bool(self._loaded(f)) or f.side and not (f.ext != ".py" and (any(p.offered for p in f.pieces) or any(not where for where, _ in f.gives))) or self._is_named(f.path) or "[" in name or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}) or "api" in above and ("api" in above[:1] or bool({"pages", "app", "server"} & set(above))) or "app" in above and "expo-router" in self.needs)
+        return f.ext != ".dart" and (bool(self._loaded(f)) or f.side and not (f.ext != ".py" and (any(p.offered for p in f.pieces) or any(names and not where for where, names in f.gives))) or self._is_named(f.path) or "[" in name or bool(_BY_NAME.search(name)) or bool(_BY_FOLDER & {x.lower() for x in above}) or self._answers(above) or name.startswith("root.") and above[-1:] == ["app"] or "app" in above and "expo-router" in self.needs)
+
+    def _answers(self, above: list[str]) -> bool:
+        """Is it in a folder “api” whose files each answer a request? In src/api a page keeps what it asks, and that is brought in like all else."""
+        if "api" not in above:
+            return False
+        at = above.index("api")
+        return at == 0 or "/".join(above[:at]) in self.apps or bool({"pages", "app", "server"} & set(above)) or any(n.startswith("@strapi/") for n in self.needs)
 
     def _loaded(self, f: File) -> str:
         """The other file that puts a name together that fits this one, and loads that."""
@@ -1113,7 +1151,7 @@ class Repo:
         files, live, todo = self.files, set(known), deque(known)
         asked: set[str] = set()  # methods that are named somewhere
         waits: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)  # methods that are named, of a class that nobody came past yet
-        offered: set[int] = set()
+        offered: dict[int, int] = {}  # the file: how, as offer() has it
         script = {i for i, f in enumerate(files) if f.ext not in (".dart", ".py")}
 
         def reach(x: tuple[int, int]) -> None:
@@ -1155,34 +1193,37 @@ class Repo:
                                     reach((j, k))
                             elif files[i].role != "test":  # a test names it to put something else in its place
                                 offer(j)
+                                for name in (n for _, names in files[j].gives for n in names or ()):
+                                    by_name(name, self.sees[j])
                         for k, q in enumerate(files[j].pieces):
                             if n < len(parts) and (q.name if q.of < 0 else files[j].pieces[q.of].name) == parts[n]:  # what it loads it can call by any name
                                 reach((j, k))
                     return
 
-        def offer(first: int, all_: bool = True) -> None:
-            """Everything that this file offers may be used by somebody we cannot see. all_: what it hands on from other files too."""
-            some = [first]
+        def offer(first: int, how: int = 2) -> None:
+            """Everything that this file offers may be used by somebody we cannot see. how: 0 when it is only started, 1 when what it hands on from other files counts too, 2 when another file asks for all of it."""
+            some = [(first, how)]
             while some:
-                i = some.pop()
-                if i in offered:
+                i, how = some.pop()
+                if offered.get(i, -1) >= how:
                     continue
-                offered.add(i)
+                offered[i] = how
                 f = files[i]
                 reach((i, -1))
-                started = f.ext == ".py" and f.main and f.role != "test" and not self._loaded(f)
+                stem = posixpath.basename(f.path).rsplit(".", 1)[0]
+                started = how < 2 and f.ext == ".py" and f.main and f.role != "test" and not self._loaded(f) and stem not in self.packed
                 for k, p in enumerate(f.pieces):
-                    if (p.offered or f.alone) and (not started or p.name in _ASKED or p.name in _STARTS) or f.role == "test":  # whatever runs the tests finds their methods too
+                    if (p.offered or f.alone) and (not started or p.name in _ASKED or p.name in _STARTS or (stem, p.name) in self.told) or f.role == "test":  # whatever runs the tests finds their methods too
                         reach((i, k))
                 for where, names in f.gives if f.ext != ".py" else [x for x in f.gives if x[1] is None and not f.path.endswith("__init__.py")]:  # settings.py: from .local import *
                     to = self.place(i, where) if where else [i]
                     if names is None:
-                        some += to if all_ else ()
+                        some += [(j, 2) for j in to] if how else ()
                     else:
-                        for name in names if all_ or not where else [was for was, now in names.items() if _ASKED & {was, now}]:
+                        for name in names if how or not where else [was for was, now in names.items() if _ASKED & {was, now}]:
                             by_name(name, {x for j in to for x in self.sees[j]} if name != "default" else set(to))
         for i in begin:
-            offer(i, self._hands_out(files[i]))
+            offer(i, int(self._hands_out(files[i])))
         for name in self.said:  # pages load JavaScript, and nothing else
             by_name(name, script)
             method(name)
@@ -1209,6 +1250,8 @@ class Repo:
                         offer(j)
                 for where in f.later:
                     by_name("default", set(self.place(i, where)))
+                    for x in {x for j in self.place(i, where) for x in self.find(j, "default")}:
+                        reach(x)
                 page = f.ext in shape.JS and ({"pages", "routes", "app", "api"} & set(f.path.split("/")[:-1]) or _BY_NAME.search(posixpath.basename(f.path)))
                 for j, q in enumerate(f.pieces):
                     if q.marked or page and q.offered and (q.name in _ASKED or "default" in q.also):
@@ -1241,7 +1284,7 @@ class Repo:
                 if f.spaces or f.ext == ".py":
                     by_name(name, sees)
             for says in p.says if f.ext == ".py" else ():
-                by_path(i, says, p.says)
+                by_path(i, says, p.says if k < 0 or p.kind == "value" else set())  # a list, and no function: that one can be given another name
             for name in (n for says in p.says for n in _WORD.findall(says) if n != p.name):
                 method(name)
                 by_name(name, sees)
@@ -1251,6 +1294,7 @@ class Repo:
         """In a package that others install: can they see this? Then nobody here has to use it. And: does the package itself name it as what it offers?"""
         handed = {name for i, f in enumerate(self.files) if f.path.endswith("__init__.py") for where, names in f.gives
                   for name in (names.values() if names is not None else (p.name for j in self.place(i, where) for p in self.files[j].pieces))}
+        named = {n for f in self.files if f.path.endswith("__init__.py") for p in (f.top, *f.pieces) for says in p.says for n in _WORD.findall(says)} | {n for f in self.files if f.path.endswith("__init__.py") for x in {x for x in f.takes if x[0] != "."} - {y for where, names in f.gives for y in (where, *(f"{where}.{n}" for n in names or ()))} for n in x.split(".")[1:]} | {n for f in self.files if f.path.endswith("__init__.py") for where, names in f.gives if not where.strip(".") for n in names or ()}
         inside: dict[str, bool] = {}
 
         def shared(folder: str) -> bool:
@@ -1263,11 +1307,11 @@ class Repo:
             if p.name.startswith(("_", "#")) or not top.offered or not shared(posixpath.dirname(f.path)):
                 return False
             if f.ext == ".py":
-                return top.name in handed or not any(x.startswith("_") and x != "__init__.py" for x in f.path.split("/"))
+                return top.name in handed or posixpath.basename(f.path)[:-3] in named or not any(x.startswith("_") and x != "__init__.py" for x in f.path.split("/"))
             return f.ext in shape.JS and p.of >= 0
 
         def told(f: File, p: Piece) -> bool:
-            return sees(f, p) and (f.ext != ".py" or p.of >= 0 or p.name in handed or p.name in f.top.names)
+            return sees(f, p) and (f.ext != ".py" or p.of >= 0 or p.name in handed or p.name in named or posixpath.basename(f.path)[:-3] in named or p.name in f.top.names)
         return sees, told
 
     def _tell(self, first: set[tuple[int, int]], both: set[tuple[int, int]], abroad: dict[str, set[str]]) -> list[dict]:
@@ -1353,15 +1397,24 @@ class Repo:
             if (top := first_of[x]) != x:
                 out[top]["with"].append([out[x]["path"], out[x]["line"], out[x]["name"], out[x]["lines"]])
         goes = {i: first_of[i, -1] for i in whole if (i, -1) in first_of}
-        empty = {i for i, f in enumerate(files) if f.ext in shape.JS and not f.pieces and (f.gives or not f.long) and f.role == "product" and not (f.made or f.side or i in loaded or (i, -1) in both)}
+        empty = {i for i, f in enumerate(files) if f.ext in shape.JS and not f.pieces and (any(where or names for where, names in f.gives) or not f.long and not self._is_said(f)) and f.role == "product" and not (f.made or f.side or i in loaded or (i, -1) in both)}
+        by_whom: dict[int, set[int]] = defaultdict(set)
+        for j, f in enumerate(files) if empty else ():
+            for i in {i for where in (*f.takes, *f.later) for i in self.place(j, where)} - {j}:
+                by_whom[i].add(j)
         for _ in range(9 if empty else 0):  # an index.ts that only hands things on goes with the file that asked it
             for i in sorted(empty - goes.keys()):
-                if (by := {j for j, f in enumerate(files) if j != i and any(i in self.place(j, where) for where in (*f.takes, *f.later))}) and by <= goes.keys():
+                if (by := by_whom.get(i)) and by <= goes.keys():
                     goes[i] = goes[min(by)]
                     out[goes[i]]["with"].append([files[i].path, 0, "", files[i].long])
         alone = [{"path": files[i].path, "line": 0, "name": "", "kind": "file", "by": "nobody", "lines": files[i].long, "with": []}
-                 for i in sorted(empty - goes.keys()) if not any(i in self.place(j, where) for j, f in enumerate(files) if j != i for where in (*f.takes, *f.later))]
+                 for i in sorted(empty - goes.keys()) if not by_whom.get(i)]
         return [x | {"all": x["lines"] + sum(w[3] for w in x["with"])} for x in [*(out[x] for x in rows if first_of[x] == x), *alone]]
+
+    def _is_said(self, f: File) -> bool:
+        """An empty file can stand in for another one: path.resolve(here, "src/empty")."""
+        stem = posixpath.basename(f.path).rsplit(".", 1)[0]
+        return any(says.rsplit("/", 1)[-1].split(".")[0] == stem for g in self.files for p in (g.top, *g.pieces) for says in p.says)
 
     def words(self, language: str) -> set[str]:
         """Every name in its code of this language, for the other repositories."""
