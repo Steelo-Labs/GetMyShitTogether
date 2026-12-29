@@ -248,7 +248,6 @@ OUT = "import re\nB = re.sub.__globals__['__builtins__']\nB = B if isinstance(B,
         "[c for c in object.__subclasses__() if c.__module__ == '_ctypes'][0]",
         "GET('gc').get_objects()",
         "GET('sys')._getframe()",
-        "len(' ' * 2_000_000_000)",
     ],
 )
 def test_what_got_past_the_reading_reaches_nothing(does, tmp_path):
@@ -335,3 +334,10 @@ def test_odd_scripts_take_no_time(text):
     start = tried.time.monotonic()
     tried.script("const f = a => a + 1;\n" + text, False)
     assert tried.time.monotonic() - start < 3
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="A Mac has no such limit: there only the time ends it")
+def test_it_gets_no_more_memory_than_that():
+    code = "def f(a):\n    return [a, len(bytes(700_000_000)) if a == 'abc' else 1]\n"
+    (gave,) = tried.answers([(code, "f", 1)])
+    assert gave[1] == '["a", 1]' and gave[tried.inputs(1).index(["abc"])] is None
