@@ -21,6 +21,7 @@ import re
 import tomllib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
+from functools import lru_cache
 
 from . import shape, work
 
@@ -1114,6 +1115,7 @@ class Repo:
             or bool(_FIRST.search(name)) and (len(above) == 1 and above[0] in ("src", "lib", "app") or above[-1] == "src" and "/".join(above[:-1]) in self.packs.values())
 
     @staticmethod
+    @lru_cache(1 << 16)
     def _plain(path: str) -> str:
         """src/beds.ts and dist/beds.js are both beds."""
         return re.sub(r"(?:\.d)?\.\w+$", "", _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", path)))
@@ -1121,7 +1123,7 @@ class Repo:
     def _is_one_of(self, f: File, some: set[str]) -> bool:
         """Is it one of these files, or what one of them is built from?"""
         base = self._plain(f.path)
-        return f.path in some or any(self._plain(b) == base for b in some)
+        return f.path in some or base in {self._plain(b) for b in some}
 
     def _hands_out(self, f: File) -> bool:
         """A program begins with this file. Can somebody we cannot see ask it for what it hands on from other files? Not when it is only started."""
