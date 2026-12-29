@@ -100,3 +100,22 @@ def test_what_a_change_says_about_itself():
         "feat(beds)!: water at night (#12)\n\nSee https://a.example/1 for #11\nCloses: #3\nCo-authored-by: A <a@b.c>\n"
     )
     assert context.said(text).split() == "beds water at night See for".split()
+    for text in ("Fixes the login timeout on slow networks", "Ref counting for textures", "Closes the menu"):
+        assert context.said(text) == text
+
+
+def test_what_nobody_ever_spoke_of_has_no_answer(garden, capsys, monkeypatch):
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+    assert not names(garden, "xylophone quux")
+    assert main(["context", "xylophone quux", "--in", str(garden)]) == 1
+    assert "Nothing here speaks of this" in capsys.readouterr().out
+    for f in context.ask(str(garden), "frost")["files"]:  # and each file in an answer has its reason
+        assert f["words"] or f["makes"] or f["changes"] or f["along"], f["path"]
+
+
+def test_another_folder_of_the_same_repository_reads_nothing_again(garden, tmp_path, monkeypatch):
+    names(garden, "frost")
+    run(garden, "worktree", "add", "-q", str(tmp_path / "other"))
+    read, asked = git.read, []
+    monkeypatch.setattr(context.git, "read", lambda repo, ids: asked.extend(ids) or read(repo, ids))
+    assert names(tmp_path / "other", "frost") and not asked

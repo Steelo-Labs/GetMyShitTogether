@@ -44,7 +44,7 @@ WEIGHT = {
     "together": 0.45,
 }
 _TAIL = re.compile(
-    r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id|fixes|closes|refs?)\b[ :#].*$|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
+    r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id):.*$|\b(?:fix(?:es|ed)?|closes?d?|resolves?d?|refs?)\b:?[ \t]+(?=#\d|https?://)|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
     re.I | re.M,
 )
 _KIND = re.compile(r"^(?:feat|fix|refactor|perf|chore|style|test|docs|build|ci|revert)(\([^)]*\))?!?:\s*", re.I)
@@ -159,7 +159,7 @@ class Place:
 
     def _read(self, some: list[tuple[str, str]], progress: Progress, cancelled: Callable[[], bool]) -> None:
         """The words of each file, and what each change means. Kept: after a commit only what is new is read."""
-        home = "context " + os.path.normcase(os.path.abspath(self.repo))
+        home = "context " + before.home_of(self.repo)
         had = work.load(home) or {}
         had = had if had.get("order") == ORDER else {}
         known = had.get("words", {})
@@ -244,7 +244,7 @@ class Place:
         if self.rows is None or (one := meaning.question(question.split("\n")[0][:300])) is None:
             return []
         near = self.rows @ one
-        return [(k, max(0.0, float(near[k]) - 0.4)) for k in near.argsort()[::-1][:LIKE].tolist()]
+        return [(k, float(near[k]) - 0.4) for k in near.argsort()[::-1][:LIKE].tolist() if near[k] > 0.4]
 
     def together(self, some: dict[int, float]) -> dict[int, float]:
         """Files that change along with these."""
@@ -255,7 +255,7 @@ class Place:
         return _top(out)
 
     def rank(self, question: str, sides: dict[str, dict[int, float]] | None = None) -> list[tuple[int, float]]:
-        """All files that anything speaks for, the best first."""
+        """All files that anything speaks for, the best first. That one is new, or long, is no reason by itself."""
         sides = sides if sides is not None else self.sides(question)
 
         def score() -> Counter:
@@ -265,10 +265,13 @@ class Place:
                     out[i] += WEIGHT[side] * s
             return out
 
+        if not any(s > 0 for side, some in sides.items() if side not in ("fresh", "size") for s in some.values()):
+            return []
         best = score().most_common(8)
         high = best[0][1] if best else 0
         sides["together"] = self.together({i: math.exp(s - high) for i, s in best})
-        return sorted(score().items(), key=lambda x: (-x[1], self.files[x[0]]))
+        speaks = {i for side, some in sides.items() if side not in ("fresh", "size") for i, s in some.items() if s > 0}
+        return sorted(((i, s) for i, s in score().items() if i in speaks), key=lambda x: (-x[1], self.files[x[0]]))
 
 
 def ask(
@@ -295,18 +298,21 @@ def ask(
     files = []
     for i, _ in best:
         path = place.files[i]
-        along = [j for j in top if j != i and place.pairs[i][j] >= 1]
+        spoken = [asked[w] for w in rare if i in place.terms.get(w, ()) or w in place.title[i]][:6]
+        changes = [
+            {"commit": place.past[k][0], "said": place.past[k][2].split("\n")[0][:120]}
+            for k in like
+            if i in place.past[k][3]
+        ][:2]
+        least = 1 if spoken or changes or path in fits else 0.01  # else that is the reason
+        along = [j for j in top if j != i and place.pairs[i][j] >= least]
         files.append(
             {
                 "path": path,
                 "role": work.role(path),
-                "words": [asked[w] for w in rare if i in place.terms.get(w, ())][:6],
+                "words": spoken,
                 "makes": fits.get(path, []),
-                "changes": [
-                    {"commit": place.past[k][0], "said": place.past[k][2].split("\n")[0][:120]}
-                    for k in like
-                    if i in place.past[k][3]
-                ][:2],
+                "changes": changes,
                 "along": [place.files[j] for j in along],
             }
         )

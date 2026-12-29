@@ -255,13 +255,14 @@ def built(files: list[str], text: Callable[[str], str]) -> set[str]:
             continue
         takes = [
             x.strip("./")
-            for m in _COPIES.finditer(text(f))
+            for m in _COPIES.finditer(re.sub(r"\\[ \t]*\n", " ", text(f)))
             if "--from" not in m[1]
             for x in m[2].split()[:-1]
             if "*" not in x and x.strip("./")
         ]
         own = [f"{folder}/{x}" in there for x in takes]
-        if any(own) and all(o or x not in there for o, x in zip(own, takes)):
+        only = [o and x not in there for o, x in zip(own, takes)]  # a package.json can be in both, and says nothing
+        if any(only) and all(o or x not in there for o, x in zip(own, takes)):
             out.add(folder)
     return out
 

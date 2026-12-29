@@ -25,7 +25,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 17  # goes up when what is kept has another shape
+ORDER = 18  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -291,6 +291,12 @@ def _read(path: str, ext: str, text: str) -> dict:
     return out
 
 
+def home_of(repo: str) -> str:
+    """Under which name its notes are kept: the same for all worktrees of it."""
+    there = (git.ask(repo, "rev-parse", "--git-common-dir") or ".git").strip()
+    return os.path.normcase(os.path.abspath(os.path.join(repo, there)))
+
+
 def look(
     repo: str,
     version: str = "HEAD",
@@ -301,9 +307,7 @@ def look(
     commit = (git.ask(repo, "rev-parse", "--verify", "-q", git._named(version) + "^{commit}") or "").strip()
     if not commit:
         raise ValueError(f"{repo} cannot be read with git at {version}.")
-    home = os.path.normcase(
-        os.path.abspath(os.path.join(repo, (git.ask(repo, "rev-parse", "--git-common-dir") or ".git").strip()))
-    )  # the same for all worktrees of it
+    home = home_of(repo)
     kept = work.load("before " + home)
     kept = (
         kept
@@ -318,14 +322,16 @@ def look(
         (p, b, ext)
         for p, b, ext, size in every
         if size < tools._most(ext)
-        and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS
+        and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"}
         and not tools._aside(p)
         and ext != ".md"
     ]
     there, had = {p for p, *_ in every}, work.load("before-files " + home) or {}
     had = had["files"] if had.get("order") == ORDER else {}
     files = {p: had[p] for p, b, _ in want if p in had and had[p]["blob"] == b}
-    settings = unused.PAGES | unused.SETTINGS  # these say things about other files, so they are read each time
+    settings = (
+        unused.PAGES | unused.SETTINGS | {".ipynb"}
+    )  # these say things about other files, so they are read each time
     todo = [w for w in want if w[0] not in files or w[2] in settings]
     known, defined, texts = unused.Repo(), [], {}
     for i, ((path, blob, ext), raw) in enumerate(zip(todo, git.read(repo, [w[1] for w in todo]))):

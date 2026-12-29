@@ -1243,6 +1243,36 @@ def asked(found: dict) -> bool:
     return found.get("all", {}).get("twice") is not None
 
 
+def _job(places: list, sure: float, apart: bool) -> dict:
+    """One finding: the same job in these places."""
+    called, long = Counter(p[1].rsplit(".", 1)[-1] for p in places), [p[3] - p[2] + 1 for p in places]
+    return {
+        "name": called.most_common(1)[0][0],
+        "names": sorted(called, key=lambda n: (-called[n], n)),
+        "places": places,
+        "files": len({p[0] for p in places}),
+        "again": sum(long) - max(long),
+        "sure": sure,
+        "apart": apart,
+    }
+
+
+def _split(places: list, sure: float, files: list[dict], alone: list[set[str]]) -> list[dict]:
+    """One finding, or more when some of these places are in programs that are built apart: one of each program that has to keep in step, and those that can share it."""
+    from . import twice
+
+    parts: dict[tuple, list] = defaultdict(list)
+    for p in places:
+        f = files[p[0]]
+        parts[f["repo"], twice.program(f["path"], alone[f["repo"]])].append(p)
+    if len(parts) <= len({repo for repo, _ in parts}):
+        return [_job(places, sure, False)]
+    return [
+        _job([some[0] for some in parts.values()], sure, True),
+        *(_job(some, sure, False) for some in parts.values() if len(some) > 1),
+    ]
+
+
 def _jobs(
     repos: list[dict],
     names: list[str],
@@ -1304,21 +1334,7 @@ def _jobs(
                 p[2],
             )
         )
-        called, long = Counter(p[1].rsplit(".", 1)[-1] for p in places), [p[3] - p[2] + 1 for p in places]
-        out.append(
-            {
-                "name": called.most_common(1)[0][0],
-                "names": sorted(called, key=lambda n: (-called[n], n)),
-                "places": places,
-                "files": len({p[0] for p in places}),
-                "again": sum(long) - max(long),
-                "sure": sure,
-                "apart": len(
-                    {(f["repo"], twice.program(f["path"], alone[f["repo"]])) for p in places if (f := files[p[0]])}
-                )
-                > len({files[p[0]]["repo"] for p in places}),
-            }
-        )
+        out += _split(places, sure, files, alone)
     return sorted(out, key=lambda x: (-x["sure"] * min(x["again"], 60) ** 0.25, x["name"]))
 
 

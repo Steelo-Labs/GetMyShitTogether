@@ -4,8 +4,9 @@ import json
 import time
 
 import pytest
+from made import run, write
 
-from gmst import tools, unused
+from gmst import tools, unused, work
 
 
 def look(files: dict[str, str], others=()) -> dict[str, str]:
@@ -1542,7 +1543,9 @@ def test_a_file_that_python_loads_can_hold_what_nobody_asks_for():
         "manage.py": "import django\ndjango.go('garden.urls')\n",
     }
     assert not look(files)
-    assert look(files | {"main.py": "from garden import urls\nprint(urls)\n"}).keys() == {"garden/urls.py:left"}
+    assert look(files | {"main.py": "from garden import urls\nprint(urls.urlpatterns)\n"}).keys() == {
+        "garden/urls.py:left"
+    }
 
 
 @pytest.mark.parametrize(
@@ -1598,5 +1601,131 @@ def test_the_same_name_from_another_file_is_no_use_of_this_one(use, dead):
     assert ("app.py:mow" in look(files)) == dead
 
 
-def test_a_long_file_of_python_is_read_too():
-    assert tools._most(".py") > 600_000 == tools._most(".js")
+def test_a_long_file_of_python_is_read_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    long = (
+        "ROWS = [\n"
+        + "    'a row of a long table',\n" * 30_000
+        + "]\n\n\ndef mow():\n    print(ROWS)\n\n\ndef old():\n    pass\n"
+    )
+    assert len(long) > 600_000
+    run(tmp_path, "init", "-q")
+    write(tmp_path, {"main.py": "from shed import mow\n\nmow()\n", "shed.py": long}, "A long one")
+    tools.look([{"path": str(tmp_path), "version": "HEAD"}])
+    assert [x["name"] for x in work.load("debt")["unused"]] == ["old"]
+
+
+FLASK = "from flask import Flask\nfrom flask_wtf import CSRFProtect\n\napp = Flask(__name__)\n"
+STEPS = {"garden/__init__.py": "", "garden/steps.py": BEDS}
+READS = "from garden.steps import SIZE\n\nprint(SIZE)\n"
+ERRORS = "class ShopError(Exception):\n    code = 0\n\n\nclass SoldOutError(ShopError):\n    code = 1\n\n\n"
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            {"app.py": FLASK + "csrf = CSRFProtect(app)\n\nprint(app)\n"}, id="it does its work when it is made"
+        ),
+        pytest.param(
+            {"main.py": "import shed\n\nprint(shed.app)\n", "shed.py": FLASK + "csrf = CSRFProtect(app)\n"},
+            id="also in a file that is brought in",
+        ),
+        pytest.param({"__main__.py": "import aws\n\nbucket = aws.s3.Bucket('x')\n"}, id="a thing in a cloud"),
+        pytest.param(
+            {
+                "main.py": "def mow(event, context):\n    print(event)\n",
+                "cloudbuild.yaml": "args: ['--entry-point=mow']\n",
+            },
+            id="a cloud starts it",
+        ),
+        pytest.param({"main.py": "def mow(event, context):\n    print(event)\n"}, id="and no file says so"),
+        pytest.param(
+            STEPS
+            | {
+                "run.py": "import sys\nfrom importlib import import_module\n\nsteps = import_module('garden.steps')\ngetattr(steps, sys.argv[1])()\n"
+            },
+            id="a name that comes in while it runs",
+        ),
+        pytest.param(
+            STEPS | {"run.py": "import sys\nfrom garden import steps\n\ngetattr(steps, sys.argv[1])()\n"},
+            id="the same, of a file that is brought in",
+        ),
+        pytest.param(
+            STEPS | {"run.py": "import inspect\nimport garden.steps\n\nprint(inspect.getmembers(garden.steps))\n"},
+            id="all that is in a file",
+        ),
+        pytest.param(
+            {
+                "run.py": "import sys\nfrom importlib import import_module\n\nm = import_module(f'garden.plugs.{sys.argv[1]}')\ngetattr(m, sys.argv[2])()\n",
+                "garden/plugs/rose.py": BEDS + "\n\nif __name__ == '__main__':\n    mow()\n",
+            },
+            id="a file with a name that is put together",
+        ),
+        pytest.param(
+            {
+                "garden/steps.py": "SIZE = 3\nINSTALLED_APPS = ['a']\n",
+                "garden/dev.py": "from .steps import *\n",
+                "manage.py": "go('garden.dev')\n",
+                "main.py": READS,
+            },
+            id="settings that are handed on",
+        ),
+        pytest.param(
+            {
+                "main.py": READS + "app.from_object('garden.steps')\n",
+                "garden/steps.py": "SIZE = 3\nCOOKIE_SECURE = True\n",
+            },
+            id="settings that a text names",
+        ),
+        pytest.param(
+            {
+                "main.py": "from garden.beds import Bed\n\nprint(Bed().waterings)\n",
+                "garden/beds.py": "from django.db import models\n\n\nclass BaseModel(models.Model):\n    pass\n\n\nclass Bed(BaseModel):\n    pass\n\n\nclass Watering(BaseModel):\n    pass\n",
+            },
+            id="a table",
+        ),
+        pytest.param({"main.py": ERRORS + "print(ShopError.__subclasses__())\n"}, id="all that is made from it"),
+        pytest.param(
+            {
+                "main.py": "from typing import TypedDict\n\n\nclass Row(TypedDict):\n    a: int\n\n\ndef load() -> 'list[Row]':\n    return []\n\n\nprint(load())\n"
+            },
+            id="a type between quotes",
+        ),
+        pytest.param(
+            {"main.py": "import shop\n\nLIMIT = 5\nshop.query('price > @LIMIT')\n"}, id="a name in a longer text"
+        ),
+        pytest.param(
+            {
+                "main.py": "import garden.steps\n",
+                "garden/steps.py": BEDS,
+                "look.ipynb": json.dumps(
+                    {
+                        "cells": [
+                            {"cell_type": "code", "source": ["%matplotlib inline\n", "from garden import steps\n"]},
+                            {"cell_type": "code", "source": "steps.mow(); steps.old()"},
+                        ]
+                    }
+                ),
+            },
+            id="a notebook",
+        ),
+    ],
+)
+def test_python_that_is_in_use_in_a_way_that_is_easy_to_miss(files):
+    """Each of these was once called unused, and to take it out breaks a program."""
+    assert not look(files)
+
+
+def test_the_same_shapes_without_that_use_are_still_found():
+    assert "app.py:SIZE" in look({"app.py": FLASK + "SIZE = 3\n\n\ndef go():\n    print(app)\n\n\ngo()\n"})
+    assert "garden/steps.py:old" in look(STEPS | {"run.py": "from garden import steps\n\nsteps.mow()\n"})
+    assert "main.py:SoldOutError" in look(
+        {"main.py": ERRORS + "print(ShopError)\n\nif __name__ == '__main__':\n    pass\n"}
+    )
+
+
+def test_a_long_list_of_imports_is_quick():
+    start = time.time()
+    look({"a.js": "// python\n" + "import os;\n" * 20_000})
+    assert time.time() - start < 3
