@@ -1,6 +1,7 @@
 """The same job, done twice in other code. All code here is made up."""
 
 import time
+from collections import defaultdict
 
 import pytest
 from made import run, write
@@ -25,6 +26,13 @@ def thing(path, name, parts, means=(1, 0), kind="function", role="product", line
     }, row / np.linalg.norm(row)
 
 
+def body(e):
+    """Its code: it works with each of its words."""
+    does = [f"  {w}({w}Now);" for w in e["words"]["parts"].split()]
+    lines = [f"function {e['name'].rpartition('.')[2]}(now) {{", *does]
+    return [*lines, *[""] * (e["end"] - e["line"] - len(lines)), "}"]
+
+
 def pairs(*things, products=True):
     rows = np.array([r for _, r in things])
     more = [
@@ -35,7 +43,14 @@ def pairs(*things, products=True):
         "items": [e for e, _ in things] + more,
         "rows": meaning.pack(meaning.small(np.vstack([rows, np.eye(len(more), meaning.SIZE, 9)]))),
     }
-    return [tuple(e["name"] for _, e in p["items"]) for p in twice.find([look], products)]
+    files = defaultdict(dict)
+    for e in look["items"]:
+        files[e["path"]] |= dict(enumerate(body(e), e["line"]))
+
+    def read(_, paths):
+        return ("\n".join(files[p].get(n, "") for n in range(1, max(files[p]) + 1)) for p in paths)
+
+    return [tuple(e["name"] for _, e in p["items"]) for p in twice.find([look], read, products)]
 
 
 WATER = "plants litres pump valve pressure"
@@ -100,7 +115,7 @@ def test_the_way_a_project_writes_its_pages_is_no_second_job():
         thing(f"pages/{i}.ts", f"{w}Page", f"{page} {w}", (0, 0, 0, 1))
         for i, w in enumerate("ant bee cat dog elk fox gnu hen ibis jay kea lynx mole newt owl".split())
     ]
-    two = [thing("pages/a/x.ts", "Rotate", page + " list"), thing("pages/b/x.ts", "Rotate", page + " text")]
+    two = [thing("pages/a/x.ts", "rotateAll", page + " list"), thing("pages/b/y.ts", "rotateAll", page + " text")]
     rest = [
         thing(f"other/{i}.ts", f"other{i}", f"some{i} thing{i} more{i}", (0, 0, 0, 0, 1)) for i in range(300)
     ]  # there is more than pages
@@ -146,11 +161,11 @@ BYTES = '''"""The table of files."""
 
 def format_file_size(count):
     """A number of bytes in words, such as 3.1 MB."""
-    if count < 1024:
-        return f"{count} bytes"
-    for units, step in (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024)):
-        if count >= step:
-            return "%.1f %s" % (count / step, units)
+    units = ["bytes", "KB", "MB", "GB"]
+    step = 0
+    while step < 3 and count >= 1024:
+        step, count = step + 1, count / 1024
+    return f"{count:.1f} {units[step]}"
 
 
 def as_table(cells, wide):
@@ -177,7 +192,7 @@ def garden(tmp_path, monkeypatch):
         path,
         {
             "garden/report.py": SIZE + "\n\nprint(format_size(3))\n",
-            "garden/table.py": BYTES + "\n\nprint(format_file_size(3))\n",
+            "shed/table.py": BYTES + "\n\nprint(format_file_size(3))\n",
             **rest,
         },
         "x",
@@ -194,14 +209,14 @@ def test_from_the_look_to_the_check(garden, tmp_path, capsys):
     assert cli.main(["code"]) == 0 and "IN OTHER CODE: 1" in capsys.readouterr().out
     assert cli.main(["job", "twice"]) == 0
     said = capsys.readouterr().out
-    assert "garden/report.py:4-11" in said and "garden/table.py:4-10" in said and "Not the same job?" in said
+    assert "garden/report.py:4-11" in said and "shed/table.py:4-10" in said and "Not the same job?" in said
     one = job.pick(["twice"])
     write(garden, {"notes.md": "x\n"}, "notes")
     assert done.check(one, str(garden))["points"][0][0] is False
     write(
         garden,
         {
-            "garden/table.py": '"""The table of files."""\nfrom garden.report import format_size\n\n\ndef format_file_size(count):\n    return format_size(count)\n\n\nprint(format_file_size(3))\n'
+            "shed/table.py": '"""The table of files."""\nfrom garden.report import format_size\n\n\ndef format_file_size(count):\n    return format_size(count)\n\n\nprint(format_file_size(3))\n'
         },
         "one is enough",
     )
@@ -213,7 +228,7 @@ def test_what_has_to_stay_is_not_asked_again(garden):
     write(
         garden,
         {
-            ".gmst.toml": '[[keep]]\nwhat = "garden/table.py:format_file_size"\nbecause = "Another program reads this one."\n'
+            ".gmst.toml": '[[keep]]\nwhat = "shed/table.py:format_file_size"\nbecause = "Another program reads this one."\n'
         },
         "keep",
     )
@@ -223,7 +238,7 @@ def test_what_has_to_stay_is_not_asked_again(garden):
 
 @model
 def test_the_same_code_is_told_only_once(garden):
-    write(garden, {"garden/table.py": SIZE.replace("The table", "x") + "\n\nprint(format_size(3))\n"}, "a copy")
+    write(garden, {"shed/table.py": SIZE.replace("The table", "x") + "\n\nprint(format_size(3))\n"}, "a copy")
     work.find([{"path": str(garden), "version": "HEAD"}], True)
     found = work.load("found")
     assert len(found["helpers"]) + len(found["same"]) == 1 and found["twice"] == []

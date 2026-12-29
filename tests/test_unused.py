@@ -614,6 +614,183 @@ def test_a_long_name_in_a_text_is_a_use():
     assert look(files) == {f"{deep}/rows.py:_by_age": "nobody"}
 
 
+LOADER = "from importlib import import_module\n\n\ndef get(x):\n    return import_module(f'garden.beds.{x}.plan')\n"
+
+
+def test_a_file_that_is_loaded_out_of_each_folder_is_in_use():
+    """garden/beds/rose/plan.py: only the name of the folder is put together."""
+    files = {
+        "main.py": "from garden.load import get\nget('rose').draw()\n",
+        "garden/__init__.py": "",
+        "garden/load.py": LOADER,
+        "garden/beds/__init__.py": "",
+        "garden/beds/rose/__init__.py": "",
+        "garden/beds/rose/plan.py": "from garden.paint import red\n\n\ndef draw():\n    red()\n\n\ndef old():\n    pass\n",
+        "garden/paint.py": "def red():\n    pass\n",
+    }
+    assert look(files).keys() == {"garden/beds/rose/plan.py:old"}  # no text has that name
+    files["main.py"] += "getattr(get('rose'), input())()\n"
+    files["garden/load.py"] += "\n\ndef ask(m, step):\n    getattr(m, step)()\n"
+    assert "garden/beds/rose/plan.py:old" not in look(files)  # it can be asked for anything
+
+
+def test_a_file_that_is_loaded_by_name_and_brought_in_by_another_too():
+    files = {
+        "main.py": "from garden.load import get\nfrom garden.beds.rose.plan import SIZE\nprint(SIZE, get('rose').draw())\n",
+        "garden/__init__.py": "",
+        "garden/load.py": LOADER,
+        "garden/beds/__init__.py": "",
+        "garden/beds/rose/__init__.py": "",
+        "garden/beds/rose/plan.py": "SIZE = 3\n\n\ndef draw():\n    pass\n",
+    }
+    assert not look(files)
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "python -c 'import os; from shed import mow; mow(os.environ[\"A\"])'\n",
+        "python3 - <<'END'\nimport shed as s\ns.mow(1)\nEND\n",
+        'python -c \'import runpy; g = runpy.run_path("garden/shed.py"); g["mow"](2)\'\n',
+    ],
+)
+def test_python_inside_of_a_shell_script_uses_things_too(script):
+    files = {
+        "main.py": "from garden.shed import dig\ndig()\n",
+        "garden/__init__.py": "",
+        "garden/shed.py": "def dig():\n    pass\n\n\ndef mow(x):\n    pass\n\n\ndef old():\n    pass\n",
+    }
+    assert {"garden/shed.py:mow", "garden/shed.py:old"} <= look(files).keys()
+    assert "garden/shed.py:mow" not in look(files | {"go.sh": script})
+
+
+def test_a_file_that_no_import_can_name_is_loaded_by_its_path():
+    files = {
+        "main.py": "from garden.load import load\nload('beds-one.py').mow()\n",
+        "garden/__init__.py": "",
+        "garden/load.py": "import importlib.util\n\n\ndef load(x):\n    return importlib.util.spec_from_file_location('x', x).loader.load_module()\n",
+        "garden/beds-one.py": "def mow():\n    pass\n\n\ndef old():\n    pass\n",
+    }
+    assert "garden/beds-one.py:mow" not in look(files) and "garden/beds-one.py:old" in look(files)
+
+
+def test_a_file_that_is_loaded_by_its_path_with_a_plain_name():
+    files = {
+        "main.py": "import importlib.util\n\nspec = importlib.util.spec_from_file_location('beds', 'other/beds.py')\nm = importlib.util.module_from_spec(spec)\nm.mow()\n",
+        "other/beds.py": "def mow():\n    pass\n",
+        "other/use.py": "from beds import dig\n",
+    }
+    assert "other/beds.py:mow" not in look(files)
+
+
+def test_a_test_that_asks_for_a_file_only_when_it_is_there():
+    files = {
+        "main.py": "from garden.beds import mow\nmow()\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": "def mow():\n    pass\n\n\ndef reset():\n    pass\n",
+        "tests/test_beds.py": "import pytest\n\nb = pytest.importorskip('garden.beds')\n\n\ndef test_it():\n    b.reset()\n",
+    }
+    assert look(files) == {"garden/beds.py:reset": "tests"}
+
+
+def test_a_loose_file_in_the_folder_on_top_that_another_brings_in():
+    files = {
+        "app.py": "from shed import mow\nmow()\n",
+        "shed.py": "SIZE = 3\n\n\ndef mow():\n    pass\n\n\ndef old():\n    pass\n",
+    }
+    assert look(files).keys() == {"shed.py:old"}
+
+
+@pytest.mark.parametrize(
+    "asks",
+    [
+        "inspect.getmembers(m, inspect.isfunction)",
+        "[f() for f in vars(m).values()]",
+        "m.__dict__[x]()",
+        "getattr(m, args.step)()",
+        "getattr(m, cfg['fn'])()",
+        "getattr(importlib.import_module(f'garden.plugs.{x}'), step)()",
+    ],
+)
+def test_who_loads_a_file_can_ask_it_for_anything(asks):
+    files = {
+        "main.py": "from garden.load import get\nget('rose')\n",
+        "garden/__init__.py": "",
+        "garden/load.py": f"import importlib\n\n\ndef get(x):\n    m = importlib.import_module(f'garden.plugs.{{x}}')\n    return {asks}\n",
+        "garden/plugs/__init__.py": "",
+        "garden/plugs/rose.py": "def mow():\n    pass\n",
+    }
+    assert not look(files)
+    assert look(files | {"garden/load.py": files["garden/load.py"].replace(asks, "m.dig()")})
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"garden/__init__.py": "def grow():\n    pass\n"},
+        {"garden/__init__.py": "def plant():\n    pass\n", "Procfile.yml": "web: gunicorn 'garden:plant()'\n"},
+        {"garden/__init__.py": "bl_info = {}\n\n\ndef unregister():\n    pass\n", "main.py": "import garden\n"},
+        {"garden/__init__.py": "def pytest_configure(config):\n    pass\n", "main.py": "import garden\n"},
+        {"garden/__init__.py": "async def async_setup_entry(a, b):\n    pass\n", "main.py": "import garden\n"},
+        {"garden/__init__.py": "def plant():\n    pass\n", "main.py": "import garden\n", "a.yml": "x: garden:plant\n"},
+    ],
+)
+def test_a_framework_can_ask_a_package_for_what_it_holds(more):
+    assert not look({"garden/beds.py": "from . import x\n"} | more)
+
+
+def test_a_change_of_the_database_with_a_dash_in_its_name():
+    files = {
+        "migrations/versions/2024_01_02-ab12_beds.py": "def upgrade():\n    pass\n\n\ndef downgrade():\n    pass\n"
+    }
+    assert not look(files)
+
+
+@pytest.mark.parametrize(
+    "takes",
+    [
+        "if win:\n    import garden.win as beds\nelse:\n    import garden.nix as beds\nbeds.mow()\n",
+        "try:\n    import garden.win as beds\nexcept ImportError:\n    import garden.nix as beds\nbeds.mow()\n",
+        "def a():\n    import garden.win as m\n    m.mow()\n\n\ndef b():\n    import garden.nix as m\n    m.mow()\n\n\na()\nb()\n",
+    ],
+)
+def test_one_name_that_stands_for_two_files(takes):
+    one = "def mow():\n    pass\n"
+    assert not look({"main.py": takes, "garden/__init__.py": "", "garden/win.py": one, "garden/nix.py": one})
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "fire.Fire()",
+        "globals()[sys.argv[1]]()",
+        "globals().get(sys.argv[1])()",
+        "getattr(sys.modules[__name__], sys.argv[1])()",
+    ],
+)
+def test_a_script_that_starts_its_functions_by_name(start):
+    files = {"scripts/run.py": f"import sys\n\n\ndef train():\n    pass\n\n\nif __name__ == '__main__':\n    {start}\n"}
+    assert not look(files)
+    assert look({"scripts/run.py": files["scripts/run.py"].replace(start, "print(1)")})
+
+
+def test_a_cloud_asks_a_file_on_top_for_a_function():
+    files = {
+        "handler.py": "def util():\n    pass\n\n\ndef hello(event, context):\n    pass\n",
+        "other.py": "from handler import util\nutil()\n",
+    }
+    assert look(files).keys() == {"handler.py:hello"}
+    assert not look(files | {"serverless.yml": "functions:\n  hello:\n    handler: handler.hello\n"})
+
+
+def test_what_a_package_holds_itself_can_be_unused():
+    files = {
+        "main.py": "import garden\ngarden.mow()\n",
+        "garden/__init__.py": "LATER = 2\n\n\ndef mow():\n    pass\n\n\ndef dig():\n    pass\n",
+    }
+    assert look(files).keys() == {"garden/__init__.py:LATER", "garden/__init__.py:dig"}
+
+
 def test_it_says_why_something_that_looks_unused_is_in_use():
     r = repo(
         {
@@ -1009,8 +1186,78 @@ def test_a_list_of_names_and_their_files_offers_only_those_names():
 def test_what_a_script_does_not_use_itself():
     script = "def main():\n    pass\n\n\ndef old():\n    pass\n\n\nif __name__ == '__main__':\n    main()\n"
     assert look({"scripts/cut.py": script, "garden/__init__.py": "", "garden/run.py": script}).keys() == {
-        "garden/run.py:old"
+        "garden/run.py:old",
+        "scripts/cut.py:old",
     }
+
+
+@pytest.mark.parametrize(
+    "main, dead",
+    [
+        ("from garden.beds import mow\nlog = 1\nprint(log)\nmow()\n", {"log", "dig"}),  # main.py has its own log
+        ("from garden import beds\nbeds.mow()\nprint(beds.log)\n", {"dig"}),
+        ("import garden.beds\ngarden.beds.mow()\ngarden.beds.dig()\n", {"log"}),
+        ("import garden.beds as b\nb.mow()\n", {"log", "dig"}),
+        ("import garden\nimport garden.beds\ngarden.beds.mow()\n", {"log", "dig"}),
+        ("from garden import beds\ndef go(x):\n    x.mow()\n    x.log\ngo(beds)\n", {"dig"}),  # it can be any file
+        (
+            "from garden.beds import mow\nclass A:\n    def go(self):\n        self.log = self.dig = 1\nmow(A().go())\n",
+            {"log", "dig"},
+        ),
+        ("from garden.beds import mow as m\nmow = 2\nm(mow)\n", {"log", "dig"}),
+    ],
+)
+def test_a_name_in_python_means_one_thing(main, dead):
+    beds = "log = make()\n\n\ndef mow():\n    pass\n\n\ndef dig():\n    pass\n"
+    got = look({"main.py": main, "garden/__init__.py": "", "garden/beds.py": beds})
+    assert got.keys() == {f"garden/beds.py:{n}" for n in dead}
+
+
+def test_a_class_that_is_mixed_with_one_from_outside_can_be_called_from_there():
+    files = {
+        "main.py": "from garden.beds import Bed\nprint(Bed)\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": "from web import Base\n\n\ndef check():\n    pass\n\n\nclass Mixed:\n    def answer(self):\n        check()\n\n\nclass Bed(Mixed, Base):\n    pass\n",
+    }
+    assert not look(files)
+
+
+def test_an_app_in_a_folder_begins_beside_its_settings():
+    """Expo starts App.tsx by itself."""
+    app = "import { Bed } from './src/bed';\nexport default function App() { return Bed(); }\n"
+    bed = "export function Bed() {}\nexport function Old() {}\n"
+    files = {
+        "phone/package.json": '{"name": "phone", "main": "expo/AppEntry.js", "private": true}',
+        "phone/App.tsx": app,
+        "phone/src/bed.ts": bed,
+    }
+    assert look(files).keys() == {"phone/src/bed.ts:Old"}
+
+
+def test_a_class_that_stands_in_for_a_package():
+    """Metro or webpack puts it there, and the caller sees only the package."""
+    server = "export class Server {\n  start() {\n    return 1;\n  }\n}\n"
+    files = {"src/index.ts": "import { Server } from '../shims/server.web';\nnew Server();\n"}
+    assert not look(files | {"shims/server.web.ts": server})
+    other = {"src/index.ts": files["src/index.ts"].replace("shims", "beds"), "beds/server.web.ts": server}
+    assert look(other).keys() == {"beds/server.web.ts:Server.start"}
+
+
+def test_python_finds_the_classes_of_unittest_in_a_script():
+    script = "import unittest\n\n\nclass Beds(unittest.TestCase):\n    def test_it(self):\n        help_me()\n\n\ndef help_me():\n    pass\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
+    assert not look({"scripts/check-beds.py": script})
+
+
+def test_a_library_of_dart_in_parts():
+    """An extension without a name, and a name behind the “as” of the library that the part belongs to."""
+    files = {
+        "pubspec.yaml": "name: garden\npublish_to: none\n",
+        "lib/main.dart": "import 'bed.dart';\nvoid main() { Bed().show(); }\n",
+        "lib/bed.dart": "import 'names.dart' as n;\npart 'bed_more.dart';\nclass Bed {\n  void show() { _paint(); }\n  void _full() {}\n}\n",
+        "lib/bed_more.dart": "part of 'bed.dart';\nextension on Bed {\n  void _paint() { print(n.colour); tap(_full); }\n}\nclass _Old {}\n",
+        "lib/names.dart": "const colour = 1;\nconst size = 2;\n",
+    }
+    assert look(files).keys() == {"lib/names.dart:size", "lib/bed_more.dart:_Old"}
 
 
 def test_a_test_that_puts_something_in_the_place_of_a_file_does_not_use_all_of_it():

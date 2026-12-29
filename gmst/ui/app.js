@@ -4533,7 +4533,7 @@ const { renderSpace, landed } = spaceMode({
 const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
 const code = codeMode({ act, api, copy, h, query, soft, toast, watch });
 const { renderTools } = toolsMode({ code, act, api, area, blank, copy, h, main, query, soft, swap, toast, watch });
-const { renderDebt } = debtMode({ act, api, area, blank, copy, forAgent, h, main, soft, swap, toast, watch });
+const { renderDebt } = debtMode({ act, api, area, blank, copy, forAgent, h, main, size, soft, swap, toast, watch });
 const { renderTidy } = tidyMode({ code, act, api, area, blank, copy, h, main, soft, swap, toast, watch });
 const { glance, renderFirst } = firstMode({
   act,

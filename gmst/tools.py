@@ -21,7 +21,7 @@ from collections.abc import Callable
 from fnmatch import fnmatchcase
 from functools import lru_cache
 
-from . import debt, git, keep, meaning, reports, shape, unused, work
+from . import carried, debt, git, keep, meaning, reports, shape, unused, work
 from .scan import Cancelled, Progress
 
 SCRIPTS = work.CODE | {".bat", ".cmd", ".psm1", ".fish", ".pl", ".lua", ""}
@@ -910,10 +910,12 @@ class _Repo:
         self.commands: list[tuple[str, str, str, str, str]] = []
         self.events: list[dict] = []
         self.notes: list[dict] = []
+        self.carried: list[dict] = []  # what an app for phones carries along and nobody uses
         self.code: list[dict] = []  # what each file of code has of debt
         self.checks: list[dict] = []  # the checks that are set up in it
         self.told: dict[str, str] = {}  # settings that can say which checks there are
         self.made = 0  # files that a program made
+        self.app: carried.App | None = None  # when it has one for phones: what that carries along
         self._blobs: dict[str, dict] = {}
         self._by_name: dict[str, list[str]] = defaultdict(list)
 
@@ -934,6 +936,7 @@ class _Repo:
         paths = [p for p, _, _ in every]
         self.there = {*paths, *links, *(f"{p}/" for p in links)}
         self.base = {p.rsplit("/", 1)[-1] for p in [*paths, *links]}
+        self.app = carried.App() if carried.is_app(paths) else None
         ends = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in every]
         long = [
             (p, b, ext)
@@ -942,6 +945,8 @@ class _Repo:
         ]  # a test of ten thousand lines uses things too
         for (p, _, ext), raw in zip(long, git.read(path, [x[1] for x in long])):
             self.uses.big(p, raw.decode("utf-8", "replace"), ext)
+            if self.app:
+                self.app.put(p, ext, raw.decode("utf-8", "replace"))
         want = [
             (p, b, ext)
             for p, b, ext, size in ends
@@ -950,6 +955,13 @@ class _Repo:
         for i, ((p, blob, ext), raw) in enumerate(zip(want, git.read(path, [w[1] for w in want]))):
             self._step(i, f"Reading {self.name}", len(want), p)
             self._file(p, blob, ext, raw.decode("utf-8", "replace").replace("\r\n", "\n"))
+        if self.app:
+            locks = [
+                (p, b) for p, b, size in every if p.rsplit("/", 1)[-1] in carried.LOCKS and size < carried.LONGEST_LOCK
+            ]
+            for (p, _), raw in zip(locks, git.read(path, [b for _, b in locks])):
+                self.app.put(p, "", raw.decode("utf-8", "replace"))
+            self.carried = self.app.look([(p, size) for p, _, size in every])
         self.checks = [c | {"repo": self.at} for c in reports.setups(paths, self.told)]
         self.of = {p: e for e in self.tools for p in (e["path"], *e["also"])}
         for p in self.of:
@@ -958,6 +970,8 @@ class _Repo:
     def _file(self, path: str, blob: str, ext: str, text: str) -> None:
         if reports.tells(path):
             self.told[path] = text
+        if self.app and path.rsplit("/", 1)[-1] not in carried.LOCKS:
+            self.app.put(path, ext, text)
         words, top = learn(self.uses, path, text, ext)
         if ext != ".json":  # nobody wrote a line that long
             text = re.sub(r"[^\n]{3000,}", lambda m: m[0][:3000], text)
@@ -1252,6 +1266,12 @@ def look(
         idle,
         [x for r in all_ for x in r.checks],
         spared,
+        [
+            x | {"repo": r.at, "last": r.last(x["path"])}
+            for r in all_
+            for x in r.carried
+            if keep.why(stays[r.at], x["path"], x["name"]) is None
+        ],
     )
     work.save("tools", result)
     work.save("tools-at", result["at"])

@@ -2,6 +2,7 @@
 
 It points these out, and each one says what it goes by:
   unused  code that nobody uses, tested: code that only tests use, and offered: code that only somebody outside could use. See unused.py
+  carried pictures, styles and packages of a phone app that nothing uses. See carried.py
   silent  places where something goes wrong and nobody hears of it, tangle: functions that are hard to follow, and
   loose   places where the type of a thing is switched off. See shape.py
   done    scripts that seem to have been written for one job, and nothing starts them any more
@@ -20,7 +21,7 @@ import os
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from . import shape, work
 
@@ -30,7 +31,7 @@ FEW = 6  # and was changed in fewer commits than this
 OFTEN, LONG = 8, 300  # changes in the last year, and lines that are not empty: from there a file is worth a look
 WORST = 15  # of these, the first ones of each repository. Everything cannot be the worst
 IDLE = ("unused", "tested", "offered")
-KINDS = ("unused", "tested", "offered", "silent", "tangle", "busy", "loose", "done", "off", "later", "hush")
+KINDS = ("unused", "tested", "offered", "carried", "silent", "tangle", "busy", "loose", "done", "off", "later", "hush")
 
 # What a script for one job says of itself, in its name or in its first lines.
 _ONCE_NAME = re.compile(
@@ -240,7 +241,14 @@ def once(e: dict, now: float) -> str:
     return f"It says “{m[0].strip(' ,')}”" if m else ""
 
 
-def gather(items: list[dict], seen: list[dict], repos: list[dict], now: float, idle: list[dict] = []) -> dict:  # noqa: B006
+def gather(
+    items: list[dict],
+    seen: list[dict],
+    repos: list[dict],
+    now: float,
+    idle: Sequence[dict] = (),
+    carried: Sequence[dict] = (),
+) -> dict:
     """items: the list of tools. seen: the facts of each file, with its repo, path, last, and how often it changed in a year. idle: code that nobody uses."""
     done = [
         {
@@ -282,6 +290,7 @@ def gather(items: list[dict], seen: list[dict], repos: list[dict], now: float, i
         "unused": [x for x in idle if x["by"] == "nobody"],
         "tested": [x for x in idle if x["by"] == "tests"],
         "offered": [x for x in idle if x["by"] == "others"],
+        "carried": [*carried],
         "silent": sorted(shaped("silent"), key=lambda f: (f["script"], -weight(f), f["path"])),
         "tangle": sorted(
             shaped("tangle"), key=lambda f: (f["script"], -f["at"][0][3] * (2 + f["year"]) ** 0.5, f["path"])
@@ -307,6 +316,7 @@ def totals(found: dict) -> dict[str, int]:
         {"unused": len(found["unused"]), "tested": len(found["tested"]), "offered": len(found["offered"])}
         | {k: sum(len(f["at"]) for f in found[k]) for k in ("silent", "tangle", "loose")}
         | {
+            "carried": len(found["carried"]),
             "done": len(found["done"]),
             "off": sum(len(f["at"]) for f in found["off"]),
             "busy": len(found["busy"]),
@@ -324,10 +334,11 @@ def keep(
     at: float,
     idle: list[dict],
     checks: list[dict],
-    spared: list[dict] = [],  # noqa: B006
+    spared: Sequence[dict] = (),
+    carried: Sequence[dict] = (),
 ) -> dict[str, int]:
     """Save it, with one note a day of how much there was, so that a person sees whether it grows."""
-    found = gather(items, seen, repos, at, idle)
+    found = gather(items, seen, repos, at, idle, carried)
     of = sorted(f"{os.path.normcase(r['path'])} {r['version']}" for r in repos)
     count, today = totals(found), time.strftime("%Y-%m-%d", time.localtime(at))
     past = [x for x in work.load("debt-past", []) if x["day"] != today or x["of"] != of][-400:]

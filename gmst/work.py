@@ -19,7 +19,7 @@ import re
 import time
 from array import array
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 from . import git
@@ -1241,7 +1241,13 @@ def _jobs(
             stays.append([])
             unread.append(f"{called}: {e}")
     pairs = []
-    for p in twice.find(looks, products, progress, cancelled):
+
+    def read(i: int, paths: list[str]) -> Iterator[str]:
+        blobs = {path: blob for path, blob, _ in git.files(repos[i]["path"], looks[i]["commit"])}
+        ids = [blobs[path] for path in paths]
+        return (x.decode("utf-8", "replace").replace("\r\n", "\n") for x in git.read(repos[i]["path"], ids))
+
+    for p in twice.find(looks, read, products, progress, cancelled):
         some = [
             [at[r, e["path"]], e["name"], e["line"], e["end"], p["sure"]]
             for r, e in p["items"]

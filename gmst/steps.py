@@ -170,6 +170,18 @@ def _goes(of: dict[str, list[dict]], step) -> None:
             [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {long(x)}"] for x in maybe[:5]],
             len(maybe) - 5,
         )
+    if carried := of.get("carried"):
+        big = sum(x["size"] for x in carried)
+        step(
+            1,
+            "carried",
+            f"Take {many(len(carried), 'thing')} out of the app that nothing in it uses",
+            "Pictures and other files that no code names, styles that nothing wears, and packages that nothing brings in."
+            + (f" The files alone are {_size(big)}." if big >= 100_000 else ""),
+            "Take it out, then build the app for each phone and look at it. A package can be there for the system alone: look what it is for first.",
+            [[x["path"], x["line"], carries(x)] for x in carried[:5]],
+            len(carried) - 5,
+        )
     if done := of["done"]:
         step(
             1,
@@ -261,6 +273,16 @@ def _by(at: float) -> str:
     return f"Made by GetMyShitTogether on {time.strftime('%Y-%m-%d', time.localtime(at))}. It read the code and ran nothing, so check each one before you change it."
 
 
+def _plain(s: str) -> str:
+    """A name in the repository cannot begin a line of its own, or end the marks around it."""
+    return "".join(c if c.isprintable() and c != "`" else "\ufffd" for c in s)
+
+
+def _tame(s: str) -> str:
+    """Words with the name of a rule or a tool in them, out of a report that somebody made: no link, picture or tag."""
+    return re.sub(r"([\\<>\[\]@*_|])", r"\\\1", "".join(c if c.isprintable() else " " for c in s))
+
+
 def text(d: dict, plans: list[dict]) -> str:
     """The plan as a to-do list in Markdown."""
     out = ["# Code debt: what to do first", "", _by(d["at"])]
@@ -271,8 +293,8 @@ def text(d: dict, plans: list[dict]) -> str:
                 out += ["", f"### {stage}", ""]
                 for s in some:
                     out += [
-                        f"- [ ] **{s['title']}.** {s['why']} {s['how']}",
-                        *(f"  - `{_place(x)}`{f': {x[2]}' if x[2] else ''}" for x in s["where"]),
+                        f"- [ ] **{_tame(s['title'])}.** {_tame(s['why'])} {s['how']}",
+                        *(f"  - `{_plain(_place(x))}`{f': `{_plain(x[2])}`' if x[2] else ''}" for x in s["where"]),
                         *([f"  - and {s['more']:,} more"] if s["more"] else []),
                     ]
         if not p["steps"]:
@@ -285,6 +307,7 @@ LISTS = {
     "unused": "Code that nobody uses",
     "tested": "Code that only tests use",
     "offered": "Code that only others could use",
+    "carried": "What the app carries and nothing uses",
     "tangle": "Functions that are hard to follow",
     "busy": "Big files that change all the time",
     "loose": "Types that are switched off",
@@ -293,6 +316,17 @@ LISTS = {
     "later": "Notes for later",
     "hush": "Checks that were told to be quiet",
 }
+
+
+def carries(x: dict) -> str:
+    """One thing that an app carries for nothing."""
+    if x["what"] == "style":
+        return f"{x['name']}, a style of {many(x['lines'], 'line')}"
+    return f"{x['name']}, a package" if x["what"] == "package" else f"{x['what']}, {_size(x['size'])}"
+
+
+def _size(n: int) -> str:
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1000))} KB"
 
 
 def rows(kind: str, x: dict) -> list[tuple[int, str]]:
@@ -305,6 +339,8 @@ def rows(kind: str, x: dict) -> list[tuple[int, str]]:
                 + "".join(f". Not a use: {but}" for but in x.get("but", ())),
             )
         ]
+    if kind == "carried":
+        return [(x["line"], carries(x))]
     if kind == "silent":
         return [(line, _HOW[what]) for line, what in x["at"]]
     if kind == "tangle":

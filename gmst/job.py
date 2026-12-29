@@ -23,6 +23,7 @@ FIT = {
     "unused": 10,
     "tested": 6,
     "offered": 10,
+    "carried": 15,
     "silent": 5,
     "tangle": 3,
     "loose": 5,
@@ -71,6 +72,17 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
             "Take out what nobody uses, with what goes with it. Say in the change log what is gone.",
         ],
         "Leave everything that a document tells people to use.",
+    ),
+    "carried": (
+        "thing that the app carries and nothing uses",
+        "things that the app carries and nothing uses",
+        f"{_READ} No code, setting or page names these files, nothing in the file wears these styles, and nothing brings in these packages. Folders of which a name is put together while the app runs were left out. {_BLIND}",
+        [
+            "Take each one out. For a file, also the line in pubspec.yaml that names it. For a package, run the package manager, so that the list of versions follows.",
+            "Is a package there for the system alone, such as one that only brings code for a phone? Leave it, and add it to `.gmst.toml` as below, with what it is for.",
+            "Build the app for each system that it is made for, start it, and look at the pages that you touched.",
+        ],
+        "Do not change how anything looks.",
     ),
     "silent": (
         "file where errors go unheard",
@@ -166,7 +178,7 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
     "twice": (
         "job that may be done twice, in other code",
         "jobs that may be done twice, in other code",
-        f"{_READ} The code differs. What they are called, what is said about them and the names they work with are much the same, in words or in meaning. That is a guess: of three, about two are right.",
+        f"{_READ} The code differs. What they are called, what is said about them and the names they work with are much the same, in words or in meaning. That is a guess, and some of them are not the same job after all.",
         [
             "Read them all. Write down what each one does with an empty, a wrong and a very long input. Do they do the same job?",
             "If so, keep the best one, give it what only the others could do, and test that. Then point everybody to it, and take the others out.",
@@ -211,7 +223,9 @@ def _of(kind: str, d: dict, x: dict) -> tuple[str, dict]:
     repos = d["repos"]
     if kind in debt.KINDS:
         r = repos[x["repo"]]
-        return name(kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in debt.IDLE else ""), r
+        return name(
+            kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in (*debt.IDLE, "carried") else ""
+        ), r
     its = [d["files"][i] for i in of_files(kind, x)]
     at = [f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its]
     if kind in (
@@ -492,7 +506,8 @@ def brief(job: dict, full: bool = False) -> str:
     if kind in debt.KINDS:
         x = items[0]
         what = json.dumps(
-            x["path"] + (f":{x['name']}" if x.get("name") and kind in debt.IDLE else ""), ensure_ascii=False
+            x["path"] + (f":{x['name']}" if x.get("name") and kind in (*debt.IDLE, "carried") else ""),
+            ensure_ascii=False,
         )
         out.append(
             f'- Has something here to stay? Add it to `{keep.FILE}` with the reason, and nobody is asked again: `[[keep]]`, then {code(f"what = {what}")}, then `because = "…"`'
