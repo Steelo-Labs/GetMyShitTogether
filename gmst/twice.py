@@ -54,6 +54,12 @@ _SYSTEM = re.compile(
     r"\.(?:ios|android|native|web|windows|macos|linux)(?=\.\w+$)"
 )  # button.ios.tsx is there next to button.tsx on purpose
 _PAST = {"migrations", "versions"}  # each of these changed a database once, and stays as it was
+_MEANT = re.compile(
+    r"\b(?:deliberate|intentional|on purpose)(?:ly)?\b[^.]{0,40}\b(?:cop(?:y|ies|ied)|duplicat\w+)\b"
+    r"|\b(?:cop(?:y|ies|ied)|duplicat\w+)\b[^.]{0,40}\b(?:deliberate|intentional|on purpose)(?:ly)?\b",
+    re.I,
+)  # “Deliberately duplicated from main.cut: this file has to work alone”
+_REMARK = re.compile(r"\s*(?:#|//|/?\*)")
 _ASKS = {"fetch", "axios", "request", "http", "api", "dio", "client", "authfetch"}
 
 Read = Callable[[int, list[str]], Iterable[str]]
@@ -124,6 +130,9 @@ def _pairs(
                 and e["role"] in (("product", "tool") if products else ("tool",))
                 and e["end"] - e["line"] + 1 >= LINES
                 and not _PAST & set(e["path"].split("/")[:-1])
+                and not re.search(
+                    r"(?:^|\.)__\w+__$", e["name"]
+                )  # Python asks each class and module for it by that name
             ):
                 some.append((at, e))
                 rows.append(row)
@@ -172,19 +181,21 @@ def _pairs(
                 continue
             other = _other(names[i], names[j]) or _turned(names[i], names[j]) or _turned(homes[i], homes[j])
             maybe.append((i, j, a, other))
-    code = _code(some, sorted({k for i, j, *_ in maybe for k in (i, j)}), read, cancelled)
+    code, says = _code(some, sorted({k for i, j, *_ in maybe for k in (i, j)}), read, cancelled)
     for i, j, a, other in maybe:
+        if _meant(says[i], some[j][1]) or _meant(says[j], some[i][1]):
+            continue
         yield some[i], some[j], telling.signs(code[i], code[j], a, other, max(family[i], family[j]))
 
 
 def _code(
     some: list[tuple[int, dict]], want: list[int], read: Read, cancelled: Callable[[], bool]
-) -> dict[int, telling.Read]:
-    """What is in each of these. Each file is read once."""
+) -> tuple[dict[int, telling.Read], dict[int, str]]:
+    """What is in each of these, and the same with the remarks above it and without its first line. Each file is read once."""
     of = defaultdict(lambda: defaultdict(list))
     for k in want:
         of[some[k][0]][some[k][1]["path"]].append(k)
-    out = {}
+    out, says = {}, {}
     for at, files in of.items():
         for text, here in zip(read(at, list(files)), files.values()):
             if cancelled():
@@ -193,7 +204,18 @@ def _code(
             for k in here:
                 e = some[k][1]
                 out[k] = telling.Read(e, "\n".join(lines[e["line"] - 1 : e["end"]]))
-    return out
+                top = e["line"] - 1
+                while top > 0 and _REMARK.match(lines[top - 1]):
+                    top -= 1
+                says[k] = "\n".join([*lines[top : e["line"] - 1], *lines[e["line"] : e["end"]]])
+    return out, says
+
+
+def _meant(says: str, other: dict) -> bool:
+    """Does it say that it is a copy of that one, and that this is no accident?"""
+    names = {other["name"].rsplit(".", 1)[-1], posixpath.basename(other["path"]).split(".")[0]}
+    named = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)")
+    return any(named.search(says, max(0, m.start() - 80), m.end() + 80) for m in _MEANT.finditer(says))
 
 
 def find(

@@ -33,11 +33,12 @@ FIT = {
     "later": 10,
     "hush": 5,
     "same": 1,
-    "helpers": 3,
+    "helpers": 12,
     "twice": 2,
     "alike": 3,
 }  # what a person can still look through in one pull request
 LINES = 800  # and no more than this to take out, unless one alone is longer
+DIFFERS = 4  # a function whose copies differ takes as much thought as four that are the same but for names and values
 KEPT = 300  # jobs that are remembered, so that the check knows what it was about
 _READ = "gmst read the code as it was committed, and ran nothing."
 _BLIND = (
@@ -169,7 +170,8 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
         "functions that were written more than once",
         f"{_READ} It compared all functions without the names of their variables. Places that are nearly the same can still do something else.",
         [
-            "Look at the differences first. Do they do the same job? Then keep one, in the first place unless another fits better, and let the others bring it in.",
+            "Begin with those that are the same everywhere. Then look at what differs in the others: do they do the same job?",
+            "If so, keep one, in the first place unless another fits better, and let the others bring it in. Where that cannot be done, such as in two programs that share no code, leave them, and add that to `.gmst.toml` as below.",
             "What differs on purpose becomes something that the caller says, or stays a function of its own.",
             "Take out what nobody uses any more after that.",
         ],
@@ -270,10 +272,11 @@ def _known() -> dict[str, dict]:
 
 def every() -> list[dict]:
     """What there is to give away: each kind, how many, and how many go in one job."""
-    return [
-        {"kind": k, "n": len(d[k]), "each": FIT[k], "title": _title(k, len(d[k])), "first": d[k][0]["id"]}
-        for k, d in _known().items()
-    ]
+    out = []
+    for k, d in _known().items():
+        now = _batches(k, d, d[k])[0]
+        out.append({"kind": k, "n": len(d[k]), "each": len(now), "title": _title(k, len(d[k])), "first": now[0]["id"]})
+    return out
 
 
 def _title(kind: str, n: int) -> str:
@@ -357,15 +360,22 @@ def _named(known: dict[str, dict], what: list[str]) -> tuple[str, dict, list[dic
 
 
 def _batches(kind: str, d: dict, some: list[dict]) -> list[list[dict]]:
-    """In the order of the list, each in one repository and small enough to look through."""
+    """In the order of the list, each in one repository and small enough to look through. Functions that are the same everywhere come first: they are the quick ones."""
+
+    def takes(x: dict) -> int:
+        return DIFFERS if kind == "helpers" and any(p[4] < 1 for p in x["places"]) else 1
+
+    def lines(x: dict) -> int:
+        return x.get("again", 0) if kind == "helpers" else x.get("all", 0)
+
     now: dict[str, list[dict]] = {}
     out: list[list[dict]] = []
-    for x in some:
+    for x in sorted(some, key=takes):
         path = _of(kind, d, x)[1]["path"]
         if (
             path not in now
-            or len(now[path]) >= FIT[kind]
-            or sum(y.get("all", 0) for y in now[path]) + x.get("all", 0) > LINES
+            or sum(map(takes, now[path])) + takes(x) > FIT[kind]
+            or sum(map(lines, now[path])) + lines(x) > LINES
         ):
             now[path] = []
             out.append(now[path])
