@@ -311,7 +311,7 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 
 It goes by what stands in the code, by what your history says about each file, and by a small language model that runs on your computer. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong, so read the first few before you decide.
 
-For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`, and begin with the files that it names.”
+For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`, and begin with the files that it names. Then search on yourself: it does not find them all.”
 
 ## Before you write it
 

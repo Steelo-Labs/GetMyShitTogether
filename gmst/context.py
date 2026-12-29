@@ -28,6 +28,12 @@ PAST = 6000  # so many changes back
 WIDE = 30  # a change of more files than this says little about each of them
 YEAR = 365 * 86_400
 LIKE = 40  # so many changes that are most like this one have a say
+# Agents that got the list alone were a third quicker, and stopped too soon: they found fewer of the files. So it says this.
+GOES_ON = (
+    "START HERE, DO NOT STOP HERE: on average about 3 in 10 of the files that change are not in this list. "
+    "Open the first few, then search the code for the words and names of the request yourself, "
+    "and for who uses what you will change and its tests."
+)
 MOST = 10  # files in an answer
 BODY = 0.4  # a word that is only in the longer description counts for so much of one in the first line
 # How much each side counts. Learned from what really changed in public projects, with one project left out at a time.
@@ -327,6 +333,7 @@ def ask(
         )
     return {
         "question": question,
+        "next": GOES_ON,
         "repo": repo,
         "commit": place.commit,
         "files": files,

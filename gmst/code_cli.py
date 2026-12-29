@@ -187,7 +187,7 @@ def _code(a, line) -> int:
                 print(f"    … and {len(some) - 10:,} more. --json has them all.")
         print(f"\n  {work.CARE}")
     for said in r.get("unread", []):
-        print(clean(f"\n{said}"))
+        print("\n" + clean(said))
     if r["silent"]:
         print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
     if r["same"]:
@@ -865,9 +865,9 @@ def _context(a, line) -> int:
     if not got["files"]:
         print("Nothing here speaks of this. Say it in other words, or in those that the code uses.")
         return 1
-    print(f"THIS CHANGE MOST LIKELY TOUCHES, the best first, out of {got['of']:,} files:")
+    print(f"THIS CHANGE MOST LIKELY TOUCHES, the best first, out of {got['of']:,} files.\n{context.GOES_ON}")
     for n, f in enumerate(got["files"], 1):
-        print(clean(f"\n{n:>3}. {f['path']}" + ("  (test)" if f["role"] == "test" else "")))
+        print("\n" + clean(f"{n:>3}. {f['path']}" + ("  (test)" if f["role"] == "test" else "")))
         for e in f["makes"]:
             print(clean(f"       {e['line']}-{e['end']}  {e['name']}" + (f": {e['does'][:110]}" if e["does"] else "")))
         if f["words"]:
@@ -876,7 +876,7 @@ def _context(a, line) -> int:
             print(clean(f"       changed before for: {c['said']} ({c['commit']})"))
         if f["along"]:
             print(clean(f"       often changes along with: {', '.join(f['along'])}"))
-    print("\nIt can be wrong: read the first few before you decide. To see what a change did: git show ID")
+    print("\nTo see what a change did: git show ID")
     if got["shallow"] or not got["past"]:
         print("The history is not all here, and that is half of what it goes by: git fetch --unshallow")
     if got["unread"]:

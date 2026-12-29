@@ -87,6 +87,7 @@ def test_on_the_command_line(garden, capsys, tmp_path):
     assert main(["context", "water", "a", "bed", "--in", str(garden), "--most", "2"]) == 0
     said = capsys.readouterr().out
     assert "1. src/beds.ts" in said and "2-4  water: Opens the valve of one bed" in said and "\n  3. " not in said
+    assert "\ufffd" not in said and "DO NOT STOP HERE" in said.split("1. src")[0]  # an agent reads the top, and goes on
     assert main(["context", "water a bed", "--in", str(garden), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["files"][0]["path"] == "src/beds.ts"
     assert main(["context", "...", "--in", str(garden)]) == 2
