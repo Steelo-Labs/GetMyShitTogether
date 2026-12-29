@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import math
 import os
+import posixpath
 import re
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from functools import lru_cache
 
 from . import before, git, meaning, tools, unused, work
 from .scan import Progress
@@ -83,6 +85,20 @@ def _top(scores: dict, most: float | None = None) -> dict:
     return {k: v / most for k, v in scores.items()} if most > 0 else {}
 
 
+@lru_cache(200_000)
+def _stem(word: str) -> str:
+    return (tools.terms(word) or [""])[0]
+
+
+def _words(text: str) -> Counter:
+    """The words in a file, with those that a name is put together from: bookmarkList is about a bookmark and a list."""
+    out: Counter = Counter()
+    for w, n in Counter(re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+", text)).items():
+        if len(w) > 1 and (one := _stem(w)):
+            out[one] += n
+    return out
+
+
 class Place:
     """What is known of one repository, for as many questions as there are."""
 
@@ -104,9 +120,17 @@ class Place:
         ]
         self.files = [p for p, _ in some]
         self.at = {p: i for i, p in enumerate(self.files)}
-        self.texts = [raw.decode("utf-8", "replace") for raw in git.read(repo, [b for _, b in some])]
+        self.long, self.terms = [], defaultdict(dict)  # of each word: how often it is in which file
+        for i, raw in enumerate(git.read(repo, [b for _, b in some])):
+            words = _words(raw.decode("utf-8", "replace"))
+            self.long.append(sum(words.values()))
+            for w, n in words.items():
+                self.terms[w][i] = n
         self.title = [Counter(tools.terms(p)) for p in self.files]
-        self.usual = sum(map(len, self.texts)) / (len(self.texts) or 1)
+        self.usual = sum(self.long) / (len(self.long) or 1) or 1
+        self.kin = defaultdict(list)
+        for i, p in enumerate(self.files):
+            self.kin[posixpath.dirname(p)].append(i)
         self.index = tools.Index(self.found["items"])
         self.past = [
             (when, said(text), files)
@@ -139,25 +163,26 @@ class Place:
         """For each side: how much it says for each file, 0 to 1."""
         asked = list(dict.fromkeys(tools.terms(question)))
         out: dict[str, dict[int, float]] = {}
-        # words in the file. A short word only where it begins one
-        put = {
-            w: re.compile(rf"(?<![A-Za-z])(?:{re.escape(w)}|{re.escape(w.upper())})|{re.escape(w.capitalize())}")
-            for w in asked
-        }
-        count = {
-            w: {i: n for i, t in enumerate(self.texts) if (n := sum(1 for _ in p.finditer(t)))} for w, p in put.items()
-        }
-        rare = lambda w, some, n: math.log(1 + (n - len(some) + 0.5) / (len(some) + 0.5))  # noqa: E731
+        first = set(tools.terms(question.split("\n")[0]))
+        rare = lambda w, some, n: math.log(1 + (n - len(some) + 0.5) / (len(some) + 0.5)) * (1 if w in first else 0.4)  # noqa: E731
         text, name = Counter(), Counter()
-        for w, some in count.items():
-            weight = rare(w, some, len(self.files))
+        for w in asked:
+            weight = rare(w, some := self.terms.get(w, {}), len(self.files))
             for i, n in some.items():
-                text[i] += weight * n * 2.2 / (n + 1.2 * (0.4 + 0.6 * len(self.texts[i]) / self.usual))
+                text[i] += weight * n * 2.2 / (n + 1.2 * (0.4 + 0.6 * self.long[i] / self.usual))
         for w in asked:
             some = [i for i, c in enumerate(self.title) if w in c]
             for i in some:
                 name[i] += rare(w, some, len(self.files))
         out["text"], out["name"] = _top(text), _top(name)
+        out["folder"] = _top(
+            {
+                i: s
+                for some in self.kin.values()
+                if (s := sum(sorted((out["text"].get(i, 0) + out["name"].get(i, 0) for i in some), reverse=True)[:3]))
+                for i in some
+            }
+        )
         # what it makes
         items = self.found["items"]
         makes: Counter = Counter()
@@ -175,14 +200,14 @@ class Place:
             out["means"] = {i: v[0] for i, v in best.items()}
             out["means3"] = {i: sum(v) / 3 for i, v in best.items()}
         # what was changed for it before
-        n = len(self.past)
-        for side, scores in (("before", self._like(asked, n)), ("before_means", self._near(question))):
-            votes: Counter = Counter()
+        for side, scores in (("before", self._like(asked, first)), ("before_means", self._near(question))):
+            votes, late = Counter(), Counter()
             for k, s in scores[:40]:
                 files = self.past[k][2]
                 for i in files if len(files) <= WIDE else ():
                     votes[i] += s / math.sqrt(len(files))
-            out[side] = _top(votes)
+                    late[i] += s / math.sqrt(len(files)) * 0.5 ** ((self.now - self.past[k][0]) / YEAR)
+            out[side], out[side + "_late"] = _top(votes), _top(late)
             out[side + "_best"] = {}
             for k, s in scores[:40]:
                 for i in self.past[k][2]:
@@ -192,11 +217,15 @@ class Place:
         out["fresh"] = {i: 0.5 ** ((self.now - w) / (YEAR / 4)) for i, w in self.last.items()}
         return out
 
-    def _like(self, asked: list[str], n: int) -> list[tuple[int, float]]:
-        weight = {w: math.log(1 + (n - self.often[w] + 0.5) / (self.often[w] + 0.5)) for w in asked}
-        full = sum(weight.values()) or 1
+    def _like(self, asked: list[str], first: set[str]) -> list[tuple[int, float]]:
+        n = len(self.past)
+        weight = {
+            w: math.log(1 + (n - self.often[w] + 0.5) / (self.often[w] + 0.5)) * (1 if w in first else 0.4)
+            for w in asked
+        }
+        full, those = sum(weight.values()) or 1, set(asked)
         got = [
-            (k, sum(weight[w] for w in asked if w in c) / full / (1 + 0.02 * len(c))) for k, c in enumerate(self.words)
+            (k, sum(weight[w] for w in those & c.keys()) / full / (1 + 0.02 * len(c))) for k, c in enumerate(self.words)
         ]
         return sorted((x for x in got if x[1] > 0), key=lambda x: -x[1])
 
