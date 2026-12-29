@@ -210,6 +210,13 @@ def test_the_window_has_every_script():
         assert not said.returncode, said.stderr
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is not here")
+def test_how_long_ago():
+    ask_it = "import { ago } from './say.js'; const now = Date.now() / 1000; console.log(JSON.stringify([0, 13, 23, 25, 37, 60, 24 * 59, 24 * 90, 24 * 800].map((h) => ago(now - h * 3600))))"
+    said = subprocess.run(["node", "--input-type=module", "-e", ask_it], cwd=server.UI, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    assert json.loads(said) == ["today", "today", "today", "yesterday", "yesterday", "3 days ago", "59 days ago", "3 months ago", "2 years ago"]
+
+
 @pytest.mark.skipif(not git.there(), reason="git is not here")
 def test_one_repository_at_a_time(page, tmp_path):
     """The parts of work mode for one repository. All of it is made up."""

@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -156,9 +157,10 @@ def test_it_notes_the_room_once_a_day(pc):
     assert [x["day"] for x in past] == ["x9", "x6", "x3", time.strftime("%Y-%m-%d")] and "it is full in about" in next(x for x in found if x["area"] == "Room")["says"]
 
 
-def test_a_full_drive_still_gets_its_answer(pc, monkeypatch, capsys):
+@pytest.mark.parametrize("error", [OSError, sqlite3.OperationalError])
+def test_a_full_drive_still_gets_its_answer(pc, monkeypatch, capsys, error):
     def full(*_):
-        raise OSError("database or disk is full")
+        raise error("database or disk is full")
     monkeypatch.setattr(work, "save", full)
     assert cli.main(["pc"]) == 0 and "Quick SSD reports no problem" in capsys.readouterr().out
 

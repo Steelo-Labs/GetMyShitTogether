@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import sqlite3
 import sys
 import time
 from collections import defaultdict
@@ -54,7 +55,7 @@ def look(progress: Callable[..., None] = lambda **_: None, cancelled: Callable[[
     result = {"at": facts["at"], "found": judge(facts)}
     try:
         work.save("health", result)
-    except OSError:  # no room for it: this answer is on the screen all the same
+    except (OSError, sqlite3.Error):  # no room for it, or another gmst writes: this answer is on the screen all the same
         pass
     return result
 
