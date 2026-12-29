@@ -22,6 +22,7 @@ from . import (
     branch,
     byhand,
     clear,
+    compare,
     done,
     dupes,
     first,
@@ -687,6 +688,18 @@ def _before(a, line) -> int:
     return 0
 
 
+def _compare(a, line) -> int:
+    """Before and after, by the same counts."""
+    if not (own := _one(a.repo)):
+        return 2
+    got = compare.look(own, a.before, a.after, line)
+    line.end()
+    if a.json:
+        return _json(got)
+    sys.stdout.write("\n".join(map(clean, compare.text(got, a.md).split("\n"))))
+    return 0
+
+
 def _new(a, line) -> int:
     """What a branch adds that is here already."""
     if not (own := _one(a.repo)):
@@ -965,7 +978,7 @@ HELP = {
         "settings": "how to sort", "apply": "carry out the plan", "runs": "what was done before", "undo": "put it back"},
     "Find": {"where": "a file, also by the place it had before a move", "recent": "the folders that were worked in last"},
     "This computer": {"pc": "drives, memory, and what starts with it", "free": "room: what developer tools can make again", "mess": "what developer programs left behind"},
-    "Code: before you write": {"before": "is it here already? Use it, merge first, or build it", "commands": "the commands for every day, and a search in the others", "tools": "every script, test, hook and command, and a search", "new": "what a branch adds that is here already"},
+    "Code: before you write": {"before": "is it here already? Use it, merge first, or build it", "commands": "the commands for every day, and a search in the others", "tools": "every script, test, hook and command, and a search", "new": "what a branch adds that is here already", "compare": "before and after: what there is to read, and what is unused, repeated or hard to follow"},
     "Code: make it better": {"debt": "what to do first", "code": "what was written twice", "job": "give one of these to an agent, and check the branch when it is done", "fix": "make one of what was written again, on a branch", "tidy": "loose scripts into folders, on a branch", "untangle": "folders that need each other", "keep": "say why something stays"},
     "The app": {"ui": "open it. The same as gmst with nothing after it"},
 }
@@ -1182,6 +1195,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--check", action="store_true", help="end with 1 when it finds something, so that a check fails")
     s.add_argument("--md", action="store_true", help="print it in Markdown, for a comment on the pull request")
     s.add_argument("--json", action="store_true", help="for a program")
+    s = sub.add_parser("compare", help="before and after a clean-up: what there is to read, what nobody uses, what is there twice and what is hard to follow, for two versions; changes nothing")
+    s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
+    s.add_argument("--from", dest="before", metavar="VERSION", default="", help="the version before. Without it: where this branch left the main line")
+    s.add_argument("--to", dest="after", metavar="VERSION", default="HEAD", help="the version after. Without it: what is committed here")
+    s.add_argument("--md", action="store_true", help="print it in Markdown, for a pull request")
+    s.add_argument("--json", action="store_true", help="for a program")
     s = sub.add_parser("keep", help="the lines for .gmst.toml that say why something stays, so that nobody asks again; only prints them")
     s.add_argument("what", help="a file, a file and a name (src/a.ts:rows), or a folder with a / at the end")
     s.add_argument("because", nargs="+", help="why it stays")
@@ -1253,6 +1272,8 @@ def main(argv: list[str] | None = None) -> int:
             return _told(_fix, a, line)
         if a.cmd == "new":
             return _new(a, line)
+        if a.cmd == "compare":
+            return _compare(a, line)
         if a.cmd == "keep":
             return _keep(a)
         if a.cmd == "mess":  # it only weighs known places, so it may look where nothing is ever sorted

@@ -657,8 +657,8 @@ def repositories(folder: str) -> list[str]:
     return [str(p) for p in ([own] if own else []) + inner] or ([git.top(folder)] if git.top(folder) else [])
 
 
-def find(repos: list[dict], products: bool = False, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
-    """repos: [{"path": …, "version": "HEAD"}]. products: the code of the product too, not only scripts, tools and tests."""
+def find(repos: list[dict], products: bool = False, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, remember: bool = True) -> dict:
+    """repos: [{"path": …, "version": "HEAD"}]. products: the code of the product too, not only scripts, tools and tests. remember: it is kept as the last look, and the answer is short."""
     if not repos:
         raise ValueError("Choose at least one repository first.")
     began, files, left, trees, silent = time.time(), [], Counter(), [], []
@@ -775,6 +775,8 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     progress(stage="Working out what to do")
     what.judge(out, cancelled)
     out["same"].sort(key=lambda s: s["do"]["after"] - s["do"]["before"])  # what saves the most comes first
+    if not remember:
+        return out
     save("found", out)
     return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": len(every), "twice": len(jobs), "alike": len(pairs), "trees": len(trees)}
 

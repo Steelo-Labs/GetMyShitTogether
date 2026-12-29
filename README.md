@@ -333,6 +333,8 @@ For an agent, put this in its instructions: “Before you write a function or a 
 
 Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs without the shared code"` prints the lines for `.gmst.toml`. Commit them, and nobody has to ask again, in Code debt neither.
 
+**Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. There is no mark out of ten, as that would hide which of them moved.
+
 **Help**, at the top or with F1, explains each page and lists the keys.
 
 ## Command line
@@ -365,6 +367,7 @@ gmst fix   C:\code\shop   functions that were written again, word for word, and 
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
+gmst compare               is it cleaner now? The same counts before and after your branch, or for any two versions
 gmst new                   what your branch adds that is here already. --check makes a check fail
 gmst commands              the commands of a repository that people need every day. --find finds another one
 gmst untangle              folders that need each other, and the moves that help most
