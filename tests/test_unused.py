@@ -1543,9 +1543,9 @@ def test_a_file_that_python_loads_can_hold_what_nobody_asks_for():
         "manage.py": "import django\ndjango.go('garden.urls')\n",
     }
     assert not look(files)
-    assert look(files | {"main.py": "from garden import urls\nprint(urls.urlpatterns)\n"}).keys() == {
-        "garden/urls.py:left"
-    }
+    asks = {"main.py": "from garden import urls\nprint(urls.urlpatterns)\n"}
+    assert not look(files | asks)  # a text names it, for somebody else
+    assert look(asks | {k: v for k, v in files.items() if k != "manage.py"}).keys() == {"garden/urls.py:left"}
 
 
 @pytest.mark.parametrize(
@@ -1597,7 +1597,12 @@ def test_a_class_can_be_found_by_what_it_is_made_from(base, dead):
     ],
 )
 def test_the_same_name_from_another_file_is_no_use_of_this_one(use, dead):
-    files = {"app.py": BEDS + "\n\nprint(1)\n", "garden/__init__.py": "", "garden/beds.py": BEDS, "main.py": use}
+    files = {
+        "app.py": BEDS + "\n\nif __name__ == '__main__':\n    print(1)\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": BEDS,
+        "main.py": use,
+    }
     assert ("app.py:mow" in look(files)) == dead
 
 

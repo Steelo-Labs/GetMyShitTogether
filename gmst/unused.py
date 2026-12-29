@@ -458,7 +458,9 @@ class File:
             str, list[str]
         ] = {}  # Python: what else a name in spaces can stand for, as in try: … except ImportError: …
         self.starts: list[str] = []  # JavaScript: what it asks of Python that it starts itself
-        self.bare: list[str] = []  # Python: what it brought in and hands on as it is, as in getattr(steps, name)
+        self.bare: list[
+            tuple[str, str]
+        ] = []  # Python: what it brought in and hands on as it is, and to what: getattr(steps, name). "": to nothing that is called
 
 
 # ---- reading one file ----
@@ -1170,6 +1172,9 @@ _PLAIN = set(
     "object ABC Protocol Generic Enum IntEnum StrEnum Flag IntFlag str int float bytes dict list set tuple TypedDict NamedTuple BaseModel SimpleNamespace".split()
 )  # nobody goes and looks for all classes that are made from one of these
 _FAILS = re.compile(r"(?:Error|Exception|Warning)$")
+_TABLES = {"Model", "Base", "DeclarativeBase", "SQLModel", "Document", "EmbeddedDocument"}
+_LOOKS_IN = {"getattr", "vars", "dir", "getmembers"}
+_LEAVES = set("print reload isinstance issubclass type id repr str bool len callable patch object".split())
 
 
 def _python(f: File, top: ast.Module) -> None:
@@ -1202,7 +1207,8 @@ def _python(f: File, top: ast.Module) -> None:
             if not (isinstance(what, ast.Constant) and len(str(what.value)) > 1):  # how it begins is known: see asks
                 f.any.append("*")
 
-    bare: set[str] = set()
+    bare: set[tuple[str, str]] = set()
+    to: dict[int, str] = {}  # what is handed to a call, and what is called
 
     def uses(x: ast.AST, into: Piece) -> None:
         todo, held, page = [x], set(), set()
@@ -1213,7 +1219,7 @@ def _python(f: File, top: ast.Module) -> None:
             if isinstance(y, ast.Name):
                 into.names.add(y.id)
                 if id(y) not in held and isinstance(y.ctx, ast.Load):
-                    bare.add(y.id)
+                    bare.add((y.id, to.get(id(y), "")))
             elif isinstance(y, ast.Attribute):
                 into.parts.add(y.attr)
                 if y.attr != "__dict__":
@@ -1225,7 +1231,7 @@ def _python(f: File, top: ast.Module) -> None:
                     base, chain = base.value, f"{base.attr}.{chain}"
                 into.chains.add(whole := f"{base.id if isinstance(base, ast.Name) else ''}.{chain}")
                 if id(y) not in held:
-                    bare.add(whole.removesuffix(".__dict__"))
+                    bare.add((whole.removesuffix(".__dict__"), to.get(id(y), "vars" if y.attr == "__dict__" else "")))
             elif (
                 isinstance(y, ast.Constant)
                 and isinstance(y.value, str)
@@ -1245,7 +1251,13 @@ def _python(f: File, top: ast.Module) -> None:
             elif isinstance(y, ast.Assign):
                 holds(y)
             elif isinstance(y, ast.Call):
+                many = len(f.any)
                 asks(y, into)
+                name = ast.unparse(y.func)
+                if name in ("getattr", "hasattr", "setattr") and len(f.any) == many:
+                    name = "print"  # the name that it asks for is written there
+                for z in (*y.args, *(k.value for k in y.keywords)):
+                    to[id(z)] = name[:200]
             elif isinstance(y, ast.Subscript) and getattr(y.slice, "id", "") == "__name__":  # sys.modules[__name__]
                 f.any.append("@")
             todo += ast.iter_child_nodes(y)
@@ -1410,7 +1422,16 @@ def _python(f: File, top: ast.Module) -> None:
             uses(x, f.top)
     for p, x in made_of:
         p.found = 2 if x.keywords else max((found(y) for y in x.bases), default=0)
-    f.bare = sorted(bare & {*f.spaces, *f.picks})
+    f.bare = sorted(x for x in bare if x[0] in f.spaces or x[0] in f.picks)
+    tables = {
+        x.name
+        for x in top.body
+        if isinstance(x, ast.ClassDef) and any(getattr(y, "attr", getattr(y, "id", "")) in _TABLES for y in x.bases)
+    }
+    for p, x in made_of:  # a row of the database can be read through another table, and no code says its name
+        if p.name in tables or any(getattr(y, "id", "") in tables for y in x.bases):
+            tables.add(p.name)
+            p.marked = True
 
 
 # ---- all files of one repository ----
@@ -1482,7 +1503,7 @@ class Repo:
         )  # files that a package or a cloud gives to somebody else: "main" of package.json, the worker of wrangler.toml
         self.modules: set[str] = set()  # Python: garden.settings.dev, as a setting says it
         self.texts: set[str] = set()  # the same, when it is not only started: garden.run:app, python -m garden.run
-        self.words: set[str] = set()  # what a setting says that can be a name in code
+        self.spoken: set[str] = set()  # what a setting says that can be a name in code
         self.tests: set[str] = set()  # Python: how the names of files with tests look here
         self.told: set[tuple[str, str]] = set()  # (a file without its ending, a name in it), as a setting says it
         self.apps: dict[str, bool] = {}  # each folder with a package.json: is it private, and offers nothing by name?
@@ -1621,8 +1642,8 @@ class Repo:
             self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in _CODE_FILE.findall(text))
         if ext not in PAGES:
             self.commands |= _python_inside(text)
-            self.words.update(_VALUE.findall(text))
-            self.words.update(_NAME.findall(text))
+            self.spoken.update(_VALUE.findall(text))
+            self.spoken.update(_NAME.findall(text))
         if ext not in PAGES and ext != ".json":
             self.modules.update(_MODULE.findall(text))
             self.texts.update(
@@ -2428,10 +2449,8 @@ class Repo:
                 for where in f.whole:
                     for j in self.place(i, where):
                         offer(j)
-                for name in f.bare if f.role != "test" else ():  # getattr(steps, name): any of it can be asked for
-                    for j in self._as_module(i).get(name, ()):
-                        if j != i:
-                            offer(j)
+                for j in self._opens(i):
+                    offer(j)
                 for where in f.later:
                     by_name("default", set(self.place(i, where)))
                     for x in {x for j in self.place(i, where) for x in self.find(j, "default")}:
@@ -2546,7 +2565,7 @@ class Repo:
                     all_of = {where for where, names in g.gives if names is None}
                     self.brought.update(t for where in set(g.takes) - all_of for t in self.place(j, where) if t != j)
                     self.away.update(t for where in all_of for t in self.place(j, where))
-                    self.away.update(t for name in g.bare for t in self._as_module(j).get(name, ()) if t != j)
+                    self.away.update(self._opens(j))
             self.texts = {".".join(x.split(".")[:n]) for x in texts for n in range(1, x.count(".") + 2)}
         parts = f.path[:-3].split("/")
         if (
@@ -2558,13 +2577,32 @@ class Repo:
             and not _STARTED.search(f.path)
         ):  # app.config.from_object("garden.defaults")
             return False
-        return (
-            i in self.brought
-            or f.main
-            or bool(_STARTED.search(posixpath.basename(f.path)))
-            and f.side
-            and any(p.name in f.top.names for p in f.pieces if p.kind == "function")
-        )  # it does its work when it is loaded. In any other main.py somebody else can ask for a function: a cloud, by its name
+        return i in self.brought or f.main or bool(_STARTED.search(posixpath.basename(f.path))) and f.side
+
+    def _opens(self, i: int) -> set[int]:
+        """Python: the files that this one hands to somebody who can ask them for any name: getattr(steps, name), app.config.from_object(steps)."""
+        f = self.files[i]
+        if not f.bare or f.role == "test":
+            return set()
+        whole, out = self._as_module(i), set()
+        own = {p.name for p in f.pieces if p.of < 0}
+        for name, to in f.bare:
+            some = whole.get(name, set()) - {i}
+            first, last = to.split(".")[0], to.rpartition(".")[2]
+            if not some or last in _LEAVES:
+                continue
+            theirs = (
+                {j for j, _ in self._picked(i, first)}
+                | whole.get(first, set())
+                | whole.get(to.rpartition(".")[0], set())
+            )
+            if (
+                last in _LOOKS_IN or to and not theirs and first not in own | {"self", "cls"}
+            ):  # of what is not from here we know nothing
+                out |= some
+            elif any("*" in self.files[j].any for j in theirs or {i}):
+                out |= some
+        return out
 
     def _is_mentioned(self, i: int, k: int) -> bool:
         """Python: does the name of this stand anywhere but in itself? A class can be found by what it is made from, and a value belongs to a file that is loaded for what it holds."""
@@ -2575,12 +2613,18 @@ class Repo:
                         self.mentions[n].add((j, m))
                     for n in p.names:
                         self.plainly[n].add((j, m))
-        p = self.files[i].pieces[k]
+        f = self.files[i]
+        p = f.pieces[k]
         return (
             p.marked
             or p.kind == "class"
             and p.found > (0 if self.scans else 1)
             or p.does
+            or p.kind == "function"
+            and not (
+                i in self.brought or f.main or any(q.name in f.top.names for q in f.pieces if q.kind == "function")
+            )
+            # it is not said that this file does its work when it is loaded, so a cloud can ask for a function by its name
             or p.kind == "value"
             and not self.files[i].path.endswith("/__init__.py")
             and not self._is_plain(i)
@@ -2588,7 +2632,7 @@ class Repo:
             or p.name in _STARTS
             or p.name in self.said
             or p.name in self.commands
-            or p.name in self.words
+            or p.name in self.spoken
             or self._is_told(self.files[i], p)
             or any(p.name.startswith(start) for f in self.files if f.role != "test" for start in f.asks)
             or bool(self.mentions[p.name] - {(i, k)})

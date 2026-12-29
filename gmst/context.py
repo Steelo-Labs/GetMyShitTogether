@@ -209,10 +209,11 @@ class Place:
             some = [i for i, words in enumerate(self.title) if w in words]
             for i in some:
                 name[i] += rare(w, len(some), len(self.files))
-        items = self.found["items"]
+        items, self.hit = self.found["items"], {}
         for s, k, _ in self.index.ask(question, 400) if asked else ():
             if (i := self.at.get(items[k]["path"])) is not None:
-                makes[i] = max(makes[i], s)
+                if s > makes[i]:
+                    makes[i], self.hit[i] = s, k
         out = {"text": _top(text), "name": _top(name), "makes": _top(makes)}
         weight = {w: rare(w, self.often[w], len(self.past)) for w in asked}
         self.like: dict[int, float] = {}
@@ -286,17 +287,23 @@ def ask(
     if not tools.terms(question):
         raise ValueError("Say in a few words what you want to change.")
     place = Place(repo, version, progress, cancelled)
-    best = place.rank(question)[:most]
+    best = place.rank(question)
     asked = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}
     rare = sorted(asked, key=lambda w: len(place.terms.get(w, ())))
-    fits = defaultdict(list)
+    fits, shows = defaultdict(list), ("name", "line", "end", "kind", "does")
     for e in before.rank(place.found, question[:600]):
         if e["line"] and len(fits[e["path"]]) < 3:
-            fits[e["path"]].append({k: e[k] for k in ("name", "line", "end", "kind", "does")})
+            fits[e["path"]].append({k: e[k] for k in shows})
+    for k in place.hit.values():
+        e = place.found["items"][k]
+        if e["line"] and e["path"] not in fits:
+            fits[e["path"]] = [{k: e[k] for k in shows}]
     like = sorted(place.like, key=lambda k: -place.like[k])[:LIKE]
     top = [i for i, _ in best[:3]]
     files = []
     for i, _ in best:
+        if len(files) == most:
+            break
         path = place.files[i]
         spoken = [asked[w] for w in rare if i in place.terms.get(w, ()) or w in place.title[i]][:6]
         changes = [
@@ -306,6 +313,8 @@ def ask(
         ][:2]
         least = 1 if spoken or changes or path in fits else 0.01  # else that is the reason
         along = [j for j in top if j != i and place.pairs[i][j] >= least]
+        if not (spoken or changes or along or path in fits):
+            continue
         files.append(
             {
                 "path": path,
