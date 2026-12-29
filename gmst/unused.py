@@ -1208,18 +1208,24 @@ def _python(f: File, top: ast.Module) -> None:
                 f.any.append("*")
 
     bare: set[tuple[str, str]] = set()
+    modules: set[str] = set()  # names that got a file: beds = import_module("garden.beds")
     to: dict[int, str] = {}  # what is handed to a call, and what is called
 
     def uses(x: ast.AST, into: Piece) -> None:
-        todo, held, page = [x], set(), set()
+        todo, held, page, mine, some = [x], set(), set(), set(), set()
         while todo:
             y = todo.pop()
             if isinstance(y, ast.Expr) and isinstance(y.value, ast.Constant):
                 page.add(id(y.value))  # what it says about itself
             if isinstance(y, ast.Name):
                 into.names.add(y.id)
-                if id(y) not in held and isinstance(y.ctx, ast.Load):
-                    bare.add((y.id, to.get(id(y), "")))
+                if isinstance(y.ctx, ast.Load):
+                    if id(y) not in held:
+                        some.add((y.id, to.get(id(y), "")))
+                elif into is not f.top:
+                    mine.add(y.id)
+            elif isinstance(y, ast.arg):
+                mine.add(y.arg)
             elif isinstance(y, ast.Attribute):
                 into.parts.add(y.attr)
                 if y.attr != "__dict__":
@@ -1231,7 +1237,7 @@ def _python(f: File, top: ast.Module) -> None:
                     base, chain = base.value, f"{base.attr}.{chain}"
                 into.chains.add(whole := f"{base.id if isinstance(base, ast.Name) else ''}.{chain}")
                 if id(y) not in held:
-                    bare.add((whole.removesuffix(".__dict__"), to.get(id(y), "vars" if y.attr == "__dict__" else "")))
+                    some.add((whole.removesuffix(".__dict__"), to.get(id(y), "vars" if y.attr == "__dict__" else "")))
             elif (
                 isinstance(y, ast.Constant)
                 and isinstance(y.value, str)
@@ -1261,6 +1267,7 @@ def _python(f: File, top: ast.Module) -> None:
             elif isinstance(y, ast.Subscript) and getattr(y.slice, "id", "") == "__name__":  # sys.modules[__name__]
                 f.any.append("@")
             todo += ast.iter_child_nodes(y)
+        bare.update(x for x in some if x[0].split(".")[0] not in mine or x[0] in modules)
 
     def stands(name: str, where: str) -> None:
         """This name stands for that file. With if and else, or try and except, it can stand for more than one."""
@@ -1281,6 +1288,7 @@ def _python(f: File, top: ast.Module) -> None:
             for t in y.targets:
                 if isinstance(t, ast.Name):
                     stands(t.id, where)
+                    modules.add(t.id)
 
     def brings(y: ast.Import | ast.ImportFrom) -> None:
         if isinstance(y, ast.Import):
@@ -2566,7 +2574,7 @@ class Repo:
                     self.brought.update(t for where in set(g.takes) - all_of for t in self.place(j, where) if t != j)
                     self.away.update(t for where in all_of for t in self.place(j, where))
                     self.away.update(self._opens(j))
-            self.texts = {".".join(x.split(".")[:n]) for x in texts for n in range(1, x.count(".") + 2)}
+            self.texts = texts
         parts = f.path[:-3].split("/")
         if (
             i in self.away  # settings.py: from .base import *
@@ -2588,6 +2596,8 @@ class Repo:
         own = {p.name for p in f.pieces if p.of < 0}
         for name, to in f.bare:
             some = whole.get(name, set()) - {i}
+            if some and name in f.picks and any(self.find(j, x) for x, at in f.picks[name] for j in self.place(i, at)):
+                continue  # from garden.beds.mow import mow: that is the function, and no file
             first, last = to.split(".")[0], to.rpartition(".")[2]
             if not some or last in _LEAVES:
                 continue
@@ -2621,6 +2631,7 @@ class Repo:
             and p.found > (0 if self.scans else 1)
             or p.does
             or p.kind == "function"
+            and bool(_STARTED.search(posixpath.basename(f.path)))
             and not (
                 i in self.brought or f.main or any(q.name in f.top.names for q in f.pieces if q.kind == "function")
             )
@@ -2879,6 +2890,7 @@ class Repo:
             i
             for i, some in of.items()
             if (not files[i].side or (i, -1) not in both and files[i].ext != ".py")
+            and not (files[i].exact and files[i].main)  # somebody can start it, whatever is in it
             and i not in loaded
             and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))
         }
