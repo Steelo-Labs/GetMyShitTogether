@@ -33,11 +33,12 @@ FIT = {
     "later": 10,
     "hush": 5,
     "same": 1,
-    "helpers": 3,
+    "helpers": 12,
     "twice": 2,
     "alike": 3,
 }  # what a person can still look through in one pull request
 LINES = 800  # and no more than this to take out, unless one alone is longer
+DIFFERS = 4  # a function whose copies differ takes as much thought as four that are the same but for names and values
 KEPT = 300  # jobs that are remembered, so that the check knows what it was about
 _READ = "gmst read the code as it was committed, and ran nothing."
 _BLIND = (
@@ -169,7 +170,8 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
         "functions that were written more than once",
         f"{_READ} It compared all functions without the names of their variables. Places that are nearly the same can still do something else.",
         [
-            "Look at the differences first. Do they do the same job? Then keep one, in the first place unless another fits better, and let the others bring it in.",
+            "Begin with those that are the same everywhere, but for names and values. Then look at what differs in the others: do they do the same job?",
+            "If so, keep one, in the first place unless another fits better, and let the others bring it in. Where that cannot be done, such as in two programs that share no code, leave them, and say so in the pull request.",
             "What differs on purpose becomes something that the caller says, or stays a function of its own.",
             "Take out what nobody uses any more after that.",
         ],
@@ -270,10 +272,19 @@ def _known() -> dict[str, dict]:
 
 def every() -> list[dict]:
     """What there is to give away: each kind, how many, and how many go in one job."""
-    return [
-        {"kind": k, "n": len(d[k]), "each": FIT[k], "title": _title(k, len(d[k])), "first": d[k][0]["id"]}
-        for k, d in _known().items()
-    ]
+    out = []
+    for k, d in _known().items():
+        parts = _batches(k, d, d[k])
+        out.append(
+            {
+                "kind": k,
+                "n": len(d[k]),
+                "each": max(map(len, parts)),
+                "title": _title(k, len(d[k])),
+                "first": parts[0][0]["id"],
+            }
+        )
+    return out
 
 
 def _title(kind: str, n: int) -> str:
@@ -305,6 +316,7 @@ def pick(what: list[str], part: int = 1, of: str = "") -> dict:
         "at": d["at"],
         "total": total,
         "part": part,
+        "products": bool((work.load("found") or {}).get("products")),
         "items": some,
     }
     if kind not in debt.KINDS:
@@ -357,15 +369,22 @@ def _named(known: dict[str, dict], what: list[str]) -> tuple[str, dict, list[dic
 
 
 def _batches(kind: str, d: dict, some: list[dict]) -> list[list[dict]]:
-    """In the order of the list, each in one repository and small enough to look through."""
+    """In the order of the list, each in one repository and small enough to look through. Functions that are the same everywhere come first: they are the quick ones."""
+
+    def takes(x: dict) -> int:
+        return DIFFERS if kind == "helpers" and not x.get("even") else 1
+
+    def lines(x: dict) -> int:
+        return x.get("again", 0) if kind == "helpers" else x.get("all", 0)
+
     now: dict[str, list[dict]] = {}
     out: list[list[dict]] = []
-    for x in some:
+    for x in sorted(some, key=takes):
         path = _of(kind, d, x)[1]["path"]
         if (
             path not in now
-            or len(now[path]) >= FIT[kind]
-            or sum(y.get("all", 0) for y in now[path]) + x.get("all", 0) > LINES
+            or sum(map(takes, now[path])) + takes(x) > FIT[kind]
+            or sum(map(lines, now[path])) + lines(x) > LINES
         ):
             now[path] = []
             out.append(now[path])
@@ -498,10 +517,11 @@ def brief(job: dict, full: bool = False) -> str:
         "",
     ]
     tests = _tests(r["path"], at) if full else ""
+    left = ", other than those that you left, with the reason in the pull request" if kind == "helpers" else ""
     out += [
         "- The tests and checks of the project pass as they did before. Run them first, to know what passes now."
         + (f" They are: {tests}." if tests else ""),
-        f"- It is committed, and `gmst job {job['id']} --check` in your folder shows no open point. It reads the branch, says what is left, and counts what was won. Put what it prints in the pull request.",
+        f"- It is committed, and `gmst job {job['id']} --check` in your folder shows no open point{left}. It reads the branch, says what is left, and counts what was won. Put what it prints in the pull request.",
     ]
     if kind in debt.KINDS:
         x = items[0]
@@ -515,7 +535,7 @@ def brief(job: dict, full: bool = False) -> str:
     if job["part"] and job["total"] > len(items):
         out += [
             "",
-            f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again first: `gmst first {tools.quoted(r['path'])}`",
+            f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again: {_look(job)}. What is left begins at part 1 then: `gmst job {kind}`.",
         ]
     return "\n".join(out) + "\n"
 
@@ -588,6 +608,11 @@ def start(cards: list[dict], repos: list[dict]) -> str:
     )
 
 
+def _look(job: dict) -> str:
+    """The command that looks at the same code again."""
+    return f"`gmst first {tools.quoted(job['repo']['path'])}{' --product' if job.get('products') else ''}`"
+
+
 def _moved(job: dict) -> str:
     """Did the files change since they were looked at?"""
     r = job["repo"]
@@ -603,7 +628,7 @@ def _moved(job: dict) -> str:
         else [f["path"] for f in job["files"].values() if job["repos"][f["repo"]]["path"] == r["path"]]
     )
     other = [code(p) for p in dict.fromkeys(paths) if blob(r["commit"], p) != blob(now, p)]
-    again = f"Look again first: `gmst first {tools.quoted(r['path'])}`"
+    again = f"Look again first: {_look(job)}"
     return f"This version has moved on since then, to {code(now[:12])}. " + (
         f"Changed in between: {_some(other, 5)}. {again}"
         if other
