@@ -105,7 +105,7 @@ def test_what_is_no_second_one(one, two):
 
 
 def test_what_python_asks_for_by_name_is_no_second_one():
-    a, b = (thing(p, "__getattr__", WATER) for p in ("a/__init__.py", "b/__init__.py"))
+    a, b = (thing(p, "__getattr__", WATER) for p in ("a/beds.py", "b/shed.py"))
     assert not pairs(a, b)
 
 
@@ -115,7 +115,9 @@ def test_what_python_asks_for_by_name_is_no_second_one():
         ("Deliberately duplicated from beds.water_plants: this file works alone.", 0),
         ("A copy of the one in beds.py, on purpose.", 0),
         ("Deliberately copies the list, as the caller changes it.", 1),
+        ("Copied from beds.water_plants on purpose.", 0),
         ("Copied from beds.water_plants.", 1),
+        ("Copies the beds on purpose, as the caller changes them.", 1),
     ],
 )
 @pytest.mark.parametrize("above", [True, False])
@@ -123,6 +125,13 @@ def test_a_copy_that_is_meant_to_be_one(says, found, above):
     one, two = thing("beds.py", "water_plants", WATER), thing("shed.py", "water_plants", WATER, line=2)
     two[0]["above" if above else "inside"] = f"# {says}"
     assert len(pairs(one, two)) == found
+
+
+def test_its_own_first_line_does_not_name_the_other_one():
+    e = {"path": "shed.py", "name": "water_plants", "line": 1, "end": 4}
+    text = "@timed\ndef water_plants(now):\n    # Deliberately copies the list, as the caller changes it.\n    pump(list(now))\n"
+    _, says = twice._code([(0, e)], [0], lambda _, paths: [text], lambda: False)
+    assert "Deliberately" in says[0] and not twice._meant(says[0], {"path": "beds.py", "name": "water_plants"})
 
 
 def test_a_part_that_each_plugin_has():

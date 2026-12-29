@@ -170,7 +170,7 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
         "functions that were written more than once",
         f"{_READ} It compared all functions without the names of their variables. Places that are nearly the same can still do something else.",
         [
-            "Begin with those that are the same everywhere. Then look at what differs in the others: do they do the same job?",
+            "Begin with those that are the same everywhere, but for names and values. Then look at what differs in the others: do they do the same job?",
             "If so, keep one, in the first place unless another fits better, and let the others bring it in. Where that cannot be done, such as in two programs that share no code, leave them, and say so in the pull request.",
             "What differs on purpose becomes something that the caller says, or stays a function of its own.",
             "Take out what nobody uses any more after that.",
@@ -517,10 +517,11 @@ def brief(job: dict, full: bool = False) -> str:
         "",
     ]
     tests = _tests(r["path"], at) if full else ""
+    left = ", other than those that you left, with the reason in the pull request" if kind == "helpers" else ""
     out += [
         "- The tests and checks of the project pass as they did before. Run them first, to know what passes now."
         + (f" They are: {tests}." if tests else ""),
-        f"- It is committed, and `gmst job {job['id']} --check` in your folder shows no open point. It reads the branch, says what is left, and counts what was won. Put what it prints in the pull request.",
+        f"- It is committed, and `gmst job {job['id']} --check` in your folder shows no open point{left}. It reads the branch, says what is left, and counts what was won. Put what it prints in the pull request.",
     ]
     if kind in debt.KINDS:
         x = items[0]
@@ -534,7 +535,7 @@ def brief(job: dict, full: bool = False) -> str:
     if job["part"] and job["total"] > len(items):
         out += [
             "",
-            f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again first: `gmst first {tools.quoted(r['path'])}{' --product' if job.get('products') else ''}`",
+            f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again: {_look(job)}. What is left begins at part 1 then: `gmst job {kind}`.",
         ]
     return "\n".join(out) + "\n"
 
@@ -607,6 +608,11 @@ def start(cards: list[dict], repos: list[dict]) -> str:
     )
 
 
+def _look(job: dict) -> str:
+    """The command that looks at the same code again."""
+    return f"`gmst first {tools.quoted(job['repo']['path'])}{' --product' if job.get('products') else ''}`"
+
+
 def _moved(job: dict) -> str:
     """Did the files change since they were looked at?"""
     r = job["repo"]
@@ -622,7 +628,7 @@ def _moved(job: dict) -> str:
         else [f["path"] for f in job["files"].values() if job["repos"][f["repo"]]["path"] == r["path"]]
     )
     other = [code(p) for p in dict.fromkeys(paths) if blob(r["commit"], p) != blob(now, p)]
-    again = f"Look again first: `gmst first {tools.quoted(r['path'])}`"
+    again = f"Look again first: {_look(job)}"
     return f"This version has moved on since then, to {code(now[:12])}. " + (
         f"Changed in between: {_some(other, 5)}. {again}"
         if other

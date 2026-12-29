@@ -18,6 +18,7 @@ import os
 import re
 import time
 from array import array
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from functools import lru_cache
@@ -355,8 +356,6 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
                 tree = ast.parse(text)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return []
-        from bisect import bisect_left, bisect_right
-
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 a, b = bisect_left(lines, node.lineno), bisect_right(lines, node.end_lineno)
@@ -383,6 +382,32 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
         if b - a >= SMALL and name not in ("main", "constructor", "__init__", "noSuchMethod"):
             out.append((name, first, last, nameless(words, a, b)))
     return out
+
+
+_OPEN = {"export", "default", "public", "private"}  # who may use it is not what it does
+
+
+def _shape(text: list[str], words: list[str], lines: array, fn: tuple[str, int, int, list[str]]) -> int | None:
+    """Two functions with the same one do the same, but for names and values. text: the lines, where how deep they stand says something."""
+    name, first, last, some = fn
+    a, b = bisect_left(lines, first), bisect_right(lines, last)
+    if b - a > 2 * len(some) + 20:  # much more is on these lines
+        return None
+    out, seen, at = [], {}, 0
+    for i in range(a, b):
+        w = words[i]
+        if text and lines[i] != at:
+            at = lines[i]
+            out.append(
+                len(text[at - 1]) - len(text[at - 1].lstrip()) - len(text[first - 1]) + len(text[first - 1].lstrip())
+            )
+        if w == name:
+            out.append("its name")
+        elif w != "x" and nameless(words, i, i + 1) == [w]:
+            out += [w] if w not in _OPEN else []
+        else:
+            out.append(seen.setdefault(w, len(seen)))
+    return hash(tuple(out))
 
 
 def _go(words: list[str], lines: array) -> list[tuple[str, int, int, int, int]]:
@@ -1035,6 +1060,7 @@ def find(
                 left["made by a program or put away"] += 1
                 continue
             words, lines = tokens(text, ext)
+            rows = text.split("\n") if ext == ".py" else []
             if len(words) < LEAST:
                 left["too short to compare"] += 1
                 continue
@@ -1053,7 +1079,7 @@ def find(
                     "words": words,
                     "at": lines,
                     "about": about(path, text, ext, what),
-                    "functions": functions(text, ext, words, lines),
+                    "functions": [(*fn, _shape(rows, words, lines, fn)) for fn in functions(text, ext, words, lines)],
                 }
             )
         for f in files:
@@ -1192,7 +1218,8 @@ def _helpers(
                 "places": places,
                 "files": len({p[0] for p in places}),
                 "again": sum(p[3] - p[2] + 1 for p in places) - max(long),
-                "even": len({tuple(x[4]) for x, _ in g}) == 1,  # the same everywhere, but for names and values
+                "even": len({x[5] for x, _ in g}) == 1
+                and g[0][0][5] is not None,  # the same everywhere, but for names and values
             }
         )
     # Three lines in forty places are worth less than one long function in two.

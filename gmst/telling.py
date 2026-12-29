@@ -20,6 +20,7 @@ _TEXT = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.){
 _NOTE = re.compile(
     r"(?m)^[ \t]*+(?://|#(?!!)|\*|/\*).*$|\s//\s.*$|\"\"\"[\s\S]*?\"\"\"|/\*[\s\S]*?\*/"
 )  # what is said about the code is not the code
+remarks = _NOTE.findall
 _CALL = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*+)\s*+(?:<[^<>()]{0,60}>)?\(")
 _TAG = re.compile(r"<([A-Z][\w.]*)")
 # Words of the languages themselves

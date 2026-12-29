@@ -55,8 +55,8 @@ _SYSTEM = re.compile(
 )  # button.ios.tsx is there next to button.tsx on purpose
 _PAST = {"migrations", "versions"}  # each of these changed a database once, and stays as it was
 _MEANT = re.compile(
-    r"\b(?:deliberate|intentional|on purpose)(?:ly)?\b[^.]{0,40}\b(?:cop(?:y|ies|ied)|duplicat\w+)\b"
-    r"|\b(?:cop(?:y|ies|ied)|duplicat\w+)\b[^.]{0,40}\b(?:deliberate|intentional|on purpose)(?:ly)?\b",
+    r"\b(?:deliberate|intentional|on purpose)(?:ly)?\b(?:[^.]|\.(?=\w)){0,40}\b(?:cop(?:y|ies|ied)|duplicat\w+)\b"
+    r"|\b(?:cop(?:y|ies|ied)|duplicat\w+)\b(?:[^.]|\.(?=\w)){0,40}\b(?:deliberate|intentional|on purpose)(?:ly)?\b",
     re.I,
 )  # “Deliberately duplicated from main.cut: this file has to work alone”
 _REMARK = re.compile(r"\s*(?:#|//|/?\*)")
@@ -191,7 +191,7 @@ def _pairs(
 def _code(
     some: list[tuple[int, dict]], want: list[int], read: Read, cancelled: Callable[[], bool]
 ) -> tuple[dict[int, telling.Read], dict[int, str]]:
-    """What is in each of these, and the same with the remarks above it and without its first line. Each file is read once."""
+    """What is in each of these, and what is said about it: the remarks above it and in it. Each file is read once."""
     of = defaultdict(lambda: defaultdict(list))
     for k in want:
         of[some[k][0]][some[k][1]["path"]].append(k)
@@ -207,14 +207,22 @@ def _code(
                 top = e["line"] - 1
                 while top > 0 and _REMARK.match(lines[top - 1]):
                     top -= 1
-                says[k] = "\n".join([*lines[top : e["line"] - 1], *lines[e["line"] : e["end"]]])
+                says[k] = "\n".join(
+                    [*lines[top : e["line"] - 1], *telling.remarks("\n".join(lines[e["line"] - 1 : e["end"]]))]
+                )
     return out, says
 
 
 def _meant(says: str, other: dict) -> bool:
     """Does it say that it is a copy of that one, and that this is no accident?"""
-    names = {other["name"].rsplit(".", 1)[-1], posixpath.basename(other["path"]).split(".")[0]}
-    named = re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, names))})(?!\w)")
+    names = []
+    for n in {other["name"].rsplit(".", 1)[-1], posixpath.basename(other["path"]).split(".")[0]}:
+        n, plain = (
+            re.escape(n),
+            len(words(n)) < 2,
+        )  # “list” is a word like any other, and `list`, list() and list.py are not
+        names.append(rf"`{n}`|(?<!\w){n}(?=\(|\.\w)|(?<=\w\.){n}(?!\w)" if plain else rf"(?<!\w){n}(?!\w)")
+    named = re.compile("|".join(names))
     return any(named.search(says, max(0, m.start() - 80), m.end() + 80) for m in _MEANT.finditer(says))
 
 

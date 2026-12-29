@@ -198,6 +198,51 @@ def test_a_function_with_one_line_more_is_not_the_same_everywhere(garden):
     assert not work.load("found")["helpers"][0]["even"]
 
 
+ADDS = """def total(rows, tax, off):
+    out = 0
+    for row in rows:
+        if row.price > 0 and row.count > 0:
+            out = out + row.price * row.count
+        elif row.gift:
+            out = out + row.extra
+        out = out + tax - off
+    return out
+"""
+
+
+@pytest.mark.parametrize(
+    "was, now, even",
+    [
+        ("def total(rows, tax, off)", "def summed(lines, vat, less)", True),
+        ("out = 0", "out = 7", True),
+        ("    return out", "        return out", False),
+        ("tax - off", "off - tax", False),
+        ("def total", "async def total", False),
+    ],
+)
+def test_the_same_everywhere_does_the_same(tmp_path, monkeypatch, was, now, even):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    other = ADDS.replace(was, now)
+    if "vat" in now:
+        other = other.replace("in rows", "in lines").replace("tax - off", "vat - less")
+    path = tmp_path / "shop"
+    path.mkdir()
+    run(path, "init", "-q", "-b", "main")
+    rest = "print(sorted({w.strip().lower() for w in open('a.txt') if len(w) > 3}, key=len)[:9])\n" * 3
+    write(path, {"tools/a.py": ADDS + "\n\ntotal([], 1, 2)\n", "tools/b.py": rest + "\n\n" + other}, "x")
+    first.everything([{"path": str(path), "version": "HEAD"}], True)
+    [x] = work.load("found")["helpers"]
+    assert x["even"] == even
+
+
+def test_after_more_work_the_same_code_is_looked_at_again(garden):
+    one = job.pick(["helpers"])
+    write(garden, {"scripts/b.js": FILES["scripts/b.js"] + "sum([1]);\n"}, "more")
+    text = job.brief(one)
+    assert "Look again first: `gmst first" in text and text.count("--product`") == 1
+    assert "other than those that you left" in text
+
+
 @pytest.mark.parametrize("products", [True, False])
 def test_the_next_part_is_looked_for_in_the_same_code(garden, products, monkeypatch):
     first.everything([{"path": str(garden), "version": "HEAD"}], products)
