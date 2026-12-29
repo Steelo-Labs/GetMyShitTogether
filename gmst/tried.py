@@ -7,19 +7,22 @@ Only when somebody asks for it (`gmst try`), as this runs code of the repository
   2. It runs in a program of its own, without your environment, that is stopped when it takes too long. JavaScript and TypeScript run in Node with
      its permissions off (no files, no programs) and in a world of their own, so this needs Node 22.13 or later.
 
+None of this is a wall that nobody can climb. So it is a command of its own, and says that it runs code: use it on code whose tests you would run too.
+
 What comes out is no guess: “the same for 61 of 61 inputs” is said with the number.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
+import itertools
 import json
+import math
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections import Counter, defaultdict
@@ -28,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 from . import before, git
+from . import paths as P
 from .scan import Cancelled, Progress
 
 LONGEST = 80  # lines of a function that is tried
@@ -45,9 +49,14 @@ _BUILT = set(
     "next oct ord pow range repr reversed round set slice sorted str sum tuple type zip True False None NotImplemented Exception ValueError TypeError KeyError "
     "IndexError AttributeError ZeroDivisionError StopIteration ArithmeticError LookupError OverflowError RuntimeError AssertionError UnicodeError NotImplementedError".split()
 )
+_TYPES = set(
+    "Any Optional Union List Dict Tuple Set FrozenSet Iterable Iterator Sequence Mapping MutableMapping MutableSequence Callable Generator Literal Hashable Sized Collection "
+    "Container TypeVar Final Type Deque DefaultDict Reversible Number cast overload".split()
+)
+# Of each module the names, one by one: a module that is written in Python has others in it, and those lead to everything.
 _TAKES = {
-    "math": None,
-    "itertools": None,
+    "math": {x for x in dir(math) if x[0] != "_"},  # written in C, so there is nothing behind them
+    "itertools": {x for x in dir(itertools) if x[0] != "_"},
     "re": set(
         "compile match search fullmatch split findall finditer sub subn escape I M S X A U IGNORECASE MULTILINE DOTALL VERBOSE ASCII UNICODE".split()
     ),
@@ -59,8 +68,8 @@ _TAKES = {
     "operator": set(
         "add sub mul truediv floordiv mod neg pos eq ne lt le gt ge and_ or_ xor not_ itemgetter concat contains getitem".split()
     ),
-    "bisect": None,
-    "heapq": None,
+    "bisect": set("bisect bisect_left bisect_right insort insort_left insort_right".split()),
+    "heapq": set("heappush heappop heapify heapreplace heappushpop merge nlargest nsmallest".split()),
     "statistics": set("mean median mode stdev variance pstdev pvariance fmean".split()),
     "unicodedata": set("normalize category combining".split()),
     "textwrap": set("dedent indent wrap fill shorten".split()),
@@ -69,11 +78,22 @@ _TAKES = {
     "fractions": {"Fraction"},
     "decimal": {"Decimal"},
     "copy": {"copy", "deepcopy"},
-    "typing": None,
-    "types": set(),
-    "__future__": None,
-    "collections.abc": None,
+    "typing": _TYPES,
+    "__future__": {"annotations"},
+    "collections.abc": _TYPES,
 }
+# Only what is on this list. What Python learns later is not tried until somebody looked at it.
+_NODES = tuple(
+    getattr(ast, x)
+    for x in (
+        "FunctionDef arguments arg Return Assign AugAssign AnnAssign For While If Raise Try Assert Expr Pass Break Continue Nonlocal ExceptHandler Delete "
+        "BoolOp NamedExpr BinOp UnaryOp Lambda IfExp Dict Set ListComp SetComp DictComp GeneratorExp comprehension Yield YieldFrom Compare Call keyword "
+        "FormattedValue JoinedStr Constant Attribute Subscript Starred Name List Tuple Slice expr_context boolop operator unaryop cmpop"
+    ).split()
+)
+_NEVER = set(
+    "open eval exec compile getattr setattr delattr globals locals vars dir breakpoint input memoryview object super exit quit help print".split()
+)
 _HIDDEN = re.compile(r"_|(?:gi|cr|ag|f|tb|co|func)_")  # ways from a thing to what is behind it
 
 
@@ -158,29 +178,22 @@ def _plain(n: ast.AST) -> ast.AST:
     return n
 
 
+def _name(n: ast.AST) -> str:
+    return n.name if isinstance(n, ast.FunctionDef) else n.targets[0].id if isinstance(n, ast.Assign) else ""
+
+
 def _check(n: ast.AST, made: dict, taken: dict, needs: dict, depth: int = 0) -> None:
     """All that it names is known to do nothing but work something out. Otherwise _No. needs: what has to come along, in the order that it is made."""
     if depth > 5 or len(needs) > 12:
         raise _No
     _plain(n)
     own = _own(n) if isinstance(n, ast.FunctionDef) else set()
+    if own & (_NEVER | set(taken)) or any(x.startswith("__") for x in own):
+        raise _No  # a name that is one thing here and another one there: which one is meant hangs on where it stands
     direct = {id(x.value) for x in ast.walk(n) if isinstance(x, ast.Attribute)}
-    name = n.name if isinstance(n, ast.FunctionDef) else n.targets[0].id if isinstance(n, ast.Assign) else ""
+    name = _name(n)
     for x in ast.walk(n):
-        if isinstance(
-            x,
-            (
-                ast.Import,
-                ast.ImportFrom,
-                ast.Global,
-                ast.ClassDef,
-                ast.AsyncFunctionDef,
-                ast.Await,
-                ast.AsyncFor,
-                ast.AsyncWith,
-                ast.With,
-            ),
-        ):
+        if not isinstance(x, _NODES):
             raise _No
         if isinstance(x, ast.FunctionDef) and x.decorator_list:
             raise _No
@@ -218,7 +231,7 @@ def _may(module: str, name: str) -> None:
     if module not in _TAKES:
         raise _No
     some = _TAKES[module]
-    if name.startswith("_") or name == "*" or some is not None and name not in some:
+    if name not in some:
         raise _No
 
 
@@ -265,10 +278,19 @@ def script(text: str, typed: bool) -> dict[tuple[str, int], tuple[str, str, int,
             seen |= more
             todo += sorted(more)
         code = "\n;".join(reversed(whole))
-        if todo or len(code) > 30_000 or _JS_NO.search(_TEXT.sub("''", code)):
+        if todo or len(code) > 30_000 or _JS_NO.search(_spelled(code)):  # its texts too: where one ends is a guess here
             continue
         out[name, line] = (code, name, count, typed)
     return out
+
+
+def _spelled(code: str) -> str:
+    """With letters that are written as numbers as the letters that they are: \\u0065val is eval."""
+    return re.sub(
+        r"\\(?:u\{0*([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))",
+        lambda m: chr(min(int(m[1] or m[2] or m[3], 16), 0x10FFFF)),
+        code,
+    )
 
 
 def _count(code: str) -> int | None:
@@ -400,6 +422,8 @@ def inputs(count: int) -> list[list]:
                 ss, ["a", "abc", "o", " ", "L", "hello", "-", "_", " ", "car", "ab", "2", "a", ",", "World"]
             )
         ]
+        lines = ["one\ntwo\nthree\nfour", "a {\n  b\n}\nc", "# x\ny\n\nz", "a,b\nc,d", "k: v\nw: 1"]
+        out += [[t, n] for t in lines for n in (0, 1, 2, 4)] + [[t, u] for t in lines for u in ("\n", "b", "x", ",")]
         out += [
             [s, t]
             for s in ("abc", "hello world foo", "a b c a", "listen")
@@ -442,7 +466,7 @@ def inputs(count: int) -> list[list]:
 _PY = r"""
 import sys, json, math, copy, io
 sys.setrecursionlimit(400)
-job = json.load(open(sys.argv[1], encoding="utf-8")); start = int(sys.argv[2])
+job = json.loads(sys.stdin.buffer.read()); start = int(sys.argv[1])
 fun = {"same": lambda x, *a: x, "even": lambda x, *a: x % 2 == 0, "size": lambda x, *a: len(x), "big": lambda x, *a: x > 2, "add": lambda x, y=1, *a: x + y, "pair": lambda x, *a: [x, x]}
 import builtins
 def take(name, *a, **k):
@@ -482,7 +506,8 @@ for i in range(start, len(job["code"])):
 
 _JS = r"""
 const vm = require("node:vm"), {stripTypeScriptTypes: strip} = require("node:module");
-const job = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8")), start = +process.argv[3];
+let raw = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", d => raw += d); process.stdin.on("end", () => {
+const job = JSON.parse(raw), start = +process.argv[1];
 const world = vm.createContext(Object.create(null), {codeGeneration: {strings: false, wasm: false}});
 const inside = vm.runInContext(`(function(job){
 const fun = {same: x => x, even: x => x % 2 === 0, size: x => x.length, big: x => x > 2, add: (x, y = 1) => x + y, pair: x => [x, x]};
@@ -512,45 +537,39 @@ for (let i = start; i < job.code.length; i++) {
   } catch (e) { got = []; }
   process.stdout.write(JSON.stringify([i, got]) + "\n");
 }
+});
 """
 
 
-def _run(command: list[str], script: str, job: dict) -> dict[int, list]:
-    """What came out of each. One that hangs is left out, and the rest goes on in a new program."""
+def _run(command: list[str], job: dict) -> dict[int, list]:
+    """What came out of each. One that hangs is left out, and the rest goes on in a new program. It writes no file: all goes in and out by hand."""
     out: dict[int, list] = {}
-    with tempfile.TemporaryDirectory(prefix="gmst-try-", ignore_cleanup_errors=True) as at:
-        at = os.path.realpath(at)
-        paths = [os.path.join(at, "run.cjs"), os.path.join(at, "job.json")]
-        for path, text in zip(paths, (script, json.dumps(job))):
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
-        env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "TEMP", "TMP", "TMPDIR")}
-        start = 0
-        while start < len(job["code"]):
-            p = subprocess.Popen(
-                [x.replace("{at}", at) for x in command] + [*paths, str(start)],
-                cwd=at,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+    start, put = 0, json.dumps(job).encode()
+    while start < len(job["code"]):
+        with subprocess.Popen(
+            [*command, str(start)],
+            cwd=os.path.dirname(command[0]),
+            env=_env(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=0x08000000 if P.WINDOWS else 0,
+        ) as p:
             said = {"at": start - 1, "when": time.monotonic() + 8}
             threading.Thread(target=_watch, args=(p, said), daemon=True).start()
-            for line in p.stdout:
-                said["when"] = time.monotonic()
+            with contextlib.suppress(OSError):  # it ended before it had read all
+                p.stdin.write(put)
+                p.stdin.close()
+            for raw in p.stdout:
+                said["when"], line = time.monotonic(), raw.decode("utf-8", "replace")
                 if line.startswith("> "):
                     said["at"] = int(line[2:])
                 elif line.endswith("\n"):
                     i, got = json.loads(line)
                     out[i] = [None if x is None else json.dumps(json.loads(x)) for x in got]
-            p.wait()
-            if said["at"] < start:  # it did not start at all
-                break
-            start = said["at"] + 1
+        if said["at"] < start:  # it did not start at all
+            break
+        start = said["at"] + 1
     return out
 
 
@@ -607,9 +626,42 @@ def _as_said(v: object) -> str:
         return ""
 
 
-def apart(one: list, two: list, count: int) -> list[tuple[list, str, str]]:
+def apart(put: list[list], one: list, two: list) -> list[dict]:
     """The inputs that give something else in the one than in the other: what goes in, and both answers."""
-    return [(args, a, b) for args, a, b in zip(inputs(count), one, two) if a is not None and b is not None and a != b]
+    return [
+        {"in": args, "one": json.loads(a), "two": json.loads(b)}
+        for args, a, b in zip(put, one, two)
+        if a is not None and b is not None and a != b
+    ]
+
+
+def own(codes: tuple[str, str], count: int) -> list[list]:
+    """Inputs made from what the two speak of: a function that does something about “`” has to be given one."""
+    texts, signs, numbers = [], [], []
+    for code in codes:
+        said = [m[0][1:-1] for m in _TEXT.finditer(code)]
+        texts += [x for x in said if 0 < len(x) <= 24]
+        signs += [c for c in "".join([*said, *_PATTERN.findall(code)]) if not c.isalnum() and c != " "]
+        numbers += [
+            float(x) if "." in x else int(x) for x in re.findall(r"(?<![\w.])\d{1,9}(?:\.\d{1,4})?(?![\w.])", code)
+        ]
+    texts, signs, numbers = (list(dict.fromkeys(x)) for x in (texts, signs, numbers))
+    some: list = [*texts[:15], *(f"a{t}b" for t in texts[:15]), *(f"x{c}y {c}" for c in signs[:25])]
+    some += [f"one{c}two{c}{c}three" for c in signs[:10]] + [n + d for n in numbers[:15] for d in (0, 1, -1)]
+    some += (
+        [[x, "a", x] for x in texts[:8]] + [[n, 1, n + 1] for n in numbers[:8]] + [{x: 1, "z": x} for x in texts[:8]]
+    )
+    if count == 1:
+        return [[x] for x in some]
+    base = inputs(count)
+    return [
+        [x if k == at else y for k, y in enumerate(base[(n * 37 + at) % len(base)])]
+        for n, x in enumerate(some * 2)
+        for at in range(count)
+    ][:240]
+
+
+_PATTERN = re.compile(r"(?<=[=(,:\s])/(?![/*])((?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+)/[a-z]*")
 
 
 def _says(answers: Counter) -> bool:
@@ -619,32 +671,52 @@ def _says(answers: Counter) -> bool:
     return len(answers) >= DIFFERENT
 
 
-def node() -> str | None:
-    """Node, when it is here and new enough to shut everything off."""
-    if not (at := shutil.which("node")):
-        return None
-    try:
-        said = subprocess.run([at, "--version"], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    m = re.match(r"v(\d+)\.(\d+)", said)
-    return at if m and (int(m[1]), int(m[2])) >= (23, 5) else None
+def node(repo: str = "") -> str | None:
+    """Node, when it is here and new enough to shut everything off. Never one that lies in the folder we are in, or in what is looked at."""
+    name = "node.exe" if os.name == "nt" else "node"
+    not_in = [os.path.normcase(os.path.realpath(x)) for x in (os.getcwd(), repo) if x]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        at = os.path.join(folder, name)
+        if not os.path.isabs(folder) or not os.path.isfile(at) or not os.access(at, os.X_OK):
+            continue
+        real = os.path.normcase(os.path.realpath(at))
+        if any(real.startswith(x.rstrip(os.sep) + os.sep) for x in not_in):
+            continue
+        try:
+            said = subprocess.run(
+                [at, "--version"], capture_output=True, text=True, timeout=10, cwd=os.path.dirname(at), env=_env()
+            ).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        m = re.match(r"v(\d+)\.(\d+)", said)
+        if m and (int(m[1]), int(m[2])) >= (23, 5):
+            return at
+    return None
 
 
-def answers(some: list[tuple]) -> list[list | None]:
-    """What each of these gives for the inputs. some: what python() or script() said of it."""
+def _env() -> dict[str, str]:
+    """Nothing of yours: a key that stands in your environment is not theirs."""
+    return {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "TEMP", "TMP", "TMPDIR")}
+
+
+def answers(some: list[tuple], own: dict[str, list[list]] | None = None, repo: str = "") -> list[list | None]:
+    """What each of these gives for the inputs. some: what python() or script() said of it. own: inputs by a name of their own, given in place of how many things go in."""
     out: list[list | None] = [None] * len(some)
     for js in (False, True):
         of = [i for i, x in enumerate(some) if (len(x) == 4) == js][:MOST]
-        if not of or js and not (at := node()):
+        if not of or js and not (at := node(repo)):
             continue
-        job = {"built": sorted(_BUILT), "takes": sorted(_TAKES), "inputs": {str(n): inputs(n) for n in (1, 2, 3, 4)}}
-        command = [at, "--permission", "--allow-fs-read={at}", "--max-old-space-size=256"] if js else _python()
+        job = {
+            "built": sorted(_BUILT),
+            "takes": sorted(_TAKES),
+            "inputs": own or {str(n): inputs(n) for n in (1, 2, 3, 4)},
+        }
+        command = [at, "--permission", "--max-old-space-size=256", "-e", _JS] if js else _python()
         parts = [of[k::ATONCE] for k in range(ATONCE)]
         with ThreadPoolExecutor(ATONCE) as pool:
             for part, got in zip(
                 parts,
-                pool.map(lambda p: _run(command, _JS if js else _PY, job | {"code": [some[i] for i in p]}), parts),
+                pool.map(lambda p: _run(command, job | {"code": [some[i] for i in p]}), parts),
             ):
                 for i, one in got.items():
                     out[part[i]] = one if any(x is not None for x in one) else None
@@ -655,12 +727,12 @@ COMMAND = "gmst-tried"  # gmst.exe, started again by itself
 
 
 def _python() -> list[str]:
-    return [sys.executable, COMMAND] if getattr(sys, "frozen", False) else [sys.executable, "-I", "-S"]
+    return [sys.executable, COMMAND] if getattr(sys, "frozen", False) else [sys.executable, "-I", "-S", "-c", _PY]
 
 
 def helper(argv: list[str]) -> int:
     """In the download there is no Python beside it, so it starts itself for this."""
-    sys.argv = ["", *argv[1:]]
+    sys.argv = argv
     exec(compile(_PY, "tried", "exec"), {"__name__": "__main__"})  # noqa: S102 this very file
     return 0
 
@@ -692,34 +764,33 @@ def find(
                 some.append(one)
                 who.append(of[path][key])
     progress(stage="Trying functions with the same input", done=0, total=len(some))
-    gave = answers(some)
+    gave = answers(some, repo=repo)
+    maybe = [
+        (i, j, got)
+        for i, j in _alike(gave, [x[2] for x in some])
+        if (who[i]["path"], who[i]["name"]) != (who[j]["path"], who[j]["name"])
+        and not _calls(some[i], some[j])
+        and (got := same(gave[i], gave[j], some[i][2]))
+    ][:MOST]
+    more = {str(n): own((some[i][0], some[j][0]), some[i][2]) for n, (i, j, _) in enumerate(maybe)}
+    progress(stage="Trying them with what they speak of themselves", done=0, total=len(maybe))
+    twice = answers(
+        [(*some[k][:2], str(n), *some[k][3:]) for n, (i, j, _) in enumerate(maybe) for k in (i, j)], more, repo
+    )
     pairs = []
-    for i, j in _alike(gave, [x[2] for x in some]):
-        a, b, count = who[i], who[j], some[i][2]
-        if (a["path"], a["name"]) == (b["path"], b["name"]) or a["path"] == b["path"] and _calls(some[i], some[j]):
-            continue
-        if got := same(gave[i], gave[j], count):
-            other = [
-                {"in": args, "one": json.loads(x), "two": json.loads(y)}
-                for args, x, y in apart(gave[i], gave[j], count)
-            ]
-            pairs.append(
-                {
-                    "items": [a, b],
-                    "same": got[0],
-                    "of": got[1],
-                    "other": other[:3],
-                    "hands on": _calls(some[i], some[j]),
-                }
-            )
-    pairs = [p for p in pairs if not p.pop("hands on")]
+    for n, (i, j, (_, both)) in enumerate(maybe):
+        one, two = twice[2 * n] or [], twice[2 * n + 1] or []
+        other = apart(more[str(n)], one, two) + apart(inputs(some[i][2]), gave[i], gave[j])
+        both += sum(a is not None and b is not None for a, b in zip(one, two))
+        if len(other) <= (1 - NEARLY) * both and not (other and all(isinstance(x["one"], bool) for x in other)):
+            pairs.append({"items": [who[i], who[j]], "same": both - len(other), "of": both, "other": other[:3]})
     keep = ("path", "line", "end", "name", "does", "by", "n")
     return {
         "repo": repo,
         "commit": look["commit"],
         "read": len(who),
         "tried": sum(x is not None for x in gave),
-        "node": bool(node()),
+        "node": bool(node(repo)),
         "sets": _sets([p | {"items": [{k: e[k] for k in keep} for e in p["items"]]} for p in pairs]),
     }
 

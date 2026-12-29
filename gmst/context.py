@@ -437,6 +437,7 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         at, here = seen[i], files[-1]
         here["best"] = [at["best"], _line(at["lines"][at["best"] - 1])] if at["best"] else None
         if len(files) <= SHOWN:
+            at["spots"] = at["spots"][: (3, 3, 2, 2, 1, 1)[len(files) - 1]]  # the likelier, the more of it
             here["code"] = _places(at, [e for e in place.found["items"] if e["path"] == path and e["line"]])
             here["users"] = [place.files[j] for j in place.users(i)]
             here["tests"] = [place.files[j] for j in place.twins(i)]
