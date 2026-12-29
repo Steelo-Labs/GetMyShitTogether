@@ -286,6 +286,9 @@ def _read_scans(
                     keep()
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
+            for path, answer in asked:  # read already, and not yet asked for
+                if answer.done() and not answer.cancelled() and not answer.exception():
+                    out[path] = answer.result()
             keep()
     return out, end
 
