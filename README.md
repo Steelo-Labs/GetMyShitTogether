@@ -257,10 +257,11 @@ Under **Work: code**, press **Free space**. It finds what your tools can make ag
 
 For developers with too many scripts, tools and tests. Choose **Work: code** at the top. **Start** shows the repositories that it finds on this computer. Tick them, press one button, and it looks at all of it. Then it says what to do first, each with a number, the reason and the way to it. **Copy it for my agent** copies the same as a task. On the command line this is `gmst first C:\code`.
 
-Work mode answers three questions about what was written twice:
+Work mode answers four questions about what was written twice:
 
 - **Same code.** Which files have a good part of their code in common, and how much? Like photos that look the same: side by side, with what they share in colour. Other names for variables, other texts, other comments and another layout do not hide a copy.
 - **Could be one helper.** Which function was written again in another file, even under another name?
+- **Same job, other code.** Which functions do one thing that was thought up twice, by two people or two agents who did not know of each other? No line has to be the same, nor the language: it goes by what the names, the comments and the code speak of, with the small language model on your computer. On six public projects that it had never seen, 27 of 40 were right, so read both before you change anything.
 - **Might do the same job.** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
 
 **Side by side** puts what is the same on the same line, in one scroll for both. Lines that are the same are green. Lines that differ only by a name or a value are a soft red, with that very word marked. Lines that the other file has in another place are blue. The rest is folded behind `{…}`, and one click shows what differs instead.
@@ -332,6 +333,8 @@ For an agent, put this in its instructions: “Before you write a function or a 
 
 Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs without the shared code"` prints the lines for `.gmst.toml`. Commit them, and nobody has to ask again, in Code debt neither.
 
+**Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. There is no mark out of ten, as that would hide which of them moved.
+
 **Help**, at the top or with F1, explains each page and lists the keys.
 
 ## Command line
@@ -364,6 +367,7 @@ gmst fix   C:\code\shop   functions that were written again, word for word, and 
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
+gmst compare               is it cleaner now? The same counts before and after your branch, or for any two versions
 gmst new                   what your branch adds that is here already. --check makes a check fail
 gmst commands              the commands of a repository that people need every day. --find finds another one
 gmst untangle              folders that need each other, and the moves that help most

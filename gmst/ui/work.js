@@ -2,7 +2,7 @@
 // app.js gives it what the rest of the page uses too.
 
 export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork, watch }) {
-  const TABS = { same: "Same code", helpers: "Could be one helper", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
+  const TABS = { same: "Same code", helpers: "Could be one helper", twice: "Same job, other code", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
   const times = (x) => (x === 1 ? "once" : x === 2 ? "twice" : `${n(x)} times`);
@@ -30,12 +30,12 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
   }
 
   /** Both files next to each other. parts: [first line, last line] of each, to show only one function. */
-  async function beside(d, a, b, parts) {
+  async function beside(d, a, b, parts, view) {
     const key = [a, b, ...(parts ?? []).flat()].join("|");
     if (!work.pairs.has(key)) work.pairs.set(key, api(`sides?${query({ a, b, ...(parts && { af: parts[0][0], at: parts[0][1], bf: parts[1][0], bt: parts[1][1] }) })}`).catch((e) => { work.pairs.delete(key); throw e; }));
     const got = await work.pairs.get(key);
     const box = dialog(h("div", { className: "row between" }, h("h2", {}, "Side by side"), h("button", { onclick: () => box.close() }, "Close")),
-      pair(got, [a, b].map((i) => nameOf(d, i)), parts ? parts.map(([x, y]) => `Lines ${x} to ${y}`) : got.sides.map((s) => `${percent(s.share)} of it is in the other one too, apart from names`)));
+      pair(got, [a, b].map((i) => nameOf(d, i)), parts ? parts.map(([x, y]) => `Lines ${x} to ${y}`) : got.sides.map((s) => `${percent(s.share)} of it is in the other one too, apart from names`), view));
     box.classList.add("duo");
     box.querySelector(".lines").focus({ preventScroll: true });  // so that N and P work at once
   }
@@ -49,6 +49,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
   const LINE = {
     same: (f, s) => [keyed(f, "set", s.items.map((i) => i.file)), `${s.do.say}, in ${s.items.map((i) => nameOf(f, i.file)).join(", ")}. ${s.do.steps.join(" ")}`.slice(0, 990)],
     helpers: (f, x) => [keyed(f, "helper", x.places.map((p) => p[0]), x.names.join("/")), `Make one helper of ${x.names.slice(0, 3).join(" / ")}: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`],
+    twice: (f, x) => [keyed(f, "job", x.places.map((p) => p[0]), x.names.join("/")), `Check if ${x.names.slice(0, 3).join(" / ")} do the same job, and keep one: ${x.places.map((p) => `${nameOf(f, p[0])}:${p[2]}`).join(", ")}`],
     alike: (f, p) => [keyed(f, "pair", p.items), `Check if these do the same job, and keep one: ${p.items.map((i) => nameOf(f, i)).join(" and ")}`],
   };
   /** The one thing a person can do here: note it down. One button for each set, whatever kind it is. */
@@ -70,10 +71,10 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     for (const b of main.querySelectorAll("button.jot")) b.paint();
   }
   /** Only scripts and tools, or only tests? A set shows for every kind that is in it. */
-  const filesOf = { same: (s) => s.items.map((i) => i.file), helpers: (x) => x.places.map((p) => p[0]), alike: (p) => p.items };
+  const filesOf = { same: (s) => s.items.map((i) => i.file), helpers: (x) => x.places.map((p) => p[0]), twice: (x) => x.places.map((p) => p[0]), alike: (p) => p.items };
   const chosen = (d, tab) => {
     const f = d.found, q = work.seek.trim().toLowerCase(), of = (x) => filesOf[tab](x).map((i) => f.files[i]);
-    return f[tab].filter((x) => (!work.kind || of(x).some((y) => y.role === work.kind)) && (!q || of(x).some((y) => y.path.toLowerCase().includes(q)) || x.names?.some((y) => y.toLowerCase().includes(q))));
+    return (f[tab] ?? []).filter((x) => (!work.kind || of(x).some((y) => y.role === work.kind)) && (!q || of(x).some((y) => y.path.toLowerCase().includes(q)) || x.names?.some((y) => y.toLowerCase().includes(q))));
   };
   const chosenTrees = (d) => { const q = work.seek.trim().toLowerCase(); return (d.found.trees ?? []).filter((t) => !q || `${t.path} ${t.branch}`.toLowerCase().includes(q)); };
   const sorted = (d, tab) => {
@@ -81,8 +82,8 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     if (work.sort === "old") return list.sort((a, b) => Math.min(...of(a).map((y) => y.last || Infinity)) - Math.min(...of(b).map((y) => y.last || Infinity)));
     return work.sort === "name" ? list.sort((a, b) => of(a)[0].path.localeCompare(of(b)[0].path)) : list;
   };
-  const counted = (d) => ({ same: chosen(d, "same").length, helpers: chosen(d, "helpers").length, alike: chosen(d, "alike").length, trees: chosenTrees(d).length, list: Object.keys(d.picks).length });
-  const title = (id, d) => [TABS[id], h("span", { className: "count num" }, n(counted(d)[id]))];
+  const counted = (d) => ({ same: chosen(d, "same").length, helpers: chosen(d, "helpers").length, twice: chosen(d, "twice").length, alike: chosen(d, "alike").length, trees: chosenTrees(d).length, list: Object.keys(d.picks).length });
+  const title = (id, d) => [TABS[id], h("span", { className: "count num" }, id === "twice" && !asked(d) ? "–" : n(counted(d)[id]))];
 
   /** Files that share code: what they could become, and how. */
   function sameSet(d, s) {
@@ -108,6 +109,15 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
         h("small", { className: "muted" }, i === 0 ? (f.files[p[0]].role !== "test" && (f.files[p[0]].used.code || f.files[p[0]].used.away) ? "Others already use this file, so this one could stay" : "Compared with this one") : p[4] >= .995 ? "The same, apart from names" : `${percent(p[4])} the same, apart from names`)),
         i > 0 && h("button", { onclick: act(() => beside(f, first[0], p[0], [[first[2], first[3]], [p[2], p[3]]])), "aria-label": `Compare with line ${p[2]} of ${leaf(f.files[p[0]].path)}` }, "Compare")))),
       x.places.length > 12 && h("p", { className: "muted" }, `And ${n(x.places.length - 12)} more places.`));
+  }
+
+  /** One job in code that differs. A question too, as nobody can prove it from the outside. */
+  function job(d, x) {
+    const f = d.found, [first] = x.places;
+    return h("section", { className: "copyset code" },
+      h("header", {}, h("div", {}, h("h3", { className: "path" }, x.names.slice(0, 4).join(", ")), h("span", { className: "muted" }, "Do these do the same job?")), h("div", { className: "row" }, forAgent(x.names[0], x.id), note(d, "twice", x, "this one"))),
+      h("ol", { className: "places" }, x.places.slice(0, 12).map((p, i) => h("li", {}, h("div", {}, h("span", { className: "path" }, soft(`${nameOf(f, p[0])}:${p[2]}`)), h("small", { className: "muted" }, `${p[1]}, ${many(p[3] - p[2] + 1, "line")}`)),
+        i > 0 && h("button", { onclick: act(() => beside(f, first[0], p[0], [[first[2], first[3]], [p[2], p[3]]], "all")), "aria-label": `Compare with line ${p[2]} of ${leaf(f.files[p[0]].path)}` }, "Compare")))));
   }
 
   /** Different code that seems to be about one thing. A question, so it says what it goes by. */
@@ -141,10 +151,10 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
 
   /** From a line on the list back to what it is about, if the last look still found it. */
   function shown(d, key) {
-    const f = d.found, has = (tab) => f[tab].find((x) => LINE[tab](f, x)[0] === key);
-    const s = has("same"), x = has("helpers"), p = has("alike");
+    const f = d.found, has = (tab) => f[tab]?.find((x) => LINE[tab](f, x)[0] === key);
+    const s = has("same"), x = has("helpers") ?? has("twice"), p = has("alike");
     if (s) return () => beside(f, ...order(keep(s), s.items[0].file, s.items[1].file));
-    if (x) return () => beside(f, x.places[0][0], x.places[1][0], x.places.slice(0, 2).map((q) => [q[2], q[3]]));
+    if (x) return () => beside(f, x.places[0][0], x.places[1][0], x.places.slice(0, 2).map((q) => [q[2], q[3]]), has("helpers") ? undefined : "all");
     return p && (() => beside(f, ...p.items));
   }
 
@@ -152,7 +162,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
   function list(d) {
     const rows = Object.entries(d.picks);
     if (!rows.length) return [blank("Nothing on your list yet", "Put a set on your list, and copy the list for whoever does the work. Nothing happens to the files.")];
-    const line = ([key, why]) => (/^(set|helper|pair)\|/.test(key) ? why : `${key.split("|")[1]} (${key.split("|")[0].split(/[\\/]/).pop()}): ${why}`);
+    const line = ([key, why]) => (/^(set|helper|job|pair)\|/.test(key) ? why : `${key.split("|")[1]} (${key.split("|")[0].split(/[\\/]/).pop()}): ${why}`);
     const text = () => `Look into these, and check who uses each one before anything goes:\n${rows.map((r) => `- [ ] ${line(r)}`).join("\n")}\n`;
     return [h("div", { className: "row between" }, h("p", { className: "muted grow" }, "Only a list: nothing happened to these files. Copy it as a to-do list, for yourself or for whoever does the work."),
       h("button", { className: "act", onclick: act(async () => { await copy(text()); toast("Copied as a to-do list."); }) }, "Copy the list")),
@@ -166,21 +176,25 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
   const LEAD = {
     same: "",
     helpers: "Functions that were written again in another file. One of them could serve all.",
+    twice: "Not a line has to be the same: it goes by what they are called, what is said about them, and the names they work with. About two of three are right, so read both.",
     alike: "Their code differs, but they test the same file or use the same unusual words. That is a guess, so look before you decide.",
     trees: "Other folders that these repositories are checked out in, and whether the last commit of each is anywhere else.",
     list: "",
   };
   const fewer = (every) => every.reduce((a, x) => a + x.do.before - x.do.after, 0);
   /** When there are more than the page has, it says so. */
-  const part = (d, tab) => { const all = d.found.all?.[tab] ?? 0, here = d.found[tab].length; return !work.kind && !work.seek && all > here && `The first ${n(here)} of ${n(all)} ${tab === "helpers" ? "functions written more than once" : "pairs that may do the same job"}`; };
+  const part = (d, tab) => { const all = d.found.all?.[tab] ?? 0, here = d.found[tab]?.length ?? 0; return !work.kind && !work.seek && all > here && `The first ${n(here)} of ${n(all)} ${tab === "helpers" ? "functions written more than once" : tab === "twice" ? "jobs that may be done twice" : "pairs that may do the same job"}`; };
   const HEAD = {
     same: (d) => (fewer(chosen(d, "same")) ? `${many(fewer(chosen(d, "same")), "line")} could go` : "Nothing to put together"),
     helpers: (d) => part(d, "helpers") || `${many(chosen(d, "helpers").length, "function")} written more than once`,
+    twice: (d) => !asked(d) ? "This was not looked for" : part(d, "twice") || (chosen(d, "twice").length === 1 ? "1 job may be done twice" : `${n(chosen(d, "twice").length)} jobs may be done twice`),
     alike: (d) => part(d, "alike") || (chosen(d, "alike").length === 1 ? "1 pair may do the same job" : `${n(chosen(d, "alike").length)} pairs may do the same job`),
     trees: (d) => `${many(chosenTrees(d).length, "worktree")}`,
     list: (d) => `${many(Object.keys(d.picks).length, "thing")} to look into`,
   };
 
+  /** Without the language model, or in a look of an older version, nobody asked. That is not the same as none. */
+  const asked = (d) => d.found.all?.twice != null;
   const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("code"), ...more);
 
   async function renderWork(tab) {
@@ -197,7 +211,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     }
     work.pairs.clear();
     const body = h("div", { className: "copies" }), sky = h("div"), more = h("button", {}, "Show more");
-    const make = { same: sameSet, helpers: helper, alike };
+    const make = { same: sameSet, helpers: helper, twice: job, alike };
     const show = () => {
       for (const t of tabs.children) { const on = t.dataset.tab === work.tab; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; t.replaceChildren(...title(t.dataset.tab, d)); }
       for (const b of kinds.children) b.setAttribute("aria-pressed", String(b.dataset.kind === work.kind));
@@ -216,6 +230,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
       const add = () => { const at = body.childElementCount; body.append(...sets.slice(at, at + PAGE).map((x) => make[work.tab](d, x))); more.hidden = body.childElementCount >= sets.length; };
       body.replaceChildren();
       more.onclick = add;
+      if (work.tab === "twice" && !asked(d)) { more.hidden = true; return body.append(blank("This was not looked for", "It needs the language model, which is a part of the downloads. With it here, look again.")); }
       if (!sets.length) { more.hidden = true; return body.append(work.seek ? blank("Nothing with that name", "No file or function here has that in its name.") : blank("Nothing here", "Nothing of this kind was found.")); }
       add();
     };
@@ -243,7 +258,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     main.replaceChildren(bar(h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")), tabs, h("section", { className: "sheet", role: "tabpanel" },
       d.old && h("div", { className: "stale" }, "You changed which repositories to look at.", h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")),
       h("div", { className: "headline" }, h("div", {}, head, lead)), sky, h("div", { className: "kinds" }, kinds, tools, every),
-      body, h("div", {}, more),
+      (f.unread ?? []).map((said) => h("p", { className: "stale" }, said)), body, h("div", {}, more),
       h("p", { className: "muted" }, `Compared: ${many(c.test ?? 0, "test file")}, ${many(c.tool ?? 0, "script or tool", "scripts and tools")}${c.product ? `, ${many(c.product, "file")} of the product` : ""} in ${f.repos.map((r) => r.name).join(", ")}, ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.${left ? ` Left out: ${left}.` : ""}`)));
     show();
   }

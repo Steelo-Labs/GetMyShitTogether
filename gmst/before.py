@@ -86,7 +86,7 @@ _GIVEN = re.compile(r"^[ \t]*(?:export\s*\{([^}]*)\}(?!\s*from)|export\s+default
 def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
     """The functions and classes of one file that somebody else could want."""
     lines, out, role = text.split("\n"), [], "helper" if helper else f.role
-    given = {x for m in _GIVEN.finditer(text) for x in re.findall(r"[\w$]+", m[1] or m[2] or m[3])} if f.ext not in (".py", ".dart") else set()
+    given = {x for m in _GIVEN.finditer(text) for x in re.findall(r"[\w$]+", m[1] or m[2] or m[3] or "")} if f.ext not in (".py", ".dart") else set()
     for k, p in enumerate(f.pieces):
         if p.kind not in ("function", "class", "method", "extension") or p.name in _NAMES or p.kind == "method" and (p.name.startswith("_") or p.end - p.line < 3):
             continue
