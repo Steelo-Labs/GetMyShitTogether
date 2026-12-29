@@ -47,8 +47,10 @@ _SETS = re.compile(
     re.I,
 )  # Python: a library asks these for names that no code here says
 _OTHERS_READ = re.compile(
-    r"^(?:setup|manage|conftest|\w*(?:settings|config|conf|build|hooks?|plugin|constants)\w*)\.py$", re.I
+    r"(?:^|/)(?:setup|manage|conftest|\w*(?:settings|config|conf|build|hooks?|plugin|constants)\w*)\.py$|(?:^|/)settings/",
+    re.I,
 )  # and these are read by programs that we do not see
+_STARTED = re.compile(r"^(?:main|__main__|app|server|cli|worker|index)\.py$")
 _BY_NAME = re.compile(
     r"(?i:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|entry\.(?:client|server)|\+\w+(\.\w+)?)\.\w+$"
 )  # Loader.tsx is a part of a page, and loader.ts can be one that a program looks for
@@ -145,6 +147,19 @@ _QUIET_MARKS = {
     "getter",
 }
 _ASKED = {
+    "urlpatterns",
+    "websocket_urlpatterns",
+    "app_name",
+    "default_app_config",
+    "handler400",
+    "handler403",
+    "handler404",
+    "handler500",
+    "application",
+    "pytest_plugins",
+    "down_revision",
+    "branch_labels",
+    "depends_on",
     "getServerSideProps",
     "getStaticProps",
     "getStaticPaths",
@@ -1987,6 +2002,7 @@ class Repo:
         self.by_path: set[int] = set()
         self.mentions: dict[str, set[tuple[int, int]]] = defaultdict(set)
         self.plainly: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        self.brought: set[int] = set()
         self.owns: dict[int, dict[str, list[tuple[int, int]]]] = {}
         self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
         self.loaded: dict[int, set[int]] = {}
@@ -2223,7 +2239,7 @@ class Repo:
                     and not self._loaded(f)
                     and stem not in self.packed
                 )
-                quiet = self._is_plain(f) or how < 2 and self._is_quiet(i, i in begun)
+                quiet = self._is_plain(i) or how < 2 and self._is_quiet(i, i in begun)
                 for k, p in enumerate(f.pieces):
                     if (
                         (p.offered or f.alone)
@@ -2366,10 +2382,17 @@ class Repo:
             {"", "*"} & set(g.any) and (j == by or by in self.sees[j]) for j, g in enumerate(self.files) if g.any
         )
 
-    @staticmethod
-    def _is_plain(f: File) -> bool:
-        """Python of this project: what is asked of it is written out somewhere, whoever loads the file."""
-        return f.exact and f.role == "product" and not _OTHERS_READ.search(posixpath.basename(f.path))
+    def _is_plain(self, i: int) -> bool:
+        """Python that this project itself starts or brings in: what is asked of it is written out somewhere. What only a text names, such as garden.urls, or nobody, such as a step for the database, is read by a program that we do not see."""
+        f = self.files[i]
+        if not f.exact or f.role != "product" or _OTHERS_READ.search(f.path) or f.path.endswith("__init__.py"):
+            return False
+        if not self.brought:
+            for j, g in enumerate(self.files):
+                if g.exact and g.role != "test":
+                    all_of = {where for where, names in g.gives if names is None}
+                    self.brought.update(t for where in set(g.takes) - all_of for t in self.place(j, where) if t != j)
+        return i in self.brought or f.main or bool(_STARTED.search(posixpath.basename(f.path)))
 
     def _is_mentioned(self, i: int, k: int) -> bool:
         """Python: does the name of this stand anywhere but in itself? A class can be found by what it is made from, and a value belongs to a file that is loaded for what it holds."""
@@ -2387,7 +2410,7 @@ class Repo:
             and p.found
             or p.kind == "value"
             and not self.files[i].path.endswith("/__init__.py")
-            and not self._is_plain(self.files[i])
+            and not self._is_plain(i)
             or p.name in _ASKED
             or p.name in _STARTS
             or p.name in self.said

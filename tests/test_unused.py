@@ -1535,6 +1535,26 @@ def test_a_file_that_python_loads_can_hold_what_nobody_asks_for():
     app = "SIZE = 3\nLEFT = 4\n\n\ndef mow():\n    return SIZE\n\n\ndef old():\n    pass\n\n\nprint(mow())\n"
     assert look({"app.py": app}).keys() == {"app.py:LEFT", "app.py:old"}
     assert not look({"settings.py": "SIZE = 3\nLEFT = 4\n"})
+    names = "from django.urls import path\n\nurlpatterns = [path('', 1)]\napp_name = 'garden'\nleft = 2\n"  # Django asks for the first two
+    files = {
+        "garden/__init__.py": "",
+        "garden/urls.py": names,
+        "manage.py": "import django\ndjango.go('garden.urls')\n",
+    }
+    assert not look(files)
+    assert look(files | {"main.py": "from garden import urls\nprint(urls)\n"}).keys() == {"garden/urls.py:left"}
+
+
+@pytest.mark.parametrize(
+    "path, more",
+    [
+        ("garden/steps/0001_beds.py", {}),  # Alembic loads each file of a folder
+        ("garden/settings/base.py", {"garden/settings/dev.py": "from .base import *\n"}),
+        ("garden/base.py", {"garden/dev.py": "from .base import *\n", "manage.py": "go('garden.dev')\n"}),
+    ],
+)
+def test_what_nobody_brings_in_by_name_is_read_by_somebody_else(path, more):
+    assert not look({path: "BEDS = 3\nSIZE = 4\n"} | more)
 
 
 @pytest.mark.parametrize(
