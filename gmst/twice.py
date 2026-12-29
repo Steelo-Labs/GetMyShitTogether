@@ -25,8 +25,10 @@ SAME, CALLED = .9, 1.6  # or a name of its own that only these two have. Then th
 LINES = 5      # shorter ones are not worth a second look
 MANY = 3       # so many files have a function of this name: then it is a part that each has to have, such as “register”, unless the code is much the same
 HOUSE = 15     # so many files have a function that is built from the same words: then that is how this project writes a page, and says nothing about two of them
+CROWD = 60     # so many others are near: worth asking at once if it is one of those
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-# Two names that differ in these do two jobs, however much else is the same.
+# Two names that differ in these do two jobs, however much else is the same. To let get and fetch, or delete and remove, be one job
+# was tried on ten public projects: it gave four pairs more in 1,450, and all four were wrong.
 _OTHER = [set(x.split()) for x in (
     "get set fetch load read save write store put create add insert delete remove drop clear update edit patch reset send receive register unregister list count",
     "get open create close shut stop request", "start stop begin end finish pause resume open close enable disable show hide on off lock unlock", "encode decode encrypt decrypt pack unpack serialize deserialize parse format stringify compress decompress",
@@ -133,6 +135,9 @@ def find(looks: list[dict], products: bool = True, progress: Progress = lambda *
             raise Cancelled
         progress(stage="Looking for the same job in other code", done=first, total=len(some))
         near = known[first:first + 256] @ known.T
+        for i in np.where((near >= NEAR).sum(1) > CROWD)[0]:  # much like very many: most often the way a project writes its pages, and then no pair of them has to be looked at
+            if house(first + int(i)) >= HOUSE:
+                near[i] = 0
         for i, j in zip(*np.where(near >= NEAR)):
             i, j = int(i) + first, int(j)
             if j <= i or some[i][0] == some[j][0] and some[i][1]["path"] == some[j][1]["path"] or _other(names[i], names[j]) or _turned(names[i], names[j]) or _turned(homes[i], homes[j]):

@@ -108,7 +108,10 @@ def _of(kind: str, d: dict, x: dict) -> tuple[str, dict]:
         r = repos[x["repo"]]
         return name(kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in debt.IDLE else ""), r
     its = [d["files"][i] for i in of_files(kind, x)]
-    return name(kind, x["name"] if kind in ("helpers", "twice") else "", *sorted({f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its})), repos[its[0]["repo"]]
+    at = [f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its]
+    if kind in ("helpers", "twice"):  # two findings can be about the same files, and which place comes first changes with who uses it
+        at = [f"{a}|{p[1]}" for a, p in zip(at, x["places"])]
+    return name(kind, *sorted(set(at))), repos[its[0]["repo"]]
 
 
 def mark(found: dict | None) -> dict | None:
@@ -146,6 +149,8 @@ def _title(kind: str, n: int) -> str:
 def pick(what: list[str], part: int = 1, of: str = "") -> dict:
     """The job: {"id", "kind", "repo", "items", "at", "total", "part"}, and for copies "repos" and "files" too. what: one kind, or the names of findings of one kind."""
     known, jobs = _known(), work.load("jobs", {})
+    if what == ["twice"] and "twice" not in known and (last := work.load("found")) and not work.asked(last):
+        raise ValueError(work.NOT_ASKED)
     if not known and not jobs:
         raise ValueError("Nothing was looked at yet. Begin with: gmst first PATH")
     if len(what) == 1 and what[0] in FIT:

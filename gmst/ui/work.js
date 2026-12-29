@@ -83,7 +83,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     return work.sort === "name" ? list.sort((a, b) => of(a)[0].path.localeCompare(of(b)[0].path)) : list;
   };
   const counted = (d) => ({ same: chosen(d, "same").length, helpers: chosen(d, "helpers").length, twice: chosen(d, "twice").length, alike: chosen(d, "alike").length, trees: chosenTrees(d).length, list: Object.keys(d.picks).length });
-  const title = (id, d) => [TABS[id], h("span", { className: "count num" }, n(counted(d)[id]))];
+  const title = (id, d) => [TABS[id], h("span", { className: "count num" }, id === "twice" && !asked(d) ? "–" : n(counted(d)[id]))];
 
   /** Files that share code: what they could become, and how. */
   function sameSet(d, s) {
@@ -154,7 +154,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     const f = d.found, has = (tab) => f[tab]?.find((x) => LINE[tab](f, x)[0] === key);
     const s = has("same"), x = has("helpers") ?? has("twice"), p = has("alike");
     if (s) return () => beside(f, ...order(keep(s), s.items[0].file, s.items[1].file));
-    if (x) return () => beside(f, x.places[0][0], x.places[1][0], x.places.slice(0, 2).map((q) => [q[2], q[3]]));
+    if (x) return () => beside(f, x.places[0][0], x.places[1][0], x.places.slice(0, 2).map((q) => [q[2], q[3]]), has("helpers") ? undefined : "all");
     return p && (() => beside(f, ...p.items));
   }
 
@@ -187,12 +187,14 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
   const HEAD = {
     same: (d) => (fewer(chosen(d, "same")) ? `${many(fewer(chosen(d, "same")), "line")} could go` : "Nothing to put together"),
     helpers: (d) => part(d, "helpers") || `${many(chosen(d, "helpers").length, "function")} written more than once`,
-    twice: (d) => part(d, "twice") || (chosen(d, "twice").length === 1 ? "1 job may be done twice" : `${n(chosen(d, "twice").length)} jobs may be done twice`),
+    twice: (d) => !asked(d) ? "This was not looked for" : part(d, "twice") || (chosen(d, "twice").length === 1 ? "1 job may be done twice" : `${n(chosen(d, "twice").length)} jobs may be done twice`),
     alike: (d) => part(d, "alike") || (chosen(d, "alike").length === 1 ? "1 pair may do the same job" : `${n(chosen(d, "alike").length)} pairs may do the same job`),
     trees: (d) => `${many(chosenTrees(d).length, "worktree")}`,
     list: (d) => `${many(Object.keys(d.picks).length, "thing")} to look into`,
   };
 
+  /** Without the language model, or in a look of an older version, nobody asked. That is not the same as none. */
+  const asked = (d) => d.found.all?.twice != null;
   const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("code"), ...more);
 
   async function renderWork(tab) {
@@ -228,6 +230,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
       const add = () => { const at = body.childElementCount; body.append(...sets.slice(at, at + PAGE).map((x) => make[work.tab](d, x))); more.hidden = body.childElementCount >= sets.length; };
       body.replaceChildren();
       more.onclick = add;
+      if (work.tab === "twice" && !asked(d)) { more.hidden = true; return body.append(blank("This was not looked for", "It needs the language model, which is a part of the downloads. With it here, look again.")); }
       if (!sets.length) { more.hidden = true; return body.append(work.seek ? blank("Nothing with that name", "No file or function here has that in its name.") : blank("Nothing here", "Nothing of this kind was found.")); }
       add();
     };
@@ -255,7 +258,7 @@ export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, lea
     main.replaceChildren(bar(h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")), tabs, h("section", { className: "sheet", role: "tabpanel" },
       d.old && h("div", { className: "stale" }, "You changed which repositories to look at.", h("button", { onclick: act(async () => { await api("work", {}); await watch(); }) }, "Look again")),
       h("div", { className: "headline" }, h("div", {}, head, lead)), sky, h("div", { className: "kinds" }, kinds, tools, every),
-      body, h("div", {}, more),
+      (f.unread ?? []).map((said) => h("p", { className: "stale" }, said)), body, h("div", {}, more),
       h("p", { className: "muted" }, `Compared: ${many(c.test ?? 0, "test file")}, ${many(c.tool ?? 0, "script or tool", "scripts and tools")}${c.product ? `, ${many(c.product, "file")} of the product` : ""} in ${f.repos.map((r) => r.name).join(", ")}, ${new Date(f.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.${left ? ` Left out: ${left}.` : ""}`)));
     show();
   }

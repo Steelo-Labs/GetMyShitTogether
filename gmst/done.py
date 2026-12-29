@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 
-from . import added, branch, debt, drop, ends, git, keep, steps, unused, work
+from . import added, before, branch, debt, drop, ends, git, keep, steps, unused, work
 from .job import _some, code, of_files
 from .scan import Progress
 
@@ -59,7 +59,7 @@ def check(job: dict, folder: str, progress: Progress = lambda **_: None, cancell
     elif kind in debt.KINDS:
         points = [_owed(kind, x["path"], was, now, moved) for x in items] + _again(kind, {x["path"] for x in items}, changed, was, now)
     else:
-        points = [_twice(job, x, repo, changed, was, now) for x in items]
+        points = [_twice(job, x, repo, changed, was, now, moved) for x in items]
     points += [[None, f"{code(x['path'] + (':' + x['name'] if x.get('name') else ''))} stays, as {code(keep.FILE)} says: {code(why)}"] for x, why in kept]
     progress(stage="Counting what was won")
     won, lost = _won(changed, was, now)
@@ -191,16 +191,50 @@ def _functions(v: drop.Version, path: str) -> list[tuple[str, int, int, list[str
     return work.functions(text, _ext(path), *work.tokens(text, _ext(path)))
 
 
-def _long(v: drop.Version, path: str, name: str) -> int:
-    """How many lines this function has now. 0 when it is gone."""
+def _things(v: drop.Version, path: str) -> dict[str, int]:
+    """How many lines each function of a file has, by its name with the class it is in: Meter.format_size."""
     if path not in v.files:
-        return 0
-    own = name.rpartition(".")[2]
-    return max([p.end - p.line + 1 for p in unused.read(path, v.text(path), _ext(path)).pieces if p.name == own] + [b - a + 1 for n, a, b, _ in _functions(v, path) if n == own], default=0)
+        return {}
+    text = v.text(path)
+    return {e["name"]: e["end"] - e["line"] + 1 for e in before._things(unused.read(path, text, _ext(path)), text, False)}
 
 
-def _twice(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version, now: drop.Version) -> list:
+def _still(places: list[tuple[str, str, int]], changed: list[str], was: drop.Version, now: drop.Version, moved: dict[str, str]) -> list[str]:
+    """Where these functions are now, of (path, name, lines). One that has another name or file is still there, and one that only hands the work on is not."""
+    left, gone, taken = [], [], set()
+    for path, name, lines in places:
+        here = moved.get(path, path)
+        if (long := _things(now, here).get(name)) is None:
+            gone.append((path, name))
+        elif long > lines / 2:
+            left.append(f"{here}:{name}")
+    for path, name in gone:
+        words = next((w for n, *_, w in (_functions(was, path) if path in was.files else ()) if n == name.rpartition(".")[2]), None)
+        for q in (q for q in changed if words and q in now.files and _ext(q) in work.CODE and work.family(_ext(q)) == work.family(_ext(path))):
+            old = {n for n, *_ in _functions(was, q)} if q in was.files else set()
+            if new := next((n for n, *_, w in _functions(now, q) if n not in old and (q, n) not in taken and added._near(words, w)), None):
+                taken.add((q, new))
+                left.append(f"{q}:{new}")
+                break
+    return left
+
+
+def _one_is_enough(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version, now: drop.Version, moved: dict[str, str]) -> list:
+    of = [(job["files"][str(p[0])], p) for p in x["places"]]
+    here = [(f["path"], p[1], p[3] - p[2] + 1) for f, p in of if job["repos"][f["repo"]]["path"] == repo["path"]]
+    left, away = _still(here, changed, was, now, moved), sorted({job["repos"][f["repo"]]["name"] for f, _ in of if job["repos"][f["repo"]]["path"] != repo["path"]})
+    says = f"{code(x['name'])}: done in {len(of)} places before"
+    if not away:
+        return [len(left) <= 1, f"{says}, and in {max(1, len(left))} now" + (f": {_some([*map(code, left)], 4)}" if len(left) > 1 else "")]
+    if not left:
+        return [True, f"{says}. It is gone here, and {' and '.join(away)} has it"]
+    return [None if len(left) < 2 else False, f"{says}. It is still here, in {_some([*map(code, left)], 4)}, and this does not read {' and '.join(away)}. Is one of them gone there?"]
+
+
+def _twice(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version, now: drop.Version, moved: dict[str, str]) -> list:
     kind = job["kind"]
+    if kind == "twice":
+        return _one_is_enough(job, x, repo, changed, was, now, moved)
     paths = list(dict.fromkeys(f["path"] for f in (job["files"][str(i)] for i in of_files(kind, x)) if job["repos"][f["repo"]]["path"] == repo["path"]))
     if kind == "alike":
         there = [p for p in paths if p in now.files]
@@ -209,9 +243,6 @@ def _twice(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version
         a, b = (sum(debt.facts(p, v.text(p), _ext(p))["lines"] for p in paths if p in v.files) for v in (was, now))
         hoped = x["do"]["before"] - x["do"]["after"]
         return [True if a - b >= hoped / 2 else None if b < a else False, f"These {len(paths)} files had {a:,} lines of code, and have {b:,} now. The estimate was {hoped:,} fewer"]
-    if kind == "twice":  # one that only hands the work on is no second one
-        left = [p for p in x["places"] if (f := job["files"][str(p[0])]) and job["repos"][f["repo"]]["path"] == repo["path"] and _long(now, f["path"], p[1]) > (p[3] - p[2] + 1) / 2]
-        return [len(left) <= 1, f"{code(x['name'])}: done in {len(x['places'])} places before, and in {max(1, len(left))} now"]
     file, called, line, *_ = x["places"][0]
     f = job["files"][str(file)]
     r = job["repos"][f["repo"]]

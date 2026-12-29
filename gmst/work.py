@@ -48,6 +48,7 @@ SAME = .6       # how much of a file has to be in another one
 RENAMED = .8    # and how much when only the names of its variables differ: short tests are often built the same way
 MANY = 40       # what more files than this share is the way of the house, not a copy
 MANY_JOBS = 400  # that may be the same, and are shown
+MANY_HELPERS = 600  # and so many functions
 FUNCTION = 45   # code words in a function that is worth naming
 SMALL = 18      # a shorter one counts too when it has the same name and is the same in at least four files
 
@@ -745,8 +746,9 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     same.sort(key=lambda s: -s["again"])
 
     progress(stage="Looking for functions written twice")
+    unread: list[str] = []  # what people decided to keep, but the file that says so is broken
     helpers, every = _helpers(files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled)
-    jobs = _jobs(repos, files, family_of, every, products, progress, cancelled)
+    jobs = _jobs(repos, names, files, family_of, every, products, unread, progress, cancelled)
     progress(stage="Looking for tests and tools about the same thing")
     pairs = []
     for what, least in (("test", .5), ("tool", .42)):
@@ -757,20 +759,20 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
                 pairs.append({"items": [a, b], "close": round(close, 3), "both": both, "named": named})
     pairs.sort(key=lambda p: -p["close"])
 
-    used_files = sorted({i["file"] for s in same for i in s["items"]} | {p for h in (*helpers, *jobs) for p, *_ in h["places"]} | {i for p in pairs for i in p["items"]})
+    used_files = sorted({i["file"] for s in same for i in s["items"]} | {p for h in (*helpers, *(jobs or ())) for p, *_ in h["places"]} | {i for p in pairs for i in p["items"]})
     new = {old: k for k, old in enumerate(used_files)}
     for s in same:
         for i in s["items"]:
             i["file"] = new[i["file"]]
-    for h_ in (*helpers, *jobs):
+    for h_ in (*helpers, *(jobs or ())):
         h_["places"] = [[new[p], *rest] for p, *rest in h_["places"]]
     for p in pairs:
         p["items"] = [new[i] for i in p["items"]]
     counts = Counter(f["role"] for f in files)
     out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)], "products": products,
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
-           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "twice": jobs[:MANY_JOBS], "alike": pairs[:400], "trees": trees, "silent": silent, "states": STATES, "care": CARE,
-           "all": {"helpers": len(every), "twice": len(jobs), "alike": len(pairs)}}
+           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "twice": (jobs or [])[:MANY_JOBS], "alike": pairs[:400], "trees": trees, "silent": silent, "unread": unread, "states": STATES, "care": CARE,
+           "all": {"helpers": len(every), "twice": None if jobs is None else len(jobs), "alike": len(pairs)}, "again": sum(h["again"] for h in every)}
     from . import sets as what
     progress(stage="Working out what to do")
     what.judge(out, cancelled)
@@ -778,7 +780,7 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     if not remember:
         return out
     save("found", out)
-    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": len(every), "twice": len(jobs), "alike": len(pairs), "trees": len(trees)}
+    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": len(every), "twice": len(jobs or ()), "alike": len(pairs), "trees": len(trees)}
 
 
 def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], list[dict]]:
@@ -810,14 +812,22 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
         out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(p[3] - p[2] + 1 for p in places) - max(long)})
     # Three lines in forty places are worth less than one long function in two.
     out.sort(key=lambda h: (-h["again"] * min(1, h["again"] / max(1, h["files"] - 1) / 12), h["name"]))
-    return [h | {"places": [[*p] for p in h["places"]]} for h in out[:600]], out
+    return [h | {"places": [[*p] for p in h["places"]]} for h in out[:MANY_HELPERS]], out
 
 
-def _jobs(repos: list[dict], files: list[dict], family_of: dict[int, int], helpers: list[dict], products: bool, progress: Progress, cancelled: Callable[[], bool]) -> list[dict]:
-    """The same job in other code. What is on the list of copies already is left out."""
+NOT_ASKED = "Jobs that may be done twice were not looked for. That needs the language model, which is a part of the downloads. With it here, look again: gmst first PATH"
+
+
+def asked(found: dict) -> bool:
+    """Did that look search for the same job in other code? Not without the language model, and not in an older version."""
+    return found.get("all", {}).get("twice") is not None
+
+
+def _jobs(repos: list[dict], names: list[str], files: list[dict], family_of: dict[int, int], helpers: list[dict], products: bool, unread: list[str], progress: Progress, cancelled: Callable[[], bool]) -> list[dict] | None:
+    """The same job in other code, or None when that cannot be asked. What is on the list of copies already is left out."""
     from . import before, keep, meaning, twice
     if not meaning.ready():
-        return []
+        return None
     looks = [before.look(r["path"], r["version"], progress, cancelled) for r in repos]
     at, copies = {(f["repo"], f["path"]): i for i, f in enumerate(files)}, defaultdict(list)
     for k, h in enumerate(helpers):
@@ -828,11 +838,12 @@ def _jobs(repos: list[dict], files: list[dict], family_of: dict[int, int], helpe
         here, there = ({k for a, b, k in copies[p[0]] if a <= p[3] and p[2] <= b} for p in (x, y))
         return bool(here & there) or family_of.get(x[0], -x[0] - 1) == family_of.get(y[0], -y[0] - 1)
     stays = []
-    for r in repos:
+    for r, called in zip(repos, names):
         try:
             stays.append(keep.read(r["path"], r["version"]))
-        except ValueError:
+        except ValueError as e:
             stays.append([])
+            unread.append(f"{called}: {e}")
     pairs = []
     for p in twice.find(looks, products, progress, cancelled):
         some = [[at[r, e["path"]], e["name"], e["line"], e["end"], p["sure"]] for r, e in p["items"] if (r, e["path"]) in at and keep.why(stays[r], e["path"], e["name"]) is None]

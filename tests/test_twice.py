@@ -1,6 +1,7 @@
 """The same job, done twice in other code. All code here is made up."""
 
 import subprocess
+import time
 
 import pytest
 
@@ -156,7 +157,7 @@ def test_from_the_look_to_the_check(garden, tmp_path, capsys):
     assert "garden/report.py:4-11" in said and "garden/table.py:4-10" in said and "Not the same job?" in said
     one = job.pick(["twice"])
     write(garden, {"notes.md": "x\n"}, "notes")
-    assert done.check(one, str(garden))["points"][0] == [False, "`format_size`: done in 2 places before, and in 2 now"] or done.check(one, str(garden))["points"][0][0] is False
+    assert done.check(one, str(garden))["points"][0][0] is False
     write(garden, {"garden/table.py": '"""The table of files."""\nfrom garden.report import format_size\n\n\ndef format_file_size(count):\n    return format_size(count)\n\n\nprint(format_file_size(3))\n'}, "one is enough")
     assert done.check(one, str(garden))["points"][0][0] is True
 
@@ -179,8 +180,100 @@ def test_the_same_code_is_told_only_once(garden):
 def test_without_the_model_it_says_so(garden, monkeypatch, capsys):
     monkeypatch.setattr(meaning, "ready", lambda: False)
     work.find([{"path": str(garden), "version": "HEAD"}], True)
-    assert work.load("found")["twice"] == []
-    assert cli.main(["code"]) == 0 and "needs the language model" in capsys.readouterr().out
+    assert work.load("found")["twice"] == [] and not work.asked(work.load("found"))
+    assert cli.main(["code"]) == 0
+    said = capsys.readouterr().out
+    assert "were not looked for" in said and "IN OTHER CODE: 0" not in said
+    with pytest.raises(ValueError, match="were not looked for"):
+        job.pick(["twice"])
+
+
+def test_a_look_of_an_older_version_did_not_ask(garden, capsys):
+    work.find([{"path": str(garden), "version": "HEAD"}], True)
+    old = work.load("found")
+    del old["twice"], old["all"]["twice"]
+    work.save("found", old)
+    assert cli.main(["code"]) == 0 and "were not looked for" in capsys.readouterr().out
+
+
+def places(*some, repos=("garden",)):
+    """A finding, as the look keeps it: (repository, path, name) of each place, all of eight lines."""
+    x = {"name": some[0][2].rpartition(".")[2], "places": [[i, name, 1, 8, 1.0] for i, (_, _, name) in enumerate(some)]}
+    return {"kind": "twice", "repos": [{"path": r, "name": r} for r in repos], "files": {str(i): {"repo": r, "path": p, "ext": ".py", "role": "product"} for i, (r, p, _) in enumerate(some)}}, x
+
+
+def state(job_, x, was, now, moved=None):
+    """What the check says of it, for two versions of the same files."""
+    class V:
+        def __init__(self, files):
+            self.files = files
+
+        def text(self, path):
+            return self.files[path]
+    changed = sorted(p for p in {*was, *now} if was.get(p) != now.get(p))
+    return done._one_is_enough(job_, x, job_["repos"][0], changed, V(was), V(now), moved or {})
+
+
+ONE, TWO = SIZE.split("\n\n\n")[1].rstrip() + "\n", BYTES.split("\n\n\n")[1].rstrip() + "\n"
+
+
+def in_class(name, text, called="format_size"):
+    return f"class {name}:\n" + "".join(f"    {line}\n" for line in text.replace("format_file_size", called).rstrip().split("\n"))
+
+
+def test_a_new_name_or_file_is_no_fix():
+    was = {"a.py": ONE, "b.py": TWO}
+    what = places((0, "a.py", "format_size"), (0, "b.py", "format_file_size"))
+    assert state(*what, was, was)[0] is False
+    ok, said = state(*what, was, {"a.py": ONE, "b.py": TWO.replace("format_file_size", "words_of")})
+    assert ok is False and "b.py:words_of" in said
+    assert state(*what, was, {"a.py": ONE, "c.py": TWO}, {"b.py": "c.py"})[0] is False
+    assert state(*what, was, {"a.py": ONE, "c.py": "import os\n\n\n" + TWO.replace("format_file_size", "words_of")})[0] is False
+
+
+def test_one_that_is_enough_is_a_fix_wherever_it_lives():
+    was = {"a.py": ONE, "b.py": TWO}
+    what = places((0, "a.py", "format_size"), (0, "b.py", "format_file_size"))
+    assert state(*what, was, {"a.py": ONE})[0] is True
+    assert state(*what, was, {"both.py": ONE.replace("format_size", "size")})[0] is True
+    assert state(*what, was, {"a.py": ONE, "b.py": "def format_file_size(count):\n    return format_size(count)\n"})[0] is True
+
+
+def test_two_classes_with_the_same_method_are_two():
+    was = {"a.py": in_class("Report", ONE) + "\n\n" + in_class("Meter", ONE.replace("1024", "1000")), "b.py": in_class("Panel", TWO)}
+    what = places((0, "a.py", "Meter.format_size"), (0, "b.py", "Panel.format_size"))
+    assert state(*what, was, was)[0] is False
+    assert state(*what, was, {"a.py": in_class("Report", ONE), "b.py": was["b.py"]})[0] is True
+
+
+def test_what_is_in_another_repository_is_for_a_person_to_look_at():
+    what = places((0, "a.py", "format_size"), (1, "b.py", "format_file_size"), repos=("garden", "shed"))
+    ok, said = state(*what, {"a.py": ONE}, {"a.py": ONE, "notes.md": "x"})
+    assert ok is None and "still here" in said and "shed" in said
+    assert state(*what, {"a.py": ONE}, {})[0] is True
+
+
+def test_each_finding_has_a_name_of_its_own_that_stays():
+    d = {"repos": [{"path": "garden", "name": "garden"}], "files": [{"repo": 0, "path": p} for p in ("a.py", "b.py")]}
+    one, two, turned = ({"name": "format_size", "places": [[0, a, 1, 9, 1], [1, b, 1, 9, 1]]} for a, b in (("Report.format_size", "Table.format_size"), ("Meter.format_size", "Panel.format_size"), ("x", "y")))
+    turned["places"] = one["places"][::-1]
+    for kind in ("twice", "helpers"):
+        assert job._of(kind, d, one)[0] == job._of(kind, d, turned)[0] != job._of(kind, d, two)[0]
+
+
+@model
+def test_a_file_of_decisions_that_is_broken_is_named(garden, capsys):
+    write(garden, {".gmst.toml": "[[keep]\nwhat ="}, "broken")
+    work.find([{"path": str(garden), "version": "HEAD"}], True)
+    assert ".gmst.toml cannot be read" in work.load("found")["unread"][0]
+    assert cli.main(["code"]) == 0 and ".gmst.toml cannot be read" in capsys.readouterr().out
+
+
+def test_a_crowd_that_is_much_alike_takes_no_time():
+    many = [thing(f"pages/{i}.ts", f"rosePage{i:04}x", WATER) for i in range(1500)]
+    start = time.monotonic()
+    assert pairs(*many) == []
+    assert time.monotonic() - start < 20
 
 
 def test_a_file_that_hands_nothing_on_is_read(garden):

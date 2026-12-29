@@ -10,7 +10,7 @@ import os
 import time
 from collections.abc import Callable
 
-from . import added, debt, done, drop, git, meaning, unused, work
+from . import added, debt, done, drop, git, unused, work
 from .scan import Progress
 
 ROWS = {  # what is counted, in words, and when more of it is no worse
@@ -29,24 +29,30 @@ def _counts(v: drop.Version, seen: dict, progress: Progress, cancelled: Callable
     long = sorted(len(texts[f.path]) // _PER_TOKEN for f in uses.files if f.path in texts and f.role != "test" for p in f.pieces if p.kind in ("function", "method"))
     found = work.find([{"path": v.repo, "version": v.commit}], True, progress, cancelled, remember=False)
     return {"files": len(texts), "lines": sum(x["lines"] for x in facts.values()), "tests": sum(x["lines"] for p, x in facts.items() if work.role(p) == "test"), "read": sum(map(len, texts.values())) // _PER_TOKEN,
-            "open": long[len(long) // 2] if long else 0, "unused": sum(x["all"] for x in idle), "copied": sum(max(0, s["do"]["before"] - s["do"]["after"]) for s in found["same"]) + sum(h["again"] for h in found["helpers"]),
-            "twice": len(found["twice"]) if meaning.ready() else None} | {k: sum(done._count(x, k) for x in facts.values()) for k in ("silent", "tangle", "off", "hush")}
+            "open": long[len(long) // 2] if long else 0, "unused": sum(x["all"] for x in idle), "copied": sum(max(0, s["do"]["before"] - s["do"]["after"]) for s in found["same"]) + found["again"],
+            "twice": found["all"]["twice"]} | {k: sum(done._count(x, k) for x in facts.values()) for k in ("silent", "tangle", "off", "hush")}
 
 
 def look(repo: str, before: str = "", after: str = "HEAD", progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
     """{"before": {…}, "after": {…}}. Without before: where this version left the main line."""
     began = time.time()
+    if not git.commit(repo, after):
+        raise ValueError(f"There is no version {after} in {repo}.")
     if not before:
         if not (main := git.main_line(repo)):
             raise ValueError("There is no main line to compare with. Say which version: gmst compare --from VERSION")
-        before = added.base(repo, main, after)
+        try:
+            before = added.base(repo, main, after)
+        except ValueError as e:
+            raise ValueError(f"{e} Or say which version: gmst compare --from VERSION") from None
     ids = []
     for said in (before, after):
         ids.append(git.commit(repo, said))
         if not ids[-1]:
             raise ValueError(f"There is no version {said} in {repo}.")
     if ids[0] == ids[1]:
-        raise ValueError("These two are the same version. Say an older one with --from VERSION, such as a tag or the commit before the clean-up.")
+        raise ValueError("These two are the same version. Say an older one with --from VERSION, such as a tag or the commit before the clean-up."
+                         + (" Only the last part of the history is here, so an older one may have to be fetched first." if git.shallow(repo) else ""))
     seen: dict = {}
     was, now = (_counts(drop.Version(repo, x), seen, progress, cancelled) for x in ids)
     return {"repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "from": ids[0], "to": ids[1], "before": was, "after": now, "reads": sorted(unused.READS), "took": round(time.time() - began, 1)}
@@ -83,4 +89,6 @@ def text(got: dict, md: bool = False) -> str:
     else:
         wide = [max(len(r[i]) for r in some) for i in range(4)]
         table = [f"  {r[0]:<{wide[0]}}  {r[1]:>{wide[1]}}  {r[2]:>{wide[2]}}  {r[3]:>{wide[3]}}".rstrip() for r in some]
-    return "\n".join([f"{got['name']}, before and after", "", *table, "", verdict(got), "It counts what was committed, and runs nothing: the tests of the project have to say that it still works.", ""])
+    name = done.code(got["name"]) if md else got["name"]  # the name of a folder can hold what a page takes for a link
+    more = [work.NOT_ASKED] if None in (got["before"]["twice"], got["after"]["twice"]) else []
+    return "\n".join([f"{name}, before and after", "", *table, "", verdict(got), *more, "It counts what was committed, and runs nothing: the tests of the project have to say that it still works.", ""])

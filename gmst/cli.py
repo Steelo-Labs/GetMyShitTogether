@@ -32,7 +32,6 @@ from . import (
     health,
     job,
     keep,
-    meaning,
     mess,
     mover,
     plan,
@@ -164,7 +163,7 @@ def _code(a, line) -> int:
         print(f"\n  {' / '.join(h['names'][:3])}, {len(h['places'])} times, {h['again']:,} lines too many")
         for p in h["places"][:5]:
             print(f"    {name(p[0])}:{p[2]}")
-    print(f"\nTHE SAME JOB, PERHAPS, IN OTHER CODE: {len(r.get('twice', [])):,}" + ("" if meaning.ready() else ". This needs the language model, which is a part of the downloads"))
+    print(f"\nTHE SAME JOB, PERHAPS, IN OTHER CODE: {len(r['twice']):,}" if work.asked(r) else f"\n{work.NOT_ASKED}")
     for h in r.get("twice", [])[:20]:
         print(f"\n  {' / '.join(h['names'][:3])}")
         for p in h["places"][:5]:
@@ -184,6 +183,8 @@ def _code(a, line) -> int:
             if len(some) > 10:
                 print(f"    … and {len(some) - 10:,} more. --json has them all.")
         print(f"\n  {work.CARE}")
+    for said in r.get("unread", []):
+        print(clean(f"\n{said}"))
     if r["silent"]:
         print(f"\nGit did not say which other folders these have: {', '.join(r['silent'])}")
     if r["same"]:
