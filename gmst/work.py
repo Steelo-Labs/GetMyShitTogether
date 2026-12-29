@@ -1114,6 +1114,8 @@ def find(
         files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled
     )
     jobs = _jobs(repos, names, files, family_of, every, products, unread, progress, cancelled)
+    apart = [x for x in jobs or () if x["apart"]]
+    jobs = jobs and [x for x in jobs if not x["apart"]]
     progress(stage="Looking for tests and tools about the same thing")
     pairs = []
     for what, least in (("test", 0.5), ("tool", 0.42)):
@@ -1126,14 +1128,14 @@ def find(
 
     used_files = sorted(
         {i["file"] for s in same for i in s["items"]}
-        | {p for h in (*helpers, *(jobs or ())) for p, *_ in h["places"]}
+        | {p for h in (*helpers, *(jobs or ()), *apart) for p, *_ in h["places"]}
         | {i for p in pairs for i in p["items"]}
     )
     new = {old: k for k, old in enumerate(used_files)}
     for s in same:
         for i in s["items"]:
             i["file"] = new[i["file"]]
-    for h_ in (*helpers, *(jobs or ())):
+    for h_ in (*helpers, *(jobs or ()), *apart):
         h_["places"] = [[new[p], *rest] for p, *rest in h_["places"]]
     for p in pairs:
         p["items"] = [new[i] for i in p["items"]]
@@ -1150,13 +1152,19 @@ def find(
         "same": same,
         "helpers": helpers,
         "twice": (jobs or [])[:MANY_JOBS],
+        "apart": apart[:MANY_JOBS],
         "alike": pairs[:400],
         "trees": trees,
         "silent": silent,
         "unread": unread,
         "states": STATES,
         "care": CARE,
-        "all": {"helpers": len(every), "twice": None if jobs is None else len(jobs), "alike": len(pairs)},
+        "all": {
+            "helpers": len(every),
+            "twice": None if jobs is None else len(jobs),
+            "apart": len(apart),
+            "alike": len(pairs),
+        },
         "again": sum(h["again"] for h in every),
     }
     from . import sets as what
@@ -1268,10 +1276,13 @@ def _jobs(
         except ValueError as e:
             stays.append([])
             unread.append(f"{called}: {e}")
-    pairs = []
+    pairs, there = (
+        [],
+        [{path: blob for path, blob, _ in git.files(r["path"], x["commit"])} for r, x in zip(repos, looks)],
+    )
 
     def read(i: int, paths: list[str]) -> Iterator[str]:
-        blobs = {path: blob for path, blob, _ in git.files(repos[i]["path"], looks[i]["commit"])}
+        blobs = there[i]
         ids = [blobs[path] for path in paths]
         return (x.decode("utf-8", "replace").replace("\r\n", "\n") for x in git.read(repos[i]["path"], ids))
 
@@ -1283,6 +1294,7 @@ def _jobs(
         ]
         if len(some) == 2 and not told(*some):
             pairs.append((p["sure"], *some))
+    alone = [twice.built(list(there[i]), lambda path, i=i: next(iter(read(i, [path])))) for i in range(len(repos))]
     out = []
     for places, sure in twice.together(pairs):
         places.sort(
@@ -1301,6 +1313,10 @@ def _jobs(
                 "files": len({p[0] for p in places}),
                 "again": sum(long) - max(long),
                 "sure": sure,
+                "apart": len(
+                    {(f["repo"], twice.program(f["path"], alone[f["repo"]])) for p in places if (f := files[p[0]])}
+                )
+                > len({files[p[0]]["repo"] for p in places}),
             }
         )
     return sorted(out, key=lambda x: (-x["sure"] * min(x["again"], 60) ** 0.25, x["name"]))

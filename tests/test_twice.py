@@ -406,3 +406,29 @@ def test_a_file_that_hands_nothing_on_is_read(garden):
         "x",
     )
     assert any(e["name"] == "water" for e in before.look(str(garden))["items"])
+
+
+def test_which_folders_are_a_program_by_themselves():
+    texts = {
+        "shop/Dockerfile": "FROM x\nCOPY --chown=a:b till.py ./\nCOPY --from=y /a /b\n",  # its own
+        "barn/Dockerfile": "COPY barn/hay.py .\nCOPY shared shared\n",  # built from the top
+        "yard/Dockerfile": "COPY . .\n",  # it does not say
+        "pond/Dockerfile.dev": 'COPY ["fish.py", "."]\nADD fish.py shared /app/\n',  # both
+        "Dockerfile": "COPY shop/till.py .\n",
+    }
+    files = [*texts, "shop/till.py", "shop/web/a.py", "barn/hay.py", "shared/a.py", "yard/a.py", "pond/fish.py"]
+    alone = twice.built(files, texts.__getitem__)
+    assert alone == {"shop"}
+    assert [twice.program(p, alone) for p in ("shop/web/a.py", "shared/a.py", "shopping/a.py")] == ["shop", "", ""]
+
+
+@model
+def test_two_programs_that_are_built_apart_only_keep_in_step(garden, capsys):
+    write(garden, {"shed/Dockerfile": "FROM python\nCOPY table.py .\n"}, "its own image")
+    first.everything([{"path": str(garden), "version": "HEAD"}], True)
+    found = work.load("found")
+    assert not found["twice"] and found["all"]["twice"] == 0
+    assert [sorted(x["names"]) for x in found["apart"]] == [["format_file_size", "format_size"]]
+    assert cli.main(["code"]) == 0
+    said = capsys.readouterr().out
+    assert "IN OTHER CODE: 0" in said and "BUILT APART: 1" in said and "shed/table.py:4-10" in said
