@@ -53,7 +53,7 @@ WEIGHT = {
     "together": 0.9,
 }
 MUCH = 0.35  # a change that is less like this one is not worth a look
-STEP = 20  # lines of a block at most: a function, or a part of a long one
+STEP = 40  # lines of a block at most: a function, or a part of a long one
 # Which block of a file changes, learned in the same way.
 BLOCK = {"terms": 1.05, "dense": 0.75, "rare": 1.0, "name": 1.4, "long": 0.85, "takes": -1.4, "first": -0.5}
 BLOCK_MEANS = 1.4
@@ -61,8 +61,8 @@ NEAR = 3  # lines that are read together with this one
 GAP = 2.5  # a block that is so much less likely than the best one of its file is left out
 CLOSER = 6  # blocks of a file whose meaning is looked at
 # Of the likeliest files the code is shown, with who uses it and its test: how many places in each, and how many lines for a place. Of the others one line
-SHOWN = ((3, 14), (3, 14), (2, 14), (2, 14), (1, 14), (1, 14))
-WIDTH = 130  # of a line
+SHOWN = ((3, 5),) * 4 + ((2, 5),) * 6
+WIDTH = 110  # of a line
 _TAIL = re.compile(
     r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id):.*$|\b(?:fix(?:es|ed)?|closes?d?|resolves?d?|refs?)\b:?[ \t]+(?=#\d|https?://)|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
     re.I | re.M,
@@ -461,8 +461,15 @@ def _places(at: dict, spots: int, much: int) -> list[dict]:
         some = _telling(at, a, b, much) if b - a >= much else range(a, b + 1)
         first = of["line"] if of else _outer(at["lines"], a)
         one = out.setdefault(first, {"in": of and of["name"], "line": first, "end": of and of["end"], "lines": {}})
-        one["lines"].update((n, _line(text)) for n in [first or a, *some] if (text := at["lines"][n - 1]).strip())
-    return [e | {"lines": [list(x) for x in sorted(e["lines"].items())]} for _, e in sorted(out.items())]
+        one["lines"].update(
+            (n, _line(text)) for n in [*([first] if first else []), *some] if (text := at["lines"][n - 1]).strip()
+        )
+    said: set[int] = set()  # a line that two of them have is said once
+    for e in out.values():
+        e["lines"] = {n: text for n, text in e["lines"].items() if n not in said}
+        said |= e["lines"].keys()
+    some = [e | {"lines": [list(x) for x in sorted(e["lines"].items())]} for e in out.values()]
+    return sorted((e for e in some if e["lines"]), key=lambda e: e["lines"][0][0])
 
 
 def ask(
