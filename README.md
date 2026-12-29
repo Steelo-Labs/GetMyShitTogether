@@ -305,6 +305,14 @@ Is there a script for this already? Under **Work: code**, press **Your tools**. 
 
 It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. Files that say a program made them are left out, and it tells you how many. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
 
+## Before you change it
+
+`gmst context "let people sort bookmarks by date"`, inside a repository, says where that change goes: the ten files that it will most likely touch, the best first, out of all of them. With each file come the functions to look at, the words that it speaks of, what was changed there before for something like it, and which files change along with it.
+
+It goes by what stands in the code, by what your history says about each file, and by a small language model that runs on your computer. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong, so read the first few before you decide.
+
+For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`, and begin with the files that it names.”
+
 ## Before you write it
 
 `gmst before "escape text for an email"`, inside a repository, or **Your tools → Before you write it** in the app, answers one question: is it here already? It knows the functions, classes, scripts and commands that were committed. The answer is one of four:
@@ -367,6 +375,7 @@ gmst tidy  C:\code\shop   which scripts could go into folders, and what would ch
 gmst fix   C:\code\shop   functions that were written again, word for word, and one place for each. --try makes it on a new branch and runs your tests
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
+gmst context "what to change"  inside a repository: the files that this change will touch, each with why
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
 gmst compare               is it cleaner now? The same counts before and after your branch, or for any two versions
 gmst new                   what your branch adds that is here already. --check makes a check fail

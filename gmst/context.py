@@ -3,8 +3,8 @@
 An agent, or a person who is new here, spends the first part of each job on finding the place. This says it at once, from four sides:
 
   words    what stands in each file, in its name, and in the names of what it makes
-  meaning  the small language model, on what each function says it does
-  before   which files changed when somebody made a change that was described like this one
+  history  which files changed when somebody made a change that was described like this one, in words or in meaning
+  recent   what was worked on last is more likely to change again
   together which files most often change along with those, such as the test of it
 
 It reads what was committed, and changes nothing. It can be wrong, so it always says why.
@@ -14,24 +14,42 @@ from __future__ import annotations
 
 import math
 import os
-import posixpath
 import re
-import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from functools import lru_cache
 
 from . import before, git, meaning, tools, unused, work
-from .scan import Progress
+from .scan import Cancelled, Progress
 
+ORDER = 1  # goes up when what is kept has another shape
 KINDS = work.CODE | unused.PAGES - {".mdx"}
 PAST = 6000  # so many changes back
 WIDE = 30  # a change of more files than this says little about each of them
 YEAR = 365 * 86_400
+LIKE = 40  # so many changes that are most like this one have a say
+MOST = 10  # files in an answer
+BODY = 0.4  # a word that is only in the longer description counts for so much of one in the first line
+# How much each side counts. Learned from what really changed in public projects, with one project left out at a time.
+WEIGHT = {
+    "text": 3.1,
+    "name": 1.7,
+    "makes": 0.9,
+    "before": 0.75,
+    "before_best": 1.0,
+    "means": 0.95,
+    "means_best": 1.7,
+    "fresh": 0.5,
+    "size": 0.35,
+    "together": 0.45,
+}
 _TAIL = re.compile(
-    r"(?im)^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id|fixes|closes|refs?)\b[ :#].*$|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+"
+    r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id|fixes|closes|refs?)\b[ :#].*$|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
+    re.I | re.M,
 )
 _KIND = re.compile(r"^(?:feat|fix|refactor|perf|chore|style|test|docs|build|ci|revert)(\([^)]*\))?!?:\s*", re.I)
+_PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+")
+_HOW = re.compile(r"[ACDMRTUX]\d*")
 
 
 def said(text: str) -> str:
@@ -41,16 +59,16 @@ def said(text: str) -> str:
     return (f"{(m[1] or '').strip('()')} {text[m.end() :]}" if m else text).strip()
 
 
-def past(repo: str, version: str) -> list[tuple[int, str, list[str]]]:
-    """Each change, the newest first: when, what was said, and which files, by the names that they have now."""
-    out: list[tuple[int, str, list[str]]] = []
+def past(repo: str, version: str) -> list[tuple[str, int, str, list[str]]]:
+    """Each change, the newest first: its id, when, what was said, and which files, by the names that they have now."""
+    out: list[tuple[str, int, str, list[str]]] = []
     called: dict[str, str] = {}
     got = git.ask(
         repo,
         "log",
         f"-{PAST}",
         "--no-merges",
-        "--format=%x01%ct %B%x02",
+        "--format=%x01%h %ct %B%x02",
         "--name-status",
         "-M",
         "-z",
@@ -59,44 +77,41 @@ def past(repo: str, version: str) -> list[tuple[int, str, list[str]]]:
     )
     for one in (got or "").split("\x01")[1:]:
         head, _, tail = one.partition("\x02")
-        when, _, text = head.partition(" ")
+        id_, when, text = (head.split(" ", 2) + ["", ""])[:3]
         parts, paths, at = [x.strip("\n") for x in tail.split("\0")], [], 0
-        while at < len(parts):
-            how = parts[at]
-            if not re.fullmatch(r"[ACDMRTUX]\d*", how) or at + 1 >= len(parts):
+        while at + 1 < len(parts):
+            if not _HOW.fullmatch(how := parts[at]):
                 at += 1
                 continue
-            if how[0] in "RC" and at + 2 < len(parts):
-                now = called.get(parts[at + 2], parts[at + 2])
-                if how[0] == "R":
-                    called[parts[at + 1]] = now
-                at += 3
-            else:
-                now = called.get(parts[at + 1], parts[at + 1])
-                at += 2
+            two = how[0] in "RC" and at + 2 < len(parts)  # the old name, and the new one
+            path = parts[at + 1 + two]
+            now = called.get(path, path)
+            if two and how[0] == "R":
+                called[parts[at + 1]] = now
+            at += 2 + two
             paths.append(now)
-        out.append((int(when or 0), text.strip()[:3000], paths))
+        out.append((id_, int(when) if when.isdigit() else 0, text.strip()[:3000], paths))
     return out
 
 
-def _top(scores: dict, most: float | None = None) -> dict:
+def _top(scores: dict[int, float]) -> dict[int, float]:
     """The same, so that the best has 1."""
-    most = most or max(scores.values(), default=0)
+    most = max(scores.values(), default=0)
     return {k: v / most for k, v in scores.items()} if most > 0 else {}
 
 
-@lru_cache(200_000)
+@lru_cache(1 << 17)
 def _stem(word: str) -> str:
     return (tools.terms(word) or [""])[0]
 
 
-def _words(text: str) -> Counter:
+def _words(text: str) -> dict[str, int]:
     """The words in a file, with those that a name is put together from: bookmarkList is about a bookmark and a list."""
     out: Counter = Counter()
-    for w, n in Counter(re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+", text)).items():
+    for w, n in Counter(_PART.findall(text)).items():
         if len(w) > 1 and (one := _stem(w)):
             out[one] += n
-    return out
+    return dict(out)
 
 
 class Place:
@@ -109,137 +124,200 @@ class Place:
         progress: Progress = lambda **_: None,
         cancelled: Callable[[], bool] = lambda: False,
     ):
-        self.found = before.look(repo, version, progress, cancelled)
+        self.repo, self.found = repo, before.look(repo, version, progress, cancelled)
         self.commit = self.found["commit"]
         some = [
             (p, b)
             for p, b, size in git.files(repo, self.commit)
-            if os.path.splitext(p)[1].lower() in KINDS
-            and size < tools._most(os.path.splitext(p)[1].lower())
-            and not work.aside(p)
+            if (ext := os.path.splitext(p)[1].lower()) in KINDS and size < tools._most(ext) and not work.aside(p)
         ]
         self.files = [p for p, _ in some]
         self.at = {p: i for i, p in enumerate(self.files)}
-        self.long, self.terms = [], defaultdict(dict)  # of each word: how often it is in which file
-        for i, raw in enumerate(git.read(repo, [b for _, b in some])):
-            words = _words(raw.decode("utf-8", "replace"))
-            self.long.append(sum(words.values()))
-            for w, n in words.items():
-                self.terms[w][i] = n
-        self.title = [Counter(tools.terms(p)) for p in self.files]
-        self.usual = sum(self.long) / (len(self.long) or 1) or 1
-        self.kin = defaultdict(list)
-        for i, p in enumerate(self.files):
-            self.kin[posixpath.dirname(p)].append(i)
-        self.index = tools.Index(self.found["items"])
         self.past = [
-            (when, said(text), files)
-            for when, text, paths in past(repo, self.commit)
+            (id_, when, said(text), files)
+            for id_, when, text, paths in past(repo, self.commit)
             if (files := [self.at[p] for p in dict.fromkeys(paths) if p in self.at])
         ]
-        self.now = max((w for w, *_ in self.past), default=time.time())
-        self.words = [Counter(tools.terms(t)) for _, t, _ in self.past]
-        self.often: Counter = Counter(w for c in self.words for w in c)
-        self.busy, self.last, self.all = Counter(), {}, Counter()
+        self._read(some, progress, cancelled)
+        self.usual = sum(self.long) / (len(self.long) or 1) or 1
+        self.title = [set(tools.terms(p)) for p in self.files]
+        self.index = tools.Index(self.found["items"])
+        self.now = max((x[1] for x in self.past), default=0)
+        self.words = [set(tools.terms(x[2])) for x in self.past]
+        self.often = Counter(w for some in self.words for w in some)
+        self.last: dict[int, int] = {}
+        self.all: Counter = Counter()
         self.pairs: dict[int, Counter] = defaultdict(Counter)
-        for when, _, files in self.past:
+        for _, when, _, files in self.past:
             for i in files:
                 self.last.setdefault(i, when)
-            if len(files) > WIDE:
-                continue
-            for i in files:
-                self.all[i] += 1
-                self.busy[i] += 0.5 ** ((self.now - when) / (YEAR / 2))
+                self.all[i] += len(files) <= WIDE
+            for i in files if 1 < len(files) <= WIDE else ():
                 for j in files:
                     if j != i:
                         self.pairs[i][j] += 1 / math.sqrt(len(files))
-        self.rows = None
+
+    def _read(self, some: list[tuple[str, str]], progress: Progress, cancelled: Callable[[], bool]) -> None:
+        """The words of each file, and what each change means. Kept: after a commit only what is new is read."""
+        home = "context " + os.path.normcase(os.path.abspath(self.repo))
+        had = work.load(home) or {}
+        had = had if had.get("order") == ORDER else {}
+        known = had.get("words", {})
+        todo = [b for _, b in some if b not in known]
+        new = {}
+        for n, (b, raw) in enumerate(zip(todo, git.read(self.repo, todo))):
+            if n % 200 == 0:
+                if cancelled():
+                    raise Cancelled
+                progress(stage="Reading what stands in each file", done=n, total=len(todo))
+            new[b] = _words(raw.decode("utf-8", "replace"))
+        words = {b: known.get(b) or new.get(b, {}) for _, b in some}
+        self.long: list[int] = []
+        self.terms: dict[str, dict[int, int]] = defaultdict(dict)  # of each word: how often it is in which file
+        for i, (_, b) in enumerate(some):
+            self.long.append(sum(words[b].values()))
+            for w, n in words[b].items():
+                self.terms[w][i] = n
+        note, self.rows = None, None
         if meaning.ready() and self.past:
-            self.rows = (
-                meaning.small(meaning.read([t.split("\n")[0][:300] for _, t, _ in self.past])).astype("f4") / 127
+            note = meaning.noted(
+                [x[2].split("\n")[0][:300] for x in self.past],
+                had.get("past"),
+                lambda done, total: progress(stage="Reading what was changed before", done=done, total=total),
+                cancelled,
             )
+            if note is None:
+                raise Cancelled
+            self.rows = meaning.unpack(note["rows"]) / 127
+        if new or (note or {}).get("sums") != (had.get("past") or {}).get("sums"):
+            work.save(home, {"order": ORDER, "words": words, "past": note})
 
     def sides(self, question: str) -> dict[str, dict[int, float]]:
         """For each side: how much it says for each file, 0 to 1."""
         asked = list(dict.fromkeys(tools.terms(question)))
-        out: dict[str, dict[int, float]] = {}
         first = set(tools.terms(question.split("\n")[0]))
-        rare = lambda w, some, n: math.log(1 + (n - len(some) + 0.5) / (len(some) + 0.5)) * (1 if w in first else 0.4)  # noqa: E731
-        text, name = Counter(), Counter()
+
+        def rare(w: str, k: int, n: int) -> float:
+            return math.log(1 + (n - k + 0.5) / (k + 0.5)) * (1 if w in first else BODY)
+
+        text, name, makes = Counter(), Counter(), Counter()
         for w in asked:
-            weight = rare(w, some := self.terms.get(w, {}), len(self.files))
+            some = self.terms.get(w, {})
+            weight = rare(w, len(some), len(self.files))
             for i, n in some.items():
                 text[i] += weight * n * 2.2 / (n + 1.2 * (0.4 + 0.6 * self.long[i] / self.usual))
-        for w in asked:
-            some = [i for i, c in enumerate(self.title) if w in c]
+            some = [i for i, words in enumerate(self.title) if w in words]
             for i in some:
-                name[i] += rare(w, some, len(self.files))
-        out["text"], out["name"] = _top(text), _top(name)
-        out["folder"] = _top(
-            {
-                i: s
-                for some in self.kin.values()
-                if (s := sum(sorted((out["text"].get(i, 0) + out["name"].get(i, 0) for i in some), reverse=True)[:3]))
-                for i in some
-            }
-        )
-        # what it makes
+                name[i] += rare(w, len(some), len(self.files))
         items = self.found["items"]
-        makes: Counter = Counter()
         for s, k, _ in self.index.ask(question, 400) if asked else ():
             if (i := self.at.get(items[k]["path"])) is not None:
                 makes[i] = max(makes[i], s)
-        out["makes"] = _top(makes)
-        one = meaning.question(question[:600]) if meaning.ready() else None
-        if one is not None and self.found.get("rows"):
-            near = meaning.unpack(self.found["rows"]) @ one / 127
-            best: dict[int, list[float]] = defaultdict(list)
-            for k in near.argsort()[::-1][:1500].tolist():
-                if (i := self.at.get(items[k]["path"])) is not None and len(best[i]) < 3:
-                    best[i].append(float(near[k]))
-            out["means"] = {i: v[0] for i, v in best.items()}
-            out["means3"] = {i: sum(v) / 3 for i, v in best.items()}
-        # what was changed for it before
-        for side, scores in (("before", self._like(asked, first)), ("before_means", self._near(question))):
-            votes, late = Counter(), Counter()
-            for k, s in scores[:40]:
-                files = self.past[k][2]
-                for i in files if len(files) <= WIDE else ():
-                    votes[i] += s / math.sqrt(len(files))
-                    late[i] += s / math.sqrt(len(files)) * 0.5 ** ((self.now - self.past[k][0]) / YEAR)
-            out[side], out[side + "_late"] = _top(votes), _top(late)
-            out[side + "_best"] = {}
-            for k, s in scores[:40]:
-                for i in self.past[k][2]:
-                    out[side + "_best"].setdefault(i, s)
-        out["busy"] = _top({i: math.log1p(v) for i, v in self.busy.items()})
-        out["all"] = _top({i: math.log1p(v) for i, v in self.all.items()})
-        out["fresh"] = {i: 0.5 ** ((self.now - w) / (YEAR / 4)) for i, w in self.last.items()}
+        out = {"text": _top(text), "name": _top(name), "makes": _top(makes)}
+        weight = {w: rare(w, self.often[w], len(self.past)) for w in asked}
+        self.like: dict[int, float] = {}
+        for side, scores in (("before", self._like(weight)), ("means", self._near(question))):
+            votes, best = Counter(), {}
+            for k, s in scores:
+                self.like[k] = self.like.get(k, 0) + s
+                files = self.past[k][3]
+                for i in files:
+                    best.setdefault(i, s)
+                    votes[i] += s / math.sqrt(len(files)) if len(files) <= WIDE else 0
+            out[side], out[side + "_best"] = _top(votes), best
+        out["fresh"] = {i: 0.5 ** ((self.now - when) / (YEAR / 4)) for i, when in self.last.items()}
+        out["size"] = {i: math.log1p(n) / 12 for i, n in enumerate(self.long)}
         return out
 
-    def _like(self, asked: list[str], first: set[str]) -> list[tuple[int, float]]:
-        n = len(self.past)
-        weight = {
-            w: math.log(1 + (n - self.often[w] + 0.5) / (self.often[w] + 0.5)) * (1 if w in first else 0.4)
-            for w in asked
-        }
-        full, those = sum(weight.values()) or 1, set(asked)
+    def _like(self, weight: dict[str, float]) -> list[tuple[int, float]]:
+        """The changes that were described in the same words."""
+        full, asked = sum(weight.values()) or 1, set(weight)
         got = [
-            (k, sum(weight[w] for w in those & c.keys()) / full / (1 + 0.02 * len(c))) for k, c in enumerate(self.words)
+            (k, sum(weight[w] for w in both) / full / (1 + 0.02 * len(words)))
+            for k, words in enumerate(self.words)
+            if (both := asked & words)
         ]
-        return sorted((x for x in got if x[1] > 0), key=lambda x: -x[1])
+        return sorted(got, key=lambda x: -x[1])[:LIKE]
 
     def _near(self, question: str) -> list[tuple[int, float]]:
+        """The changes that mean much the same."""
         if self.rows is None or (one := meaning.question(question.split("\n")[0][:300])) is None:
             return []
         near = self.rows @ one
-        order = near.argsort()[::-1][:40].tolist()
-        return [(k, max(0.0, float(near[k]) - 0.4)) for k in order]
+        return [(k, max(0.0, float(near[k]) - 0.4)) for k in near.argsort()[::-1][:LIKE].tolist()]
 
     def together(self, some: dict[int, float]) -> dict[int, float]:
         """Files that change along with these."""
         out: Counter = Counter()
         for i, s in some.items():
-            for j, n in self.pairs[i].items():
+            for j, n in self.pairs[i].items() if i in self.pairs else ():
                 out[j] += s * n / (3 + self.all[i])
         return _top(out)
+
+    def rank(self, question: str, sides: dict[str, dict[int, float]] | None = None) -> list[tuple[int, float]]:
+        """All files that anything speaks for, the best first."""
+        sides = sides if sides is not None else self.sides(question)
+
+        def score() -> Counter:
+            out: Counter = Counter()
+            for side, some in sides.items():
+                for i, s in some.items():
+                    out[i] += WEIGHT[side] * s
+            return out
+
+        best = score().most_common(8)
+        high = best[0][1] if best else 0
+        sides["together"] = self.together({i: math.exp(s - high) for i, s in best})
+        return sorted(score().items(), key=lambda x: (-x[1], self.files[x[0]]))
+
+
+def ask(
+    repo: str,
+    question: str,
+    version: str = "HEAD",
+    most: int = MOST,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
+    """The files that this change will most likely touch, each with why."""
+    if not tools.terms(question):
+        raise ValueError("Say in a few words what you want to change.")
+    place = Place(repo, version, progress, cancelled)
+    best = place.rank(question)[:most]
+    asked = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}
+    rare = sorted(asked, key=lambda w: len(place.terms.get(w, ())))
+    fits = defaultdict(list)
+    for e in before.rank(place.found, question[:600]):
+        if e["line"] and len(fits[e["path"]]) < 3:
+            fits[e["path"]].append({k: e[k] for k in ("name", "line", "end", "kind", "does")})
+    like = sorted(place.like, key=lambda k: -place.like[k])[:LIKE]
+    top = [i for i, _ in best[:3]]
+    files = []
+    for i, _ in best:
+        path = place.files[i]
+        along = [j for j in top if j != i and place.pairs[i][j] >= 1]
+        files.append(
+            {
+                "path": path,
+                "role": work.role(path),
+                "words": [asked[w] for w in rare if i in place.terms.get(w, ())][:6],
+                "makes": fits.get(path, []),
+                "changes": [
+                    {"commit": place.past[k][0], "said": place.past[k][2].split("\n")[0][:120]}
+                    for k in like
+                    if i in place.past[k][3]
+                ][:2],
+                "along": [place.files[j] for j in along],
+            }
+        )
+    return {
+        "question": question,
+        "repo": repo,
+        "commit": place.commit,
+        "files": files,
+        "of": len(place.files),
+        "past": len(place.past),
+        "shallow": git.shallow(repo),
+        "meant": meaning.ready(),
+        "unread": place.found["unread"],
+    }

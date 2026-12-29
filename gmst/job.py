@@ -689,29 +689,32 @@ def _shown(lines: list[str]) -> list[str]:
 
 
 def _both(job: dict, x: dict) -> list[str]:
-    """The code of each place, and the files that use it, so that nobody has to go and look."""
+    """The code of each place, and the files that use it, so that nobody has to go and look. What is nearly the same as the first one is told by the difference."""
     out: list[str] = []
+    first: list[str] = []
     for p in x["places"][:3]:
         f = job["files"][str(p[0])]
         r = job["repos"][f["repo"]]
-        there = next(
-            (
-                e
-                for e in before.look(r["path"], r.get("commit") or r["version"])["items"]
-                if (e["path"], e["line"]) == (f["path"], p[2])
-            ),
-            None,
-        )
-        by = [code(y) for y in there["by"]] if there else []
-        lines = _shown(_raw(job, p))
-        out += [
-            f"- {code(f'{_at(job, p[0])}:{p[2]}')} {code(p[1])}" + (f", used in {_some(by, 6)}" if by else "") + ":",
-            "",
-            f"  ````{f['ext'].lstrip('.')}",
-            *(f"  {y[:200]}" for y in lines[:40]),
-            *([f"  … {len(lines) - 40} more lines"] if len(lines) > 40 else []),
-            "  ````",
-        ]
+        items = before.look(r["path"], r.get("commit") or r["version"])["items"]
+        by = next((e["by"] for e in items if (e["path"], e["line"]) == (f["path"], p[2])), [])
+        lines, kind, says = _shown(_raw(job, p)), f["ext"].lstrip("."), ""
+        if first:
+            diff = _shown([*difflib.unified_diff(first, lines, n=0, lineterm="")][2:])
+            if not diff:
+                lines, says = [], ". It is the same, word for word."
+            elif len(diff) < len(lines) / 2:
+                lines, kind, says = diff, "diff", ". It differs from the first one in this:"
+        first = first or lines
+        used = f", used in {_some([code(y) for y in by], 6)}" if by else ""
+        out.append(f"- {code(f'{_at(job, p[0])}:{p[2]}')} {code(p[1])}{used}{says or ':'}")
+        if lines:
+            out += [
+                "",
+                f"  ````{kind}",
+                *(f"  {y[:200]}" for y in lines[:40]),
+                *([f"  … {len(lines) - 40} more lines"] if len(lines) > 40 else []),
+                "  ````",
+            ]
     return out
 
 
