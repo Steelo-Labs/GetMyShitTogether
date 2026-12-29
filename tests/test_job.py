@@ -190,6 +190,19 @@ def test_a_patch_is_never_written_over_a_file(garden, tmp_path, capsys):
     )
 
 
+def test_what_is_the_same_everywhere_goes_first_and_more_at_a_time():
+    d = {"repos": [{"path": "a"}], "files": [{"repo": 0, "path": f"{i}.ts"} for i in range(2)]}
+
+    def helper(name, share, again=10):
+        return {"name": name, "again": again, "places": [[0, name, 1, 9, 1.0], [1, name, 1, 9, share]]}
+
+    hard, same = [helper(f"hard{i}", 0.9) for i in range(4)], [helper(f"same{i}", 1.0) for i in range(9)]
+    got = [[x["name"] for x in b] for b in job._batches("helpers", d, [*hard, *same])]
+    assert got == [[x["name"] for x in same], ["hard0", "hard1", "hard2"], ["hard3"]]
+    long = [helper(f"long{i}", 1.0, 500) for i in range(2)]
+    assert [len(b) for b in job._batches("helpers", d, long)] == [1, 1]
+
+
 def test_big_jobs_are_cut_in_parts():
     some = [{"repo": i % 2, "path": f"{i}.ts", "name": "a", "all": 300} for i in range(8)]
     d = {"repos": [{"path": "a"}, {"path": "b"}]}
