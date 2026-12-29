@@ -213,3 +213,14 @@ def test_a_list_of_who_called_hands_out_nothing_of_the_program_itself(name):
     )
     (gave,) = tried.answers([(code, "f", 1, False)])
     assert gave[tried.inputs(1).index(["abc"])] in ('"textabc"', '"nothingabc"')
+
+
+@NODE
+def test_two_that_only_copy_what_they_get_are_not_one_job():
+    one, two = tried.answers(
+        [
+            ("const f = x => { const y = {...x}; delete y.secret; return y; }", "f", 1, False),
+            ("const g = x => ({...x})", "g", 1, False),
+        ]
+    )
+    assert tried.same(one, two, 1) is None

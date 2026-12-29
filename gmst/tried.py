@@ -620,6 +620,9 @@ def _plain_ones(count: int) -> list[set[str]]:
     out = []
     for args in inputs(count):
         lists = [_as_said(list(x)) for x in args if isinstance(x, (str, dict))]  # the letters of a text, and the keys
+        lists += [
+            _as_said({str(n): y for n, y in enumerate(x)}) for x in args if isinstance(x, (str, list))
+        ]  # {...x}, a copy
         out.append(
             {"null", "[]", '""', '{"d": []}', '{"s": []}', *map(_as_said, args), *lists, *(_as_said([x]) for x in args)}
         )
