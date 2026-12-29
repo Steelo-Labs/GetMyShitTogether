@@ -1,7 +1,7 @@
 """The same job, done twice in other code: two people, or two agents, who did not know of each other.
 
-No line has to be the same. What tells is what each one is called, what is said about it, and the names that it works with, taken together. The language model
-says which names mean the same, so “sameIds” finds “sameMemberIds”, also from TypeScript to Python. It is a good guess and no proof: somebody has to read both.
+No line has to be the same. The language model says which names and comments mean the same, so “sameIds” finds “sameMemberIds”, also from TypeScript to Python.
+That gives many pairs that could be one. telling.py then weighs their code, and what is likely enough is shown. It is no proof: somebody has to read both.
 """
 
 from __future__ import annotations
@@ -12,21 +12,24 @@ import posixpath
 import re
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 
-from . import meaning
+from . import meaning, telling
 from .scan import Cancelled, Progress
+from .telling import words
 
-NEAR = 0.78  # of what the names and comments mean. Below it nothing good was found
-NAMES = 0.3  # of the names themselves, the rare words counting more. “stripThinkTags” and “withoutReasoning” may share none, but then nothing holds the guess
-INSIDE = 0.5  # of the names in the code
-SURE = 1.75  # all three together
-SAME, CALLED = 0.9, 1.6  # or a name of its own that only these two have. Then the code may differ more
+# What is worth weighing. Wide, as telling.py decides
+NEAR, NEARER = (
+    0.66,
+    0.72,
+)  # of what the names and comments mean: with one name of more than one word, and with another name
+NAMES, CLOSE = 0.15, 0.86  # of the names themselves, unless they mean nearly the same
+INSIDE, HELD = 0.25, 0.15  # of the names in the code, and with one name
+ENOUGH = 1.3  # all three together
 LINES = 5  # shorter ones are not worth a second look
-MANY = 3  # so many files have a function of this name: then it is a part that each has to have, such as “register”, unless the code is much the same
 HOUSE = 15  # so many files have a function that is built from the same words: then that is how this project writes a page, and says nothing about two of them
+ALIKE = 0.5  # of the names in the code: built from the same words
 CROWD = 60  # so many others are near: worth asking at once if it is one of those
-_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 # Two names that differ in these do two jobs, however much else is the same. To let get and fetch, or delete and remove, be one job
 # was tried on ten public projects: it gave four pairs more in 1,450, and all four were wrong.
 _OTHER = [
@@ -51,13 +54,9 @@ _SYSTEM = re.compile(
     r"\.(?:ios|android|native|web|windows|macos|linux)(?=\.\w+$)"
 )  # button.ios.tsx is there next to button.tsx on purpose
 _PAST = {"migrations", "versions"}  # each of these changed a database once, and stays as it was
-_ENDS = {"api", "apis", "routers", "routes", "controllers", "handlers", "cli", "commands"}
 _ASKS = {"fetch", "axios", "request", "http", "api", "dio", "client", "authfetch"}
 
-
-def words(name: str) -> list[str]:
-    return [w.lower() for w in _WORD.findall(name)]
-
+Read = Callable[[int, list[str]], Iterable[str]]
 
 _ONE = set(
     "register unregister validate assert is has can should on use test mock with after before check".split()
@@ -72,18 +71,6 @@ def _other(a: list[str], b: list[str]) -> bool:
 def _turned(a: list[str], b: list[str]) -> bool:
     """Days to hours, and hours to days."""
     return a != b and sorted(a) == sorted(b) and bool({"to", "from"} & set(a))
-
-
-def _one_name(a: dict, b: dict, name: list[str], homes: int) -> bool:
-    """Two functions with one name that says something, and not the two ends of one thing: what a person or a page asks for, and what does it."""
-    ends = [bool(_ENDS & set(posixpath.dirname(e["path"]).lower().split("/"))) for e in (a, b)]
-    return len(name) > 1 and homes == 2 and a["kind"] == b["kind"] == "function" and ends[0] == ends[1]
-
-
-def _kin(a: dict, b: dict) -> bool:
-    """MailSender.send and SmsSender.send: classes of one family, and each has to have this method."""
-    (x, _, one), (y, _, two) = a["name"].rpartition("."), b["name"].rpartition(".")
-    return bool(x and y) and one == two and words(x)[-1:] == words(y)[-1:]
 
 
 class _Weights:
@@ -115,19 +102,16 @@ def _house(rows: list[dict[str, float]], paths: list[tuple]) -> Callable[[int], 
 
     def many(i: int) -> int:
         if i not in seen:
-            seen[i] = len({paths[k] for k in np.where(known @ known[i] >= INSIDE)[0]})
+            seen[i] = len({paths[k] for k in np.where(known @ known[i] >= ALIKE)[0]})
         return seen[i]
 
     return many
 
 
-def find(
-    looks: list[dict],
-    products: bool = True,
-    progress: Progress = lambda **_: None,
-    cancelled: Callable[[], bool] = lambda: False,
-) -> list[dict]:
-    """looks: one of before.look() for each repository. Pairs, the surest first: {"items": [[repo, thing], [repo, thing]], "sure"}."""
+def _pairs(
+    looks: list[dict], products: bool, read: Read, progress: Progress, cancelled: Callable[[], bool]
+) -> Iterator[tuple[tuple, tuple, dict[str, float]]]:
+    """Every two that could be one job, with what speaks for it and against it."""
     import numpy as np
 
     some, rows = [], []
@@ -144,7 +128,7 @@ def find(
                 some.append((at, e))
                 rows.append(row)
     if len(some) < 2:
-        return []
+        return
     known = np.array(rows, "f4")
     known /= np.linalg.norm(known, axis=1, keepdims=True) + 1e-9
     plain = [e["name"].rsplit(".", 1)[-1] for _, e in some]
@@ -155,56 +139,72 @@ def find(
         _Weights([[w for p in sorted(x) if p != n for w in words(p) if len(w) > 1] for x, n in zip(parts, plain)]),
     )
     ends = [os.path.splitext(e["path"])[1].lower() for _, e in some]
-    files = defaultdict(set)
+    beside = defaultdict(set)  # of a folder and a name: the files that have it
     for (at, e), n in zip(some, plain):
-        files[n].add((at, e["path"]))
+        beside[at, posixpath.dirname(e["path"]), n].add(e["path"])
+    family = [len(beside[at, posixpath.dirname(e["path"]), n]) for (at, e), n in zip(some, plain)]
     house = _house(inside.rows, [(at, e["path"]) for at, e in some])
     homes = [words(posixpath.basename(posixpath.dirname(e["path"]))) for _, e in some]
-    out = []
+    maybe = []
     for first in range(0, len(some), 256):
         if cancelled():
             raise Cancelled
         progress(stage="Looking for the same job in other code", done=first, total=len(some))
         near = known[first : first + 256] @ known.T
-        for i in np.where(
-            (near >= NEAR).sum(1) > CROWD
-        )[
-            0
-        ]:  # much like very many: most often the way a project writes its pages, and then no pair of them has to be looked at
+        # Much like very many: most often the way a project writes its pages, and then no pair of them has to be looked at.
+        for i in np.where((near >= 0.78).sum(1) > CROWD)[0]:
             if house(first + int(i)) >= HOUSE:
                 near[i] = 0
         for i, j in zip(*np.where(near >= NEAR)):
-            i, j = int(i) + first, int(j)
-            if (
-                j <= i
-                or some[i][0] == some[j][0]
-                and some[i][1]["path"] == some[j][1]["path"]
-                or _other(names[i], names[j])
-                or _turned(names[i], names[j])
-                or _turned(homes[i], homes[j])
-            ):
+            means, i, j = float(near[i, j]), int(i) + first, int(j)
+            if j <= i or some[i][0] == some[j][0] and some[i][1]["path"] == some[j][1]["path"]:
+                continue
+            one = plain[i] == plain[j] and len(names[i]) > 1
+            if means < NEARER and not one:
                 continue
             a = named.share(i, j)
-            if a < NAMES:
+            if a < NAMES and means < CLOSE:
                 continue
             b = inside.share(i, j)
-            sure = float(near[i - first, j]) + 0.5 * a + 0.8 * b
-            if (
-                (sure < SURE or b < INSIDE)
-                and not (
-                    a >= SAME
-                    and sure >= CALLED
-                    and _one_name(some[i][1], some[j][1], names[i], len(files[plain[i]] | files[plain[j]]))
-                )
-                or _apart(some[i][1], some[j][1], plain[i], plain[j], parts[i], parts[j], ends[i], ends[j])
-                or b < 0.85
-                and _kin(some[i][1], some[j][1])
-                or b < 0.75
-                and max(len(files[plain[i]]), len(files[plain[j]])) > MANY
-                or max(house(i), house(j)) >= HOUSE
-            ):
+            if b < (HELD if one else INSIDE) or means + 0.5 * a + 0.8 * b < ENOUGH or max(house(i), house(j)) >= HOUSE:
                 continue
-            out.append({"items": [some[i], some[j]], "sure": round(sure, 3)})
+            if _apart(some[i][1], some[j][1], plain[i], plain[j], parts[i], parts[j], ends[i], ends[j]):
+                continue
+            other = _other(names[i], names[j]) or _turned(names[i], names[j]) or _turned(homes[i], homes[j])
+            maybe.append((i, j, a, other))
+    code = _code(some, sorted({k for i, j, *_ in maybe for k in (i, j)}), read)
+    for i, j, a, other in maybe:
+        yield some[i], some[j], telling.signs(code[i], code[j], a, other, max(family[i], family[j]))
+
+
+def _code(some: list[tuple[int, dict]], want: list[int], read: Read) -> dict[int, telling.Read]:
+    """What is in each of these. Each file is read once."""
+    of = defaultdict(lambda: defaultdict(list))
+    for k in want:
+        of[some[k][0]][some[k][1]["path"]].append(k)
+    out = {}
+    for at, files in of.items():
+        for text, here in zip(read(at, list(files)), files.values()):
+            lines = text.split("\n")
+            for k in here:
+                e = some[k][1]
+                out[k] = telling.Read(e, "\n".join(lines[e["line"] - 1 : e["end"]]))
+    return out
+
+
+def find(
+    looks: list[dict],
+    read: Read,
+    products: bool = True,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> list[dict]:
+    """looks: one of before.look() for each repository. read: what is in these files of one of them, in that order.
+    Pairs, the surest first: {"items": [[repo, thing], [repo, thing]], "sure": how likely it is}."""
+    out = []
+    for one, two, signs in _pairs(looks, products, read, progress, cancelled):
+        if (sure := telling.chance(signs)) >= telling.LIKELY:
+            out.append({"items": [one, two], "sure": round(sure, 3)})
     return sorted(out, key=lambda x: (-x["sure"], x["items"][0][1]["path"], x["items"][0][1]["line"]))
 
 
