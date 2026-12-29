@@ -863,7 +863,7 @@ def _context(a, line) -> int:
         as_data(got)
         return 0
     if not got["files"]:
-        print("Nothing here speaks of this. Say it in other words, or in those that the code uses.")
+        print(context.NOTHING)
         return 1
     print(f"THIS CHANGE MOST LIKELY TOUCHES, the best first, out of {got['of']:,} files.\n{context.GOES_ON}")
     for n, f in enumerate(got["files"], 1):
