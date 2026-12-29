@@ -4,8 +4,9 @@ Only when somebody asks for it (`gmst try`), as this runs code of the repository
 
   1. It is read first. A function is taken only when all that it names is its own, a helper beside it, or on a short list of things that work out
      something: no files, no network, no other program, no environment, nothing hidden behind a name with an underscore.
-  2. It runs in a program of its own, without your environment, that is stopped when it takes too long. JavaScript and TypeScript run in Node with
-     its permissions off (no files, no programs) and in a world of their own, so this needs Node 23.5 or later.
+  2. It runs in a program of its own, without your environment, that is stopped when it takes too long or too much memory. In Python that program
+     ends at once when anything in it opens a file, connects, starts a program or loads a module. JavaScript and TypeScript run in Node with its
+     permissions off (no files, no programs) and in a world of their own that has nothing to connect with, so this needs Node 23.5 or later.
 
 None of this is a wall that nobody can climb. So it is a command of its own, and says that it runs code: use it on code whose tests you would run too.
 
@@ -37,6 +38,7 @@ from .scan import Cancelled, Progress
 LONGEST = 80  # lines of a function that is tried
 WAIT = 1.0  # seconds without a word: this one hangs, on with the next
 ATONCE = 4  # programs
+MEMORY = 512 << 20  # bytes for each
 MOST = 4000  # functions of one language
 ENOUGH = 12  # so many inputs that both could work with
 DIFFERENT = 5  # so many different answers among them, else the same answer says little
@@ -94,7 +96,10 @@ _NODES = tuple(
 _NEVER = set(
     "open eval exec compile getattr setattr delattr globals locals vars dir breakpoint input memoryview object super exit quit help print".split()
 )
-_HIDDEN = re.compile(r"_|(?:gi|cr|ag|f|tb|co|func)_")  # ways from a thing to what is behind it
+_HIDDEN = re.compile(
+    r"_|(?:gi|cr|ag|f|tb|co|func)_|(?:obj|format_map|with_traceback)$"
+)  # ways from a thing to what is behind it
+_FIELD = re.compile(r"\{[^{}:!]*[.\[]")  # "{0.__class__}" goes there too
 
 
 class _No(Exception):
@@ -129,6 +134,8 @@ def _taken(tree: ast.Module) -> dict[str, tuple[str, str]]:
 
 def python(text: str) -> dict[tuple[str, int], tuple[str, str, int]]:
     """Of each function at the top of a file that can be tried: (name, line) to (code that stands by itself, its name, how many inputs it needs)."""
+    if any(len(x) > WIDEST for x in text.split("\n")):
+        return {}
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
@@ -191,6 +198,11 @@ def _check(n: ast.AST, made: dict, taken: dict, needs: dict, depth: int = 0) -> 
     if own & (_NEVER | set(taken)) or any(x.startswith("__") for x in own):
         raise _No  # a name that is one thing here and another one there: which one is meant hangs on where it stands
     direct = {id(x.value) for x in ast.walk(n) if isinstance(x, ast.Attribute)}
+    asks = {
+        id(x.func)
+        for x in ast.walk(n)
+        if isinstance(x, ast.Call) and len(x.args) == 1 and not x.keywords and not isinstance(x.args[0], ast.Starred)
+    }
     name = _name(n)
     for x in ast.walk(n):
         if not isinstance(x, _NODES):
@@ -199,6 +211,12 @@ def _check(n: ast.AST, made: dict, taken: dict, needs: dict, depth: int = 0) -> 
             raise _No
         if isinstance(x, ast.Attribute):
             if _HIDDEN.match(x.attr) or not isinstance(x.ctx, ast.Load):
+                raise _No
+            if x.attr == "format" and not (
+                isinstance(x.value, ast.Constant)
+                and isinstance(x.value.value, str)
+                and not _FIELD.search(x.value.value)
+            ):
                 raise _No
             if isinstance(x.value, ast.Name) and x.value.id not in own and (at := taken.get(x.value.id)) and not at[1]:
                 _may(at[0], x.attr)
@@ -219,7 +237,9 @@ def _check(n: ast.AST, made: dict, taken: dict, needs: dict, depth: int = 0) -> 
                 needs.pop(x.id)
                 needs.update({k: v for k, v in rest.items() if k not in needs})
                 needs[x.id] = made[x.id]
-        elif x.id not in _BUILT:
+        elif (
+            x.id not in _BUILT or x.id == "type" and id(x) not in asks
+        ):  # type(x) asks, and with more it makes a new one
             raise _No
     if isinstance(n, ast.FunctionDef):
         needs[name] = n
@@ -245,6 +265,8 @@ _JS_TOP = re.compile(r"^(?:export\s+)?(?:default\s+)?(?:function\*?\s+|(?:const|
 _JS_NAME = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
 _TEXT = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
 _NOTE = re.compile(r"/\*[\s\S]*?\*/|(?m:^[ \t]*//.*$)|(?<=[\s;{}(,])//.*")
+_NOTE_LINE = re.compile(r"(?m:^[ \t]*//.*$)|(?<=[\s;{}(,])//.*")
+WIDEST = 1000  # letters in a line: more of them is no code that somebody wrote
 
 
 def _piece(text: str, start: int) -> str:
@@ -261,7 +283,13 @@ def _piece(text: str, start: int) -> str:
 
 def script(text: str, typed: bool) -> dict[tuple[str, int], tuple[str, str, int, bool]]:
     """As python(), for JavaScript and TypeScript. There is no reader of it here, so what it may do is shut off by where it runs as well."""
-    text = _NOTE.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+    if any(len(x) > WIDEST for x in text.split("\n")):
+        return {}
+    blank = lambda m: re.sub(r"[^\n]", " ", m[0])  # noqa: E731
+    last = text.rfind("*/") + 2  # after that no /* has an end, and looking for it each time takes for ever
+    text = (
+        _NOTE.sub(blank, text[:last]) + _NOTE_LINE.sub(blank, text[last:]) if last > 1 else _NOTE_LINE.sub(blank, text)
+    )
     top: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for m in _JS_TOP.finditer(text):
         top[m[1]].append((text.count("\n", 0, m.start()) + 1, _piece(text, m.start())))
@@ -464,16 +492,34 @@ def inputs(count: int) -> list[list]:
 # ---- running them ----
 
 _PY = r"""
-import sys, json, math, copy, io
-sys.setrecursionlimit(400)
+import sys, json, math, copy, io, os, struct, warnings, builtins
+warnings.simplefilter("ignore"); sys.setrecursionlimit(400)
 job = json.loads(sys.stdin.buffer.read()); start = int(sys.argv[1])
 fun = {"same": lambda x, *a: x, "even": lambda x, *a: x % 2 == 0, "size": lambda x, *a: len(x), "big": lambda x, *a: x > 2, "add": lambda x, y=1, *a: x + y, "pair": lambda x, *a: [x, x]}
-import builtins
+for name in job["takes"]:
+    try: __import__(name)
+    except ImportError: pass
 def take(name, *a, **k):
     if name not in job["takes"]: raise ImportError(name)
     return __import__(name, *a, **k)
 built = {k: getattr(builtins, k) for k in job["built"]} | {"__import__": take}
 out = sys.stdout; sys.stdout = io.StringIO()
+# From here on no more memory than this, no other program, and no new file or connection.
+if os.name == "nt":
+    import ctypes
+    k = ctypes.WinDLL("kernel32"); k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = ctypes.c_void_p
+    group = ctypes.c_void_p(k.CreateJobObjectW(None, None))
+    limit = struct.pack("<qqI4xQQI4xQII6QQQQQ", 0, 0, 0x100 | 0x8, 0, 0, 1, 0, 0, 0, *[0] * 6, job["memory"], 0, 0, 0)
+    if not (k.SetInformationJobObject(group, 9, limit, len(limit)) and k.AssignProcessToJobObject(group, ctypes.c_void_p(k.GetCurrentProcess()))): os._exit(4)
+    del k, group, limit, ctypes
+else:
+    import resource
+    for what, most in (("RLIMIT_AS", job["memory"]), ("RLIMIT_FSIZE", 0), ("RLIMIT_NOFILE", 3), ("RLIMIT_CORE", 0)):
+        try: resource.setrlimit(getattr(resource, what), (most, most))
+        except (ValueError, OSError, AttributeError): pass
+    del resource
+# And whatever else it tries that Python tells of ends it. Nothing takes this away again, and nobody can catch it.
+sys.addaudithook((lambda stop, fine: lambda event, args: None if event in fine else stop(3))(os._exit, frozenset(("compile", "exec", "builtins.id"))))
 def real(v): return fun[v["$"]] if isinstance(v, dict) and "$" in v else copy.deepcopy(v)
 def said(v, deep=0):
     if deep > 6: raise ValueError
@@ -498,7 +544,9 @@ for i in range(start, len(job["code"])):
     try:
         space = {"__name__": "tried", "__builtins__": built}; exec(compile(code, "f", "exec"), space); f = space[name]
         for args in job["inputs"][str(count)]:
-            try: got.append(json.dumps(said(f(*map(real, args)))))
+            try:
+                given, kept = list(map(real, args)), list(map(real, args)); gave = said(f(*given))
+                got.append(json.dumps(gave if given == kept else {"gave": gave, "left": [said(x) for x in given if not callable(x)]}))
             except Exception: got.append(None)
     except BaseException as e: got = []
     out.write(json.dumps([i, got]) + "\n"); out.flush()
@@ -528,7 +576,11 @@ const said = (v, deep = 0) => {
   if (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype || typeof v === "object" && Object.getPrototypeOf(v) === null) return {d: Object.entries(v).map(([k, x]) => [JSON.stringify(k), said(x, deep + 1)]).sort((a, b) => a[0] < b[0] ? -1 : 1)};
   throw new Error("what");
 };
-return (f, some) => some.map(args => { try { return JSON.stringify(said(f(...args.map(real)))); } catch { return null; } });
+const plain = JSON.stringify;
+return (f, some) => some.map(args => { try {
+  const given = args.map(real), kept = plain(given), gave = said(f(...given));
+  return plain(plain(given) === kept ? gave : {gave, left: given.filter(x => typeof x !== "function").map(x => said(x))});
+} catch { return null; } });
 })`, world)();
 for (let i = start; i < job.code.length; i++) {
   process.stdout.write("> " + i + "\n");
@@ -573,11 +625,13 @@ def _run(command: list[str], job: dict) -> dict[int, list]:
                 p.stdin.close()
             for raw in p.stdout:
                 said["when"], line = time.monotonic(), raw.decode("utf-8", "replace")
-                if line.startswith("> "):
+                if re.fullmatch(r"> \d{1,9}\s*", line) and int(line[2:]) > said["at"]:
                     said["at"] = int(line[2:])
                 elif line.endswith("\n"):
-                    i, got = json.loads(line)
-                    out[i] = [None if x is None else json.dumps(json.loads(x)) for x in got]
+                    with contextlib.suppress(ValueError, TypeError):  # it wrote something of its own
+                        i, got = json.loads(line)
+                        if i == said["at"]:
+                            out[i] = [None if x is None else json.dumps(json.loads(x)) for x in got]
         if said["at"] < start:  # it did not start at all
             break
         start = said["at"] + 1
@@ -673,6 +727,18 @@ def apart(put: list[list], one: list, two: list) -> list[dict]:
     ]
 
 
+def fails(put: list[list], one: list, two: list) -> list[dict]:
+    """The inputs that only one of them can work with, of a kind that both most often can: an empty list, when both are for lists."""
+    kind = [tuple(type(x).__name__ for x in args) for args in put]
+    some = [(k, args, a, b) for k, args, a, b in zip(kind, put, one, two) if a is not None or b is not None]
+    either, both = Counter(k for k, *_ in some), Counter(k for k, _, a, b in some if a is not None and b is not None)
+    return [
+        {"in": args, "one": a and json.loads(a), "two": b and json.loads(b), "fails": "one" if a is None else "two"}
+        for k, args, a, b in some
+        if (a is None or b is None) and both[k] > 0.5 * either[k]
+    ]
+
+
 def own(codes: tuple[str, str], count: int) -> list[list]:
     """Inputs made from what the two speak of: a function that does something about “`” has to be given one."""
     texts, signs, numbers = [], [], []
@@ -747,6 +813,7 @@ def answers(some: list[tuple], own: dict[str, list[list]] | None = None, repo: s
         job = {
             "built": sorted(_BUILT),
             "takes": sorted(_TAKES),
+            "memory": MEMORY,
             "inputs": own or {str(n): inputs(n) for n in (1, 2, 3, 4)},
         }
         command = [at, *_SHUT, "-e", _JS] if js else _python()
@@ -818,10 +885,13 @@ def find(
     pairs = []
     for n, (i, j, (_, both)) in enumerate(maybe):
         one, two = twice[2 * n] or [], twice[2 * n + 1] or []
-        other = apart(more[str(n)], one, two) + apart(inputs(some[i][2]), gave[i], gave[j])
+        put = inputs(some[i][2])
+        other = apart(more[str(n)], one, two) + apart(put, gave[i], gave[j])
+        lost = fails(put + more[str(n)], gave[i] + one, gave[j] + two) if one and two else fails(put, gave[i], gave[j])
         both += sum(a is not None and b is not None for a, b in zip(one, two))
         if len(other) <= (1 - NEARLY) * both and not (other and all(isinstance(x["one"], bool) for x in other)):
-            pairs.append({"items": [who[i], who[j]], "same": both - len(other), "of": both, "other": other[:3]})
+            other, right = (other[:2] + lost)[:3], both - len(other)
+            pairs.append({"items": [who[i], who[j]], "same": right, "of": both + len(lost), "other": other})
     keep = ("path", "line", "end", "name", "does", "by", "n")
     return {
         "repo": repo,
@@ -841,19 +911,33 @@ def _calls(a: tuple, b: tuple) -> bool:
 
 def _alike(gave: list[list | None], counts: list[int]) -> Iterator[tuple[int, int]]:
     """Those that agree on enough to look at the two more closely."""
-    import numpy as np
-
+    try:
+        import numpy as np
+    except ImportError:  # it comes with the downloads. Without it the same, one by one
+        np = None
     for count in sorted(set(counts)):
         of = [i for i, x in enumerate(gave) if x and counts[i] == count]
         if len(of) < 2:
             continue
         number: dict[str, int] = {}
-        table = np.array([[-1 if x is None else number.setdefault(x, len(number)) for x in gave[i]] for i in of])
+        table = [[-1 if x is None else number.setdefault(x, len(number)) for x in gave[i]] for i in of]
+        if np is not None:
+            table = np.array(table)
         for k in range(len(of) - 1):
-            both = (table[k] >= 0) & (table[k + 1 :] >= 0)
-            right = ((table[k] == table[k + 1 :]) & both).sum(1)
-            for j in np.where((right >= ENOUGH * NEARLY) & (right >= 0.8 * both.sum(1)))[0]:
-                yield of[k], of[k + 1 + int(j)]
+            if np is not None:
+                both = (table[k] >= 0) & (table[k + 1 :] >= 0)
+                right = ((table[k] == table[k + 1 :]) & both).sum(1)
+                near = np.where((right >= ENOUGH * NEARLY) & (right >= 0.8 * both.sum(1)))[0].tolist()
+            else:
+                near = []
+                for n, row in enumerate(table[k + 1 :]):
+                    right = sum(a == b and a >= 0 for a, b in zip(table[k], row))
+                    if right >= ENOUGH * NEARLY and right >= 0.8 * sum(
+                        a >= 0 and b >= 0 for a, b in zip(table[k], row)
+                    ):
+                        near.append(n)
+            for n in near:
+                yield of[k], of[k + 1 + n]
 
 
 def _sets(pairs: list[dict]) -> list[dict]:

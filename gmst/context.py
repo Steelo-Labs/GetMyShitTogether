@@ -432,7 +432,7 @@ def _outer(lines: list[str], at: int) -> int:
     now = next((deep(x) for x in lines[at - 1 : at + 5] if x.strip()), 0)
     for n in range(at - 1, max(0, at - 300), -1):
         if (text := lines[n - 1]).strip() and deep(text) < now:
-            if _MAKES.match(text):
+            if _MAKES.match(text[:300]):
                 return n
             now = deep(text)
             if not now:
@@ -500,7 +500,6 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
             fits[e["path"]] = [{k: e[k] for k in shows}]
     like = sorted(place.like, key=lambda k: -place.like[k])[:LIKE]
     top = [i for i, _ in best[:3]]
-    seen = place.passages([i for i, _ in best[: most + 10]])
     files, shown = [], []
     for i, _ in best:
         if len(files) == most:
@@ -526,9 +525,10 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
                 "along": [place.files[j] for j in along],
             }
         )
-        at, here = seen[i], files[-1]
+    seen = place.passages([place.at[f["path"]] for f in files])
+    for here, (i, at) in zip(files, seen.items()):
         here["best"] = [at["best"], _line(at["lines"][at["best"] - 1])] if at["best"] else None
-        if len(files) <= len(SHOWN):
+        if len(shown) < len(SHOWN):
             shown.append((at, here))
             here["users"] = [place.files[j] for j in place.users(i)]
             here["tests"] = [place.files[j] for j in place.twins(i)]

@@ -863,14 +863,14 @@ def _try(a, line) -> int:
         return 0
     print(
         f"Tried {got['tried']:,} functions that only work something out, each with the same input. "
-        "Nothing else was run, and nothing was changed."
+        "Nothing else was run."
     )
     if not got["node"]:
         print("JavaScript and TypeScript were left out: that needs Node 23.5 or later.")
     show = lambda v: clean(json.dumps(v, ensure_ascii=False))[:90]  # noqa: E731
     parts = (
         ("GROWN APART: nearly the same, so one of them may be wrong", [x for x in got["sets"] if x["same"] < x["of"]]),
-        ("THE SAME ANSWERS, so one is enough", [x for x in got["sets"] if x["same"] == x["of"]]),
+        ("THE SAME ANSWERS, so perhaps one is enough", [x for x in got["sets"] if x["same"] == x["of"]]),
     )
     for title, some in parts:
         if some:
@@ -880,10 +880,15 @@ def _try(a, line) -> int:
             for e in x["items"]:
                 print(clean(f"    {e['path']}:{e['line']}-{e['end']}  {e['name']}, used by {e['n']:,}"))
             for o in x["other"][:2]:
-                print(f"    not for {', '.join(map(show, o['in']))}: {show(o['one'])} and {show(o['two'])}")
+                one, two = ("an error" if o.get("fails") == k else show(o[k]) for k in ("one", "two"))
+                print(f"    not for {', '.join(map(show, o['in']))}: {one} and {two}")
         if len(some) > a.most:
             print(f"\n  … and {len(some) - a.most:,} more: --most {len(some)}")
-    if not got["sets"]:
+    if got["sets"]:
+        print(
+            "\nA list and a tuple count as the same here, and so do null and undefined. Read both before you let one go."
+        )
+    else:
         print("\nNo two of them give the same.")
     return 0
 

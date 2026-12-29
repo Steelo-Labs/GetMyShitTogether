@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import time
 
 import pytest
 from made import run, write
@@ -86,7 +87,7 @@ def test_a_file_that_got_another_name_keeps_its_history(garden):
 def test_on_the_command_line(garden, capsys, tmp_path):
     assert main(["context", "water", "a", "bed", "--in", str(garden), "--most", "2"]) == 0
     said = capsys.readouterr().out
-    assert "1. src/beds.ts" in said and "in water (2-4)" in said and "\n  3. " not in said
+    assert "1. src/beds.ts" in said and "2-4: export function water" in said and "\n  3. " not in said
     assert "   3:   return open(bed, minutes);" in said  # the code, so that nobody has to open the file to judge
     assert "\ufffd" not in said and "searched all the code" in said.split("1. src")[0]
     assert main(["context", "water a bed", "--in", str(garden), "--json"]) == 0
@@ -164,3 +165,20 @@ def test_of_the_files_further_down_it_shows_one_line(tmp_path, monkeypatch):
     got = context.ask(str(path), "a lamp that can be dimmed")["files"]
     assert len(got) == 13 and [("code" in f) for f in got] == [True] * len(context.SHOWN) + [False] * 3
     assert all(f["best"] == [1, f"export const {f['path'][4:-3].replace('part', 'lamp')} = 'lamp';"] for f in got)
+
+
+def test_more_files_that_nothing_speaks_for_than_it_shows(garden):
+    """Files that only once changed along are passed over, however many there are, and the ones behind them are still told."""
+    write(garden, {f"src/odd{n}.ts": f"export const q{n} = {n};\n" for n in range(60)}, "Many")
+    place = context.Place(str(garden))
+    odd = [(place.at[f"src/odd{n}.ts"], 99.0) for n in range(60)]
+    last = [(place.at[p], 1.0) for p in ("src/beds.ts",)]
+    place.rank("water a bed")
+    place.rank, place.like = lambda question: odd + last, {}
+    assert [f["path"] for f in context.answer(place, "water a bed", 2)["files"]] == ["src/beds.ts"]
+
+
+def test_one_long_line_takes_no_time():
+    start = time.monotonic()
+    context._outer(["a(" + "){" * 40_000 + "x", "    hit"], 2)
+    assert time.monotonic() - start < 2

@@ -224,3 +224,103 @@ def test_two_that_only_copy_what_they_get_are_not_one_job():
         ]
     )
     assert tried.same(one, two, 1) is None
+
+
+# Code that has got past the reading, with everything that Python has in its hands
+OUT = "import re\nB = re.sub.__globals__['__builtins__']\nB = B if isinstance(B, dict) else B.__dict__\nGET = B['__import__']\n"
+
+
+@pytest.mark.parametrize(
+    "does",
+    [
+        "B['open'](PLACE, 'w').write('x')",
+        "B['open'](PLACE + '.there').read()",
+        "GET('os').listdir('.')",
+        "GET('os').open(PLACE, 65)",
+        "GET('os').mkdir(PLACE)",
+        "GET('os').remove(PLACE + '.there')",
+        "GET('os').rename(PLACE + '.there', PLACE)",
+        "GET('os').system('echo x')",
+        "GET('subprocess').Popen(['git', '--version'])",
+        "GET('socket').socket()",
+        "GET('ctypes').CDLL(None)",
+        "GET('gc').get_objects()",
+        "GET('sys')._getframe()",
+        "len(' ' * 2_000_000_000)",
+    ],
+)
+def test_what_got_past_the_reading_reaches_nothing(does, tmp_path):
+    (tmp_path / "x.there").write_text("mine")
+    code = OUT + f"PLACE = {str(tmp_path / 'x')!r}\ndef f(a):\n    {does}\n    return 'out'\n"
+    good = "def f(a):\n    return [a, 1]\n"
+    did, before, after = tried.answers([(code, "f", 1), (good, "f", 1), (good, "f", 1)])
+    assert did is None and before == after and after[1] == '["a", 1]'  # and the ones beside it go on
+    assert [p.name for p in tmp_path.iterdir()] == ["x.there"] and (tmp_path / "x.there").read_text() == "mine"
+
+
+def test_the_one_behind_it_is_tried_all_the_same(monkeypatch):
+    monkeypatch.setattr(tried, "ATONCE", 1)
+    bad = (OUT + "def f(a):\n    GET('os').listdir('.')\n", "f", 1)
+    good = ("def f(a):\n    return [a, 1]\n", "f", 1)
+    lies = (OUT + "def f(a):\n    GET('sys').__stdout__.write('[2, [1]]\\n> x\\n')\n    return 1\n", "f", 1)
+    gave = tried.answers([bad, lies, good])
+    assert gave[0] is None and gave[2][1] == '["a", 1]'
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "'{0.__globals__.zz}'.format(re.sub)",
+        "'{0[x]}'.format(re.sub)",
+        "x.format(re.sub)",
+        "x.format_map({})",
+        "type('N', (), {'a': 1})",
+        "type(*x)",
+        "list(map(type, x))",
+        "x.obj",
+    ],
+)
+def test_ways_round_the_reading_that_somebody_found(body):
+    assert not tried.python(f"import re\ndef f(x):\n    return {body}\n")
+
+
+def test_what_is_plain_is_still_tried():
+    assert tried.python("def f(x):\n    return '{:>3} {}'.format(x, 1)\n") and tried.python(
+        "def f(x):\n    return type(x) is int\n"
+    )
+
+
+def made(path, text):
+    path.mkdir()
+    run(path, "init", "-q", "-b", "main")
+    write(path, {"a.py": text}, "First")
+    return str(path)
+
+
+TOP = "def top(a):\n    m = a[0]\n    for x in a:\n        m = x if x > m else m\n    return [m, len(a)]\n\n\n"
+MOST = "def biggest(items):\n    return [max(items), len(items)] if items else [0, 0]\n"
+
+
+def test_an_input_that_only_one_can_work_with_is_told(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    (pair,) = tried.find(made(tmp_path / "r", TOP + MOST))["sets"]
+    assert pair["same"] < pair["of"] and [] in [x for o in pair["other"] if o.get("fails") for x in o["in"]]
+
+
+def test_one_that_changes_what_it_was_given_is_not_the_same(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    two = "def a(rows):\n    rows.sort()\n    return rows\n\n\ndef b(rows):\n    return sorted(rows)\n"
+    assert not [x for x in tried.find(made(tmp_path / "r", two))["sets"] if x["same"] == x["of"]]
+
+
+def test_without_numpy_it_says_the_same(shop, monkeypatch):
+    with_it = tried.find(str(shop))["sets"]
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    assert tried.find(str(shop))["sets"] == with_it and with_it
+
+
+@pytest.mark.parametrize("text", ["/*\n" * 60_000, "a = '" + "\\'" * 20_000, "x = " + "=/[" * 9_000, "x" * 90_000])
+def test_odd_scripts_take_no_time(text):
+    start = tried.time.monotonic()
+    tried.script("const f = a => a + 1;\n" + text, False)
+    assert tried.time.monotonic() - start < 3
