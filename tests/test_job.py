@@ -229,7 +229,11 @@ def test_the_same_everywhere_does_the_same(tmp_path, monkeypatch, was, now, even
     path.mkdir()
     run(path, "init", "-q", "-b", "main")
     rest = "print(sorted({w.strip().lower() for w in open('a.txt') if len(w) > 3}, key=len)[:9])\n" * 3
-    write(path, {"tools/a.py": ADDS + "\n\ntotal([], 1, 2)\n", "tools/b.py": rest + "\n\n" + other}, "x")
+    own = (
+        "for i in range(9):\n    with open(f'{i}.csv', 'w') as f:\n        f.writelines(str(i ** n) + ',' for n in range(i, 40, 2) if n % 3)\n"
+        * 3
+    )
+    write(path, {"tools/a.py": ADDS + "\n\n" + own, "tools/b.py": rest + "\n\n" + other}, "x")
     first.everything([{"path": str(path), "version": "HEAD"}], True)
     [x] = work.load("found")["helpers"]
     assert x["even"] == even
