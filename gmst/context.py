@@ -28,14 +28,14 @@ PAST = 6000  # so many changes back
 WIDE = 30  # a change of more files than this says little about each of them
 YEAR = 365 * 86_400
 LIKE = 40  # so many changes that are most like this one have a say
-# Agents that got the list alone were a third quicker, and stopped too soon: they found fewer of the files. So it says this.
+# Agents that got a list of files alone stopped too soon, or opened each of them. So it shows the code, and says what it did not look at.
 GOES_ON = (
-    "START HERE, DO NOT STOP HERE: this list does not have all the files that change. "
-    "Open the first few, then search the code for the words and names of the request yourself, "
-    "and for who uses what you will change and its tests."
+    "This has searched all the code and its history for you, so do not do that again: judge from what is here. "
+    "Most often what changes is among these files, but not always, and not all of them change. "
+    "Open a file only at the lines that you need. Search on only for a name that you saw here and that has no place in the list."
 )
 NOTHING = "Nothing here speaks of this. Say it in other words, or in those that the code uses."
-MOST = 10  # files in an answer
+MOST = 25  # files in an answer
 BODY = 0.4  # a word that is only in the longer description counts for so much of one in the first line
 # How much each side counts. Learned from what really changed in public projects, with one project left out at a time.
 WEIGHT = {
@@ -49,20 +49,21 @@ WEIGHT = {
     "fresh": 0.5,
     "size": 0.35,
     "together": 0.45,
-    "close": 1.0,
-    "line": 0.5,
-    "linked": 0.4,
-    "twin": 0.4,
 }
-READ = 60  # the best so many files are read once more, line by line
+MUCH = 0.35  # a change that is less like this one is not worth a look
 SPAN = 30  # lines that stand together
-QUIET = ("fresh", "size")  # these say nothing by themselves
+SHOWN = 6  # of so many files the code is shown, with who uses it and its test. Of the others one line
+CODE = 14  # lines of code for each place in them
+WIDTH = 160  # of a line
 _TAIL = re.compile(
     r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id):.*$|\b(?:fix(?:es|ed)?|closes?d?|resolves?d?|refs?)\b:?[ \t]+(?=#\d|https?://)|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
     re.I | re.M,
 )
 _KIND = re.compile(r"^(?:feat|fix|refactor|perf|chore|style|test|docs|build|ci|revert)(\([^)]*\))?!?:\s*", re.I)
 _PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+")
+_TAKES = re.compile(
+    r"\s*(?:import\b|from\s+\S+\s+import\b|export\s.*\sfrom\s|\}\s*from\s|[\w$]+,$|#|//|/?\*|\"{3}|'{3})"
+)  # these name things, and do nothing
 _HOW = re.compile(r"[ACDMRTUX]\d*")
 
 
@@ -154,12 +155,10 @@ class Place:
         self.files = [p for p, _ in some]
         self.blobs = [b for _, b in some]
         self.at = {p: i for i, p in enumerate(self.files)}
-        self.links: dict[int, Counter] = defaultdict(Counter)  # who uses what is in this file, and the other way round
+        self.uses: dict[int, Counter] = defaultdict(Counter)
         for e in self.found["items"]:
-            i, by = self.at.get(e["path"]), [j for x in e["by"] if (j := self.at.get(x)) is not None]
-            for j in by if i is not None else ():
-                self.links[i][j] = max(self.links[i][j], 1 / math.sqrt(len(by)))
-                self.links[j][i] = max(self.links[j][i], 1 / math.sqrt(len(by)))
+            if (i := self.at.get(e["path"])) is not None:
+                self.uses[i].update(j for x in e["by"] if (j := self.at.get(x)) is not None and j != i)
         self.stems: dict[str, list[int]] = defaultdict(list)
         for i, p in enumerate(self.files):
             self.stems[_bare(p)].append(i)
@@ -231,7 +230,6 @@ class Place:
             return math.log(1 + (n - k + 0.5) / (k + 0.5)) * (1 if w in first else BODY)
 
         self.asked = {w: rare(w, len(self.terms.get(w, ())), len(self.files)) for w in asked}
-        self.spots: dict[int, list[tuple[float, int, int]]] = {}
 
         text, name, makes = Counter(), Counter(), Counter()
         for w in asked:
@@ -288,53 +286,53 @@ class Place:
                 out[j] += s * n / (3 + self.all[i])
         return _top(out)
 
-    def passages(self, some: list[int]) -> tuple[dict[int, float], dict[int, float]]:
-        """How much of the question stands close together in each of these files, and how much in one line of it. Keeps where."""
-        full = sum(self.asked.values()) or 1
+    def passages(self, some: list[int]) -> dict[int, dict]:
+        """Where in these files the question is spoken of: the lines, and the places where the most of it stands close together."""
         starts = "|".join(re.escape(w[:-1] if len(w) > 3 else w) for w in self.asked)
-        near, one, find = {}, {}, re.compile(starts, re.I) if starts else None
-        for i, raw in zip(some, git.read(self.repo, [self.blobs[i] for i in some])) if find else ():
-            hits = []
-            for n, line in enumerate(raw.decode("utf-8", "replace").split("\n"), 1):
-                if find.search(line) and (words := {w for w in _words(line[:600]) if w in self.asked}):
-                    hits.append((n, words))
-            if not hits:
-                continue
-            one[i] = max(sum(self.asked[w] for w in words) for _, words in hits) / full
+        out, find = {}, re.compile(starts, re.I)
+        for i, raw in zip(some, git.read(self.repo, [self.blobs[i] for i in some])):
+            lines = raw.decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+            hits = {
+                n: words
+                for n, line in enumerate(lines, 1)
+                if find.search(line) and (words := {w for w in _words(line[:600]) if w in self.asked})
+            }
+            often = Counter(
+                w for words in hits.values() for w in words
+            )  # what each line says tells no line from another
+            count = {w: self.asked[w] / (1 + math.log(k)) for w, k in often.items()}
+            weigh = lambda words: sum(count[w] for w in words)  # noqa: E731
+            worth = {n: weigh(words) * (0.2 if _TAKES.match(lines[n - 1]) else 1) for n, words in hits.items()}
             spots = []
-            for k, (n, _) in enumerate(hits):
-                together, last, times = set(), n, 0
-                for m, words in hits[k:]:
-                    if m >= n + SPAN:
-                        break
-                    together, last, times = together | words, m, times + 1
-                spots.append((sum(self.asked[w] for w in together) / full * (1 + 0.02 * min(times, 10)), n, last))
+            for n in hits:
+                near = [m for m in range(n, n + SPAN) if m in hits]
+                best_of: dict[str, float] = {}
+                for m in near:
+                    for w in hits[m]:
+                        best_of[w] = max(best_of.get(w, 0), count[w] * (worth[m] / weigh(hits[m])))
+                spots.append((sum(best_of.values()) + 0.1 * max(worth[m] for m in near), n, near[-1]))
             best: list[tuple[float, int, int]] = []
             for spot in sorted(spots, key=lambda x: (-x[0], x[1])):
                 if all(spot[2] < b[1] or b[2] < spot[1] for b in best):
                     best.append(spot)
-                if len(best) == 4:
+                if len(best) == 3:
                     break
-            near[i], self.spots[i] = best[0][0], best
-        return near, one
+            out[i] = {
+                "lines": lines,
+                "worth": worth,
+                "spots": [(a, b) for s, a, b in best if s >= best[0][0] * 0.5],
+                "best": min(worth, key=lambda n: (-worth[n], n), default=0),
+            }
+        return out
 
-    def linked(self, some: dict[int, float]) -> dict[int, float]:
-        """Files that use what is in these, or that these use."""
-        out: Counter = Counter()
-        for i, s in some.items():
-            for j, n in self.links[i].items() if i in self.links else ():
-                out[j] += s * n
-        return _top(out)
+    def users(self, i: int) -> list[int]:
+        """Who uses what is in this file, those that use the most of it first."""
+        return [j for j, _ in self.uses[i].most_common()] if i in self.uses else []
 
-    def twins(self, some: dict[int, float]) -> dict[int, float]:
-        """The test of these, and other files that are called the same."""
-        out: Counter = Counter()
-        for i, s in some.items():
-            same = self.stems[_bare(self.files[i])]
-            for j in same if len(same) <= 12 else ():
-                if j != i:
-                    out[j] += s / math.sqrt(len(same) - 1)
-        return _top(out)
+    def twins(self, i: int) -> list[int]:
+        """The tests that are called after this file."""
+        same = self.stems[_bare(self.files[i])]
+        return [j for j in same if j != i and work.role(self.files[j]) == "test"] if len(same) <= 12 else []
 
     def rank(self, question: str, sides: dict[str, dict[int, float]] | None = None) -> list[tuple[int, float]]:
         """All files that anything speaks for, the best first. That one is new, or long, is no reason by itself."""
@@ -347,15 +345,39 @@ class Place:
                     out[i] += WEIGHT[side] * s
             return out
 
-        if not any(s > 0 for side, some in sides.items() if side not in QUIET for s in some.values()):
+        if not any(s > 0 for side, some in sides.items() if side not in ("fresh", "size") for s in some.values()):
             return []
-        sides["close"], sides["line"] = self.passages([i for i, _ in score().most_common(READ)])
         best = score().most_common(8)
         high = best[0][1] if best else 0
-        top = {i: math.exp(s - high) for i, s in best}
-        sides["together"], sides["linked"], sides["twin"] = self.together(top), self.linked(top), self.twins(top)
-        speaks = {i for side, some in sides.items() if side not in QUIET for i, s in some.items() if s > 0}
+        sides["together"] = self.together({i: math.exp(s - high) for i, s in best})
+        speaks = {i for side, some in sides.items() if side not in ("fresh", "size") for i, s in some.items() if s > 0}
         return sorted(((i, s) for i, s in score().items() if i in speaks), key=lambda x: (-x[1], self.files[x[0]]))
+
+
+def _line(text: str) -> str:
+    text = tools.hush(text.rstrip())
+    return text[:WIDTH] + "…" if len(text) > WIDTH else text
+
+
+def _places(at: dict, items: list[dict]) -> list[dict]:
+    """The code that the question speaks of: the whole function if it is a short one, else the lines that say it."""
+    out: dict[int, dict] = {}
+    for a, b in at["spots"]:
+        most = max((n for n in range(a, b + 1) if n in at["worth"]), key=lambda n: at["worth"][n])
+        of = min(
+            (e for e in items if e["line"] <= most <= e["end"] and e["kind"] != "class"),
+            key=lambda e: e["end"] - e["line"],
+            default=None,
+        )
+        if of and of["end"] - of["line"] < CODE:
+            a, b = of["line"], max(of["end"], min(b, of["line"] + CODE - 1))
+        lines = range(a, b + 1)
+        if len(lines) > CODE:
+            lines = sorted((n for n in lines if n in at["worth"]), key=lambda n: -at["worth"][n])[: CODE - 1]
+        first = of["line"] if of else 0
+        one = out.setdefault(first, {"in": of and of["name"], "line": first, "end": of and of["end"], "lines": {}})
+        one["lines"].update((n, _line(text)) for n in [first or a, *lines] if (text := at["lines"][n - 1]).strip())
+    return [e | {"lines": [list(x) for x in sorted(e["lines"].items())]} for _, e in sorted(out.items())]
 
 
 def ask(
@@ -369,7 +391,10 @@ def ask(
     """The files that this change will most likely touch, each with why."""
     if not tools.terms(question):
         raise ValueError("Say in a few words what you want to change.")
-    place = Place(repo, version, progress, cancelled)
+    return answer(Place(repo, version, progress, cancelled), question, most)
+
+
+def answer(place: Place, question: str, most: int = MOST) -> dict:
     best = place.rank(question)
     asked = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}
     rare = sorted(asked, key=lambda w: len(place.terms.get(w, ())))
@@ -383,6 +408,7 @@ def ask(
             fits[e["path"]] = [{k: e[k] for k in shows}]
     like = sorted(place.like, key=lambda k: -place.like[k])[:LIKE]
     top = [i for i, _ in best[:3]]
+    seen = place.passages([i for i, _ in best[: most + 10]])
     files = []
     for i, _ in best:
         if len(files) == most:
@@ -408,15 +434,29 @@ def ask(
                 "along": [place.files[j] for j in along],
             }
         )
+        at, here = seen[i], files[-1]
+        here["best"] = [at["best"], _line(at["lines"][at["best"] - 1])] if at["best"] else None
+        if len(files) <= SHOWN:
+            here["code"] = _places(at, [e for e in place.found["items"] if e["path"] == path and e["line"]])
+            here["users"] = [place.files[j] for j in place.users(i)]
+            here["tests"] = [place.files[j] for j in place.twins(i)]
     return {
         "question": question,
         "next": GOES_ON if files else NOTHING,
-        "repo": repo,
+        "repo": place.repo,
         "commit": place.commit,
         "files": files,
+        "like": [
+            {
+                "commit": place.past[k][0],
+                "said": place.past[k][2].split("\n")[0][:120],
+                "files": [place.files[i] for i in place.past[k][3]],
+            }
+            for k in [k for k in like if len(place.past[k][3]) <= WIDE and place.like[k] >= MUCH][:3]
+        ],
         "of": len(place.files),
         "past": len(place.past),
-        "shallow": git.shallow(repo),
+        "shallow": git.shallow(place.repo),
         "meant": meaning.ready(),
         "unread": place.found["unread"],
     }

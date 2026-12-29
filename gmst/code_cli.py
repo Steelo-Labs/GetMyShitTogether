@@ -862,21 +862,44 @@ def _context(a, line) -> int:
     if a.json:
         as_data(got)
         return 0
+    return _where(got)
+
+
+def _where(got: dict) -> int:
     if not got["files"]:
         print(context.NOTHING)
         return 1
-    print(f"THIS CHANGE MOST LIKELY TOUCHES, the best first, out of {got['of']:,} files.\n{context.GOES_ON}")
+    print(f"WHERE THIS CHANGE GOES, the likeliest file first, out of {got['of']:,}.\n{context.GOES_ON}")
+    short = lambda some, n: ", ".join(some[:n]) + (f" and {len(some) - n:,} more" if len(some) > n else "")  # noqa: E731
+    rest = False
     for n, f in enumerate(got["files"], 1):
-        print("\n" + clean(f"{n:>3}. {f['path']}" + ("  (test)" if f["role"] == "test" else "")))
-        for e in f["makes"]:
-            print(clean(f"       {e['line']}-{e['end']}  {e['name']}" + (f": {e['does'][:110]}" if e["does"] else "")))
-        if f["words"]:
-            print(clean(f"       speaks of: {', '.join(f['words'])}"))
-        for c in f["changes"]:
-            print(clean(f"       changed before for: {c['said']} ({c['commit']})"))
+        test = "  (test)" if f["role"] == "test" else ""
+        if "code" not in f:
+            why = f"{f['best'][0]}: {f['best'][1].strip()[:110]}" if f["best"] else ""
+            why = why or next((f"changed before for: {c['said'][:90]}" for c in f["changes"]), "")
+            print(("" if rest else "\n") + clean(f"{n:>3}. {f['path']}{test}  {why}"))
+            rest = True
+            continue
+        print("\n" + clean(f"{n:>3}. {f['path']}{test}"))
+        for e in f["code"]:
+            if e["in"]:
+                print(clean(f"   in {e['in']} ({e['line']}-{e['end']})"))
+            for at, line in e["lines"]:
+                print(clean(f"   {at}: {line}"))
+        if more := [
+            f"{e['name']} ({e['line']}-{e['end']})" for e in f["makes"] if e["name"] not in {c["in"] for c in f["code"]}
+        ]:
+            print(clean(f"   also here: {', '.join(more)}"))
+        if f["users"]:
+            print(clean(f"   used by: {short(f['users'], 5)}"))
+        if f["tests"]:
+            print(clean(f"   its tests: {short(f['tests'], 3)}"))
         if f["along"]:
-            print(clean(f"       often changes along with: {', '.join(f['along'])}"))
-    print("\nTo see what a change did: git show ID")
+            print(clean(f"   often changes along with: {', '.join(f['along'])}"))
+    if got["like"]:
+        print("\nCHANGES LIKE THIS ONE, made before (git show ID)")
+        for c in got["like"]:
+            print(clean(f"   {c['commit']} {c['said']}: {short(c['files'], 6)}"))
     if got["shallow"] or not got["past"]:
         print("The history is not all here, and that is half of what it goes by: git fetch --unshallow")
     if got["unread"]:

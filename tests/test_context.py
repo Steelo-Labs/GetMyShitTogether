@@ -6,7 +6,7 @@ import subprocess
 import pytest
 from made import run, write
 
-from gmst import context, git, meaning
+from gmst import context, git, meaning, work
 from gmst.cli import main
 
 pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
@@ -66,9 +66,9 @@ def test_by_what_was_changed_before_for_something_like_it(garden):
 
 def test_after_a_commit_only_what_is_new_is_read(garden, monkeypatch):
     names(garden, "frost")
-    read, asked = git.read, []
-    monkeypatch.setattr(context.git, "read", lambda repo, ids: asked.extend(ids) or read(repo, ids))
-    assert names(garden, "frost") and not asked
+    kept, save = [], work.save  # what was read is kept, so nothing to keep means that nothing was read
+    monkeypatch.setattr(context.work, "save", lambda *a: kept.append(a) or save(*a))
+    assert names(garden, "frost") and not kept
     write(garden, {"src/shed.ts": "export const snowShovel = 1;\n"}, "A shed")
     assert names(garden, "Where is the snow shovel?")[0] == "src/shed.ts"
 
@@ -86,11 +86,12 @@ def test_a_file_that_got_another_name_keeps_its_history(garden):
 def test_on_the_command_line(garden, capsys, tmp_path):
     assert main(["context", "water", "a", "bed", "--in", str(garden), "--most", "2"]) == 0
     said = capsys.readouterr().out
-    assert "1. src/beds.ts" in said and "2-4  water: Opens the valve of one bed" in said and "\n  3. " not in said
-    assert "\ufffd" not in said and "DO NOT STOP HERE" in said.split("1. src")[0]  # an agent reads the top, and goes on
+    assert "1. src/beds.ts" in said and "in water (2-4)" in said and "\n  3. " not in said
+    assert "   3:   return open(bed, minutes);" in said  # the code, so that nobody has to open the file to judge
+    assert "\ufffd" not in said and "searched all the code" in said.split("1. src")[0]
     assert main(["context", "water a bed", "--in", str(garden), "--json"]) == 0
     got = json.loads(capsys.readouterr().out)
-    assert got["files"][0]["path"] == "src/beds.ts" and "DO NOT STOP HERE" in got["next"]
+    assert got["files"][0]["path"] == "src/beds.ts" and got["next"] == context.GOES_ON
     assert main(["context", "...", "--in", str(garden)]) == 2
     subprocess.run(["git", "clone", "-q", "--depth", "1", garden.as_uri(), str(tmp_path / "part")], check=True)
     assert main(["context", "water a bed", "--in", str(tmp_path / "part")]) == 0
@@ -120,6 +121,45 @@ def test_what_nobody_ever_spoke_of_has_no_answer(garden, capsys, monkeypatch):
 def test_another_folder_of_the_same_repository_reads_nothing_again(garden, tmp_path, monkeypatch):
     names(garden, "frost")
     run(garden, "worktree", "add", "-q", str(tmp_path / "other"))
-    read, asked = git.read, []
-    monkeypatch.setattr(context.git, "read", lambda repo, ids: asked.extend(ids) or read(repo, ids))
-    assert names(tmp_path / "other", "frost") and not asked
+    kept, save = [], work.save  # what was read is kept, so nothing to keep means that nothing was read
+    monkeypatch.setattr(context.work, "save", lambda *a: kept.append(a) or save(*a))
+    assert names(tmp_path / "other", "frost") and not kept
+
+
+def test_it_shows_the_code_who_uses_it_and_its_tests(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+    path = tmp_path / "shop"
+    path.mkdir()
+    run(path, "init", "-q", "-b", "main")
+    filler = "".join(f"  steps.push({n});\n" for n in range(40))
+    write(
+        path,
+        {
+            "src/voucher.ts": "import { gift } from './gift';\n"
+            f"export function redeem(code: string) {{\n{filler}  if (code.length > 12) throw new Error('voucher expired');\n{filler}}}\n",
+            "src/voucher.test.ts": "import { redeem } from './voucher';\nit('works', () => redeem('a'));\n",
+            "src/till.ts": "import { redeem } from './voucher';\nexport const pay = () => redeem('b');\n",
+            "src/gift.ts": "export const gift = 1;\n",
+        },
+        "First",
+    )
+    first = context.ask(str(path), "say when the voucher expired")["files"][0]
+    assert first["path"] == "src/voucher.ts" and first["tests"] == ["src/voucher.test.ts"]
+    assert "src/till.ts" in first["users"]
+    (one,) = first["code"]
+    assert (one["in"], one["line"], one["end"]) == ("redeem", 2, 84)
+    assert [n for n, _ in one["lines"]] == [2, 43]  # of a long function: how it starts, and the line that says it
+    assert first["best"][0] == 43
+
+
+def test_of_the_files_further_down_it_shows_one_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+    path = tmp_path / "many"
+    path.mkdir()
+    run(path, "init", "-q", "-b", "main")
+    write(path, {f"src/part{n}.ts": f"export const lamp{n} = 'lamp';\n" for n in range(9)}, "First")
+    got = context.ask(str(path), "a lamp that can be dimmed")["files"]
+    assert len(got) == 9 and [("code" in f) for f in got] == [True] * context.SHOWN + [False] * 3
+    assert all(f["best"] == [1, f"export const {f['path'][4:9].replace('part', 'lamp')} = 'lamp';"] for f in got)

@@ -6,7 +6,7 @@ import argparse
 import difflib
 import re
 
-from . import __version__, fix, front, job, steps, untangle
+from . import __version__, context, fix, front, job, steps, untangle
 from .say import clean
 
 PARTS = {"copies": "dupe", "folders": "tidy", "unclear": "review", "discards": "clear"}
@@ -315,7 +315,7 @@ def _write(sub) -> None:
         "--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in"
     )
     _shared(s)
-    s.add_argument("--most", type=int, default=10, help="how many files to show. Without it: 10")
+    s.add_argument("--most", type=int, default=context.MOST, help=f"how many files to show. Without it: {context.MOST}")
     _program(s)
     s = sub.add_parser(
         "before",
