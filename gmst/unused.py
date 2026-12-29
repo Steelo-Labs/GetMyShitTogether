@@ -15,6 +15,7 @@ import ast
 import bisect
 import configparser
 import fnmatch
+import json
 import posixpath
 import re
 import tomllib
@@ -675,6 +676,21 @@ _BUILT = re.compile(r"(^|/)(lib|dist|build|out)/")
 _ENDINGS = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs")
 
 
+def _patterns(text: str) -> list[str]:
+    """The files that a package.json opens to everybody with one *: "./*": "./dist/*.js"."""
+    try:
+        todo, out = [json.loads(text).get("exports")], []
+    except (ValueError, RecursionError, AttributeError):
+        return []
+    while todo:
+        x = todo.pop()
+        if isinstance(x, (dict, list)):
+            todo += x.values() if isinstance(x, dict) else x
+        elif isinstance(x, str) and x.startswith("./") and x.count("*") == 1:
+            out.append(x)
+    return out
+
+
 class Repo:
     """What is known of one repository while its files come by."""
 
@@ -695,7 +711,7 @@ class Repo:
         self.tests: set[str] = set()     # Python: how the names of files with tests look here
         self.told: set[tuple[str, str]] = set()  # (a file without its ending, a name in it), as a setting says it
         self.apps: dict[str, bool] = {}  # each folder with a package.json: is it private, and offers nothing by name?
-        self.open: list[re.Pattern] = []  # "./*": "./dist/*.js" in a package.json: everybody can ask for all of these files
+        self.open: list[tuple[str, str]] = []  # "./*": "./dist/*.js" in a package.json: everybody can ask for all of these files
         self.packed: set[str] = set()    # Python: single files that a package is made of, without the ending
         self.strange = False             # a setting that is not package.json can say what is asked of a file
         self.by: dict[str, set[str]] = defaultdict(set)  # the name of a file → what names it
@@ -772,9 +788,9 @@ class Repo:
             if re.search(r'"(?:main|module|exports)"\s*:', text) and not re.search(r'"private"\s*:\s*true', text):
                 self.shared.add(folder)
             self.apps[folder] = bool(re.search(r'"private"\s*:\s*true', text)) and not re.search(r'"(?:main|module|browser|exports|types|typings|bin|files|source|publishConfig)"\s*:', text)
-            if at := re.search(r'"exports"\s*:\s*\{', text) if not re.search(r'"private"\s*:\s*true', text) else None:  # up to where it ends
-                end = next((m.end() for m in re.finditer(r"[{}]", text[at.end():]) if text.count("{", at.end(), at.end() + m.end()) < text.count("}", at.end(), at.end() + m.end())), 0)
-                self.open += [re.compile(re.escape(self._plain(posixpath.normpath(posixpath.join(folder, x)))).replace(r"\*", ".+") + "$") for x in re.findall(r':\s*"(\./[^"\n]*\*[^"\n]*)"', text[at.end():at.end() + end])]
+            for x in _patterns(text) if '"exports"' in text and not re.search(r'"private"\s*:\s*true', text) else ():
+                start, _, end = self._plain(posixpath.normpath(posixpath.join(folder, x))).partition("*")
+                self.open.append((start, end))
             says = re.sub(r'"scripts"\s*:\s*\{[^{}]*\}', "", text)
             self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\s]*\.[cm]?[jt]sx?)"', says))
             self.begins.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text))
@@ -1094,7 +1110,7 @@ class Repo:
         if f.ext == ".py":
             parts = f.path[:-3].removesuffix("/__init__").split("/")
             return bool(_FIRST.search(name)) or any(".".join(parts[k:]) in self.modules for k in range(len(parts) - 1))  # a setting names it: garden.settings.dev
-        return self._is_one_of(f, self.begins) or any(x.match(self._plain(f.path)) for x in self.open) \
+        return self._is_one_of(f, self.begins) or any(len(x) > len(a) + len(b) and x.startswith(a) and x.endswith(b) for x in [self._plain(f.path)] for a, b in self.open) \
             or bool(_FIRST.search(name)) and (len(above) == 1 and above[0] in ("src", "lib", "app") or above[-1] == "src" and "/".join(above[:-1]) in self.packs.values())
 
     @staticmethod

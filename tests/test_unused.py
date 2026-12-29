@@ -524,3 +524,10 @@ def test_a_page_with_many_open_signs_and_many_lists_nobody_uses_take_no_time():
     start = time.time()
     r = repo({"a.html": "i<b " * 12500 + "{{" * 9000, **{f"src/d{i}/index.ts": "export * from './x';\n" for i in range(300)}, **{f"src/d{i}/x.ts": f"export function g{i}() {{}}\n" for i in range(300)}, **{f"src/m{i}.ts": f"import './m{i + 1}';\n" for i in range(1500)}})
     assert len(r.look()) >= 300 and time.time() - start < 5
+
+
+@pytest.mark.parametrize("exports", ['{"./*": "./' + "*a" * 12 + 'b.js"}', "{" * 200000, '{"x": ' + "[" * 30000 + "]" * 30000 + "}", json.dumps({f"./{i}/*": f"./dist/{i}/*.js" for i in range(3000)})])
+def test_a_package_that_is_made_to_be_slow_is_not(exports):
+    start = time.time()
+    look({"package.json": '{"name": "x", "exports": ' + exports + "}", "src/" + "a" * 200 + ".ts": MOW, **{f"src/m{i}.ts": MOW for i in range(200)}})
+    assert time.time() - start < 3
