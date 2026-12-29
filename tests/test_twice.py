@@ -242,6 +242,7 @@ def test_from_the_look_to_the_check(garden, tmp_path, capsys):
     assert cli.main(["job", "twice"]) == 0
     said = capsys.readouterr().out
     assert "garden/report.py:4-11" in said and "shed/table.py:4-10" in said and "Not the same job?" in said
+    assert "def format_file_size(count):" in said and "def format_size(" in said  # both can be read right there
     one = job.pick(["twice"])
     write(garden, {"notes.md": "x\n"}, "notes")
     assert done.check(one, str(garden))["points"][0][0] is False

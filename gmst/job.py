@@ -17,7 +17,7 @@ import re
 import sys
 from collections import Counter
 
-from . import added, branch, debt, drop, git, keep, sets, steps, tools, work
+from . import added, before, branch, debt, drop, git, keep, sets, steps, tools, work
 
 FIT = {
     "unused": 10,
@@ -34,7 +34,7 @@ FIT = {
     "hush": 5,
     "same": 1,
     "helpers": 12,
-    "twice": 2,
+    "twice": 4,
     "alike": 3,
 }  # what a person can still look through in one pull request
 LINES = 800  # and no more than this to take out, unless one alone is longer
@@ -182,7 +182,7 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
         "jobs that may be done twice, in other code",
         f"{_READ} The code differs. What they are called, what is said about them and the names they work with are much the same, in words or in meaning. That is a guess, and some of them are not the same job after all.",
         [
-            "Read them all. Write down what each one does with an empty, a wrong and a very long input. Do they do the same job?",
+            "They are in order, the surest first. Take them one by one. What does each one do with an empty, a wrong and a very long input? Do they do the same job?",
             "If so, keep the best one, give it what only the others could do, and test that. Then point everybody to it, and take the others out.",
             "Where two languages or two programs cannot share code, let one test with the same examples run against both.",
             f"Not the same job? Change nothing, and add one of them to `{keep.FILE}` with the difference as the reason. Then nobody asks again.",
@@ -466,6 +466,7 @@ _MORE = {
     "tested": "every other place that names each one, and a patch that takes them out",
     "off": "a patch that takes out each “only”",
     "helpers": "how the copies differ",
+    "twice": "the code of each, and who uses it",
 }
 
 
@@ -550,6 +551,8 @@ def _what(job: dict, v: drop.Version | None) -> list[str]:
             out.append(f"   - {_proof(named[i])}")
         if v and kind == "helpers":
             out += [f"   {y}".rstrip() for y in _differences(job, x)]
+        if v and kind == "twice":
+            out += [f"   {y}".rstrip() for y in _both(job, x)]
     if named is not None:
         out += [
             "",
@@ -668,30 +671,61 @@ def _proof(some: list[dict]) -> str:
     return "Also named: " + "; ".join(out) + "."
 
 
-def _differences(job: dict, x: dict) -> list[str]:
-    """How each copy differs from the first place, line by line."""
-    read: dict[tuple[str, str], list[str]] = {}
+def _raw(job: dict, p: list) -> list[str]:
+    """The lines of one place, moved to the left."""
+    f = job["files"][str(p[0])]
+    r = job["repos"][f["repo"]]
+    text = drop.Version(r["path"], r.get("commit") or r["version"]).text(f["path"])
+    some = text.split("\n")[p[2] - 1 : p[3]]
+    inset = min((len(y) - len(y.lstrip()) for y in some if y.strip()), default=0)
+    return [y[inset:].rstrip() for y in some]
 
-    def raw(p: list) -> list[str]:
+
+def _shown(lines: list[str]) -> list[str]:
+    """Code that can stand in a page and cannot end the frame that it is in."""
+    return [
+        "".join(c if c.isprintable() else "\ufffd" for c in y.expandtabs(4)).replace("````", "\ufffd") for y in lines
+    ]
+
+
+def _both(job: dict, x: dict) -> list[str]:
+    """The code of each place, and the files that use it, so that nobody has to go and look."""
+    out: list[str] = []
+    for p in x["places"][:3]:
         f = job["files"][str(p[0])]
         r = job["repos"][f["repo"]]
-        if (key := (r["path"], f["path"])) not in read:
-            read[key] = drop.Version(r["path"], r.get("commit") or r["version"]).text(f["path"]).split("\n")
-        some = read[key][p[2] - 1 : p[3]]
-        inset = min((len(y) - len(y.lstrip()) for y in some if y.strip()), default=0)
-        return [y[inset:].rstrip() for y in some]
+        there = next(
+            (
+                e
+                for e in before.look(r["path"], r.get("commit") or r["version"])["items"]
+                if (e["path"], e["line"]) == (f["path"], p[2])
+            ),
+            None,
+        )
+        by = [code(y) for y in there["by"]] if there else []
+        lines = _shown(_raw(job, p))
+        out += [
+            f"- {code(f'{_at(job, p[0])}:{p[2]}')} {code(p[1])}" + (f", used in {_some(by, 6)}" if by else "") + ":",
+            "",
+            f"  ````{f['ext'].lstrip('.')}",
+            *(f"  {y[:200]}" for y in lines[:40]),
+            *([f"  … {len(lines) - 40} more lines"] if len(lines) > 40 else []),
+            "  ````",
+        ]
+    return out
 
+
+def _differences(job: dict, x: dict) -> list[str]:
+    """How each copy differs from the first place, line by line."""
     first, *others = x["places"]
-    one, out, same = raw(first), [], 0
+    one, out, same = _raw(job, first), [], 0
     for p in others[:8]:
-        d = [*difflib.unified_diff(one, raw(p), n=0, lineterm="")][2:]
+        d = [*difflib.unified_diff(one, _raw(job, p), n=0, lineterm="")][2:]
         if not d:
             same += 1
             continue
         count = Counter(y[0] for y in d)
-        plain = [
-            "".join(c if c.isprintable() else "\ufffd" for c in y.expandtabs(4)).replace("````", "\ufffd") for y in d
-        ]
+        plain = _shown(d)
         out += [
             f"- {code(f'{_at(job, p[0])}:{p[2]}')} differs from the first place (-{count['-']} +{count['+']}):",
             "",
