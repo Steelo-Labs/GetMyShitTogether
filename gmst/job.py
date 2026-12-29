@@ -602,7 +602,7 @@ def start(cards: list[dict], repos: list[dict]) -> str:
                     for i, c in enumerate(cards, 1)
                 ),
                 "",
-                '- Before you change anything: `gmst context "what you want to change"` says which files that will most likely touch, and what was done there before. Begin there, then search on: it does not find them all.',
+                '- Before you change anything: `gmst context "what you want to change"` says where that goes, with the code, who uses it and its tests. It has searched for you, so go on from there.',
                 '- Before you write anything new: `gmst before "what you need" --or "the same in other words"` says whether it is here already.',
                 "- When a branch is ready: `gmst job NAME --check` in its folder. The name stands in the job.",
                 "- A finding can be wrong. Leave what you are not sure of, and say why.",

@@ -263,6 +263,7 @@ Work mode answers four questions about what was written twice:
 - **Same code.** Which files have a good part of their code in common, and how much? Like photos that look the same: side by side, with what they share in colour. Other names for variables, other texts, other comments and another layout do not hide a copy.
 - **Could be one helper.** Which function was written again in another file, even under another name?
 - **Same job, other code.** Which functions do one thing that was thought up twice, by two people or two agents who did not know of each other? No line has to be the same, nor the language: it goes by what the names, the comments and the code speak of, with the small language model on your computer. On six public projects that it had never seen, 27 of 40 were right, so read both before you change anything.
+- **Same answers.** `gmst try`, inside a repository, goes one step further: it runs them. It takes the functions that only work something out, puts the same input into each, and says which give the same answers, however they are written: `invert` and `flip`, or a loop and a one-liner. It also says which two are nearly the same and for what input they differ, such as `slug("helloWorld")`, as that is often a mistake that nobody saw. It does this for Python, JavaScript and TypeScript, and the last two need Node 23.5 or later. It runs no function that names a file, the network, another program or your environment, and it runs the others in a program of its own with its rights off. No such wall is perfect, so use it on code whose tests you would run too.
 - **Might do the same job.** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
 
 **Side by side** puts what is the same on the same line, in one scroll for both. Lines that are the same are green. Lines that differ only by a name or a value are a soft red, with that very word marked. Lines that the other file has in another place are blue. The rest is folded behind `{…}`, and one click shows what differs instead.
@@ -307,11 +308,15 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 
 ## Before you change it
 
-`gmst context "let people sort bookmarks by date"`, inside a repository, says where that change goes: the ten files that it will most likely touch, the best first, out of all of them. With each file come the functions to look at, the words that it speaks of, what was changed there before for something like it, and which files change along with it.
+`gmst context "let people sort bookmarks by date"`, inside a repository, says where that change goes, in one answer that is short enough to read whole:
 
-It goes by what stands in the code, by what your history says about each file, and by a small language model that runs on your computer. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong, so read the first few before you decide.
+- **The likeliest six files,** each with the very lines that speak of it, the function that they are in, who uses it and which tests it has.
+- **Up to nineteen more,** each with the one line that says the most.
+- **Changes like this one** that were made before, and which files they touched.
 
-For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`, and begin with the files that it names. Then search on yourself: it does not find them all.”
+It goes by what stands in the code, by what your history says about each file, and by a small language model that runs on your computer. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong.
+
+For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`. It has searched the code and the history, so go on from what it shows, and search on only for what is missing there.”
 
 ## Before you write it
 
@@ -375,7 +380,8 @@ gmst tidy  C:\code\shop   which scripts could go into folders, and what would ch
 gmst fix   C:\code\shop   functions that were written again, word for word, and one place for each. --try makes it on a new branch and runs your tests
 gmst tools "remove old test accounts"   do we have that already? Without a question: what is worth a look
 gmst tools --look C:\code  make that list, or make it again
-gmst context "what to change"  inside a repository: the files that this change will touch, each with why
+gmst context "what to change"  inside a repository: where this change goes, with the code, who uses it and its tests
+gmst try                   runs small functions with the same input: which give the same answers, however they are written
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
 gmst compare               is it cleaner now? The same counts before and after your branch, or for any two versions
 gmst new                   what your branch adds that is here already. --check makes a check fail
