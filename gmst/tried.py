@@ -596,7 +596,8 @@ def same(one: list, two: list, count: int) -> tuple[int, int] | None:
         if {x for a, b, _ in both for x in (a, b)} <= {"true", "false"}:
             return None  # and of a yes or no, nearly the same says nothing
         often = Counter(x for a, b, _ in both for x in (a, b)).most_common(1)[0][0]
-        rest = [a == b for a, b, k in both if {a, b} - {often} - plain[k]]
+        said = _written(count)
+        rest = [a == b for a, b, k in both if {a, b} - {often} - plain[k] - said[k]]
         if sum(rest) < max(FEW, NEARLY * len(rest)):
             return None
     return right, len(both)
@@ -612,6 +613,28 @@ def _plain_ones(count: int) -> list[set[str]]:
             {"null", "[]", '""', '{"d": []}', '{"s": []}', *map(_as_said, args), *lists, *(_as_said([x]) for x in args)}
         )
     return out
+
+
+@lru_cache
+def _written(count: int) -> list[set[str]]:
+    """Of each input, what it looks like as a text: every function that writes down what it is given says this of most things."""
+
+    def ways(x: object) -> list[str]:
+        script = (
+            ""
+            if x is None
+            else str(x).lower()
+            if isinstance(x, bool)
+            else ",".join(map(str, x))
+            if isinstance(x, list)
+            else str(x)
+        )
+        if isinstance(x, dict):
+            script = "[object Object]"
+        short = json.dumps(x, separators=(",", ":"), ensure_ascii=False)
+        return [str(x), repr(x), script, short, json.dumps(x), json.dumps(x, ensure_ascii=False), str(x).strip()]
+
+    return [{json.dumps(w) for x in args for w in ways(x)} for args in inputs(count)]
 
 
 def _as_said(v: object) -> str:
@@ -823,6 +846,7 @@ def _sets(pairs: list[dict]) -> list[dict]:
     key = lambda e: (e["path"], e["line"])  # noqa: E731
     sets: list[dict] = []
     of: dict[tuple, dict] = {}
+    near: set[frozenset] = set()
     for p in sorted(pairs, key=lambda p: (p["same"] < p["of"], -p["of"])):
         a, b = p["items"]
         if p["same"] == p["of"]:
@@ -834,8 +858,11 @@ def _sets(pairs: list[dict]) -> list[dict]:
                 if key(e) not in of:
                     of[key(e)] = one
                     one["items"].append(e)
-        elif not (key(a) in of and key(b) in of):
-            sets.append(p)
+        else:
+            pair = frozenset(id(of[key(e)]) if key(e) in of else key(e) for e in (a, b))
+            if len(pair) == 2 and pair not in near:  # one of each set speaks for the rest
+                near.add(pair)
+                sets.append(p)
     for x in sets:
         x["items"].sort(key=lambda e: (-e["n"], e["path"], e["line"]))
     return sorted(sets, key=lambda x: (x["same"] == x["of"], -sum(e["n"] for e in x["items"]), x["items"][0]["path"]))
