@@ -1323,38 +1323,36 @@ function scanView() {
       h(
         "ul",
         { className: "plain twins" },
-        d.places
-          .slice(0, 6)
-          .map((p) =>
+        d.places.slice(0, 6).map((p) =>
+          h(
+            "li",
+            {},
             h(
-              "li",
-              {},
-              h(
-                "button",
-                {
-                  disabled: !p.one,
-                  onclick: (e) =>
-                    card({
-                      title: groupName(p.name),
-                      from: e.currentTarget,
-                      line: `${files(p.n)}, ${size(p.bytes)}`,
-                      listed: "For example",
-                      list: [
-                        {
-                          path: p.one.src,
-                          size: p.bytes / p.n,
-                          why: `from ${soft(folderOf(p.one.src)) || "the top folder"} to ${soft(folderOf(p.one.dst))}: ${p.one.why}`,
-                        },
-                      ],
-                      note: "This is a first plan. You read and change it before anything moves.",
-                    }),
-                },
-                h("i", { className: "arrow", "aria-hidden": "true" }, "→"),
-                h("span", { className: "path" }, h("b", {}, groupName(p.name))),
-                h("span", { className: "num" }, files(p.n)),
-              ),
+              "button",
+              {
+                disabled: !p.one,
+                onclick: (e) =>
+                  card({
+                    title: groupName(p.name),
+                    from: e.currentTarget,
+                    line: `${files(p.n)}, ${size(p.bytes)}`,
+                    listed: "For example",
+                    list: [
+                      {
+                        path: p.one.src,
+                        size: p.bytes / p.n,
+                        why: `from ${soft(folderOf(p.one.src)) || "the top folder"} to ${soft(folderOf(p.one.dst))}: ${p.one.why}`,
+                      },
+                    ],
+                    note: "This is a first plan. You read and change it before anything moves.",
+                  }),
+              },
+              h("i", { className: "arrow", "aria-hidden": "true" }, "→"),
+              h("span", { className: "path" }, h("b", {}, groupName(p.name))),
+              h("span", { className: "num" }, files(p.n)),
             ),
           ),
+        ),
       ),
     );
     maybe.el.hidden = !d.maybe.length;
