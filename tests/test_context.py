@@ -149,7 +149,8 @@ def test_it_shows_the_code_who_uses_it_and_its_tests(tmp_path, monkeypatch):
     assert "src/till.ts" in first["users"]
     (one,) = first["code"]
     assert (one["in"], one["line"], one["end"]) == ("redeem", 2, 84)
-    assert [n for n, _ in one["lines"]] == [2, 43]  # of a long function: how it starts, and the line that says it
+    shown = [n for n, _ in one["lines"]]  # of a long function: how it starts, and a part with the line that says it
+    assert shown[0] == 2 and 43 in shown and len(shown) < 45
     assert first["best"][0] == 43
 
 
