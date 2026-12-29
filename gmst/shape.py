@@ -90,7 +90,7 @@ class Words:
                     open_.append((t, depth))
                     depth += 1
                 continue
-            if t == "/" and self.ext in JS and (words[-1] if words else "") in _BEFORE_PATTERN and (p := _PATTERN.match(text, i0)):
+            if t == "/" and self.ext in JS and (words[-1] if words else "") in _BEFORE_PATTERN and not (text[i0 + 1:i0 + 2] == ">" and words[-1:] == ["}"]) and (p := _PATTERN.match(text, i0)):
                 i = p.end()
                 self.says[len(words)] = ""
                 words.append('"')

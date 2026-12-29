@@ -1,7 +1,7 @@
 """Code debt: what was left for later in a few repositories, and where it costs the most.
 
 It points these out, and each one says what it goes by:
-  unused  code that nobody uses, and tested: code that only tests use. See unused.py
+  unused  code that nobody uses, tested: code that only tests use, and offered: code that only somebody outside could use. See unused.py
   silent  places where something goes wrong and nobody hears of it, tangle: functions that are hard to follow, and
   loose   places where the type of a thing is switched off. See shape.py
   done    scripts that seem to have been written for one job, and nothing starts them any more
@@ -29,7 +29,8 @@ OLD = 60 * DAY        # a script that did its one job has not changed for so lon
 FEW = 6               # and was changed in fewer commits than this
 OFTEN, LONG = 8, 300  # changes in the last year, and lines that are not empty: from there a file is worth a look
 WORST = 15            # of these, the first ones of each repository. Everything cannot be the worst
-KINDS = ("unused", "tested", "silent", "tangle", "busy", "loose", "done", "off", "later", "hush")
+IDLE = ("unused", "tested", "offered")
+KINDS = ("unused", "tested", "offered", "silent", "tangle", "busy", "loose", "done", "off", "later", "hush")
 
 # What a script for one job says of itself, in its name or in its first lines.
 _ONCE_NAME = re.compile(r"(?:^|[-_.])(?:back-?fill|one-?(?:off|time|shot)|hot-?fix|fix-?up|repro|spike|poc|scratch)(?=$|[-_.])|(?:^|[-_.])20\d\d-?[01]\d(?:-?[0-3]\d)?(?=$|[-_.])|(?:^|[-_.])(?:issue|bug|ticket|pr|gh)-?\d+(?=$|[-_.])", re.I)
@@ -191,7 +192,7 @@ def gather(items: list[dict], seen: list[dict], repos: list[dict], now: float, i
     busy = [f for f in busy if (first.update([f["repo"]]) or first[f["repo"]] <= WORST)]
     hush = [{k: v for k, v in f.items() if k != "at"} | {"n": f["at"][0], "whole": f["at"][1]} for f in some("hush")]
     idle = sorted(idle, key=lambda x: (x["kind"] != "file", -x["all"], x["path"], x["line"]))
-    return {"unused": [x for x in idle if x["by"] == "nobody"], "tested": [x for x in idle if x["by"] == "tests"],
+    return {"unused": [x for x in idle if x["by"] == "nobody"], "tested": [x for x in idle if x["by"] == "tests"], "offered": [x for x in idle if x["by"] == "others"],
             "silent": sorted(shaped("silent"), key=lambda f: (f["script"], -weight(f), f["path"])),
             "tangle": sorted(shaped("tangle"), key=lambda f: (f["script"], -f["at"][0][3] * (2 + f["year"]) ** .5, f["path"])),
             "loose": sorted((f for f in shaped("loose") if not f["script"]), key=lambda f: (-len(f["at"]), f["path"])),  # in a script it hardly matters
@@ -208,7 +209,7 @@ def weight(f: dict) -> float:
 
 
 def totals(found: dict) -> dict[str, int]:
-    return {"unused": len(found["unused"]), "tested": len(found["tested"])} | {k: sum(len(f["at"]) for f in found[k]) for k in ("silent", "tangle", "loose")} | {
+    return {"unused": len(found["unused"]), "tested": len(found["tested"]), "offered": len(found["offered"])} | {k: sum(len(f["at"]) for f in found[k]) for k in ("silent", "tangle", "loose")} | {
         "done": len(found["done"]), "off": sum(len(f["at"]) for f in found["off"]), "busy": len(found["busy"]), "later": sum(len(f["at"]) for f in found["later"]), "hush": sum(f["n"] for f in found["hush"])}
 
 

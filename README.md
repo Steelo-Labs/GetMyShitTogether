@@ -180,7 +180,7 @@ Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with d
 What should you do first about your code? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`. You get a short plan for each repository, in three parts, with the files to begin with:
 
 1. **What can hide a mistake.** Errors that are caught and that nobody hears of, a forgotten `.only`, and the errors that your other checks found.
-2. **What may be able to go.** Files, functions and types that nobody uses, code that only tests use, scripts that may have done their one job, and tests that are switched off.
+2. **What may be able to go.** Files, functions and types that nobody uses, code that only tests use, in a package for others what nobody in it uses and it does not name as its offer, scripts that may have done their one job, and tests that are switched off.
 3. **What makes the work slow.** Functions that are hard to follow, big files that change all the time, types that are switched off, and old notes.
 
 Below the plan are the whole lists. What each goes by:

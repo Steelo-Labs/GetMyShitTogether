@@ -73,6 +73,9 @@ def _goes(of: dict[str, list[dict]], step) -> None:
     if kept := sorted(of["tested"], key=lambda x: -x["all"]):
         step(1, "tested", f"Decide about {many(len(kept), 'thing')} that only tests use", f"{many(sum(x['all'] for x in kept), 'line')}, with what can go with {'it' if len(kept) == 1 else 'them'}, and then the tests. The product does not run this code.",
              "Was it meant to be used? Then something is missing. If not, it can go together with its tests. Functions that are marked or named as made for tests are left out.", [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {long(x)}"] for x in kept[:5]], len(kept) - 5)
+    if maybe := sorted(of["offered"], key=lambda x: -x["all"]):
+        step(1, "offered", f"Decide about {many(len(maybe), 'thing')} that only somebody outside could use", f"{many(sum(x['all'] for x in maybe), 'line')}, with what can go with {'it' if len(maybe) == 1 else 'them'}. Nothing in your repositories uses {'it' if len(maybe) == 1 else 'them'}, and the package does not name {'it' if len(maybe) == 1 else 'them'} as what it offers.",
+             "Is the package not published, or does no document speak of it? Then it can go. If not, say in the change log what is gone.", [[x["path"], x["line"], f"{x['name'] or 'the whole file'}, {long(x)}"] for x in maybe[:5]], len(maybe) - 5)
     if done := of["done"]:
         step(1, "done", f"Go through {many(len(done), 'script')} that may have done {'its' if len(done) == 1 else 'their'} one job", "Nothing in your repositories starts them. The oldest come first.",
              "Ask who ran it last. Nobody can see here whether somebody starts it by hand.", [[x["path"], 0, x["why"]] for x in done[:5]], len(done) - 5)
@@ -119,13 +122,13 @@ def text(d: dict, plans: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-LISTS = {"silent": "Errors that nobody hears of", "unused": "Code that nobody uses", "tested": "Code that only tests use", "tangle": "Functions that are hard to follow", "busy": "Big files that change all the time",
+LISTS = {"silent": "Errors that nobody hears of", "unused": "Code that nobody uses", "tested": "Code that only tests use", "offered": "Code that only others could use", "tangle": "Functions that are hard to follow", "busy": "Big files that change all the time",
          "loose": "Types that are switched off", "done": "Scripts that may have done their one job", "off": "Tests that are switched off", "later": "Notes for later", "hush": "Checks that were told to be quiet"}
 
 
 def rows(kind: str, x: dict) -> list[tuple[int, str]]:
     """What there is to say about one entry of a list: (line, text)."""
-    if kind in ("unused", "tested"):
+    if kind in debt.IDLE:
         return [(x["line"], f"{'the whole file' if x['kind'] == 'file' else x['name']}, {long(x)}" + "".join(f". Not a use: {but}" for but in x.get("but", ())))]
     if kind == "silent":
         return [(line, _HOW[what]) for line, what in x["at"]]

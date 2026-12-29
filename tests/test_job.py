@@ -260,3 +260,33 @@ def test_a_second_look_at_the_work_does_not_lose_where_it_began(garden):
     first.everything([{"path": str(garden), "version": "HEAD"}], True)
     again = job.pick(["silent"])
     assert again["id"] == one["id"] and done.check(again, str(garden))["won"]["files"] == 1
+
+
+def test_what_only_others_could_use_goes_the_same_way(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    path = tmp_path / "garden"
+    path.mkdir()
+    run(path, "init", "-q", "-b", "main")
+    write(path, {"pyproject.toml": '[project]\nname = "garden"\nclassifiers = ["Topic :: Garden"]\n', "garden/__init__.py": "from garden.beds import water\n",
+                 "garden/beds.py": "def water():\n    pass\n\n\ndef mow():\n    return _rake()\n\n\ndef _rake():\n    pass\n"}, "x")
+    first.everything([{"path": str(path), "version": "HEAD"}], True)
+    assert cli.main(["debt", str(path)]) == 0 and "only somebody outside could use" in capsys.readouterr().out
+    patch, new = tmp_path / "gone.patch", branch(path)
+    assert cli.main(["job", "offered", "--patch", str(patch)]) == 0
+    one = job.pick(["offered"])
+    write(new, {"notes.md": "x\n"}, "notes")
+    assert done.check(one, str(new))["points"][0] == [False, "0 of 1 are done. Left: `garden/beds.py:mow`"]
+    run(new, "apply", "--index", str(patch))
+    run(new, "commit", "-qm", "less")
+    assert (new / "garden/beds.py").read_text() == "def water():\n    pass\n"
+    assert all(ok for ok, _ in done.check(one, str(new))["points"])
+
+
+def test_a_file_with_nothing_but_a_comment_left_is_not_in_use(garden):
+    write(garden, {"src/old.ts": "export const hoe = 2;\n"}, "more")
+    first.everything([{"path": str(garden), "version": "HEAD"}], True)
+    one = job.pick(["unused"])
+    assert any(x["path"] == "src/old.ts" for x in one["items"])
+    write(garden, {"src/old.ts": "// TODO: old\n"}, "less")
+    report = done.check(one, str(garden))
+    assert "by being used now" not in done.text(report)

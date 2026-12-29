@@ -341,3 +341,193 @@ def test_a_name_that_comes_from_one_of_two_files_is_used_in_both():
 def test_what_was_read_can_be_kept():
     f = unused.read("a.ts", "import { a as b, c } from './x';\nb(c);\n", ".ts")
     assert unused.unpack(json.loads(json.dumps(unused.pack(f)))).picks == f.picks == {"b": [("a", "./x")], "c": [("c", "./x")]}
+
+
+@pytest.mark.parametrize("files, left", [
+    # a hook of React is no command that somebody starts
+    ({"src/index.ts": "import { useBeds } from './hooks/useBeds';\nuseBeds();\n", "src/hooks/useBeds.ts": "export function useBeds() {}\nexport function useOld() {}\n"}, "src/hooks/useBeds.ts:useOld"),
+    # Loader.tsx is a thing on a page, and loader.ts a name that a program looks for
+    ({"src/index.ts": "", "src/parts/Loader.tsx": "export function Loader() {}\n"}, "src/parts/Loader.tsx"),
+    # the browser's own code that asks a server
+    ({"src/index.ts": "", "src/api/plants.ts": "export function plants() {}\n"}, "src/api/plants.ts"),
+    # what a program only starts asks nobody for what it hands on
+    ({"package.json": '{"name": "x", "private": true, "scripts": {"start": "node server/run.ts"}}', "server/run.ts": "export * from './beds';\nimport { water } from './beds';\nwater();\n", "server/beds.ts": "export function water() {}\nexport function mow() {}\n"}, "server/beds.ts:mow"),
+    # it does something when it is loaded, and nothing ever loads it
+    ({"src/index.ts": "", "src/old.ts": "start();\nexport const pots = 1;\n"}, "src/old.ts"),
+    # a page says “default” all the time
+    ({"src/index.ts": "", "index.html": "<p>the default from here</p>", "src/old.tsx": "export default function Beds() {}\n"}, "src/old.tsx"),
+    # an index of one folder goes with the only file that asked it
+    ({"src/index.ts": "", "src/old.ts": "import * as parts from './parts';\nexport const pots = parts.mow();\n", "src/parts/index.ts": "import { mow } from './mow';\nexport { mow };\n", "src/parts/mow.ts": "export function mow() {}\n"}, "src/parts/index.ts")])
+def test_more_that_nobody_uses(files, left):
+    assert left in look(START | files)
+
+
+@pytest.mark.parametrize("files, stays", [
+    ({"src/index.ts": "", "pages/api/beds.ts": "export default function beds() {}\n"}, "pages/api/beds.ts"),
+    ({"src/index.ts": "", "app/loader.ts": "export function mow() {}\n"}, "app/loader.ts"),
+    ({"package.json": '{"name": "x", "dependencies": {"expo-router": "1"}}', "app/beds.tsx": "export default function Beds() {}\n"}, "app/beds.tsx")])
+def test_more_that_is_found_by_its_place(files, stays):
+    got = look(START | files)
+    assert stays not in got and stays.split(":")[0] not in got
+
+
+def test_the_settings_of_pytest_say_what_a_test_is_called():
+    files = {"main.py": "import garden\n", "garden/__init__.py": "", "garden/beds.py": "def mow():\n    pass\n", "checks/beds_check.py": "from garden.beds import mow\n\nclass Checks:\n    def check_it(self):\n        mow()\n"}
+    assert look(files | {"pytest.ini": "[pytest]\npython_files = *_check.py\n"}) == {"garden/beds.py:mow": "tests"} or look(files | {"pytest.ini": "[pytest]\npython_files = *_check.py\n"}) == {"garden/beds.py": "tests"}
+
+
+def test_a_file_that_is_too_long_still_uses_what_it_names():
+    r = repo(START | {"src/index.ts": "import './long';\n", "src/beds.ts": "export function water() {}\nexport function mow() {}\n"})
+    r.big("src/long.ts", "import { water } from './beds';\nwater();\n" * 3, ".ts")
+    assert [x["name"] for x in r.look()] == ["mow"]
+
+
+LIBRARY = {"tools/pyproject.toml": '[project]\nname = "garden"\nclassifiers = ["Topic :: Garden"]\n', "tools/src/garden/__init__.py": "from garden.beds import water\n",
+           "tools/src/garden/beds.py": "def water():\n    return hose()\n\n\ndef hose():\n    pass\n\n\ndef mow():\n    return _rake()\n\n\ndef _rake():\n    pass\n"}
+
+
+def test_what_only_others_could_use_is_a_list_of_its_own():
+    r = repo(LIBRARY)
+    assert not r.look()
+    assert [(x["name"], x["by"], [w[2] for w in x["with"]]) for x in r.offered] == [("mow", "others", ["_rake"])]
+    r = repo(LIBRARY | {"tools/src/garden/beds.py": "__all__ = ['mow']\n" + LIBRARY["tools/src/garden/beds.py"]})
+    assert not r.look() and not r.offered
+
+
+def test_what_a_package_in_a_folder_of_tools_keeps_to_itself_is_no_script():
+    assert look(LIBRARY | {"tools/src/garden/beds.py": LIBRARY["tools/src/garden/beds.py"] + "\n\ndef _old():\n    pass\n"}).keys() == {"tools/src/garden/beds.py:_old"}
+
+
+def test_settings_that_a_server_names_are_used():
+    files = {"manage.py": "import garden\n", "garden/__init__.py": "", "garden/settings/__init__.py": "", "garden/settings/dev.py": "DEBUG = True\n"}
+    assert look(files) and not look(files | {"uwsgi.ini": "[uwsgi]\nenv = DJANGO_SETTINGS_MODULE=garden.settings.dev\n"})
+
+
+def test_a_thing_on_a_page_that_closes_itself_is_no_pattern():
+    page = "function Row({ a }: Props & { b?: number }) {\n  const some = [\n    { icon: (s) => <Cut size={s} />, to: `/beds/${a.id}/cut`, big: true },\n  ];\n  return <List some={some} />;\n}\n\nexport default function Beds() {\n  return <Row a={spade()} />;\n}\n"
+    f = unused.read("app/beds.tsx", "import { spade } from './spade';\n" + page, ".tsx")
+    assert [(p.name, p.end - p.line + 1) for p in f.pieces] == [("Row", 6), ("Beds", 3)]
+
+
+@pytest.mark.parametrize("files, left", [
+    ({"src/index.ts": "", "src/hooks/index.ts": "export { default as useBeds } from './useBeds';\n", "src/hooks/useBeds.ts": "const useBeds = () => 1;\nexport default useBeds;\n"}, {"src/hooks/index.ts", "src/hooks/useBeds.ts"}),
+    ({"src/index.ts": "", "src/empty.ts": ""}, {"src/empty.ts"}),
+    ({"src/index.ts": "", "index.html": "<p title='mow it'>mow the lawn</p><script>rake()</script>", "src/beds.js": "export function mow() {}\nexport function rake() {}\n"}, set()),
+    ({"src/index.ts": "", "index.html": "<p>dig the lawn</p><script>rake()</script>", "src/beds.js": "export function dig() {}\nexport function rake() {}\n"}, {"src/beds.js:dig"}),
+    ({"src/index.ts": "", "docs/beds/[bed].paths.ts": "export default { paths: () => [] };\n"}, set()),
+    ({"src/index.ts": "", "web/app/entry.server.tsx": "start();\nexport const wait = 1;\nexport default function handle() {}\n"}, set())])
+def test_what_stands_by_itself(files, left):
+    assert look(START | files).keys() == left
+
+
+def test_settings_that_take_all_of_another_file():
+    assert not look({"manage.py": "import garden\n", "garden/__init__.py": "", "garden/settings.py": "try:\n    from .local import *\nexcept ImportError:\n    pass\n", "garden/local.py": "DEBUG = True\n"})
+
+
+def test_what_a_text_names_as_a_whole_is_not_offered():
+    loads = {"tools/src/garden/jobs.py": "JOBS = {'cut': 'mow'}\n\n\ndef start(name):\n    return JOBS[name]\n", "tools/src/garden/__init__.py": "from garden.beds import water\nfrom garden.jobs import start\n"}
+    r = repo(LIBRARY | loads)
+    assert not r.look() and not r.offered
+
+
+def test_a_list_of_names_and_their_files_offers_only_those_names():
+    files = {"main.py": "import garden\ngarden.start('mow')\n", "garden/__init__.py": "from importlib import import_module\nLATER = {'mow': 'garden.beds'}\n\n\ndef start(name):\n    return getattr(import_module(LATER[name]), name)()\n",
+             "garden/beds.py": "def mow():\n    pass\n\n\ndef dig():\n    pass\n"}
+    assert look(files).keys() == {"garden/beds.py:dig"}
+    assert not look(files | {"garden/__init__.py": files["garden/__init__.py"].replace("{'mow': 'garden.beds'}", "{'x': 'garden.beds'}")})
+
+
+def test_what_a_script_does_not_use_itself():
+    script = "def main():\n    pass\n\n\ndef old():\n    pass\n\n\nif __name__ == '__main__':\n    main()\n"
+    assert look({"scripts/cut.py": script, "garden/__init__.py": "", "garden/run.py": script}).keys() == {"garden/run.py:old"}
+
+
+def test_a_test_that_puts_something_in_the_place_of_a_file_does_not_use_all_of_it():
+    files = {"main.py": "import garden.beds\n", "garden/__init__.py": "", "garden/beds.py": "def dig():\n    pass\n", "tests/test_beds.py": "def test_it(monkeypatch):\n    monkeypatch.setitem(modules, 'garden.beds', None)\n"}
+    assert look(files) == {"garden/beds.py:dig": "nobody"} or look(files) == {"garden/beds.py": "nobody"}
+
+
+@pytest.mark.parametrize("files", [
+    {"package.json": '{"name": "x", "private": true, "main": "lib/entry.js", "scripts": {"x": "node src/beds.js"}}', "src/entry.ts": "export { mow } from './beds';\n"},
+    {"package.json": '{"name": "x", "private": true}', "wrangler.toml": 'main = "src/entry.ts"\n', "src/entry.ts": "export { mow } from './beds';\nexport default {};\n"}])
+def test_what_a_cloud_asks_the_first_file_for(files):
+    beds = {"src/beds.ts": "export function mow() {}\n"}
+    assert not look(files | beds)
+    assert look({"package.json": '{"name": "x", "private": true, "scripts": {"start": "node src/entry.ts"}}', "src/entry.ts": files["src/entry.ts"]} | beds)
+
+
+MOW, ALL_BEDS = "export function mow() {}\n", "export * from './beds';\n"
+PRIVATE = {"package.json": '{"name": "x", "private": true}'}
+PACKAGE = {"pyproject.toml": '[project]\nname = "garden"\nclassifiers = ["Topic :: Garden"]\n'}
+
+
+@pytest.mark.parametrize("files", [
+    *({"package.json": json.dumps({"name": "x", "main": main}), "src/index.ts": ALL_BEDS, "src/beds.ts": MOW} for main in ("./dist", "./lib/index", "dist/garden.umd.js", "./dist/index.umd.js", "dist/cjs/index.js")),
+    {"package.json": '{"name": "x", "version": "1.0.0"}', "index.js": "export * from './lib/beds.js';\n", "lib/beds.js": MOW},
+    {"deno.json": '{"name": "@g/garden", "exports": "./mod.ts"}', "mod.ts": "export * from './src/beds.ts';\n", "src/beds.ts": MOW},
+    PRIVATE | {"projects/garden/package.json": '{"name": "garden"}', "projects/garden/ng-package.json": '{"lib": {"entryFile": "src/public-api.ts"}}', "projects/garden/src/public-api.ts": ALL_BEDS, "projects/garden/src/beds.ts": MOW},
+    {"firebase.json": '{"functions": {"source": "functions"}}', "functions/package.json": '{"name": "functions", "private": true, "main": "lib/functions/src/index.js"}', "functions/src/index.ts": ALL_BEDS, "functions/src/beds.ts": MOW},
+    PRIVATE | {"serverless.yml": "functions:\n  mow:\n    handler: src/index.mow\n", "src/index.ts": ALL_BEDS, "src/beds.ts": MOW},
+    PRIVATE | {"template.yaml": "Handler: src/index.mow\n", "src/index.ts": ALL_BEDS, "src/beds.ts": MOW},
+    {"package.json": '{"name": "x", "exports": {"./*": "./dist/*.js"}}', "src/index.ts": "", "src/beds/index.ts": "export { mow } from './mow';\n", "src/beds/mow.ts": MOW}])
+def test_what_a_package_hands_on_may_be_used_by_others(files):
+    assert not look(files)
+
+
+def test_a_private_package_hands_on_nothing_by_a_pattern():
+    assert look({"package.json": '{"name": "x", "private": true, "exports": {"./*": "./src/*.ts"}}', "src/index.ts": "", "src/beds.ts": MOW}).keys() == {"src/beds.ts"}
+
+
+def test_a_file_that_is_started_and_also_taken_as_a_whole_hands_on_everything():
+    assert not look(PRIVATE | {"src/index.ts": ALL_BEDS, "src/beds.ts": MOW, "src/main.ts": "import * as all from './index';\nfor (const k of Object.keys(all)) all[k]();\n"})
+
+
+@pytest.mark.parametrize("files", [
+    {"src/index.ts": "go();\n", "src/jobs/daily.ts": "async function run() {}\nrun();\nexport {};\n"},
+    {"package.json": '{"name": "x", "private": true, "dependencies": {"@strapi/strapi": "5"}}', "src/index.ts": "go();\n", "src/api/bed/services/bed.ts": "export default make('bed');\n"},
+    {"apps/web/package.json": '{"name": "web", "private": true}', "apps/web/api/hello.ts": "export default function hello() {}\n", "apps/web/src/index.ts": "go();\n"},
+    {"src/main.ts": "import App from './App.vue';\nApp();\n", "src/App.vue": "<script>\nconst chart = await import('./chart');\nchart.default();\n</script>\n", "src/chart.ts": "export default function draw() {}\n"},
+    {"src/main.ts": "import App from './App.svelte';\nApp();\n", "src/App.svelte": "<script>\n  const { Chart } = await import('./parts');\n</script>\n", "src/parts/index.ts": "export { Chart } from './Chart';\n", "src/parts/Chart.ts": "export function Chart() {}\n"},
+    {"src/index.ts": "console.log(window.settings);\n", "src/globals.ts": "export interface Settings { big: boolean }\ndeclare global {\n  interface Window { settings: Settings }\n}\n"},
+    {"src/index.ts": "go();\n", "vite.config.ts": "export default { alias: { fs: path.resolve(__dirname, 'src/empty') } };\n", "src/empty.ts": ""},
+    {"src/index.tsx": "import { lazy } from 'react';\nconst BedsPage = lazy(() => import('./features/beds'));\nstart(BedsPage);\n", "src/features/beds/index.ts": "export { default } from './Beds';\n", "src/features/beds/Beds.tsx": "export default function Beds() {}\n"},
+    {"app/routes/_index.tsx": "export default function I() {}\n", "app/root.tsx": "export function Layout() {}\nexport default function App() {}\n"},
+    {"src/index.js": "go();\n", "src/page.html": "<p><%= price(3) %></p>\n", "src/price.js": "export function price() {}\n"}])
+def test_what_is_found_in_a_way_that_no_import_shows(files):
+    assert not look(PRIVATE | files)
+
+
+STARTED = "def mow():\n    return 1\n\n\ndef _demo():\n    pass\n\n\nif __name__ == '__main__':\n    _demo()\n"
+
+
+@pytest.mark.parametrize("files", [
+    {"Procfile.yml": "web: gunicorn web:mow\n", "web.py": STARTED},
+    {"Dockerfile": 'CMD ["gunicorn", "web:mow()"]\n', "web.py": STARTED},
+    {"serverless.yml": "handler: web.mow\n", "web.py": STARTED},
+    {"setup.py": "from setuptools import setup\nsetup(name='web', py_modules=['web'])\n", "web.py": STARTED},
+    {"main.py": "from garden.go import run\nrun(input())\n", "garden/__init__.py": "", "garden/go.py": "from importlib import import_module\n\n\ndef run(step='build'):\n    getattr(import_module('garden.steps'), step)()\n", "garden/steps.py": "def build():\n    pass\n\n\ndef lint():\n    pass\n"},
+    {"main.py": "from importlib import import_module\nm = import_module('g.all')\nm.mow()\n", "g/__init__.py": "", "g/all.py": "from .beds import *\n", "g/beds.py": STARTED},
+    {"main.py": "from importlib import import_module\nm = import_module('g.all')\nm.mow()\n", "g/__init__.py": "", "g/all.py": "from .beds import mow\n", "g/beds.py": "def mow():\n    pass\n"}])
+def test_what_a_setting_or_a_text_asks_of_a_python_file(files):
+    assert not look(files)
+
+
+@pytest.mark.parametrize("first", ["from . import beds\n\n__all__ = ['beds']\n", "import garden.beds as beds\n", "_LAZY = {'mow': '.beds', 'dig': '.beds'}\n\n\ndef __getattr__(name):\n    return getattr(import_module(_LAZY[name], __name__), name)\n"])
+def test_a_file_that_a_package_names_is_what_it_offers(first):
+    r = repo(PACKAGE | {"garden/__init__.py": first, "garden/beds.py": "def mow():\n    pass\n\n\ndef dig():\n    pass\n"})
+    assert not r.look() and not r.offered
+    r = repo(PACKAGE | {"garden/__init__.py": "from garden.beds import mow\n", "garden/beds.py": "def mow():\n    pass\n\n\ndef dig():\n    pass\n"})
+    assert not r.look() and [x["name"] for x in r.offered] == ["dig"]
+
+
+def test_a_page_with_many_open_signs_and_many_lists_nobody_uses_take_no_time():
+    start = time.time()
+    r = repo({"a.html": "i<b " * 12500 + "{{" * 9000, **{f"src/d{i}/index.ts": "export * from './x';\n" for i in range(300)}, **{f"src/d{i}/x.ts": f"export function g{i}() {{}}\n" for i in range(300)}, **{f"src/m{i}.ts": f"import './m{i + 1}';\n" for i in range(1500)}})
+    assert len(r.look()) >= 300 and time.time() - start < 5
+
+
+@pytest.mark.parametrize("exports", ['{"./*": "./' + "*a" * 12 + 'b.js"}', "{" * 200000, '{"x": ' + "[" * 30000 + "]" * 30000 + "}", json.dumps({f"./{i}/*": f"./dist/{i}/*.js" for i in range(3000)})])
+def test_a_package_that_is_made_to_be_slow_is_not(exports):
+    start = time.time()
+    look({"package.json": '{"name": "x", "exports": ' + exports + "}", "src/" + "a" * 200 + ".ts": MOW, **{f"src/m{i}.ts": MOW for i in range(200)}})
+    assert time.time() - start < 3

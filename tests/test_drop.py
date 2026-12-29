@@ -193,3 +193,10 @@ def test_only_in_a_title_stays(tmp_path):
     v = repo(tmp_path / "r", {"tests/a.test.ts": "it('it.only here', f); it.only('x', f);\n"})
     got = drop.let_run(v, [{"path": "tests/a.test.ts", "at": [[1, "only", "x"]]}])
     assert put(tmp_path / "r", got)["tests/a.test.ts"] == "it('it.only here', f); it('x', f);\n"
+
+
+def test_what_only_another_one_of_them_brings_in_can_go_in_the_same_draft(tmp_path):
+    v = repo(tmp_path / "r", START | {"src/index.ts": "", "src/beds.ts": "export const beds = 1;\n", "src/old.ts": "import { beds } from './beds';\nexport const old = () => beds;\n"})
+    got = drop.draft(v, [{"path": p, "line": 0, "name": "", "kind": "file"} for p in ("src/beds.ts", "src/old.ts")])
+    assert (got["in"], got["out"]) == ([0, 1], [])
+    assert put(tmp_path / "r", got).keys() == {"package.json", "src/index.ts"}

@@ -24,6 +24,8 @@ export function debtMode({ act, api, area, blank, copy, forAgent, h, main, n, so
       (x) => `Not used? Then remove it: ${whole(x)}`],
     tested: ["Code that only tests use", "The tests run it, and the product does not. Either something was never connected, or it can go together with its tests. Functions that are marked or named as made for tests are left out.", "thing", unused,
       (x) => `Connect it, or remove it with its tests: ${whole(x)}`],
+    offered: ["Code that only others could use", "Nobody in here uses it, and the package does not name it as what it offers. But the package is made for others to install, so somebody could bring it in by its full path. Is it not published? Then it can go.", "thing", unused,
+      (x) => `Does anybody outside use it? If not, remove it: ${whole(x)}`],
     tangle: ["Functions that are hard to follow", "Each “if”, loop and the like is a point, and more points the deeper it lies inside others. From 25 points a function is here, or from 15 when it is also longer than 150 lines.", "function",
       (x, d) => [...notes(x, d, ([line, name, lines, points]) => at(line, h("b", {}, name || "without a name"), `, ${many(lines, "line")}, ${n(points)} points`)), script(x)],
       (x) => `Take apart: ${x.at.map(([line, name, lines, points]) => `${x.path}:${line} ${name} (${lines} lines, ${points} points)`).join("; ")}`],
