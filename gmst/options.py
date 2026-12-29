@@ -47,6 +47,7 @@ HELP = {
     "Code: make it better": {
         "debt": "what to do first",
         "code": "what was written twice",
+        "try": "small functions that give the same answers, however they are written. This runs them",
         "job": "give one of these to an agent, and check the branch when it is done",
         "fix": "make one of what was written again, on a branch",
         "tidy": "loose scripts into folders, on a branch",
@@ -316,6 +317,16 @@ def _write(sub) -> None:
     )
     _shared(s)
     s.add_argument("--most", type=int, default=context.MOST, help=f"how many files to show. Without it: {context.MOST}")
+    _program(s)
+    s = sub.add_parser(
+        "try",
+        help="runs small functions that only work something out, all with the same input: which give the same answers, however they are written, and which nearly do, and for what input not. Changes nothing",
+    )
+    s.add_argument(
+        "--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in"
+    )
+    _shared(s)
+    s.add_argument("--most", type=int, default=20, help="how many to show")
     _program(s)
     s = sub.add_parser(
         "before",

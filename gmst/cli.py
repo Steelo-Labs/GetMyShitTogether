@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import sys
 
-from . import code_cli, files_cli, mover, options, table, tools
+from . import code_cli, files_cli, mover, options, table, tools, tried
 from . import scan as scanner
 from .say import Line
 from .store import Store
@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         table.COMMAND
     ]:  # gmst.exe, started again as administrator
         return table.helper(*told[1:4])
+    if told[:1] == [tried.COMMAND]:
+        return tried.helper(told)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
