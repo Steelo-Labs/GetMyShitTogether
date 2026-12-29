@@ -318,7 +318,8 @@ def _carries(items: list[dict], now: drop.Version) -> list[list]:
         lambda p, e: e not in tools._NOT_READ and p.rsplit("/", 1)[-1] not in carried.LOCKS
     ):
         app.put(path, ext, text)
-    for path in (p for p in now.files if p.rsplit("/", 1)[-1] in carried.LOCKS):
+    locks = (p for p, (_, size) in now.files.items() if size < carried.LONGEST_LOCK)
+    for path in (p for p in locks if p.rsplit("/", 1)[-1] in carried.LOCKS):
         app.put(path, "", now.text(path))
     left = {(x["path"], x["name"]) for x in app.look([(p, size) for p, (_, size) in now.files.items()])}
     return [

@@ -50,6 +50,8 @@ _SILENT = re.compile(
 )
 
 
+_PACKAGE = re.compile(r"(?:@[\w.~-]+/)?[\w.~-]+")  # what can be the name of one
+LONGEST_LOCK = 30 << 20
 LOCKS = {"package-lock.json", "pnpm-lock.yaml"}  # yarn.lock does not say what a package wants beside it
 
 
@@ -103,7 +105,7 @@ class App:
         folder = posixpath.dirname(path)
         self.kind[folder] = posixpath.basename(path)
         if path.endswith(".yaml"):
-            if re.search(r"^\s+sdk:\s*flutter\b", text, re.M):
+            if re.search(r"^[ \t]++sdk:[ \t]*+flutter\b", text, re.M):
                 self.roots[folder] = {n: line for n, line in _block(text, "dependencies")}
             return
         try:
@@ -112,14 +114,18 @@ class App:
             return
         if isinstance(needs, dict) and ("react-native" in needs or "expo" in needs):
             lines = text.split("\n")
-            self.roots[folder] = {n: next((i for i, line in enumerate(lines, 1) if f'"{n}"' in line), 1) for n in needs}
+            self.roots[folder] = {
+                n: next((i for i, line in enumerate(lines, 1) if f'"{n}"' in line), 1)
+                for n in needs
+                if _PACKAGE.fullmatch(n)
+            }
 
     def _others(self, name: str, text: str) -> None:
         """What other packages want to have beside them. No code has to bring these in."""
         if name in LOCKS:
             self.locked = True
         for m in re.finditer(r'"?peerDependencies"?:\s*(?:\{([^{}]*)\}|((?:\n {4,}\S.*)+))', text):
-            self.peers.update(re.findall(r"""^\s*['"]?(@?[\w./-]+)['"]?:""", m[1] or m[2], re.M))
+            self.peers.update(re.findall(r"""^[ \t]*+['"]?(@?[\w./-]++)['"]?:""", m[1] or m[2], re.M))
 
     def _styles(self, path: str, text: str) -> None:
         for m in _SHEET.finditer(text):
@@ -207,35 +213,36 @@ def _without_needs(name: str, text: str) -> str:
 
 def _keys(text: str, at: int) -> tuple[list[tuple[str, int, int]], int]:
     """The names in the braces that open just before at, each from where to where, and where the braces end."""
-    out, i = [], at
+    out, i, start, deep = [], at, -1, 0  # start: where the entry begins that we are in
     while i < len(text):
-        while i < len(text) and (text[i] in " \t\r\n," or text.startswith(("//", "/*"), i)):
-            if text.startswith("//", i):
-                i = text.find("\n", i) if "\n" in text[i:] else len(text)
-            elif text.startswith("/*", i):
-                i = (text.find("*/", i) + 2) or len(text)
-            else:
-                i += 1
-        if i >= len(text) or text[i] == "}":
+        c = text[i]
+        if text.startswith("//", i):
+            i = _find(text, "\n", i)
+            continue
+        if text.startswith("/*", i):
+            i = _find(text, "*/", i + 2)
+            continue
+        if start < 0 and not c.isspace() and c not in ",}":
+            start = i
+        ends = not deep and c in ",)]}"
+        if ends and start >= 0:
+            if m := _KEY.match(text, start):
+                out.append((m[1] or m[2], start, i))
+            start = -1
+        if ends and c != ",":
             return out, i + 1
-        m, start, deep = _KEY.match(text, i), i, 0
-        while i < len(text):
-            c = text[i]
-            if c in "'\"`":
-                i = _past(text, i)
-                continue
-            if c in "([{":
-                deep += 1
-            elif c in ")]}":
-                if not deep:
-                    break
-                deep -= 1
-            elif c == "," and not deep:
-                break
-            i += 1
-        if m:
-            out.append((m[1] or m[2], start, i))
+        if c in "'\"`":
+            i = _past(text, i)
+            continue
+        deep += (c in "([{") - (c in ")]}")
+        i += 1
     return out, i
+
+
+def _find(text: str, what: str, at: int) -> int:
+    """Just past the next one of these, or the end."""
+    i = text.find(what, at)
+    return len(text) if i < 0 else i + len(what)
 
 
 def _past(text: str, i: int) -> int:

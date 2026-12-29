@@ -956,7 +956,9 @@ class _Repo:
             self._step(i, f"Reading {self.name}", len(want), p)
             self._file(p, blob, ext, raw.decode("utf-8", "replace").replace("\r\n", "\n"))
         if self.app:
-            locks = [(p, b) for p, b, size in every if p.rsplit("/", 1)[-1] in carried.LOCKS and size < 30 << 20]
+            locks = [
+                (p, b) for p, b, size in every if p.rsplit("/", 1)[-1] in carried.LOCKS and size < carried.LONGEST_LOCK
+            ]
             for (p, _), raw in zip(locks, git.read(path, [b for _, b in locks])):
                 self.app.put(p, "", raw.decode("utf-8", "replace"))
             self.carried = self.app.look([(p, size) for p, _, size in every])

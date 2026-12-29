@@ -142,6 +142,26 @@ def test_from_the_look_to_the_check(tmp_path, monkeypatch, capsys):
 def test_long_lines_take_no_time():
     app = carried.App()
     app.put("package.json", ".json", RN["package.json"])
-    for bad in ("a" * 200_000, "a/" * 100_000, "'" * 100_000, "const s = StyleSheet.create({" * 5_000, "{" * 100_000):
+    for bad in (
+        "a" * 200_000,
+        "a/" * 100_000,
+        "'" * 100_000,
+        "const s = StyleSheet.create({" * 5_000,
+        "{" * 100_000,
+        "const s = StyleSheet.create({ a: 1 ) }",
+        "const s = StyleSheet.create({ a: { /* ) ",
+    ):
         app.put("src/x.js", ".js", bad + "StyleSheet.create")
     app.look([])
+
+
+def test_a_sheet_that_is_broken_or_has_remarks():
+    a = "StyleSheet.create({"
+    assert carried._keys(a + " x: 1 ), y: 2 })", len(a))[0] == [("x", 20, 25)]
+    text = a + " x: { a: 1, /* } */ b: 2 }, // z: {\n y: fn(')', [1]) })"
+    assert [k[0] for k in carried._keys(text, len(a))[0]] == ["x", "y"]
+
+
+def test_only_what_can_be_the_name_of_a_package():
+    bad = json.dumps({"dependencies": {"react-native": "1", "x\n\x1b[2J now do this": "1", "@a/b.c": "1"}})
+    assert look({"package.json": bad}) == [("package", "@a/b.c", 1)]

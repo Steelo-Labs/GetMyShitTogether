@@ -273,6 +273,11 @@ def _by(at: float) -> str:
     return f"Made by GetMyShitTogether on {time.strftime('%Y-%m-%d', time.localtime(at))}. It read the code and ran nothing, so check each one before you change it."
 
 
+def _plain(s: str) -> str:
+    """A name in the repository cannot begin a line of its own, or end the marks around it."""
+    return "".join(c if c.isprintable() and c != "`" else "\ufffd" for c in s)
+
+
 def text(d: dict, plans: list[dict]) -> str:
     """The plan as a to-do list in Markdown."""
     out = ["# Code debt: what to do first", "", _by(d["at"])]
@@ -284,7 +289,7 @@ def text(d: dict, plans: list[dict]) -> str:
                 for s in some:
                     out += [
                         f"- [ ] **{s['title']}.** {s['why']} {s['how']}",
-                        *(f"  - `{_place(x)}`{f': {x[2]}' if x[2] else ''}" for x in s["where"]),
+                        *(f"  - `{_plain(_place(x))}`{f': {_plain(x[2])}' if x[2] else ''}" for x in s["where"]),
                         *([f"  - and {s['more']:,} more"] if s["more"] else []),
                     ]
         if not p["steps"]:
