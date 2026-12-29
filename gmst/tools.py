@@ -25,34 +25,90 @@ from . import debt, git, keep, meaning, reports, shape, unused, work
 from .scan import Cancelled, Progress
 
 SCRIPTS = work.CODE | {".bat", ".cmd", ".psm1", ".fish", ".pl", ".lua", ""}
-STARTS = {".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".pl"}  # nothing else to do with such a file than to start it
+STARTS = {
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".pl",
+}  # nothing else to do with such a file than to start it
 HOOKS = {"hooks", ".husky", ".githooks", "githooks", ".git-hooks", "git-hooks"}
-GIT_HOOKS = {"pre-commit", "commit-msg", "pre-push", "post-merge", "post-checkout", "prepare-commit-msg", "pre-rebase", "post-commit", "post-rewrite", "applypatch-msg", "pre-receive", "update", "post-receive"}
-OPEN = {".github", ".claude", ".husky", ".githooks", ".cursor", ".codex", ".agents", ".gemini", ".circleci", ".vscode", ".gitlab", ".git-hooks"}  # hidden, and still where tools lie
+GIT_HOOKS = {
+    "pre-commit",
+    "commit-msg",
+    "pre-push",
+    "post-merge",
+    "post-checkout",
+    "prepare-commit-msg",
+    "pre-rebase",
+    "post-commit",
+    "post-rewrite",
+    "applypatch-msg",
+    "pre-receive",
+    "update",
+    "post-receive",
+}
+OPEN = {
+    ".github",
+    ".claude",
+    ".husky",
+    ".githooks",
+    ".cursor",
+    ".codex",
+    ".agents",
+    ".gemini",
+    ".circleci",
+    ".vscode",
+    ".gitlab",
+    ".git-hooks",
+}  # hidden, and still where tools lie
 PLAIN = work.EVERYWHERE
 
 
 # ---- what a tool says about itself ----
 
-_NOISE = re.compile(r"^(eslint|prettier|ts-|@ts|tslint|noqa|pylint|ruff|type:|coding[:=]|-\*-|shellcheck|copyright|licen[sc]ed?|spdx|all rights|use strict|jshint|istanbul|c8 |v8 |#region|#requires|vim:|"
-                    r"global |globals |biome|deno|@jest|@vitest|author|@author|created|date:|version|dart format|ignore_for_file|ignore:|import |require\(|set -|region\b|<reference)", re.I)
-_ITSELF = (re.compile(r"ArgumentParser\([^)]{0,300}?\bdescription\s{0,9}=\s{0,9}[fr]?(['\"]{1,3})(.{1,600}?)\1", re.S), re.compile(r"\.description\(\s{0,99}(['\"`])(.{1,600}?)\1", re.S), re.compile(r"\bdescription\s{0,9}[:=]\s{0,9}(['\"`])(.{12,300}?)\1", re.S))
+_NOISE = re.compile(
+    r"^(eslint|prettier|ts-|@ts|tslint|noqa|pylint|ruff|type:|coding[:=]|-\*-|shellcheck|copyright|licen[sc]ed?|spdx|all rights|use strict|jshint|istanbul|c8 |v8 |#region|#requires|vim:|"
+    r"global |globals |biome|deno|@jest|@vitest|author|@author|created|date:|version|dart format|ignore_for_file|ignore:|import |require\(|set -|region\b|<reference)",
+    re.I,
+)
+_ITSELF = (
+    re.compile(r"ArgumentParser\([^)]{0,300}?\bdescription\s{0,9}=\s{0,9}[fr]?(['\"]{1,3})(.{1,600}?)\1", re.S),
+    re.compile(r"\.description\(\s{0,99}(['\"`])(.{1,600}?)\1", re.S),
+    re.compile(r"\bdescription\s{0,9}[:=]\s{0,9}(['\"`])(.{12,300}?)\1", re.S),
+)
 _FLAG = re.compile(r"(?<![\w-])--([a-z][a-z0-9-]{2,30})")
-_DEF = re.compile(r"^[ \t]{0,4}(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:def|function|func|fn|fun)[ \t]+([A-Za-z_][\w-]*)|^[ \t]{0,2}(?:export[ \t]+)?const[ \t]+(\w+)[ \t]*=[ \t]*(?:async\s{0,9})?(?:\([^)\n]{0,300}\)|\w+)[ \t]*=>|^(?:Future<[^>\n]{0,99}>|void|bool|int|String)\s+(\w+)\(", re.M)
-_PRINTS = re.compile(r"(?:echo|print|console\.(?:log|error|warn)|Write-(?:Host|Output|Error)|raise SystemExit|throw new Error|sys\.exit|die|fail)[ \t]{0,9}\(?\s{0,99}f?(['\"`])((?:\\.|(?!\1)[^\\\n]){12,160})\1")
+_DEF = re.compile(
+    r"^[ \t]{0,4}(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?(?:def|function|func|fn|fun)[ \t]+([A-Za-z_][\w-]*)|^[ \t]{0,2}(?:export[ \t]+)?const[ \t]+(\w+)[ \t]*=[ \t]*(?:async\s{0,9})?(?:\([^)\n]{0,300}\)|\w+)[ \t]*=>|^(?:Future<[^>\n]{0,99}>|void|bool|int|String)\s+(\w+)\(",
+    re.M,
+)
+_PRINTS = re.compile(
+    r"(?:echo|print|console\.(?:log|error|warn)|Write-(?:Host|Output|Error)|raise SystemExit|throw new Error|sys\.exit|die|fail)[ \t]{0,9}\(?\s{0,99}f?(['\"`])((?:\\.|(?!\1)[^\\\n]){12,160})\1"
+)
 
 
-_BEFORE = re.compile(r"\s*(?:$|import\b|from\s+[\w.]+\s+import|(?:const|let|var)\s+.*\brequire\(|export\s+\{|\}\s*from|use strict|['\"]use |set\s+[-+]|@echo|setlocal|package\s|using\s|library\b|part\s|#|\[CmdletBinding|require\b|use\s)")
+_BEFORE = re.compile(
+    r"\s*(?:$|import\b|from\s+[\w.]+\s+import|(?:const|let|var)\s+.*\brequire\(|export\s+\{|\}\s*from|use strict|['\"]use |set\s+[-+]|@echo|setlocal|package\s|using\s|library\b|part\s|#|\[CmdletBinding|require\b|use\s)"
+)
 
 
 def _head(text: str, ext: str) -> str:
     """The words at the top that say what this is for: a docstring, or the first comment that is about the whole file and not about the line under it."""
     top = re.sub(r"\A\ufeff?(#!.*\n)?", "", text[:12000])
-    if ext == ".py" and (m := re.match(r"(?:[ \t\f]*(?:#[^\n]*)?\n)*[ \t]*[rRuU]?(\"\"\"|\'\'\')([\s\S]*?)\1", top)) and m[2].strip():
+    if (
+        ext == ".py"
+        and (m := re.match(r"(?:[ \t\f]*(?:#[^\n]*)?\n)*[ \t]*[rRuU]?(\"\"\"|\'\'\')([\s\S]*?)\1", top))
+        and m[2].strip()
+    ):
         return m[2]
     if ext in (".ps1", ".psm1") and (m := re.search(r"<#([\s\S]*?)#>", top)):
         body = m[1]
-        parts = [p.strip() for p in re.findall(r"\.(?:SYNOPSIS|DESCRIPTION)\s*\n([\s\S]*?)(?=\n\s*\.[A-Z]{4,}|\Z)", body)]
+        parts = [
+            p.strip() for p in re.findall(r"\.(?:SYNOPSIS|DESCRIPTION)\s*\n([\s\S]*?)(?=\n\s*\.[A-Z]{4,}|\Z)", body)
+        ]
         return "\n".join(parts) or body
     mark = r"(?:rem\b|::)" if ext in (".bat", ".cmd") else r"(?:///|//+!?)" if ext in work.C_LIKE else r"#+"
     block = re.compile(r"(?:\s*/\*+!?([\s\S]*?)\*/[ \t]*\n?)|((?:[ \t]*" + mark + r"[^\n]*\n?)+)", re.I)
@@ -61,7 +117,7 @@ def _head(text: str, ext: str) -> str:
         m = block.match(top, at)
         if not m:
             end = top.find("\n", at)
-            line = top[at:end if end >= 0 else len(top)]
+            line = top[at : end if end >= 0 else len(top)]
             at = end + 1 if end >= 0 else len(top)
             seen += 1
             if inside:  # an import over several lines
@@ -73,10 +129,18 @@ def _head(text: str, ext: str) -> str:
             continue
         body = m[1] if m[1] is not None else re.sub(r"(?mi)^[ \t]*" + mark + " ?", "", m[2])
         lines = [re.sub(r"^\s*\* ?", "", line).strip() for line in body.split("\n")]
-        while lines and (not lines[0] or _NOISE.match(lines[0]) or not re.search(r"[A-Za-z]{3}", lines[0]) or re.fullmatch(r"[\w./-]+\.\w{1,5}", lines[0])):
+        while lines and (
+            not lines[0]
+            or _NOISE.match(lines[0])
+            or not re.search(r"[A-Za-z]{3}", lines[0])
+            or re.fullmatch(r"[\w./-]+\.\w{1,5}", lines[0])
+        ):
             lines.pop(0)
         said = re.sub(r"[─━═]{2,}", " ", "\n".join(line for line in lines if not _NOISE.match(line))).strip()
-        if at and re.match(r"(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|const|let|var|class|type|interface|enum|def|void|Future|final|[A-Z_]{3,}\s*=)\b", top[m.end():m.end() + 80]):
+        if at and re.match(
+            r"(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|const|let|var|class|type|interface|enum|def|void|Future|final|[A-Z_]{3,}\s*=)\b",
+            top[m.end() : m.end() + 80],
+        ):
             weak = weak or said  # it is about what comes right under it
             break
         if len(said.split()) >= 4:
@@ -100,7 +164,12 @@ def says(path: str, text: str, ext: str) -> tuple[str, str]:
         return "", ""
     whole = re.sub(r"[ \t]+", " ", head).strip()
     name = re.escape(os.path.basename(path))
-    one = re.sub(rf"^(?:{name}|{re.escape(os.path.basename(path).split('.')[0])})\s*[:—–-]+\s*", "", re.split(r"\n\s*\n", whole)[0].replace("\n", " "), flags=re.I)
+    one = re.sub(
+        rf"^(?:{name}|{re.escape(os.path.basename(path).split('.')[0])})\s*[:—–-]+\s*",
+        "",
+        re.split(r"\n\s*\n", whole)[0].replace("\n", " "),
+        flags=re.I,
+    )
     one = re.sub(r"^(?:usage|description|purpose|summary|synopsis)\s*:\s*", "", one, flags=re.I)
     m = re.match(r"(.{15,}?[.!?])(?=\s+[A-Z“\"(`]|$)", one)
     one = (m[1] if m else one).strip(" =-*#")
@@ -130,13 +199,18 @@ def _blocks(text: str, start: str) -> list[tuple[tuple[str, ...], str, str]]:
 
 # ---- commands: names that a project gives to what it can do ----
 
+
 def commands(path: str, text: str) -> list[tuple[str, str, str]]:
     """(name, what it runs, what is said about it) of each command that this file defines."""
     name, out = path.rsplit("/", 1)[-1].lower(), []
     if name in ("package.json", "composer.json"):
         try:
             d = json.loads(text)
-            out = [(k, v if isinstance(v, str) else " && ".join(map(str, v)), "") for k, v in (d.get("scripts") or {}).items() if isinstance(v, (str, list)) and not k.startswith(("//", "_"))]
+            out = [
+                (k, v if isinstance(v, str) else " && ".join(map(str, v)), "")
+                for k, v in (d.get("scripts") or {}).items()
+                if isinstance(v, (str, list)) and not k.startswith(("//", "_"))
+            ]
         except (ValueError, AttributeError, RecursionError):
             pass
     elif name in ("makefile", "gnumakefile") or name.endswith(".mk"):
@@ -145,52 +219,115 @@ def commands(path: str, text: str) -> list[tuple[str, str, str]]:
     elif name in ("justfile", ".justfile"):
         for (name_, _), body, before in _blocks(text, r"@?([A-Za-z_][\w-]*)((?:[ \t][^:]*)?):(?!=)"):
             out.append((name_, body, before))
-    elif re.fullmatch(r"taskfile\.ya?ml|melos\.ya?ml|lefthook\.ya?ml|\.pre-commit-config\.ya?ml", name) or name == "pubspec.yaml" and re.search(r"^scripts:", text, re.M) or name == "pyproject.toml":
+    elif (
+        re.fullmatch(r"taskfile\.ya?ml|melos\.ya?ml|lefthook\.ya?ml|\.pre-commit-config\.ya?ml", name)
+        or name == "pubspec.yaml"
+        and re.search(r"^scripts:", text, re.M)
+        or name == "pyproject.toml"
+    ):
         if name == "pyproject.toml":
-            for part in re.findall(r"^\[(?:project\.scripts|tool\.poetry\.scripts|tool\.poe\.tasks|tool\.pdm\.scripts|tool\.taskipy\.tasks)\]\n([\s\S]*?)(?=^\[|\Z)", text, re.M):
-                out += [(m[1].strip("\"'"), m[2].strip().strip("\"'"), "") for m in re.finditer(r"^([\w\"'.:-]+)\s*=\s*(.+)$", part, re.M)]
+            for part in re.findall(
+                r"^\[(?:project\.scripts|tool\.poetry\.scripts|tool\.poe\.tasks|tool\.pdm\.scripts|tool\.taskipy\.tasks)\]\n([\s\S]*?)(?=^\[|\Z)",
+                text,
+                re.M,
+            ):
+                out += [
+                    (m[1].strip("\"'"), m[2].strip().strip("\"'"), "")
+                    for m in re.finditer(r"^([\w\"'.:-]+)\s*=\s*(.+)$", part, re.M)
+                ]
         elif name.startswith(".pre-commit"):
             pass  # its hooks are read as hooks
         elif not name.startswith("lefthook"):
             top = re.search(r"^(?:tasks|scripts):\s*\n([\s\S]*?)(?=^\S|\Z)", text, re.M)
             step = re.match(r"[ \t]+", top[1]) if top else None
             if step:
-                for m in re.finditer(rf"^{step[0]}([\w:.-]+):[ \t]*([^\n]*)((?:\n(?:{step[0]}[ \t]+[^\n]*|[ \t]*(?=\n)))*)", top[1], re.M):
+                for m in re.finditer(
+                    rf"^{step[0]}([\w:.-]+):[ \t]*([^\n]*)((?:\n(?:{step[0]}[ \t]+[^\n]*|[ \t]*(?=\n)))*)", top[1], re.M
+                ):
                     said = re.search(r"\b(?:desc|description|summary):\s*[\"']?([^\n\"']+)", m[3])
                     out.append((m[1], (m[2] + "\n" + m[3]).strip(), said[1] if said else ""))
     elif re.search(r"(^|/)\.github/workflows/[^/]+\.ya?ml$", path):
         said = re.search(r"^name:\s*[\"']?([^\n\"']+)", text, re.M)
         head = re.match(r"(?:#[^\n]*\n)+", text)
-        out.append((path.rsplit("/", 1)[-1], text, ((said[1].strip() + ". ") if said else "") + (re.sub(r"(?m)^#+ ?", "", head[0]).strip() if head else "")))
+        out.append(
+            (
+                path.rsplit("/", 1)[-1],
+                text,
+                ((said[1].strip() + ". ") if said else "")
+                + (re.sub(r"(?m)^#+ ?", "", head[0]).strip() if head else ""),
+            )
+        )
     return out[:400]
 
 
 _KEYS = re.compile(r"""(?ix) (?: \b[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[-_]?key|access[-_]?key|private[-_]?key|credentials?|authorization)["']? (?: \s{0,9}[:=]\s{0,9} (?:(?:bearer|basic|token)\s+)? | (?<=[a-z]) \s{1,9} (?=\S*\d) )
                              | \b(?:bearer|basic)\s+ | (?<![\w-])(?:-u|--user|--password|--token|--key|--secret)(?:\s+|=) )
                             (?: "((?:\\.|[^"\\\n]){4,})(?:"|$|(?=\n)) | '([^'\n]{4,})(?:'|$|(?=\n)) | ([^\s"']{4,}) )""")  # a text that was cut off may miss its last quote
-_PROSE = {"kept", "stored", "saved", "required", "optional", "none", "missing", "unset", "empty", "never", "always", "only", "read", "from", "true", "false", "null", "string", "with", "what", "where", "this", "that", "they", "your"}
-_PLACE = re.compile(r"""\$\w+|\$\{[^{}]*\}|\$?\{\{[^{}]*\}\}|\{[\w.]+\}|%\w+%|<[\w -]+>|…|["'`$(].*""")  # where the key will be put, and not the key
+_PROSE = {
+    "kept",
+    "stored",
+    "saved",
+    "required",
+    "optional",
+    "none",
+    "missing",
+    "unset",
+    "empty",
+    "never",
+    "always",
+    "only",
+    "read",
+    "from",
+    "true",
+    "false",
+    "null",
+    "string",
+    "with",
+    "what",
+    "where",
+    "this",
+    "that",
+    "they",
+    "your",
+}
+_PLACE = re.compile(
+    r"""\$\w+|\$\{[^{}]*\}|\$?\{\{[^{}]*\}\}|\{[\w.]+\}|%\w+%|<[\w -]+>|…|["'`$(].*"""
+)  # where the key will be put, and not the key
 
 
 def hush(text: str) -> str:
     """Without what could be a key or a password. Somebody may have written one in a command, and this list is kept and shown."""
+
     def named(m: re.Match) -> str:
         k = next(i for i in (1, 2, 3) if m[i])
         if _PLACE.fullmatch(m[k]) or k == 3 and m[k].rstrip(".,;") in _PROSE:  # “password: kept in the vault”
             return m[0]
-        return m[0][:m.start(k) - m.start()] + "…" + m[0][m.end(k) - m.start():]
+        return m[0][: m.start(k) - m.start()] + "…" + m[0][m.end(k) - m.start() :]
 
     def long(m: re.Match) -> str:
         w, count = m[0], lambda f: sum(map(f, m[0]))
-        mixed = any(len(x) >= 16 and sum(map(str.isdigit, x)) >= 3 and re.search(r"[A-Za-z]", x) for x in re.split(r"[-_/+=]", w))
-        odd = len(w) >= 20 and count(str.isdigit) >= 2 and count(str.isupper) >= 3 and count(str.islower) >= 3 and len(re.findall(r"(?<![A-Za-z0-9])(?:[a-z]{3,}|[A-Z]?[a-z]{3,}|[A-Z]{2,})(?![A-Za-z0-9])", w)) < 2
+        mixed = any(
+            len(x) >= 16 and sum(map(str.isdigit, x)) >= 3 and re.search(r"[A-Za-z]", x)
+            for x in re.split(r"[-_/+=]", w)
+        )
+        odd = (
+            len(w) >= 20
+            and count(str.isdigit) >= 2
+            and count(str.isupper) >= 3
+            and count(str.islower) >= 3
+            and len(re.findall(r"(?<![A-Za-z0-9])(?:[a-z]{3,}|[A-Z]?[a-z]{3,}|[A-Z]{2,})(?![A-Za-z0-9])", w)) < 2
+        )
         return "…" if mixed or odd or re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", w) else w
-    text = re.sub(r"://[^\s/:@\"']{0,99}:(?!\d{1,5}(?:[\"'][\s,;)\]}]|\s|$))\S{1,300}@", "://…@", text)  # up to the last @, as a password can have one in it, or a quote. An address with only a port has none
+
+    text = re.sub(
+        r"://[^\s/:@\"']{0,99}:(?!\d{1,5}(?:[\"'][\s,;)\]}]|\s|$))\S{1,300}@", "://…@", text
+    )  # up to the last @, as a password can have one in it, or a quote. An address with only a port has none
     text = re.sub(r"(://[^\s/:@\"']{0,99}:)(?!\d{1,5}(?!\w))(?![$%{<*])[^\s\"'/]{3,}", r"\1…", text)  # and not a port
     return re.sub(r"[\w+/=-]{16,}", long, _KEYS.sub(named, text))
 
 
 # ---- hooks: what runs by itself at a certain moment ----
+
 
 def hooks(path: str, text: str) -> list[dict]:
     """[{event, only (for which tools or files), runs, at (its place in the order)}]. Of a settings file nothing else is read or kept."""
@@ -199,8 +336,19 @@ def hooks(path: str, text: str) -> list[dict]:
 
     def add(event: str, only: str, runs: str) -> None:
         if len(out) < 400:
-            out.append({"event": event, "only": only, "runs": runs, "at": sum(h["event"] == event for h in out) + 1, "file": path})
-    if name.endswith(".json") and (name.startswith(("settings", "hooks")) and ("hooks" in text) or name == "package.json"):
+            out.append(
+                {
+                    "event": event,
+                    "only": only,
+                    "runs": runs,
+                    "at": sum(h["event"] == event for h in out) + 1,
+                    "file": path,
+                }
+            )
+
+    if name.endswith(".json") and (
+        name.startswith(("settings", "hooks")) and ("hooks" in text) or name == "package.json"
+    ):
         try:
             d = json.loads(text)
         except (ValueError, RecursionError):
@@ -222,14 +370,24 @@ def hooks(path: str, text: str) -> list[dict]:
                     continue
                 for h in g.get("hooks") if isinstance(g.get("hooks"), list) else [g]:
                     if isinstance(h, dict) and isinstance(h.get("command"), str):
-                        args = " ".join(a for a in h.get("args", []) if isinstance(a, str)) if isinstance(h.get("args"), list) else ""
+                        args = (
+                            " ".join(a for a in h.get("args", []) if isinstance(a, str))
+                            if isinstance(h.get("args"), list)
+                            else ""
+                        )
                         add(event, str(g.get("matcher") or ""), (h["command"] + " " + args).strip())
     elif re.fullmatch(r"\.pre-commit-config\.ya?ml", name):
-        for m in re.finditer(r"^[ \t]*-[ \t]+id:[ \t]*([\w.-]+)((?:\n(?![ \t]*-[ \t]+(?:id|repo):)[^\n]*)*)", text, re.M):
+        for m in re.finditer(
+            r"^[ \t]*-[ \t]+id:[ \t]*([\w.-]+)((?:\n(?![ \t]*-[ \t]+(?:id|repo):)[^\n]*)*)", text, re.M
+        ):
             entry = re.search(r"^[ \t]*entry:[ \t]*(.+)$", m[2], re.M)
             only = re.search(r"^[ \t]*files:[ \t]*(.+)$", m[2], re.M)
             stage = re.search(r"^[ \t]*stages:[ \t]*\[?\s{0,9}-?\s{0,9}([\w-]+)", m[2], re.M)
-            add({"commit": "pre-commit", "push": "pre-push"}.get(stage[1], stage[1]) if stage else "pre-commit", only[1].strip() if only else "", (entry[1].strip() if entry else m[1]))
+            add(
+                {"commit": "pre-commit", "push": "pre-push"}.get(stage[1], stage[1]) if stage else "pre-commit",
+                only[1].strip() if only else "",
+                (entry[1].strip() if entry else m[1]),
+            )
     elif re.fullmatch(r"\.?lefthook(-local)?\.ya?ml", name):
         for m in re.finditer(r"^([a-z-]+):[^\n]*((?:\n(?:[ \t][^\n]*|(?=\n)))*)", text, re.M):
             if m[1] in GIT_HOOKS:
@@ -238,15 +396,73 @@ def hooks(path: str, text: str) -> list[dict]:
     elif name in GIT_HOOKS and (folder in HOOKS or folder == "_"):
         for line in text.split("\n"):
             line = line.strip()
-            if line and not line.startswith("#") and not re.match(r"(?:set|if|fi|then|else|elif|export|exit|echo|for|do|done|cd|\.|case|esac|while|local|return|function|[{}\[(])(?:\W|$)|[A-Za-z_]\w*=(?:\S*|\"[^\"]*\"|\$\(.*)$", line):
+            if (
+                line
+                and not line.startswith("#")
+                and not re.match(
+                    r"(?:set|if|fi|then|else|elif|export|exit|echo|for|do|done|cd|\.|case|esac|while|local|return|function|[{}\[(])(?:\W|$)|[A-Za-z_]\w*=(?:\S*|\"[^\"]*\"|\$\(.*)$",
+                    line,
+                )
+            ):
                 add(name, "", line)
     return out
 
 
 _ENDS = r"\.(?:[cm]?[jt]sx?|py|sh|bash|zsh|ps1|psm1|dart|rb|go|bat|cmd|pl|lua|php)$"
-_PROGRAMS = {"node", "python", "python3", "py", "sh", "bash", "zsh", "dash", "pwsh", "powershell", "tsx", "ts-node", "bun", "deno", "ruby", "dart", "php", "perl", "lua", "source", ".", "exec", "call", "run", "nohup", "time", "sudo", "uv", "uvx", "poetry",
-             "pipenv", "npx", "nodemon", "cross-env", "env", "vite-node", "xvfb-run", "go"}
-_TAKES = {"-r", "--require", "--import", "--loader", "--experimental-loader", "-executionpolicy", "-ep", "--env-file", "-w", "--config", "--cov", "-o"}  # what follows is not the script
+_PROGRAMS = {
+    "node",
+    "python",
+    "python3",
+    "py",
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "pwsh",
+    "powershell",
+    "tsx",
+    "ts-node",
+    "bun",
+    "deno",
+    "ruby",
+    "dart",
+    "php",
+    "perl",
+    "lua",
+    "source",
+    ".",
+    "exec",
+    "call",
+    "run",
+    "nohup",
+    "time",
+    "sudo",
+    "uv",
+    "uvx",
+    "poetry",
+    "pipenv",
+    "npx",
+    "nodemon",
+    "cross-env",
+    "env",
+    "vite-node",
+    "xvfb-run",
+    "go",
+}
+_TAKES = {
+    "-r",
+    "--require",
+    "--import",
+    "--loader",
+    "--experimental-loader",
+    "-executionpolicy",
+    "-ep",
+    "--env-file",
+    "-w",
+    "--config",
+    "--cov",
+    "-o",
+}  # what follows is not the script
 
 
 def _started(line: str) -> list[tuple[str, bool]]:
@@ -262,11 +478,18 @@ def _started(line: str) -> list[tuple[str, bool]]:
                 elif low in _TAKES:
                     skip = True
                 elif low == "-m" and i + 1 < len(words) and re.fullmatch(r"\w+(\.\w+)*", words[i + 1]):
-                    out.append((words[i + 1].replace(".", "/") + ".py", False))  # it may be a library, so nothing is missing when it is not there
+                    out.append(
+                        (words[i + 1].replace(".", "/") + ".py", False)
+                    )  # it may be a library, so nothing is missing when it is not there
                     break
                 elif low in ("-c", "-e", "--eval", "-command", "-p", "--print"):
                     break
-                elif low.startswith("-") or re.fullmatch(r"\w+=.*", w) or low.removesuffix(".exe").rsplit("/", 1)[-1] in _PROGRAMS or not w:
+                elif (
+                    low.startswith("-")
+                    or re.fullmatch(r"\w+=.*", w)
+                    or low.removesuffix(".exe").rsplit("/", 1)[-1] in _PROGRAMS
+                    or not w
+                ):
                     continue
                 else:
                     if re.search(_ENDS, low) or "/" in w and "." not in low.rsplit("/", 1)[-1]:
@@ -285,7 +508,9 @@ def _runs(line: str, by_name: dict[str, list[str]], here: str) -> list[str]:
         near = os.path.normpath(os.path.join(os.path.dirname(here), m)).replace(os.sep, "/")
         # The parts of its path that are written out have to be those of the file.
         parts = [q for q in re.sub(r"^.*[$%{}~:][^/]*/", "", m).split("/") if q not in ("", ".", "..")]
-        out += [p for p in some if p == near][:1] or [p for p in some if sum(1 for _ in _same_end(p, parts)) == len(parts)][:1 if len(some) == 1 else 0 if len(parts) < 2 else 3]
+        out += [p for p in some if p == near][:1] or [
+            p for p in some if sum(1 for _ in _same_end(p, parts)) == len(parts)
+        ][: 1 if len(some) == 1 else 0 if len(parts) < 2 else 3]
     return list(dict.fromkeys(out))
 
 
@@ -305,10 +530,18 @@ def _missing(line: str, there: set[str], names: set[str], here: str) -> list[str
         return out
     for m, first in _started(line):
         m = m.removeprefix("./")
-        if not first or not re.fullmatch(r"(?:[\w-][\w.-]*/)+[\w.-]+\.(?:[cm]?[jt]s|py|sh|ps1|dart|rb)", m) or re.search(r"(^|/)(node_modules|dist|build|lib|out|target|compiled|generated)/", m):
+        if (
+            not first
+            or not re.fullmatch(r"(?:[\w-][\w.-]*/)+[\w.-]+\.(?:[cm]?[jt]s|py|sh|ps1|dart|rb)", m)
+            or re.search(r"(^|/)(node_modules|dist|build|lib|out|target|compiled|generated)/", m)
+        ):
             continue
         near = os.path.normpath(os.path.join(os.path.dirname(here), m)).replace(os.sep, "/")
-        if not {m, near} & there and m.rsplit("/", 1)[-1] not in names and not any(x.startswith(p) for p in there if p.endswith("/") for x in (m, near)):
+        if (
+            not {m, near} & there
+            and m.rsplit("/", 1)[-1] not in names
+            and not any(x.startswith(p) for p in there if p.endswith("/") for x in (m, near))
+        ):
             out.append(m)
     return list(dict.fromkeys(out))
 
@@ -334,58 +567,63 @@ def _steps(text: str) -> str:
 
 # ---- words, and asking ----
 
-_STOP = set("a an the and or of to in on is are be it its this that these those with for from by as at if not no do does did we our us you your i my me have has had there something anything thing things some any already "
-            "exist exists tool tools script scripts can could would should will which what when where who how one thats whats theres into than then them they their was were so just need needs want wants make makes "
-            "way help helps please about all every each other out up over via per using use uses used run runs file files also only got get gets go like kind sort isnt dont existing code repo repository somewhere".split())
+_STOP = set(
+    "a an the and or of to in on is are be it its this that these those with for from by as at if not no do does did we our us you your i my me have has had there something anything thing things some any already "
+    "exist exists tool tools script scripts can could would should will which what when where who how one thats whats theres into than then them they their was were so just need needs want wants make makes "
+    "way help helps please about all every each other out up over via per using use uses used run runs file files also only got get gets go like kind sort isnt dont existing code repo repository somewhere".split()
+)
 # Words that people use for the same job. The first one stands for all.
-_SAME = [s.split() for s in (
-    "check verify validate assert ensure confirm lint audit inspect guard gate enforce test prove sanity",
-    "delete remove clean cleanup purge prune sweep wipe clear drop erase trash tidy gc reap",
-    "create generate make scaffold build produce emit new init bootstrap",
-    "list show print report display dump enumerate inventory summary summarise summarize overview census",
-    "copy sync mirror synchronise synchronize replicate propagate clone",
-    "deploy publish release ship rollout launch upload push",
-    "find search locate discover detect lookup scan spot grep query",
-    "start launch boot serve spin spawn up",
-    "stop kill halt shutdown terminate end",
-    "count measure tally statistics stats metrics metric number total",
-    "compare diff difference drift mismatch parity discrepancy differ consistency match agree",
-    "fix repair heal correct patch migrate backfill convert upgrade",
-    "seed populate fill fixture fixtures sample fake mock dummy demo",
-    "secret credential credentials token key keys password apikey",
-    "block prevent stop forbid deny refuse reject guard",
-    "watch monitor observe track poll",
-    "photo image picture screenshot thumbnail img images",
-    "doc docs documentation readme guide markdown md",
-    "user account member person people profile",
-    "pay payment charge billing invoice stripe checkout money",
-    "pr pull mergerequest merge",
-    "translation translate locale l10n i18n language localisation localization arb strings",
-    "speed performance perf slow fast latency benchmark timing duration",
-    "size weight bytes big large bundle",
-    "env environment environments config configuration settings setting",
-    "db database firestore sql table collection",
-    "permission permissions access role roles rights iam rules acl",
-    "email mail newsletter smtp inbox",
-    "job task cron schedule scheduled scheduler queue",
-    "phone device simulator emulator android ios",
-    "flaky flake intermittent unstable retry rerun",
-    "unused dead orphan orphaned stale obsolete leftover abandoned",
-    "duplicate duplicates twice repeated copy clone redundant",
-    "lock mutex lease claim exclusive",
-    "commit commits committed git",
-    "branch branches worktree worktrees checkout",
-    "crash error exception failure fail failing broken",
-    "log logs logging trace journal",
-    "video film clip mux stream footage",
-    "font typeface typography icon icons asset assets",
-    "backup archive snapshot save export",
-    "restore rollback revert undo recover",
-    "import load ingest read parse",
-    "notify notification alert message slack telegram ping",
-    "version versions bump semver changelog",
-    "dependency dependencies package packages library libraries module modules npm pnpm pip",
-)]
+_SAME = [
+    s.split()
+    for s in (
+        "check verify validate assert ensure confirm lint audit inspect guard gate enforce test prove sanity",
+        "delete remove clean cleanup purge prune sweep wipe clear drop erase trash tidy gc reap",
+        "create generate make scaffold build produce emit new init bootstrap",
+        "list show print report display dump enumerate inventory summary summarise summarize overview census",
+        "copy sync mirror synchronise synchronize replicate propagate clone",
+        "deploy publish release ship rollout launch upload push",
+        "find search locate discover detect lookup scan spot grep query",
+        "start launch boot serve spin spawn up",
+        "stop kill halt shutdown terminate end",
+        "count measure tally statistics stats metrics metric number total",
+        "compare diff difference drift mismatch parity discrepancy differ consistency match agree",
+        "fix repair heal correct patch migrate backfill convert upgrade",
+        "seed populate fill fixture fixtures sample fake mock dummy demo",
+        "secret credential credentials token key keys password apikey",
+        "block prevent stop forbid deny refuse reject guard",
+        "watch monitor observe track poll",
+        "photo image picture screenshot thumbnail img images",
+        "doc docs documentation readme guide markdown md",
+        "user account member person people profile",
+        "pay payment charge billing invoice stripe checkout money",
+        "pr pull mergerequest merge",
+        "translation translate locale l10n i18n language localisation localization arb strings",
+        "speed performance perf slow fast latency benchmark timing duration",
+        "size weight bytes big large bundle",
+        "env environment environments config configuration settings setting",
+        "db database firestore sql table collection",
+        "permission permissions access role roles rights iam rules acl",
+        "email mail newsletter smtp inbox",
+        "job task cron schedule scheduled scheduler queue",
+        "phone device simulator emulator android ios",
+        "flaky flake intermittent unstable retry rerun",
+        "unused dead orphan orphaned stale obsolete leftover abandoned",
+        "duplicate duplicates twice repeated copy clone redundant",
+        "lock mutex lease claim exclusive",
+        "commit commits committed git",
+        "branch branches worktree worktrees checkout",
+        "crash error exception failure fail failing broken",
+        "log logs logging trace journal",
+        "video film clip mux stream footage",
+        "font typeface typography icon icons asset assets",
+        "backup archive snapshot save export",
+        "restore rollback revert undo recover",
+        "import load ingest read parse",
+        "notify notification alert message slack telegram ping",
+        "version versions bump semver changelog",
+        "dependency dependencies package packages library libraries module modules npm pnpm pip",
+    )
+]
 
 
 @lru_cache(1 << 16)
@@ -396,12 +634,32 @@ def stem(w: str) -> str:
         return w
     for a, b in (("ies", "y"), ("sses", "ss"), ("ches", "ch"), ("shes", "sh"), ("xes", "x")):
         if w.endswith(a) and len(w) > len(a) + 2:
-            return stem(w[:-len(a)] + b)
+            return stem(w[: -len(a)] + b)
     if w.endswith("s") and not w.endswith(("ss", "us", "is")):
         w = w[:-1]
-    for a in ("ations", "ation", "ization", "isation", "ments", "ment", "ingly", "edly", "ing", "ers", "er", "ors", "ed", "or", "ly", "ness", "able", "ity", "ive"):
+    for a in (
+        "ations",
+        "ation",
+        "ization",
+        "isation",
+        "ments",
+        "ment",
+        "ingly",
+        "edly",
+        "ing",
+        "ers",
+        "er",
+        "ors",
+        "ed",
+        "or",
+        "ly",
+        "ness",
+        "able",
+        "ity",
+        "ive",
+    ):
         if w.endswith(a) and len(w) - len(a) >= 4:
-            w = w[:-len(a)]
+            w = w[: -len(a)]
             break
     if len(w) > 4 and w[-1] == w[-2] and w[-1] not in "aeiousl":
         w = w[:-1]
@@ -416,10 +674,24 @@ _MEMBERS = [{stem(w) for w in some} for some in _SAME]
 
 
 def terms(text: str) -> list[str]:
-    return [stem(w) for w in (x.lower() for x in work._SPLIT.findall(text)) if len(w) > 1 and w not in _STOP and not w.isdigit()]
+    return [
+        stem(w)
+        for w in (x.lower() for x in work._SPLIT.findall(text))
+        if len(w) > 1 and w not in _STOP and not w.isdigit()
+    ]
 
 
-FIELDS = {"name": (3.0, .3), "call": (2.0, .3), "does": (2.6, .4), "more": (1.2, .6), "folder": (.8, .2), "parts": (.7, .7), "prints": (.5, .7), "told": (1.4, .6), "made": (1.2, .4)}  # (how much a word there counts, how much a long text takes away)
+FIELDS = {
+    "name": (3.0, 0.3),
+    "call": (2.0, 0.3),
+    "does": (2.6, 0.4),
+    "more": (1.2, 0.6),
+    "folder": (0.8, 0.2),
+    "parts": (0.7, 0.7),
+    "prints": (0.5, 0.7),
+    "told": (1.4, 0.6),
+    "made": (1.2, 0.4),
+}  # (how much a word there counts, how much a long text takes away)
 
 
 class Index:
@@ -446,7 +718,7 @@ class Index:
 
     def rare(self, w: str) -> float:
         k = len(self.where.get(w, ()))
-        return math.log(1 + (self.n - k + .5) / (k + .5))
+        return math.log(1 + (self.n - k + 0.5) / (k + 0.5))
 
     def near(self, w: str) -> list[str]:
         """A word that is not there may be typed wrong, or be part of a longer one."""
@@ -454,20 +726,22 @@ class Index:
             return []
         return [v for v in self.by_start[w[:1]] if abs(len(v) - len(w)) <= 1 and _one_off(v, w)] if len(w) > 4 else []
 
-    def ask(self, question: str, most: int = 20, only: Callable[[int], bool] = lambda i: True) -> list[tuple[float, int, list[str]]]:
+    def ask(
+        self, question: str, most: int = 20, only: Callable[[int], bool] = lambda i: True
+    ) -> list[tuple[float, int, list[str]]]:
         """(how well it fits, 0 to 1; which entry; the words that say so)"""
         want: dict[str, dict[str, float]] = {}
         for w in dict.fromkeys(terms(question)):
             means = {w: 1.0}
             for n in _FAMILY.get(w, ()):
                 for v in _MEMBERS[n]:
-                    means.setdefault(v, .45)
+                    means.setdefault(v, 0.45)
             if w not in self.where:
                 for v in self.near(w):
-                    means.setdefault(v, .8)
+                    means.setdefault(v, 0.8)
                     for n in _FAMILY.get(v, ()):
                         for u in _MEMBERS[n]:
-                            means.setdefault(u, .35)
+                            means.setdefault(u, 0.35)
             want[w] = means
         if not want:
             return []
@@ -476,7 +750,9 @@ class Index:
         full = 0.0
         for w, means in want.items():
             best: dict[int, tuple[float, str]] = {}
-            weight = self.rare(w) if w in self.where else max((self.rare(v) for v in means if v in self.where), default=2.0)
+            weight = (
+                self.rare(w) if w in self.where else max((self.rare(v) for v in means if v in self.where), default=2.0)
+            )
             full += weight
             for v, close in means.items():
                 rare = min(self.rare(v), weight * 1.2)
@@ -488,7 +764,7 @@ class Index:
                 sums[i] += s
                 why[i].append(v)
         # What answers more of the question goes before what says one word of it very often.
-        out = [(s * (.55 + .45 * len(why[i]) / len(want)), i, why[i]) for i, s in sums.items() if only(i)]
+        out = [(s * (0.55 + 0.45 * len(why[i]) / len(want)), i, why[i]) for i, s in sums.items() if only(i)]
         out.sort(key=lambda x: (-x[0], x[1]))
         return [(round(min(1.0, s / (full * 2.2 or 1)), 3), i, words) for s, i, words in out[:most]]
 
@@ -501,26 +777,94 @@ def _one_off(a: str, b: str) -> bool:
         return len(d) == 1 or len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]]
     if len(a) > len(b):
         a, b = b, a
-    return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+    return any(b[:i] + b[i + 1 :] == a for i in range(len(b)))
 
 
 # ---- the list ----
 
-_GENERATED = re.compile(r"@generated|\b(?:this|the) (?:file|script|code) (?:is|was|has been) (?:[\w-]+ )?generated|^[^\w\n]{0,20}(?:auto-?|automatically )generated (?:by|from|file|code|using|with)|\bcode generated\b"
-                        r"|generated by [^\n]{0,80}do not (?:edit|modify)|do not (?:edit|modify)[^\n]{0,60}generated", re.I | re.M)
-_FOREIGN = {"node_modules", "vendor", "third_party", "third-party", "pods", "archive", "archives", "_archive", "_archives", "deprecated", "fixtures", "__fixtures__", "__snapshots__", "snapshots", "goldens", "testdata"}
+_GENERATED = re.compile(
+    r"@generated|\b(?:this|the) (?:file|script|code) (?:is|was|has been) (?:[\w-]+ )?generated|^[^\w\n]{0,20}(?:auto-?|automatically )generated (?:by|from|file|code|using|with)|\bcode generated\b"
+    r"|generated by [^\n]{0,80}do not (?:edit|modify)|do not (?:edit|modify)[^\n]{0,60}generated",
+    re.I | re.M,
+)
+_FOREIGN = {
+    "node_modules",
+    "vendor",
+    "third_party",
+    "third-party",
+    "pods",
+    "archive",
+    "archives",
+    "_archive",
+    "_archives",
+    "deprecated",
+    "fixtures",
+    "__fixtures__",
+    "__snapshots__",
+    "snapshots",
+    "goldens",
+    "testdata",
+}
 LONGEST = 5_000_000  # bytes. Of a longer file of code nothing is read
-_NOT_READ = {".svg", ".lock", ".map", ".snap", ".csv", ".tsv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".woff", ".woff2", ".ttf", ".otf", ".zip", ".gz", ".jar", ".mp3", ".mp4", ".wasm", ".exe", ".dll", ".so", ".dylib", ".class", ".pyc", ".ipynb", ".log"}
+_NOT_READ = {
+    ".svg",
+    ".lock",
+    ".map",
+    ".snap",
+    ".csv",
+    ".tsv",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".pdf",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".zip",
+    ".gz",
+    ".jar",
+    ".mp3",
+    ".mp4",
+    ".wasm",
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".class",
+    ".pyc",
+    ".ipynb",
+    ".log",
+}
+
 
 def _aside(path: str) -> bool:
     parts = path.lower().split("/")
-    under = next((i for i, x in enumerate(parts[:-1]) if x in work.TOOLS), len(parts))  # “scripts/build/release.sh” is about a build, and not the result of one
-    return bool(work.ASIDE & set(parts[:min(under, len(parts) - 1)]) or _FOREIGN & set(parts[:-1])) or bool(work.MADE.search(parts[-1])) or any(p.startswith(("generated", "vendor")) or p[0] == "." and p not in OPEN for p in parts[:-1] if p)
+    under = next(
+        (i for i, x in enumerate(parts[:-1]) if x in work.TOOLS), len(parts)
+    )  # “scripts/build/release.sh” is about a build, and not the result of one
+    return (
+        bool(work.ASIDE & set(parts[: min(under, len(parts) - 1)]) or _FOREIGN & set(parts[:-1]))
+        or bool(work.MADE.search(parts[-1]))
+        or any(p.startswith(("generated", "vendor")) or p[0] == "." and p not in OPEN for p in parts[:-1] if p)
+    )
 
 
 def _part_of_page(path: str, ext: str, text: str) -> bool:
     """React and Vue call something else a hook: a function named useThis, a part of the page."""
-    return ext in (".tsx", ".jsx", ".vue") or bool(re.match(r"use(?=[A-Z_-])", path.rsplit("/", 1)[-1])) or ext in work.C_LIKE and bool(re.search(r"""(?:from|require\()\s*['"](?:react|react-native|preact|vue|solid-js|svelte)(?:/[\w-]+)?['"]""", text))
+    return (
+        ext in (".tsx", ".jsx", ".vue")
+        or bool(re.match(r"use(?=[A-Z_-])", path.rsplit("/", 1)[-1]))
+        or ext in work.C_LIKE
+        and bool(
+            re.search(
+                r"""(?:from|require\()\s*['"](?:react|react-native|preact|vue|solid-js|svelte)(?:/[\w-]+)?['"]""", text
+            )
+        )
+    )
 
 
 def _kind(path: str, ext: str, text: str) -> str:
@@ -532,7 +876,11 @@ def _kind(path: str, ext: str, text: str) -> str:
         return "" if _part_of_page(path, ext, text) else "hook"
     if ext in STARTS or text.startswith("#!") or work.role(path) == "tool" and ext:
         return "tool"
-    return "tool" if len(parts) == 1 and ext in (".py", ".mjs", ".cjs", ".rb") and not re.search(r"config|\.d\.", parts[-1]) else ""
+    return (
+        "tool"
+        if len(parts) == 1 and ext in (".py", ".mjs", ".cjs", ".rb") and not re.search(r"config|\.d\.", parts[-1])
+        else ""
+    )
 
 
 def learn(uses: unused.Repo, path: str, text: str, ext: str) -> tuple[shape.Words | None, ast.Module | None]:
@@ -551,21 +899,21 @@ class _Repo:
 
     def __init__(self, at: int, repo: dict, name: str, progress: Progress, cancelled: Callable[[], bool]) -> None:
         self.at, self.repo, self.name, self.progress, self.cancelled = at, repo, name, progress, cancelled
-        self.uses = unused.Repo()     # what its code brings in
-        self.base: set[str] = set()   # the names of all its files
+        self.uses = unused.Repo()  # what its code brings in
+        self.base: set[str] = set()  # the names of all its files
         self.there: set[str] = set()  # their paths, and the folders that are there without being in it
-        self.past: dict = {}          # what git knows of each file
-        self.cut = False              # is a part of its history not here?
+        self.past: dict = {}  # what git knows of each file
+        self.cut = False  # is a part of its history not here?
         self.kept: list[tuple[str, str, str]] = []  # (path, ending, text) of what can name a tool
         self.tools: list[dict] = []
         self.of: dict[str, dict] = {}  # each path, also of a copy, and its tool
         self.commands: list[tuple[str, str, str, str, str]] = []
         self.events: list[dict] = []
         self.notes: list[dict] = []
-        self.code: list[dict] = []    # what each file of code has of debt
+        self.code: list[dict] = []  # what each file of code has of debt
         self.checks: list[dict] = []  # the checks that are set up in it
         self.told: dict[str, str] = {}  # settings that can say which checks there are
-        self.made = 0                 # files that a program made
+        self.made = 0  # files that a program made
         self._blobs: dict[str, dict] = {}
         self._by_name: dict[str, list[str]] = defaultdict(list)
 
@@ -587,10 +935,18 @@ class _Repo:
         self.there = {*paths, *links, *(f"{p}/" for p in links)}
         self.base = {p.rsplit("/", 1)[-1] for p in [*paths, *links]}
         ends = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in every]
-        long = [(p, b, ext) for p, b, ext, size in ends if ext in unused.READS and work.MOST < size <= LONGEST and not work.aside(p)]  # a test of ten thousand lines uses things too
+        long = [
+            (p, b, ext)
+            for p, b, ext, size in ends
+            if ext in unused.READS and work.MOST < size <= LONGEST and not work.aside(p)
+        ]  # a test of ten thousand lines uses things too
         for (p, _, ext), raw in zip(long, git.read(path, [x[1] for x in long])):
             self.uses.big(p, raw.decode("utf-8", "replace"), ext)
-        want = [(p, b, ext) for p, b, ext, size in ends if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ]
+        want = [
+            (p, b, ext)
+            for p, b, ext, size in ends
+            if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ
+        ]
         for i, ((p, blob, ext), raw) in enumerate(zip(want, git.read(path, [w[1] for w in want]))):
             self._step(i, f"Reading {self.name}", len(want), p)
             self._file(p, blob, ext, raw.decode("utf-8", "replace").replace("\r\n", "\n"))
@@ -610,7 +966,11 @@ class _Repo:
         if not _FOREIGN & set(path.lower().split("/")[:-1]) and not work.MADE.search(path.lower().rsplit("/", 1)[-1]):
             self.kept.append((path, ext, text))
         if path == ".gitignore":  # what git ignores may be made by a build
-            self.there |= {f"{x}/" for x in (line.strip().strip("/") for line in text.split("\n")) if re.fullmatch(r"[\w.-]+(/[\w.-]+)*", x)}
+            self.there |= {
+                f"{x}/"
+                for x in (line.strip().strip("/") for line in text.split("\n"))
+                if re.fullmatch(r"[\w.-]+(/[\w.-]+)*", x)
+            }
         if _aside(path):
             return
         if ext in work.CODE and not work.aside(path) and not _GENERATED.search(text[:600]):
@@ -632,12 +992,27 @@ class _Repo:
         have = debt.facts(path, text, ext, hush, words, top)
         year = self.past.get(path, (0, 0, "", "", 0))[4]
         if len(have) > 1 or have["lines"] >= debt.LONG and year >= debt.OFTEN:
-            self.code.append({"repo": self.at, "path": path, "last": self.last(path), "year": year, "role": work.role(path), "deep": debt.deep(text)} | have)
+            self.code.append(
+                {
+                    "repo": self.at,
+                    "path": path,
+                    "last": self.last(path),
+                    "year": year,
+                    "role": work.role(path),
+                    "deep": debt.deep(text),
+                }
+                | have
+            )
 
     def _tool(self, path: str, text: str, ext: str, what: str) -> dict:
         """One script, test or hook, with the words that it is found by."""
         one, whole = (hush(x) for x in says(path, text, ext))
-        titles = [m[2] for m in work._TITLES.finditer(text)] + [(m[1] or m[2]).removeprefix("test_") for m in work._PY_TITLES.finditer(text)] if what == "test" else []
+        titles = (
+            [m[2] for m in work._TITLES.finditer(text)]
+            + [(m[1] or m[2]).removeprefix("test_") for m in work._PY_TITLES.finditer(text)]
+            if what == "test"
+            else []
+        )
         titles = [hush(t) for t in titles[:400]]
         if not one and titles:
             one = titles[0] if len(titles) == 1 else f"{titles[0]}, and {len(titles) - 1} more"
@@ -646,12 +1021,37 @@ class _Repo:
         parts, flags = sorted({x for m in _DEF.findall(text) for x in m if x}), sorted(set(_FLAG.findall(text)))
         words = {
             "name": name if name.lower() not in PLAIN else f"{name} {os.path.basename(os.path.dirname(path))}",
-            "does": one, "more": whole[len(one):] if whole.startswith(one) else whole,
-            "folder": " ".join(path.split("/")[-3:-1]), "parts": f"{' '.join(parts[:80])} {' '.join(flags[:40])}",
-            "prints": hush(" ".join(titles or (m[2] for m in _PRINTS.finditer(text)))[:2500]), "call": "", "told": "",
-            "made": hush(_plain(". ".join(re.sub(r"^\w+(?:\([^)]*\))?!?:\s+", "", x) for x in dict.fromkeys((made, latest)))))}
-        code = frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8) if what in ("tool", "hook") else frozenset()
-        return {"repo": self.at, "path": path, "kind": what, "does": one, "last": last, "times": times, "lines": text.count("\n") + 1, "calls": [], "used": {}, "also": [], "hooks": [], "words": words, "_code": code}
+            "does": one,
+            "more": whole[len(one) :] if whole.startswith(one) else whole,
+            "folder": " ".join(path.split("/")[-3:-1]),
+            "parts": f"{' '.join(parts[:80])} {' '.join(flags[:40])}",
+            "prints": hush(" ".join(titles or (m[2] for m in _PRINTS.finditer(text)))[:2500]),
+            "call": "",
+            "told": "",
+            "made": hush(
+                _plain(". ".join(re.sub(r"^\w+(?:\([^)]*\))?!?:\s+", "", x) for x in dict.fromkeys((made, latest))))
+            ),
+        }
+        code = (
+            frozenset(hash(line) for line in map(str.strip, text.split("\n")) if len(line) > 8)
+            if what in ("tool", "hook")
+            else frozenset()
+        )
+        return {
+            "repo": self.at,
+            "path": path,
+            "kind": what,
+            "does": one,
+            "last": last,
+            "times": times,
+            "lines": text.count("\n") + 1,
+            "calls": [],
+            "used": {},
+            "also": [],
+            "hooks": [],
+            "words": words,
+            "_code": code,
+        }
 
     def _note(self, what: str, path: str, name: str, says: str) -> None:
         self.notes.append({"what": what, "repo": self.at, "path": path, "name": name, "says": says})
@@ -689,8 +1089,27 @@ class _Repo:
     def _command(self, path: str, name: str, runs: str, said: str, call: str) -> dict:
         """A command that is a tool of its own. Without a call it is a job of a workflow, which nobody types."""
         does = said.split("\n")[0] or (re.sub(r"\s+", " ", runs) if call else "")
-        words = {"name": name, "does": said, "more": runs[:600] if call else "", "prints": "" if call else " ".join(re.findall(r"- name:[ \t]*(.+)", runs))[:1500]}
-        return {"repo": self.at, "path": path, "kind": "command", "name": name, "does": does[:198], "last": self.last(path), "times": 0, "lines": 0, "calls": [call] if call else [], "used": {}, "also": [], "hooks": [], "words": words}
+        words = {
+            "name": name,
+            "does": said,
+            "more": runs[:600] if call else "",
+            "prints": "" if call else " ".join(re.findall(r"- name:[ \t]*(.+)", runs))[:1500],
+        }
+        return {
+            "repo": self.at,
+            "path": path,
+            "kind": "command",
+            "name": name,
+            "does": does[:198],
+            "last": self.last(path),
+            "times": 0,
+            "lines": 0,
+            "calls": [call] if call else [],
+            "used": {},
+            "also": [],
+            "hooks": [],
+            "words": words,
+        }
 
     def name_users(self) -> None:
         """Who names each tool, in its own repository."""
@@ -716,7 +1135,9 @@ class _Repo:
 def _from_another(all_: list[_Repo], cancelled: Callable[[], bool]) -> None:
     """Who names each tool from another repository."""
     of = {(r.at, p): e for r in all_ for e in r.tools if e["kind"] in ("tool", "hook") for p in (e["path"], *e["also"])}
-    others = work.Others([r.repo["path"] for r in all_], [[p for at, p in of if at == r.at] for r in all_], [r.base for r in all_])
+    others = work.Others(
+        [r.repo["path"] for r in all_], [[p for at, p in of if at == r.at] for r in all_], [r.base for r in all_]
+    )
     for r in all_:
         if cancelled():
             raise Cancelled
@@ -728,8 +1149,17 @@ def _from_another(all_: list[_Repo], cancelled: Callable[[], bool]) -> None:
 
 def _finish(e: dict) -> None:
     """What can only be said of a tool when all was read."""
-    if not e["does"] and e["kind"] != "test":  # it says nothing itself. So: what others say, and else what was said when it was made
-        e["does"], e["by"] = next(((w, by) for by in ("told", "made") if len((w := e["words"].get(by, "").split("\n")[0][:198]).split()) >= 4), ("", ""))
+    if (
+        not e["does"] and e["kind"] != "test"
+    ):  # it says nothing itself. So: what others say, and else what was said when it was made
+        e["does"], e["by"] = next(
+            (
+                (w, by)
+                for by in ("told", "made")
+                if len((w := e["words"].get(by, "").split("\n")[0][:198]).split()) >= 4
+            ),
+            ("", ""),
+        )
     file = e["path"].rsplit("/", 1)[-1]
     e["name"] = e.get("name") or file
     by_git = e["kind"] == "hook" and file in GIT_HOOKS  # git itself starts those
@@ -737,7 +1167,9 @@ def _finish(e: dict) -> None:
         e["alone"] = True
 
 
-def _idle(all_: list[_Repo], stays: list[list], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], list[dict]]:
+def _idle(
+    all_: list[_Repo], stays: list[list], progress: Progress, cancelled: Callable[[], bool]
+) -> tuple[list[dict], list[dict]]:
     """The code that nobody uses, and what looks like it but is in use."""
     idle, spared = [], []
     for r in all_:
@@ -746,12 +1178,16 @@ def _idle(all_: list[_Repo], stays: list[list], progress: Progress, cancelled: C
             raise Cancelled
         for x in [*r.uses.look([o.uses for o in all_ if o is not r]), *r.uses.offered]:
             if keep.why(stays[r.at], x["path"], x["name"]) is None:
-                idle.append(x | {"repo": r.at, "last": r.last(x["path"]), "with": x["with"][:200], "also": len(x["with"])})
+                idle.append(
+                    x | {"repo": r.at, "last": r.last(x["path"]), "with": x["with"][:200], "also": len(x["with"])}
+                )
         spared += [x | {"repo": r.at} for x in r.uses.spared()[:200]]
     return idle, spared
 
 
-def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+def look(
+    repos: list[dict], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False
+) -> dict:
     """repos: [{"path": …, "version": "HEAD"}]. Every script, test, hook and command in them, with what is known of each."""
     if not repos:
         raise ValueError("Choose at least one repository first.")
@@ -787,19 +1223,44 @@ def look(repos: list[dict], progress: Progress = lambda **_: None, cancelled: Ca
             stays.append([])
             unread.append(f"{r.name}: {e}")
     idle, spared = _idle(all_, stays, progress, cancelled)
-    known = {e["path"] for e in out if e["kind"] != "command"}  # one that another repository has was perhaps fetched from there
+    known = {
+        e["path"] for e in out if e["kind"] != "command"
+    }  # one that another repository has was perhaps fetched from there
     out.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
     progress(stage="Comparing what they say they do")
     worth = _worth(out, _once([x for x in notes if x["what"] != "gone" or x["says"] not in known]))
-    result = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r.repo | {"name": r.name, "commit": git.commit(r.repo["path"], r.repo["version"])} for r in all_], "items": out,
-              "worth": worth, "events": events, "counts": dict(Counter(e["kind"] for e in out)), "skipped": skipped, "left": sum(r.made for r in all_)}
-    owed = debt.keep([e for e in out if keep.why(stays[e["repo"]], e["path"]) is None], [x for r in all_ for x in r.code],
-                     [said | {"shallow": r.cut, "last": max(map(r.last, r.past), default=0)} for said, r in zip(result["repos"], all_)],
-                     [*(r["name"] for r in skipped), *unread], result["at"], idle, [x for r in all_ for x in r.checks], spared)
+    result = {
+        "at": time.time(),
+        "took": round(time.time() - began, 1),
+        "repos": [r.repo | {"name": r.name, "commit": git.commit(r.repo["path"], r.repo["version"])} for r in all_],
+        "items": out,
+        "worth": worth,
+        "events": events,
+        "counts": dict(Counter(e["kind"] for e in out)),
+        "skipped": skipped,
+        "left": sum(r.made for r in all_),
+    }
+    owed = debt.keep(
+        [e for e in out if keep.why(stays[e["repo"]], e["path"]) is None],
+        [x for r in all_ for x in r.code],
+        [
+            said | {"shallow": r.cut, "last": max(map(r.last, r.past), default=0)}
+            for said, r in zip(result["repos"], all_)
+        ],
+        [*(r["name"] for r in skipped), *unread],
+        result["at"],
+        idle,
+        [x for r in all_ for x in r.checks],
+        spared,
+    )
     work.save("tools", result)
     work.save("tools-at", result["at"])
     _mean(result, progress, cancelled)
-    return {k: result[k] for k in ("took", "counts")} | {"worth": {k: len(v) for k, v in worth.items()}, "events": len(events), "debt": owed}
+    return {k: result[k] for k in ("took", "counts")} | {
+        "worth": {k: len(v) for k, v in worth.items()},
+        "events": len(events),
+        "debt": owed,
+    }
 
 
 def _worth(items: list[dict], notes: list[dict]) -> dict:
@@ -810,32 +1271,60 @@ def _worth(items: list[dict], notes: list[dict]) -> dict:
     def much(i: int) -> tuple:  # the one to keep: used by more, and newer
         e = items[i]
         u = e["used"]
-        return len(e["calls"]) + 2 * len(e["hooks"]) + u.get("code", 0) + u.get("ci", 0) + u.get("run", 0) + u.get("away", 0), e["last"]
+        return len(e["calls"]) + 2 * len(e["hooks"]) + u.get("code", 0) + u.get("ci", 0) + u.get("run", 0) + u.get(
+            "away", 0
+        ), e["last"]
+
     drift, by = [], defaultdict(list)
     for i in some:
         name = items[i]["path"].rsplit("/", 1)[-1]
         if name.split(".")[0].lower() not in PLAIN:
             by[name].append(i)
     for name, those in sorted(by.items()):
-        those = [i for i in those if any(i != j and code[i] != code[j] and len(code[i] & code[j]) >= .3 * min(len(code[i]), len(code[j])) >= 1.5 for j in those)]
+        those = [
+            i
+            for i in those
+            if any(
+                i != j and code[i] != code[j] and len(code[i] & code[j]) >= 0.3 * min(len(code[i]), len(code[j])) >= 1.5
+                for j in those
+            )
+        ]
         if len(those) > 1:
             drift.append({"name": name, "items": sorted(those, key=much, reverse=True)[:12]})
     same_name = {frozenset((a, b)) for d in drift for a in d["items"] for b in d["items"] if a != b}
-    twins = [t for t in _twins(items, some) if not any(frozenset((a, b)) in same_name for a in t["items"] for b in t["items"])]
+    twins = [
+        t
+        for t in _twins(items, some)
+        if not any(frozenset((a, b)) in same_name for a in t["items"] for b in t["items"])
+    ]
     for t in twins:
         t["items"].sort(key=much, reverse=True)
-    return {"gone": [{k: n[k] for k in ("repo", "path", "name")} | {"text": f"Starts {n['says']}, and that is not in the repository."} for n in notes if n["what"] == "gone"],
-            "two": [{k: n[k] for k in ("repo", "path", "name")} | {"text": f"{n['says'].rsplit('/', 1)[-1]} beside it has a command with this name too."} for n in notes if n["what"] == "two"],
-            "drift": sorted(drift, key=lambda d: -len(d["items"])), "twins": twins, "alone": [i for i in some if items[i].get("alone")]}
+    return {
+        "gone": [
+            {k: n[k] for k in ("repo", "path", "name")}
+            | {"text": f"Starts {n['says']}, and that is not in the repository."}
+            for n in notes
+            if n["what"] == "gone"
+        ],
+        "two": [
+            {k: n[k] for k in ("repo", "path", "name")}
+            | {"text": f"{n['says'].rsplit('/', 1)[-1]} beside it has a command with this name too."}
+            for n in notes
+            if n["what"] == "two"
+        ],
+        "drift": sorted(drift, key=lambda d: -len(d["items"])),
+        "twins": twins,
+        "alone": [i for i in some if items[i].get("alone")],
+    }
 
 
-def _twins(items: list[dict], some: list[int], least: float = .5) -> list[dict]:
+def _twins(items: list[dict], some: list[int], least: float = 0.5) -> list[dict]:
     """Pairs that say nearly the same about themselves. Rare words count, and it takes several of them."""
     rows = []
     for i in some:
         w = items[i]["words"]
         row: Counter = Counter()
-        for f, k in (("name", 2.0), ("does", 2.0), ("more", 1.0), ("prints", .4), ("parts", .4)):
+        for f, k in (("name", 2.0), ("does", 2.0), ("more", 1.0), ("prints", 0.4), ("parts", 0.4)):
             for t in set(terms(w.get(f, "")[:1500])):
                 row[t] = max(row[t], k)
         rows.append(row)
@@ -851,7 +1340,7 @@ def _twins(items: list[dict], some: list[int], least: float = .5) -> list[dict]:
     shared: Counter = Counter()
     for v in of.values():
         for x, (i, a) in enumerate(v):
-            for j, b in v[x + 1:]:
+            for j, b in v[x + 1 :]:
                 sums[i, j] += a * b
                 shared[i, j] += 1
     out: list[dict] = []
@@ -861,7 +1350,9 @@ def _twins(items: list[dict], some: list[int], least: float = .5) -> list[dict]:
         if close < least:
             break
         a, b = items[some[i]], items[some[j]]
-        if shared[i, j] < 5 or not a["does"] or not b["does"] or a.get("by") or b.get("by"):  # only what they say themselves
+        if (
+            shared[i, j] < 5 or not a["does"] or not b["does"] or a.get("by") or b.get("by")
+        ):  # only what they say themselves
             continue
         x, y = group.get(i), group.get(j)
         if x is None and y is None:
@@ -899,23 +1390,54 @@ def _once(notes: list[dict]) -> list[dict]:
 def quoted(word: str) -> str:
     """As one word on a command line. A name can hold a space, or a sign that starts something else. Double quotes work in every shell, but not around a $ or a `."""
     word = f"./{word}" if word.startswith("-") else word
-    if word.endswith("\\") and (os.sep == "\\" or re.match(r"[A-Za-z]:", word)):  # E:\ is E:/, as a \ before the closing quote is read as a part of the word
+    if word.endswith("\\") and (
+        os.sep == "\\" or re.match(r"[A-Za-z]:", word)
+    ):  # E:\ is E:/, as a \ before the closing quote is read as a part of the word
         word = word.rstrip("\\") + "/"
-    return word if re.fullmatch(r"[\w@%+=:,./-]+", word) else shlex.quote(word) if re.search(r"[\"$`!%]|\\$", word) else f'"{word}"'
+    return (
+        word
+        if re.fullmatch(r"[\w@%+=:,./-]+", word)
+        else shlex.quote(word)
+        if re.search(r"[\"$`!%]|\\$", word)
+        else f'"{word}"'
+    )
 
 
 def _call(path: str, name: str, text: str = "", there: set[str] | frozenset = frozenset()) -> str:
     """What a person types to start this command, from the top folder of the repository."""
     folder, _, file = path.rpartition("/")
     file = file.lower()
-    how = {"package.json": "npm run", "composer.json": "composer", "justfile": "just", ".justfile": "just", "taskfile.yml": "task", "taskfile.yaml": "task", "melos.yaml": "melos run", "pubspec.yaml": "melos run"}.get(file, "make" if "make" in file or file.endswith(".mk") else "")
+    how = {
+        "package.json": "npm run",
+        "composer.json": "composer",
+        "justfile": "just",
+        ".justfile": "just",
+        "taskfile.yml": "task",
+        "taskfile.yaml": "task",
+        "melos.yaml": "melos run",
+        "pubspec.yaml": "melos run",
+    }.get(file, "make" if "make" in file or file.endswith(".mk") else "")
     if file == "package.json":
-        how = next((h for lock, h in (("pnpm-lock.yaml", "pnpm run"), ("yarn.lock", "yarn run"), ("bun.lock", "bun run"), ("bun.lockb", "bun run")) if lock in there or f"{folder}/{lock}" in there), how)
+        how = next(
+            (
+                h
+                for lock, h in (
+                    ("pnpm-lock.yaml", "pnpm run"),
+                    ("yarn.lock", "yarn run"),
+                    ("bun.lock", "bun run"),
+                    ("bun.lockb", "bun run"),
+                )
+                if lock in there or f"{folder}/{lock}" in there
+            ),
+            how,
+        )
     if file.endswith(".mk"):
         how = f"make -f {path.rpartition('/')[2]}"
     if file == "pyproject.toml":
         for part, h in (("tool.poe.tasks", "poe"), ("tool.taskipy.tasks", "task"), ("tool.pdm.scripts", "pdm run")):
-            if (m := re.search(rf"^\[{re.escape(part)}\]\n([\s\S]*?)(?=^\[|\Z)", text, re.M)) and re.search(rf"^[\"']?{re.escape(name)}[\"']?[ \t]*=", m[1], re.M):
+            if (m := re.search(rf"^\[{re.escape(part)}\]\n([\s\S]*?)(?=^\[|\Z)", text, re.M)) and re.search(
+                rf"^[\"']?{re.escape(name)}[\"']?[ \t]*=", m[1], re.M
+            ):
                 how = h
     return (f"cd {quoted(folder)} && " if folder else "") + f"{how} {quoted(name)}".strip()
 
@@ -925,7 +1447,9 @@ _KEPT: dict = {}  # the list and its index, as reading them for every letter tha
 
 
 def _found() -> dict:
-    at = work.load("tools-at")  # small, so asked every time: the list may be made again from the command line while the page is open
+    at = work.load(
+        "tools-at"
+    )  # small, so asked every time: the list may be made again from the command line while the page is open
     if not at:
         raise ValueError("There is no list yet. Look at your tools first.")
     with _ONE:
@@ -960,7 +1484,12 @@ def _mean(found: dict, progress: Progress, cancelled: Callable[[], bool]) -> Non
             for text in meaning.pieces(e["words"]["name"], e["does"], e["words"]):
                 texts.append(text)
                 of.append(i)
-    note = meaning.noted(texts, work.load("tools-meaning"), lambda done, total: progress(stage="Reading what they mean", done=done, total=total), cancelled)
+    note = meaning.noted(
+        texts,
+        work.load("tools-meaning"),
+        lambda done, total: progress(stage="Reading what they mean", done=done, total=total),
+        cancelled,
+    )
     if note is None:
         return
     work.save("tools-meaning-at", 0)  # so that nobody reads the new numbers with the old time, or the other way round
@@ -998,16 +1527,25 @@ def short(e: dict) -> dict:
     return {k: v for k, v in e.items() if k != "words"}
 
 
-NOTHING = .655  # how near the nearest tool must be. Questions about bread and guitars came to .65 at most, and real ones began at .67
-FAR = .62  # one that shares no word with the question and is no nearer than this is no answer. All right answers of the test were nearer
+NOTHING = 0.655  # how near the nearest tool must be. Questions about bread and guitars came to .65 at most, and real ones began at .67
+FAR = 0.62  # one that shares no word with the question and is no nearer than this is no answer. All right answers of the test were nearer
 
 
 def _named(items: list[dict], question: str) -> list[int]:
     """The ones whose name or path is in the question, as in: where is sweep.py?"""
     whole = re.sub(r"[\\/]+", "/", question.strip().lower())
-    said = {whole, *(w for w in (w.strip("\"'`“”‘’(),;?!").rstrip(".") for w in whole.split()) if re.search(r"\w[./:_-]\w", w))} - {""}
+    said = {
+        whole,
+        *(w for w in (w.strip("\"'`“”‘’(),;?!").rstrip(".") for w in whole.split()) if re.search(r"\w[./:_-]\w", w)),
+    } - {""}
     ends = tuple("/" + w.removeprefix("./") for w in said)
-    return [i for i, e in enumerate(items) if e["name"].lower() in said or e["kind"] != "command" and any(f"/{p}".lower().endswith(ends) for p in (e["path"], *e["also"]))]
+    return [
+        i
+        for i, e in enumerate(items)
+        if e["name"].lower() in said
+        or e["kind"] != "command"
+        and any(f"/{p}".lower().endswith(ends) for p in (e["path"], *e["also"]))
+    ]
 
 
 def ask(question: str, kind: str = "", most: int = 20) -> dict:
@@ -1017,6 +1555,7 @@ def ask(question: str, kind: str = "", most: int = 20) -> dict:
 
     def only(i: int) -> bool:
         return items[i]["kind"] == kind if kind else items[i]["kind"] != "test"
+
     most = asked_for = max(1, most)
     far = False
     got = _index(found).ask(question, max(200, most), only)
@@ -1025,21 +1564,37 @@ def ask(question: str, kind: str = "", most: int = 20) -> dict:
         words = {i: (s, w) for s, i, w in got}
         said = len(set(terms(question)))
         if max(near.values()) < NOTHING and not any(len(w) >= said for _, w in words.values()):
-            far, most = True, min(most, 3) if words or max(near.values()) > .55 else 0  # some word of it is always somewhere, but nothing here is about this
+            far, most = (
+                True,
+                min(most, 3) if words or max(near.values()) > 0.55 else 0,
+            )  # some word of it is always somewhere, but nothing here is about this
         if most:
             place: dict[int, float] = defaultdict(float)
             for k, (_, i, _) in enumerate(got):
-                place[i] += .7 / (30 + k)
+                place[i] += 0.7 / (30 + k)
             for k, i in enumerate(sorted(near, key=lambda i: (-near[i], i))[:200]):
                 place[i] += 1 / (30 + k)
-            got = [(round(max(words.get(i, (0,))[0], min(1, max(0, (near.get(i, 0) - .63) / .18))), 3), i, words.get(i, (0, []))[1]) for i in sorted(place, key=lambda i: (-place[i], i))
-                   if i in words or near[i] >= FAR]
+            got = [
+                (
+                    round(max(words.get(i, (0,))[0], min(1, max(0, (near.get(i, 0) - 0.63) / 0.18))), 3),
+                    i,
+                    words.get(i, (0, []))[1],
+                )
+                for i in sorted(place, key=lambda i: (-place[i], i))
+                if i in words or near[i] >= FAR
+            ]
     if named := [i for i in _named(items, question) if not kind or items[i]["kind"] == kind]:
         before = {i: w for _, i, w in got}
         far, most = False, asked_for
         got = [*((1.0, i, before.get(i, [])) for i in named), *(x for x in got if x[1] not in set(named))]
     got = got[:most]
-    return {"meant": bool(near), "far": far, "items": [short(items[i]) | {"fits": s, "why": w, "id": i} for s, i, w in got], "repos": found["repos"], "at": found["at"]}
+    return {
+        "meant": bool(near),
+        "far": far,
+        "items": [short(items[i]) | {"fits": s, "why": w, "id": i} for s, i, w in got],
+        "repos": found["repos"],
+        "at": found["at"],
+    }
 
 
 def page() -> dict | None:
@@ -1051,26 +1606,66 @@ def page() -> dict | None:
 
     def one(i: int) -> dict:
         return short(items[i]) | {"id": i}
+
     at = {(e["repo"], p): i for i, e in enumerate(items) if e["kind"] != "command" for p in (e["path"], *e["also"])}
     moments = []
     for g in clashes(found):
         rows = []
         for x in g["hooks"]:
             i = at.get((x["repo"], x["starts"][0])) if x.get("starts") else None
-            rows.append({"name": items[i]["name"] if i is not None else x["program"], "does": items[i]["does"] if i is not None else "", "only": x["only"][:200], "item": i})
+            rows.append(
+                {
+                    "name": items[i]["name"] if i is not None else x["program"],
+                    "does": items[i]["does"] if i is not None else "",
+                    "only": x["only"][:200],
+                    "item": i,
+                }
+            )
         for a, x in enumerate(rows):
             for y in rows[:a]:
-                if x["item"] is not None and y["item"] is not None and x["item"] != y["item"] and overlap(x["only"], y["only"]) and any({x["item"], y["item"]} <= set(t["items"]) for t in worth["twins"]):
+                if (
+                    x["item"] is not None
+                    and y["item"] is not None
+                    and x["item"] != y["item"]
+                    and overlap(x["only"], y["only"])
+                    and any({x["item"], y["item"]} <= set(t["items"]) for t in worth["twins"])
+                ):
                     x["like"] = y["name"]
         moments.append({k: g[k] for k in ("repo", "file", "event")} | {"hooks": rows})
-    return {"repos": found["repos"], "at": found["at"], "total": len(items), "counts": found["counts"], "skipped": found.get("skipped", []), "left": found.get("left", 0), "hooks": moments,
-            "worth": worth | {"alone": [one(i) for i in worth["alone"]], "drift": [{"name": d["name"], "items": [one(i) for i in d["items"]]} for d in worth["drift"]],
-                              "twins": [{"items": [one(i) for i in t["items"]], "keep": 0, "close": t["close"]} for t in worth["twins"]]}}
+    return {
+        "repos": found["repos"],
+        "at": found["at"],
+        "total": len(items),
+        "counts": found["counts"],
+        "skipped": found.get("skipped", []),
+        "left": found.get("left", 0),
+        "hooks": moments,
+        "worth": worth
+        | {
+            "alone": [one(i) for i in worth["alone"]],
+            "drift": [{"name": d["name"], "items": [one(i) for i in d["items"]]} for d in worth["drift"]],
+            "twins": [{"items": [one(i) for i in t["items"]], "keep": 0, "close": t["close"]} for t in worth["twins"]],
+        },
+    }
 
 
-JOBS = [(title, n) for title, some in (
-    ("Check", "check"), ("Clean up", "delete unused"), ("Release", "deploy"), ("Copy, back up and restore", "copy backup restore"), ("Fill and repair data", "seed fix"), ("Find and report", "find list count compare"),
-    ("Start and stop", "start stop"), ("Watch", "watch"), ("Make", "create")) for w in some.split() for n, family in enumerate(_SAME) if family[0] == w]
+JOBS = [
+    (title, n)
+    for title, some in (
+        ("Check", "check"),
+        ("Clean up", "delete unused"),
+        ("Release", "deploy"),
+        ("Copy, back up and restore", "copy backup restore"),
+        ("Fill and repair data", "seed fix"),
+        ("Find and report", "find list count compare"),
+        ("Start and stop", "start stop"),
+        ("Watch", "watch"),
+        ("Make", "create"),
+    )
+    for w in some.split()
+    for n, family in enumerate(_SAME)
+    if family[0] == w
+]
 
 
 def job(e: dict) -> str:
@@ -1090,11 +1685,22 @@ def listing(kind: str = "", repo: str = "", q: str = "") -> dict:
     found = _found()
     q, groups = q.strip().lower(), defaultdict(list)
     for i, e in enumerate(found["items"]):
-        if (not kind or e["kind"] == kind) and (not repo or str(e["repo"]) == repo) and (not q or q in f"{e['path']} {e['name']} {e['does']}".lower()):
+        if (
+            (not kind or e["kind"] == kind)
+            and (not repo or str(e["repo"]) == repo)
+            and (not q or q in f"{e['path']} {e['name']} {e['does']}".lower())
+        ):
             groups[job(e)].append(short(e) | {"id": i})
     for some in groups.values():
         some.sort(key=lambda e: (e["repo"], e["path"], e["name"]))
-    return {"total": sum(map(len, groups.values())), "repos": found["repos"], "groups": [{"title": t, "n": len(v), "items": v[:400]} for t, v in sorted(groups.items(), key=lambda x: (x[0] == "Other", x[0] in ("Tests", "Hooks"), -len(x[1])))]}
+    return {
+        "total": sum(map(len, groups.values())),
+        "repos": found["repos"],
+        "groups": [
+            {"title": t, "n": len(v), "items": v[:400]}
+            for t, v in sorted(groups.items(), key=lambda x: (x[0] == "Other", x[0] in ("Tests", "Hooks"), -len(x[1])))
+        ],
+    }
 
 
 def clashes(found: dict) -> list[dict]:
@@ -1102,7 +1708,10 @@ def clashes(found: dict) -> list[dict]:
     by: dict[tuple[int, str, str], list[dict]] = defaultdict(list)
     for h in found["events"]:
         by[h["repo"], h["file"], h["event"]].append(h)
-    return [{"repo": r, "file": f, "event": e, "hooks": some} for (r, f, e), some in sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))]
+    return [
+        {"repo": r, "file": f, "event": e, "hooks": some}
+        for (r, f, e), some in sorted(by.items(), key=lambda x: (-len(x[1]), x[0]))
+    ]
 
 
 def overlap(a: str, b: str) -> bool:

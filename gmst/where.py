@@ -54,13 +54,21 @@ def folders(went: list[tuple]) -> list[tuple[str, str, int]]:
 
 def log(root: Path, run: str, went: list[tuple], undoes: str | None = None) -> list[tuple[str, str]]:
     """The files to leave on the drive: [(name, text)]. went: (from, to, files, whole folder?, why)."""
+
     def cell(s: str) -> str:
         return s.replace("|", "\\|").replace("`", "'")
+
     rows, total = folders(went), sum(w[2] for w in went)
-    top = [f"# {'Put back' if undoes else 'Moved'} on {dt.datetime.now():%Y-%m-%d at %H:%M}", "",
-           f"{total:,} files in `{root}`. None were deleted." + (f" This undoes the run `{undoes}`." if undoes else ""), "",
-           f"Every file is in `{run}.tsv`. To find one: `gmst where \"part of its name\"`.", "",
-           "| Files | Was in | Is now in |", "|---:|---|---|"]
+    top = [
+        f"# {'Put back' if undoes else 'Moved'} on {dt.datetime.now():%Y-%m-%d at %H:%M}",
+        "",
+        f"{total:,} files in `{root}`. None were deleted." + (f" This undoes the run `{undoes}`." if undoes else ""),
+        "",
+        f'Every file is in `{run}.tsv`. To find one: `gmst where "part of its name"`.',
+        "",
+        "| Files | Was in | Is now in |",
+        "|---:|---|---|",
+    ]
     top += [f"| {n:,} | {cell(a or 'the top folder')} | {cell(b or 'the top folder')} |" for a, b, n in rows[:500]]
     if len(rows) > 500:
         top += ["", f"{len(rows) - 500:,} more folders are in `{run}.tsv`."]
@@ -71,6 +79,7 @@ def log(root: Path, run: str, went: list[tuple], undoes: str | None = None) -> l
 
 # ---- the search ----
 
+
 def _key(path: str) -> str:
     return path.replace("\\", "/").rstrip("/").lower() if P.WINDOWS else path.rstrip("/")
 
@@ -78,6 +87,7 @@ def _key(path: str) -> str:
 def _things() -> list[dict]:
     """Everything that ever moved: {places: [first … now], whole}, from the journals of all runs and undos."""
     from .mover import read_journal
+
     out: list[dict] = []
     now: dict[str, dict] = {}
     runs = [steps for path in P.home().glob("*/runs/*.jsonl") if (steps := read_journal(path)) and "root" in steps[0]]
@@ -94,7 +104,7 @@ def _things() -> list[dict]:
                 start = _key(a) + "/"
                 for k in [k for k in now if k.startswith(start)]:
                     t = now.pop(k)
-                    t["places"].append(b + t["places"][-1][len(a):])
+                    t["places"].append(b + t["places"][-1][len(a) :])
                     now[_key(t["places"][-1])] = t
             t = now.pop(_key(a), None)
             if t is None:
@@ -111,8 +121,12 @@ def _seen(path: str) -> dict:
         st = os.stat(P.native(path))
     except OSError:
         return {"path": path, "exists": False}
-    return {"path": path, "exists": True, "folder": os.path.isdir(P.native(path)),
-            "changed": dt.datetime.fromtimestamp(max(0, st.st_mtime)).isoformat(timespec="seconds")}
+    return {
+        "path": path,
+        "exists": True,
+        "folder": os.path.isdir(P.native(path)),
+        "changed": dt.datetime.fromtimestamp(max(0, st.st_mtime)).isoformat(timespec="seconds"),
+    }
 
 
 def _indexes():
@@ -138,7 +152,9 @@ def find(asked: str, most: int = 20) -> list[dict]:
         q, out = _key(full), []
         for t in things:
             for p in t["places"][:-1]:
-                rest = full[len(p.rstrip("\\/")):] if _key(p) == q or t["whole"] and q.startswith(_key(p) + "/") else None
+                rest = (
+                    full[len(p.rstrip("\\/")) :] if _key(p) == q or t["whole"] and q.startswith(_key(p) + "/") else None
+                )
                 if rest is not None:
                     out.append(_seen(t["places"][-1] + rest) | {"was": full, "files": 1})
                     break
@@ -162,14 +178,20 @@ def find(asked: str, most: int = 20) -> list[dict]:
     def hit(path: str, was: str | None, n: int, when: int):
         """The shortest part of the path that has all the words: a folder, or the file itself."""
         parts = path.replace("\\", "/").split("/")
-        depth = next((i for i in range(1, len(parts) + 1) if all(w in "/".join(parts[:i]).lower() for w in words)), None)
+        depth = next(
+            (i for i in range(1, len(parts) + 1) if all(w in "/".join(parts[:i]).lower() for w in words)), None
+        )
         if depth is None:  # only its old name fits
             depth = len(parts)
         at = os.sep.join(parts[:depth]) or os.sep
-        h = hits.setdefault(_key(at), {"path": at, "was": None, "files": 0, "when": 0, "leaf": all(w in parts[depth - 1].lower() for w in words)})
+        h = hits.setdefault(
+            _key(at),
+            {"path": at, "was": None, "files": 0, "when": 0, "leaf": all(w in parts[depth - 1].lower() for w in words)},
+        )
         h["files"] += n
         h["when"] = max(h["when"], when or 0)
         h["was"] = h["was"] or was
+
     like = " AND ".join("lower(path) LIKE ? ESCAPE '!'" for _ in words)
     args = [f"%{w.replace('!', '!!').replace('%', '!%').replace('_', '!_')}%" for w in words]
     for root, db in _indexes():
@@ -187,12 +209,22 @@ def find(asked: str, most: int = 20) -> list[dict]:
                 hit(now, old, 1, 0)
     ranked = sorted(hits.values(), key=lambda h: (not h["leaf"], -h["when"], h["path"]))
     out = []
-    for h in ranked[:most * 3]:
+    for h in ranked[: most * 3]:
         seen = _seen(h["path"])
         if seen["exists"]:
-            newest = dt.datetime.fromtimestamp(h["when"] / 1e9).isoformat(timespec="seconds") if h["when"] else seen["changed"]
-            out.append(seen | {"was": h["was"] if h["was"] and _key(h["was"]) != _key(h["path"]) else None,
-                               "files": max(1, h["files"]), "changed": newest})
+            newest = (
+                dt.datetime.fromtimestamp(h["when"] / 1e9).isoformat(timespec="seconds")
+                if h["when"]
+                else seen["changed"]
+            )
+            out.append(
+                seen
+                | {
+                    "was": h["was"] if h["was"] and _key(h["was"]) != _key(h["path"]) else None,
+                    "files": max(1, h["files"]),
+                    "changed": newest,
+                }
+            )
     return out[:most]
 
 
@@ -209,6 +241,13 @@ def recent(root: Path | None = None, most: int = 20) -> list[dict]:
             cell[1] += 1
         for path, when, n in db.execute("SELECT path, newest, count FROM units WHERE newest IS NOT NULL"):
             newest[path] = [when, n]
-        out += [{"path": _shown(base, p), "changed": dt.datetime.fromtimestamp(max(0, w) / 1e9).isoformat(timespec="seconds"), "files": n}
-                for p, (w, n) in newest.items() if p]
+        out += [
+            {
+                "path": _shown(base, p),
+                "changed": dt.datetime.fromtimestamp(max(0, w) / 1e9).isoformat(timespec="seconds"),
+                "files": n,
+            }
+            for p, (w, n) in newest.items()
+            if p
+        ]
     return sorted(out, key=lambda r: r["changed"], reverse=True)[:most]

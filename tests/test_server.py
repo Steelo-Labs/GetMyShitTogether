@@ -25,8 +25,12 @@ def page(drive):
 
     def call(path, body=None, token="secret", host=None):
         c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
-        c.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None,
-                  {"X-GMST-Token": token, "Host": host or f"127.0.0.1:{srv.server_port}"})
+        c.request(
+            "POST" if body is not None else "GET",
+            path,
+            json.dumps(body) if body is not None else None,
+            {"X-GMST-Token": token, "Host": host or f"127.0.0.1:{srv.server_port}"},
+        )
         r = c.getresponse()
         data = r.read()
         c.close()
@@ -41,10 +45,14 @@ def page(drive):
                 return j
             time.sleep(0.02)
         raise AssertionError("the job hangs")
+
     def yes(**change):
         """Carry out the plan as the page shows it."""
         p = call("/api/plan")[1]
-        return job("apply", {"plan": p["id"], "files": p["moves"], "parts": ["dupe", "clear", "tidy", "review"]} | change)
+        return job(
+            "apply", {"plan": p["id"], "files": p["moves"], "parts": ["dupe", "clear", "tidy", "review"]} | change
+        )
+
     call.job, call.yes = job, yes
     yield call
     srv.shutdown()
@@ -68,7 +76,14 @@ def test_the_whole_journey(drive, page):
     assert drive.files() == before
     page.job("replan")
     new = page("/api/plan")[1]["id"]
-    for wrong in ({}, {"files": 2}, {"plan": new}, {"plan": new, "files": 2}, {"plan": new, "files": 99} | every, {"plan": p["id"], "files": 2} | every):
+    for wrong in (
+        {},
+        {"files": 2},
+        {"plan": new},
+        {"plan": new, "files": 2},
+        {"plan": new, "files": 99} | every,
+        {"plan": p["id"], "files": 2} | every,
+    ):
         assert page.job("apply", wrong)["state"] == "failed"
     assert drive.files() == before
     done = page.job("apply", {"plan": new, "files": 2} | every)
@@ -176,7 +191,9 @@ def test_strangers_get_nothing(drive, page, kw):
     assert page("/api/open", {"path": str(drive.root)}, **kw)[0] == 403
 
 
-@pytest.mark.parametrize("path", ["/../server.py", "/..%2fserver.py", "/..\\server.py", "/C:/Windows/win.ini", "/nope.js"])
+@pytest.mark.parametrize(
+    "path", ["/../server.py", "/..%2fserver.py", "/..\\server.py", "/C:/Windows/win.ini", "/nope.js"]
+)
 def test_only_the_page_itself_is_served(page, path):
     assert page(path)[0] == 404
 
@@ -194,10 +211,14 @@ def test_bad_input_is_explained(drive, page):
 def test_the_window_has_every_script():
     """In a window the page is one text. A script that is forgotten there leaves an empty window, and the browser does not show it."""
     from gmst import window
+
     page, asked = window.page(), set()
     for file in server.UI.glob("*.js"):
         for some, part in re.findall(r'^import \{([^}]+)\} from "\./(\w+)\.js";', file.read_text("utf-8"), re.M):
-            made, used = page.index(f"\nconst from_{part} = (() =>"), page.index(f"\nconst {{{some.replace(' as ', ': ')}}} = from_{part};")
+            made, used = (
+                page.index(f"\nconst from_{part} = (() =>"),
+                page.index(f"\nconst {{{some.replace(' as ', ': ')}}} = from_{part};"),
+            )
             assert made < used, (file.name, part)  # a script is there before the first that needs it
             hands_on = re.search(r"\nreturn \{ (.*) \};\n\}\)\(\);", page[made:])[1].split(", ")
             assert {name.split(" as ")[0].strip() for name in some.split(",")} <= set(hands_on), (file.name, part)
@@ -206,15 +227,38 @@ def test_the_window_has_every_script():
     assert not re.search(r"^(?:import|export) ", page, re.M)
     if node := shutil.which("node"):
         script = re.search(r'<script type="module"[^>]*>(.*)</script>', page, re.S)[1]
-        said = subprocess.run([node, "--check", "--input-type=module", "-"], input=script, capture_output=True, text=True, encoding="utf-8")
+        said = subprocess.run(
+            [node, "--check", "--input-type=module", "-"],
+            input=script,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         assert not said.returncode, said.stderr
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node is not here")
 def test_how_long_ago():
     ask_it = "import { ago } from './say.js'; const now = Date.now() / 1000; console.log(JSON.stringify([0, 13, 23, 25, 37, 60, 24 * 59, 24 * 90, 24 * 800].map((h) => ago(now - h * 3600))))"
-    said = subprocess.run(["node", "--input-type=module", "-e", ask_it], cwd=server.UI, capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    assert json.loads(said) == ["today", "today", "today", "yesterday", "yesterday", "3 days ago", "59 days ago", "3 months ago", "2 years ago"]
+    said = subprocess.run(
+        ["node", "--input-type=module", "-e", ask_it],
+        cwd=server.UI,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert json.loads(said) == [
+        "today",
+        "today",
+        "today",
+        "yesterday",
+        "yesterday",
+        "3 days ago",
+        "59 days ago",
+        "3 months ago",
+        "2 years ago",
+    ]
 
 
 @pytest.mark.skipif(not git.there(), reason="git is not here")
@@ -223,25 +267,56 @@ def test_one_repository_at_a_time(page, tmp_path):
     call, job = page, page.job
     helper = "function priceOf(item, count) {\n  const net = item.price * count;\n  const tax = Math.round(net * 0.2 * 100) / 100;\n  if (count > 10) {\n    return net + tax - item.price;\n  }\n  return net + tax;\n}\n"
     shop = tmp_path / "shop"
-    commit(shop, {"package.json": json.dumps({"scripts": {"test": "node -e 0", "ship": "npm publish"}}), "README.md": "Run `npm run test`. Release with `npm run ship`.\n", **{f"tests/{t}.test.mjs": f"import test from 'node:test';\n{helper}test('x', () => priceOf({{ price: 2 }}, 3));\n" for t in ("cart", "stock")},
-                  "src/a/a.mjs": "import { c } from '../b/c.mjs';\nexport const a = c;\n", "src/b/b.mjs": "import { d } from '../a/d.mjs';\nexport const b = d;\n", "src/b/c.mjs": "export const c = 1;\n", "src/a/d.mjs": "export const d = 1;\n"})
+    commit(
+        shop,
+        {
+            "package.json": json.dumps({"scripts": {"test": "node -e 0", "ship": "npm publish"}}),
+            "README.md": "Run `npm run test`. Release with `npm run ship`.\n",
+            **{
+                f"tests/{t}.test.mjs": f"import test from 'node:test';\n{helper}test('x', () => priceOf({{ price: 2 }}, 3));\n"
+                for t in ("cart", "stock")
+            },
+            "src/a/a.mjs": "import { c } from '../b/c.mjs';\nexport const a = c;\n",
+            "src/b/b.mjs": "import { d } from '../a/d.mjs';\nexport const b = d;\n",
+            "src/b/c.mjs": "export const c = 1;\n",
+            "src/a/d.mjs": "export const d = 1;\n",
+        },
+    )
     for name in ("everyday", "before", "new", "fix", "untangle"):
-        assert call(f"/api/{name}")[1]["found"] is None and call(f"/api/{name}", {"repo": str(shop), "q": "x"})[0] == 400  # not one of theirs yet
+        assert (
+            call(f"/api/{name}")[1]["found"] is None and call(f"/api/{name}", {"repo": str(shop), "q": "x"})[0] == 400
+        )  # not one of theirs yet
     repo = call("/api/repos", {"add": str(shop)})[1]["repos"][0]["path"]
     assert job("everyday", {"repo": repo})["state"] == "done"
     d = call("/api/everyday")[1]["found"]
-    assert {e["name"]: e["warns"][:23] for e in d["items"]} == {"test": "", "ship": "may change what is live"} and d["files"]["md"].startswith("# Commands")
+    assert {e["name"]: e["warns"][:23] for e in d["items"]} == {"test": "", "ship": "may change what is live"} and d[
+        "files"
+    ]["md"].startswith("# Commands")
     assert call("/api/everyday?q=publish")[1]["found"]["items"][0]["name"] == "ship"
     assert call("/api/before", {"repo": repo, "q": " "})[0] == 400
-    assert job("before", {"repo": repo, "q": "the price of an item"})["state"] == "done" and call("/api/before")[1]["found"]["question"] == "the price of an item"
+    assert (
+        job("before", {"repo": repo, "q": "the price of an item"})["state"] == "done"
+        and call("/api/before")[1]["found"]["question"] == "the price of an item"
+    )
     ask(shop, "switch", "-qc", "more")
-    commit(shop, {"tests/page.test.mjs": f"import test from 'node:test';\n{helper}test('y', () => priceOf({{ price: 1 }}, 1));\n"})
-    assert job("new", {"repo": repo})["state"] == "done" and [x["name"] for x in call("/api/new")[1]["found"]["found"]] == ["priceOf"]
-    assert job("untangle", {"repo": repo})["result"] == {"circles": 1} and call("/api/untangle")[1]["found"]["wrong"] == 1
+    commit(
+        shop,
+        {
+            "tests/page.test.mjs": f"import test from 'node:test';\n{helper}test('y', () => priceOf({{ price: 1 }}, 1));\n"
+        },
+    )
+    assert job("new", {"repo": repo})["state"] == "done" and [
+        x["name"] for x in call("/api/new")[1]["found"]["found"]
+    ] == ["priceOf"]
+    assert (
+        job("untangle", {"repo": repo})["result"] == {"circles": 1} and call("/api/untangle")[1]["found"]["wrong"] == 1
+    )
     assert job("fix", {"repo": repo})["result"] == {"fixes": 1}
     f = call("/api/fix")[1]["found"]
     assert f["fixes"][0]["name"] == "priceOf" and call("/api/try?of=fix")[1]["runs"][0]["say"] == "npm run test"
     assert call("/api/tryfix", {"repo": repo, "runs": [], "plan": "another"})[0] == 400
     j = job("tryfix", {"repo": repo, "runs": [], "plan": f["id"]})
     assert j["state"] == "done" and j["result"]["verdict"] == "untested" and len(j["result"]["fixes"]) == 1
-    assert call("/api/fix")[1]["tried"]["plan"] == f["at"] and not call("/api/tidy")[1]["tried"]  # each has its own result
+    assert (
+        call("/api/fix")[1]["tried"]["plan"] == f["at"] and not call("/api/tidy")[1]["tried"]
+    )  # each has its own result

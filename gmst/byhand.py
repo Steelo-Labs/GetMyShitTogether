@@ -44,11 +44,25 @@ def show(store: Store, folder: str = "", after: bool = False) -> dict:
         one["files"] += t["n"]
         one["bytes"] += t["bytes"]
         one["kinds"][t["kind"]] += t["bytes"]
-    rows = [{"name": k or "(files right in it)", "files": v["files"], "bytes": v["bytes"], "most": v["kinds"].most_common(1)[0][0]} for k, v in sums.items()]
+    rows = [
+        {
+            "name": k or "(files right in it)",
+            "files": v["files"],
+            "bytes": v["bytes"],
+            "most": v["kinds"].most_common(1)[0][0],
+        }
+        for k, v in sums.items()
+    ]
     rows.sort(key=lambda r: (-r["bytes"], r["name"]))
     if at and not rows:
         raise ValueError(f"There is no {at} in the last scan, or it is empty.")
-    return {"folder": at, "after": after, "files": sum(r["files"] for r in rows), "bytes": sum(r["bytes"] for r in rows), "in_it": rows}
+    return {
+        "folder": at,
+        "after": after,
+        "files": sum(r["files"] for r in rows),
+        "bytes": sum(r["bytes"] for r in rows),
+        "in_it": rows,
+    }
 
 
 def copies(store: Store, find: str = "") -> dict:
@@ -57,8 +71,21 @@ def copies(store: Store, find: str = "") -> dict:
     stay = {r[0] for r in store.rows("SELECT path FROM overrides WHERE folder=?", [STAY])}
     some = [g for g in every if any(find.lower() in p.lower() for p in (g["keep"], *g["extra"], *g["also"]))]
     gone = [g["size"] for g in every for p in g["extra"] if p not in stay]
-    return {"sets": [{"keep": g["keep"], "size": g["size"], "set_aside": [p for p in g["extra"] if p not in stay], "stay_too": [*g["also"], *(p for p in g["extra"] if p in stay)]} for g in some],
-            "total": len(every), "copies_set_aside": len(gone), "bytes_set_aside": sum(gone), "folders": dupes.places(every)}
+    return {
+        "sets": [
+            {
+                "keep": g["keep"],
+                "size": g["size"],
+                "set_aside": [p for p in g["extra"] if p not in stay],
+                "stay_too": [*g["also"], *(p for p in g["extra"] if p in stay)],
+            }
+            for g in some
+        ],
+        "total": len(every),
+        "copies_set_aside": len(gone),
+        "bytes_set_aside": sum(gone),
+        "folders": dupes.places(every),
+    }
 
 
 def keep(store: Store, said: list[str]) -> None:
@@ -74,7 +101,11 @@ def keep(store: Store, said: list[str]) -> None:
 
 def _state(store: Store) -> dict[str, list]:
     """What is chosen for each file that somebody or a rule chose for: is it the one that is kept, its folder, and was that by a rule."""
-    kept, went, rule = {r[0] for r in store.rows("SELECT path FROM keepers")}, dict(tuple(r) for r in store.rows("SELECT path,folder FROM overrides")), set(store.get("by_rule") or [])
+    kept, went, rule = (
+        {r[0] for r in store.rows("SELECT path FROM keepers")},
+        dict(tuple(r) for r in store.rows("SELECT path,folder FROM overrides")),
+        set(store.get("by_rule") or []),
+    )
     return {p: [p in kept, went.get(p), p in rule] for p in kept | set(went) | rule}
 
 
@@ -115,10 +146,15 @@ def keep_in_back(store: Store) -> int:
 
 def folder_id(store: Store, said: str) -> str:
     """The folder of the recipe that a person means: by its id, its path, or the last part of that when only one ends so."""
+
     def bare(path: str) -> str:  # “Tax and pay/{year}” is Tax and pay to a person
         return re.sub(r"(/\{[^/]*\})+$", "", path.replace("\\", "/").strip("/").lower())
+
     every, low = plan.current_recipe(store)["folders"], bare(said)
-    for some in ([f for f in every if low in (f["id"].lower(), bare(f["path"]))], [f for f in every if bare(f["path"]).rsplit("/", 1)[-1] == low]):
+    for some in (
+        [f for f in every if low in (f["id"].lower(), bare(f["path"]))],
+        [f for f in every if bare(f["path"]).rsplit("/", 1)[-1] == low],
+    ):
         if len(some) == 1:
             return some[0]["id"]
     raise ValueError(f"There is no folder {said} in this plan. It has: {', '.join(f['path'] for f in every)}")
@@ -131,7 +167,12 @@ def _files(store: Store, said: Iterable[str]) -> list[str]:
         p = inside(store, s)
         if store.rows("SELECT 1 FROM files WHERE path=? UNION SELECT 1 FROM moves WHERE src=? LIMIT 1", [p, p]):
             out.append(p)
-        elif some := [r[0] for r in store.rows("SELECT src FROM moves WHERE src>? AND src<? AND job IN ('tidy','review')", [p + "/", p + "0"])]:
+        elif some := [
+            r[0]
+            for r in store.rows(
+                "SELECT src FROM moves WHERE src>? AND src<? AND job IN ('tidy','review')", [p + "/", p + "0"]
+            )
+        ]:
             out += some
         else:
             raise ValueError(f"{p} is not a file of the last scan, and no folder with files that would move.")
@@ -163,16 +204,30 @@ def place(store: Store, said: list[str], folder: str | None) -> int:
 
 def chosen(store: Store) -> dict:
     """What was decided by hand here, and what other drives have to teach."""
-    names = {f["id"]: f["path"] for f in plan.current_recipe(store)["folders"]} | {STAY: "stays where it is", SET_ASIDE: P.CLEAR}
-    return {"files": [{"path": r[0], "folder": names.get(r[1], r[1])} for r in store.rows("SELECT path,folder FROM overrides UNION SELECT path,folder FROM spent WHERE path NOT IN (SELECT path FROM overrides) ORDER BY path")],
-            "from_other_drives": [{k: x[k] for k in ("root", "path", "drive", "place")} for x in learn.elsewhere(store)]}
+    names = {f["id"]: f["path"] for f in plan.current_recipe(store)["folders"]} | {
+        STAY: "stays where it is",
+        SET_ASIDE: P.CLEAR,
+    }
+    return {
+        "files": [
+            {"path": r[0], "folder": names.get(r[1], r[1])}
+            for r in store.rows(
+                "SELECT path,folder FROM overrides UNION SELECT path,folder FROM spent WHERE path NOT IN (SELECT path FROM overrides) ORDER BY path"
+            )
+        ],
+        "from_other_drives": [{k: x[k] for k in ("root", "path", "drive", "place")} for x in learn.elsewhere(store)],
+    }
 
 
 def unlearn(store: Store, said: str) -> int:
     """Learn nothing more from this file of another drive."""
-    some = [x for x in learn.elsewhere(store) if said.replace("\\", "/").strip("/") in (x["path"], f"{x['root']}/{x['path']}".replace("\\", "/").strip("/"))]
+    some = [
+        x
+        for x in learn.elsewhere(store)
+        if said.replace("\\", "/").strip("/") in (x["path"], f"{x['root']}/{x['path']}".replace("\\", "/").strip("/"))
+    ]
     if not some:
-        raise ValueError(f"No other drive teaches from {said}. The list: gmst place \"{store.root}\"")
+        raise ValueError(f'No other drive teaches from {said}. The list: gmst place "{store.root}"')
     for x in some:
         learn.forget(x["root"], x["path"])
     store.set("stale", True)
@@ -182,8 +237,20 @@ def unlearn(store: Store, said: str) -> int:
 def folders(store: Store) -> dict:
     """The folders of the plan, and the folders within them that it made up itself."""
     every = plan.summary(store)
-    return {"recipe": every["recipe"], "recipes": [{k: r[k] for k in ("id", "name", "about")} for r in recipe.built_in()],
-            "folders": [{"id": f["id"], "path": f["path"], "files": f["n"], "bytes": f["bytes"], "groups": [{k: g[k] for k in ("key", "folder", "name", "n")} for g in plan.groups(store, f["id"])]} for f in every["folders"]]}
+    return {
+        "recipe": every["recipe"],
+        "recipes": [{k: r[k] for k in ("id", "name", "about")} for r in recipe.built_in()],
+        "folders": [
+            {
+                "id": f["id"],
+                "path": f["path"],
+                "files": f["n"],
+                "bytes": f["bytes"],
+                "groups": [{k: g[k] for k in ("key", "folder", "name", "n")} for g in plan.groups(store, f["id"])],
+            }
+            for f in every["folders"]
+        ],
+    }
 
 
 def name(store: Store, pair: str) -> None:
@@ -199,8 +266,17 @@ def flat(store: Store, key: str, on: bool) -> None:
     store.set("stale", True)
 
 
-ABOUT = {"scope": "all: also whole folders with a name in Downloads and the like. loose: only loose files", "dupes": "set extra copies aside", "review": "gather files that it cannot place in _Review", "scans": "read scans and photos of papers",
-         "split": "make folders within folders, by day, client and the like", "learn": "a file that you placed is an example for others", "share": "examples count on your other drives too", "model_url": "a model server on this computer, or empty", "model": "which model it has to use"}
+ABOUT = {
+    "scope": "all: also whole folders with a name in Downloads and the like. loose: only loose files",
+    "dupes": "set extra copies aside",
+    "review": "gather files that it cannot place in _Review",
+    "scans": "read scans and photos of papers",
+    "split": "make folders within folders, by day, client and the like",
+    "learn": "a file that you placed is an example for others",
+    "share": "examples count on your other drives too",
+    "model_url": "a model server on this computer, or empty",
+    "model": "which model it has to use",
+}
 
 
 def settings(store: Store, pairs: list[str]) -> dict:

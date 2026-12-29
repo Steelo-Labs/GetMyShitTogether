@@ -24,9 +24,23 @@ CLOSED = 90.0  # and for the system, programs and hidden folders: these are only
 ROOMS = 3000  # folders in one whole folder that the map keeps apart
 
 # Folders inside a project that its own tools make again, and what has to lie beside them to be sure.
-REBUILT = {"node_modules": (), "bower_components": (), ".venv": (), "venv": (), ".tox": (), ".next": (), ".nuxt": (), ".parcel-cache": (),
-           ".turbo": (), ".dart_tool": (), ".gradle": (), "deriveddata": (), "pods": ("podfile",), "target": ("cargo.toml", "pom.xml"),
-           "build": ("pubspec.yaml", "build.gradle", "build.gradle.kts", "cmakelists.txt")}
+REBUILT = {
+    "node_modules": (),
+    "bower_components": (),
+    ".venv": (),
+    "venv": (),
+    ".tox": (),
+    ".next": (),
+    ".nuxt": (),
+    ".parcel-cache": (),
+    ".turbo": (),
+    ".dart_tool": (),
+    ".gradle": (),
+    "deriveddata": (),
+    "pods": ("podfile",),
+    "target": ("cargo.toml", "pom.xml"),
+    "build": ("pubspec.yaml", "build.gradle", "build.gradle.kts", "cmakelists.txt"),
+}
 
 Progress = Callable[..., None]
 
@@ -63,15 +77,17 @@ def real(path: str) -> Path:
 def check_root(path: str) -> Path:
     root = real(path)
     if P.is_synced(str(root)) or any(os.path.lexists(d / m) for d in (root, *root.parents) for m in P.SYNC_MARKS):
-        raise RootRefused(f"{root} is synced with the cloud. A move there is a move on every device, "
-                          "so this version leaves it alone.")
+        raise RootRefused(
+            f"{root} is synced with the cloud. A move there is a move on every device, so this version leaves it alone."
+        )
     for part in root.parts[1:]:
         if (part.lower() in P.SYSTEM_DIRS and P.WINDOWS) or P.is_posix_system(root):
             raise RootRefused(f"{root} belongs to the system or to an app, so it is left alone.")
     for folder in (root, *root.parents):
         if os.path.lexists(folder / ".git"):
-            raise RootRefused(f"{folder} is a code project. Its files depend on where they are, "
-                              "so choose a folder outside it.")
+            raise RootRefused(
+                f"{folder} is a code project. Its files depend on where they are, so choose a folder outside it."
+            )
     for folder in (root, *root.parents):
         if folder.parent == folder or folder == Path.home():
             break
@@ -82,7 +98,9 @@ def check_root(path: str) -> Path:
                 raise RootRefused(f"{root} cannot be opened: {e.strerror}.") from e
             continue
         if why := project_reason(folder.name, [], names):
-            raise RootRefused(f"{folder} is a {why}. Its files depend on where they are, so choose a folder outside it.")
+            raise RootRefused(
+                f"{folder} is a {why}. Its files depend on where they are, so choose a folder outside it."
+            )
     return root
 
 
@@ -108,7 +126,9 @@ def project_reason(name: str, dirs: list[str], files: list[str]) -> str | None:
 def _entries(folder: str) -> list[os.DirEntry]:
     with os.scandir(folder) as it:
         found = list(it)
-    for e in found if not P.WINDOWS else ():  # there the listing itself brings size and date; elsewhere that is a read each
+    for e in (
+        found if not P.WINDOWS else ()
+    ):  # there the listing itself brings size and date; elsewhere that is a read each
         try:
             e.stat(follow_symlinks=False)
         except OSError:
@@ -142,7 +162,9 @@ def _state(name: str, ext: str, saved_page: bool = False) -> str:
 
 def add_up(store: Store) -> None:
     store.db.execute("DELETE FROM totals")
-    store.db.execute("INSERT INTO totals SELECT substr(path, 1, max(0, length(path)-length(name)-1)), kind, SUM(size), COUNT(*) FROM files GROUP BY 1, 2")
+    store.db.execute(
+        "INSERT INTO totals SELECT substr(path, 1, max(0, length(path)-length(name)-1)), kind, SUM(size), COUNT(*) FROM files GROUP BY 1, 2"
+    )
 
 
 def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = ()) -> None:
@@ -157,20 +179,37 @@ def follow(store: Store, went: list[tuple[str, str, bool]], stayed: list[str] = 
                 for kept in ("judged", "looks", "alike"):
                     db.execute(f"UPDATE OR REPLACE {kept} SET path=? WHERE path=?", (dst, src))
                 continue
-            inside = db.execute("SELECT path,name,ext FROM files WHERE path>? AND path<?", (src + "/", src + "0")).fetchall()
-            db.executemany("UPDATE OR REPLACE files SET path=?, state=? WHERE path=?", [
-                (dst + r["path"][len(src):], "sorted" if P.is_sorted(dst + "/x") else _state(r["name"], r["ext"]), r["path"]) for r in inside])
+            inside = db.execute(
+                "SELECT path,name,ext FROM files WHERE path>? AND path<?", (src + "/", src + "0")
+            ).fetchall()
+            db.executemany(
+                "UPDATE OR REPLACE files SET path=?, state=? WHERE path=?",
+                [
+                    (
+                        dst + r["path"][len(src) :],
+                        "sorted" if P.is_sorted(dst + "/x") else _state(r["name"], r["ext"]),
+                        r["path"],
+                    )
+                    for r in inside
+                ],
+            )
             for kept in ("units", "spare"):
-                rows = db.execute(f"SELECT path FROM {kept} WHERE path=? OR path>? AND path<?", (src, src + "/", src + "0")).fetchall()
-                db.executemany(f"UPDATE OR REPLACE {kept} SET path=? WHERE path=?", [(dst + r[0][len(src):], r[0]) for r in rows])
+                rows = db.execute(
+                    f"SELECT path FROM {kept} WHERE path=? OR path>? AND path<?", (src, src + "/", src + "0")
+                ).fetchall()
+                db.executemany(
+                    f"UPDATE OR REPLACE {kept} SET path=? WHERE path=?", [(dst + r[0][len(src) :], r[0]) for r in rows]
+                )
         for path in stayed:
             try:
                 st = os.lstat(os.path.join(P.native(store.root), *path.split("/")))
             except OSError:
                 db.execute("DELETE FROM files WHERE path=?", (path,))  # a row of the index: the file itself is gone
                 continue
-            db.execute("UPDATE files SET size=?, mtime=?, partial=NULL, full=NULL, text=NULL, year=NULL, taken=NULL WHERE path=? AND (size<>? OR mtime<>?)",
-                       (st.st_size, st.st_mtime_ns, path, st.st_size, st.st_mtime_ns))
+            db.execute(
+                "UPDATE files SET size=?, mtime=?, partial=NULL, full=NULL, text=NULL, year=NULL, taken=NULL WHERE path=? AND (size<>? OR mtime<>?)",
+                (st.st_size, st.st_mtime_ns, path, st.st_size, st.st_mtime_ns),
+            )
         # An answer was about the file that moved, not about the next one that gets its old place.
         db.executemany("DELETE FROM choices WHERE path=?", [(src,) for src, _, _ in went])
         db.execute("DELETE FROM moves")
@@ -205,7 +244,13 @@ class _Whole:
                     if P.is_door(e):
                         continue
                     if e.is_dir(follow_symlinks=False):
-                        self._folder(e, here, part, *((f"{room}/{e.name}", deep + 1) if deep < table.DEEP else (room, deep)), names)
+                        self._folder(
+                            e,
+                            here,
+                            part,
+                            *((f"{room}/{e.name}", deep + 1) if deep < table.DEEP else (room, deep)),
+                            names,
+                        )
                     else:
                         self._file(e.stat(follow_symlinks=False), part)
                 except OSError:
@@ -251,14 +296,19 @@ class _Looking:
         self.inside: list[tuple] = []
         self.big: list[tuple] = []  # hidden files that take real space, such as the one Windows keeps its memory in
         self.whole: list[_Whole] = []
-        self.closed: list[_Whole] = []   # what is only shown
+        self.closed: list[_Whole] = []  # what is only shown
         self.catalogues: list[str] = []  # projects with a Lightroom catalogue, which finds its photos by path
-        self.held: list[str] = []        # folders holding something that is skipped, so they cannot move whole
+        self.held: list[str] = []  # folders holding something that is skipped, so they cannot move whole
         self.seen = self.seen_bytes = self.shown = self.shown_bytes = self.unreadable = 0
-        self.found: dict[tuple[str, str, str], list[int]] = {}  # (top folder, folder in it, kind): bytes, files. For the map that grows
+        self.found: dict[
+            tuple[str, str, str], list[int]
+        ] = {}  # (top folder, folder in it, kind): bytes, files. For the map that grows
         self.told = 0.0
         # A Mac shows its system and its files as one drive, though they are two.
-        self.same = {os.stat(p).st_dev for p in ([self.base, "/Users"] if sys.platform == "darwin" and self.base == "/" else [self.base])}
+        self.same = {
+            os.stat(p).st_dev
+            for p in ([self.base, "/Users"] if sys.platform == "darwin" and self.base == "/" else [self.base])
+        }
         self.stack = [("", self.base)]
 
     def full(self, rel: str) -> str:
@@ -270,13 +320,21 @@ class _Looking:
         """Once in a while, all that was found so far. In between, only the counts."""
         top, at = where.partition("/")[0], where or str(self.root)
         if self.listed:  # the map is there already. Now each folder on it is gone through
-            return self.progress(stage="Checking every folder", done=min(self.seen + count, self.listed.files), total=self.listed.files or None, at=at, top=top)
+            return self.progress(
+                stage="Checking every folder",
+                done=min(self.seen + count, self.listed.files),
+                total=self.listed.files or None,
+                at=at,
+                top=top,
+            )
         extra = {}
         if time.monotonic() > self.told:
             began = time.monotonic()
             extra["found"] = blocks(self.found)
-            self.told = time.monotonic() + max(.5, 10 * (time.monotonic() - began))
-        self.progress(top=top, stage="Listing files", files=self.seen + count, bytes=self.seen_bytes + size, at=at, **extra)
+            self.told = time.monotonic() + max(0.5, 10 * (time.monotonic() - began))
+        self.progress(
+            top=top, stage="Listing files", files=self.seen + count, bytes=self.seen_bytes + size, at=at, **extra
+        )
 
     def tick(self, where: str, size: int = 0, count: int = 0) -> None:
         if self.cancelled():
@@ -318,7 +376,9 @@ class _Looking:
         pages = {os.path.splitext(n)[0].lower() for n, _ in files if n.lower().endswith((".html", ".htm"))}
         saved_pages: set[str] = set()
         beside = {d.lower() for d, _ in dirs}
-        for name, st in reversed(dirs):  # so that the first one is on top: rows in the order of their paths are written faster
+        for name, st in reversed(
+            dirs
+        ):  # so that the first one is on top: rows in the order of their paths are written faster
             self._folder(rel, here, name, st, beside, pages, saved_pages)
         already_sorted = P.is_sorted(rel + "/x")
         for name, st in files:
@@ -343,7 +403,16 @@ class _Looking:
                 self.held.append(rel)
         return dirs, files
 
-    def _folder(self, rel: str, here: str, name: str, st: os.stat_result, beside: set[str], pages: set[str], saved_pages: set[str]) -> None:
+    def _folder(
+        self,
+        rel: str,
+        here: str,
+        name: str,
+        st: os.stat_result,
+        beside: set[str],
+        pages: set[str],
+        saved_pages: set[str],
+    ) -> None:
         child, full = f"{rel}/{name}" if rel else name, os.path.join(here, name)
         if not rel and name.lower() == P.LOG.lower():  # this tool's own lists
             return
@@ -377,9 +446,16 @@ class _Looking:
         stem, ext = os.path.splitext(name)
         ext = ext.lower()
         kind = KIND_OF.get(ext, "other")
-        state = ("sorted" if already_sorted else "cloud" if P.is_cloud_only(st) and not beside
-                 else _state(name, ext, ext in (".html", ".htm") and stem.lower() in saved_pages))
-        self.files.append((path, name, ext, kind, st.st_size, st.st_mtime_ns, state, self.gen, getattr(st, "begins", None)))
+        state = (
+            "sorted"
+            if already_sorted
+            else "cloud"
+            if P.is_cloud_only(st) and not beside
+            else _state(name, ext, ext in (".html", ".htm") and stem.lower() in saved_pages)
+        )
+        self.files.append(
+            (path, name, ext, kind, st.st_size, st.st_mtime_ns, state, self.gen, getattr(st, "begins", None))
+        )
         self.count(st.st_size, 1)
         self.note(rel, kind, st.st_size, 1)
 
@@ -390,14 +466,24 @@ class _Looking:
         end, left = time.monotonic() + seconds, []
         whole.sort(key=lambda w: w.rel.count("/"))  # the ones a person sees first
         for i in range(0, len(whole), 50):
-            batch, turn = whole[i:i + 50], .1
+            batch, turn = whole[i : i + 50], 0.1
             until = time.monotonic() + (end - time.monotonic()) / (1 if len(whole) <= 50 else 4)
             while batch and time.monotonic() < until:
-                batch, turn = [w for w in batch if time.monotonic() > until or not w.measure(min(turn, until - time.monotonic()))], turn * 4
+                batch, turn = (
+                    [
+                        w
+                        for w in batch
+                        if time.monotonic() > until or not w.measure(min(turn, until - time.monotonic()))
+                    ],
+                    turn * 4,
+                )
             left += batch
         turn = 1.0
         while left and time.monotonic() < end:  # the others were quick, so there is time for the giants
-            left, turn = [w for w in left if time.monotonic() > end or not w.measure(min(turn, end - time.monotonic()))], turn * 2
+            left, turn = (
+                [w for w in left if time.monotonic() > end or not w.measure(min(turn, end - time.monotonic()))],
+                turn * 2,
+            )
         short = {w.rel for w in left}
         for w in whole:
             self._finish(w, w.rel in short)
@@ -405,7 +491,9 @@ class _Looking:
     def weigh_all(self) -> None:
         """The same with the drive's own list. That is quick, so all of it is counted."""
         for w in [*self.whole, *self.closed]:
-            w.size, w.count, w.newest, w.again = self.listed.weigh(self.full(w.rel), w.rel, w.rebuilt, lambda *n, rel=w.rel: self.tick(rel, *n), w.rooms)
+            w.size, w.count, w.newest, w.again = self.listed.weigh(
+                self.full(w.rel), w.rel, w.rebuilt, lambda *n, rel=w.rel: self.tick(rel, *n), w.rooms
+            )
             self._finish(w)
 
     def _finish(self, w: _Whole, short: bool = False) -> None:
@@ -436,7 +524,9 @@ class _Looking:
             "ON CONFLICT(path) DO UPDATE SET state=excluded.state, gen=excluded.gen, kind=excluded.kind, begins=COALESCE(excluded.begins, begins),"
             f" partial=CASE WHEN {same} THEN partial END, full=CASE WHEN {same} THEN full END,"
             f" text=CASE WHEN {same} THEN text END, year=CASE WHEN {same} THEN year END, taken=CASE WHEN {same} THEN taken END,"
-            " size=excluded.size, mtime=excluded.mtime", self.files)
+            " size=excluded.size, mtime=excluded.mtime",
+            self.files,
+        )
         self.files.clear()
 
     def write(self) -> None:
@@ -456,8 +546,12 @@ class _Looking:
         db.commit()
 
 
-def scan(store: Store, progress: Progress = lambda **_: None,
-         cancelled: Callable[[], bool] = lambda: False, quick: bool = False) -> dict:
+def scan(
+    store: Store,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    quick: bool = False,
+) -> dict:
     """quick: read the drive's own list of files, if Windows and the person allow it. The rules are the same either way."""
     root = store.root
     store.check()
@@ -491,9 +585,17 @@ def scan(store: Store, progress: Progress = lambda **_: None,
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     progress(stage="Listing files", files=look.seen, bytes=look.seen_bytes)  # counted now, not estimated
-    result = {"files": look.seen, "bytes": look.seen_bytes, "unreadable": look.unreadable, "units": len(look.units), "quick": bool(listed),
-              "closed": look.shown, "closedBytes": look.shown_bytes, "whole": sum(u[3] for u in look.units),
-              "short": sum("bigger" in r[1] for r in look.units + look.boxes)}
+    result = {
+        "files": look.seen,
+        "bytes": look.seen_bytes,
+        "unreadable": look.unreadable,
+        "units": len(look.units),
+        "quick": bool(listed),
+        "closed": look.shown,
+        "closedBytes": look.shown_bytes,
+        "whole": sum(u[3] for u in look.units),
+        "short": sum("bigger" in r[1] for r in look.units + look.boxes),
+    }
     store.set("gen", gen)
     store.set("root", str(root))
     store.set("catalogues", look.catalogues)

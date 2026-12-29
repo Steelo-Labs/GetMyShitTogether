@@ -19,11 +19,21 @@ def places(moves):
     return {d.rpartition("/")[0] for d in moves.values()}
 
 
-@pytest.mark.parametrize("name,when", [
-    ("IMG_20190704_101500.jpg", "2019-07-04 10:15:00"), ("PXL_20230101_123456789.jpg", "2023-01-01 12:34:56"),
-    ("WhatsApp Image 2024-07-12 at 9.32.17 PM (2).jpeg", "2024-07-12 21:32:17"), ("WhatsApp Image 2024-07-12 at 12.05.00 AM.jpeg", "2024-07-12 00:05:00"),
-    ("ChatGPT Image Jul 13, 2024, 01_49_15 AM (3).png", "2024-07-13 01:49:15"), ("IMG-20190704-WA0001.jpg", "2019-07-04 12:00:00"),
-    ("2024-02-31 party.jpg", None), ("20243105.jpg", None), ("invoice 1234567890.jpg", None), ("holiday 2019.jpg", None)])
+@pytest.mark.parametrize(
+    "name,when",
+    [
+        ("IMG_20190704_101500.jpg", "2019-07-04 10:15:00"),
+        ("PXL_20230101_123456789.jpg", "2023-01-01 12:34:56"),
+        ("WhatsApp Image 2024-07-12 at 9.32.17 PM (2).jpeg", "2024-07-12 21:32:17"),
+        ("WhatsApp Image 2024-07-12 at 12.05.00 AM.jpeg", "2024-07-12 00:05:00"),
+        ("ChatGPT Image Jul 13, 2024, 01_49_15 AM (3).png", "2024-07-13 01:49:15"),
+        ("IMG-20190704-WA0001.jpg", "2019-07-04 12:00:00"),
+        ("2024-02-31 party.jpg", None),
+        ("20243105.jpg", None),
+        ("invoice 1234567890.jpg", None),
+        ("holiday 2019.jpg", None),
+    ],
+)
 def test_the_moment_in_a_name(name, when):
     t = group.named_time(name)
     assert (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)) if t is not None else None) == when
@@ -121,6 +131,7 @@ def test_a_case_number_in_the_text_is_enough(drive):
 
 # ---- the folders a person already has ----
 
+
 def own(drive, folder="Clients/Brightwell", n=3):
     for i in range(n):
         drive.put(f"{folder}/old {i}.txt", f"{folder}{i}")
@@ -147,9 +158,9 @@ def test_a_number_that_is_in_one_folder_leads_there(drive):
 
 def test_when_in_doubt_the_plain_folder(drive):
     own(drive)
-    own(drive, "Partners/Brightwell")      # two with one name
-    own(drive, "Clients/Oakhurst", 1)          # hardly a folder for papers
-    own(drive, "Clients/Work")                 # says nothing
+    own(drive, "Partners/Brightwell")  # two with one name
+    own(drive, "Clients/Oakhurst", 1)  # hardly a folder for papers
+    own(drive, "Clients/Work")  # says nothing
     for w in ("Brightwell", "Oakhurst", "Work"):
         drive.put(f"Downloads/{w} invoice.txt", w)
     assert places(drive.look()) == {"Documents/Finance/Invoices/2020"}
@@ -195,6 +206,7 @@ def test_it_can_be_switched_off(drive):
 
 # ---- names ----
 
+
 def test_you_name_a_group_or_keep_it_flat(drive):
     photos(drive, "2024-07-12", 45)
     drive.look()
@@ -231,7 +243,9 @@ def test_a_name_that_says_nothing_is_none(bad):
 @pytest.mark.parametrize("name", ["a/../../b", "C:\\Windows", "CON", "x" * 300, "a\nb", "party. "])
 def test_a_name_is_one_safe_folder(name):
     out = group.label(name)
-    assert out and "/" not in out and "\\" not in out and ":" not in out and len(out) <= 49 and out == P.clean_folder(out)
+    assert (
+        out and "/" not in out and "\\" not in out and ":" not in out and len(out) <= 49 and out == P.clean_folder(out)
+    )
 
 
 def test_a_model_names_groups_and_is_asked_once(drive, model):
@@ -249,26 +263,38 @@ def test_a_case_is_called_after_its_parties(drive):
         drive.put(f"Downloads/AB123456 Hollis v Pryce - {w}.txt", f"claimant, defendant; {i}")
         drive.put(f"Downloads/Re_ CD778899 - ROOF DISPUTE ({i}).txt", f"claimant, defendant {i}")
         drive.put(f"Downloads/EF445566 {w}.txt", f"claimant, defendant, {i}")
-    assert places(drive.look()) == {f"Documents/Legal/{x}" for x in ("AB123456 Hollis v Pryce", "CD778899 Roof Dispute", "EF445566")}
+    assert places(drive.look()) == {
+        f"Documents/Legal/{x}" for x in ("AB123456 Hollis v Pryce", "CD778899 Roof Dispute", "EF445566")
+    }
     mover.apply(drive.store)
     drive.put("Downloads/AB123456 judgment.txt", "x")
     assert places(drive.look()) == {"Documents/Legal/AB123456 Hollis v Pryce"}
 
 
-@pytest.mark.parametrize("chance,name", [(.9, " Birthday"), (.4, "")])
+@pytest.mark.parametrize("chance,name", [(0.9, " Birthday"), (0.4, "")])
 def test_a_model_that_only_decides_picks_a_subject(drive, model, monkeypatch, chance, name):
-    model.models = [{"id": "m", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["decisions"]}}]
+    model.models = [
+        {"id": "m", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["decisions"]}}
+    ]
     monkeypatch.setattr(group, "thumb", lambda p: "data:image/jpeg;base64,AA")
     photos(drive, "2024-07-12", 45)
-    model.decide = lambda b: {"answers": {"subject": {"choice": "Birthday", "probabilities": {"Birthday": chance, "unsure": 1 - chance}}}}
-    assert places(drive.look(model_url=f"http://127.0.0.1:{model.server_port}", model="m")) == {"Media/Photos/2024/2024-07-12" + name}
+    model.decide = lambda b: {
+        "answers": {"subject": {"choice": "Birthday", "probabilities": {"Birthday": chance, "unsure": 1 - chance}}}
+    }
+    assert places(drive.look(model_url=f"http://127.0.0.1:{model.server_port}", model="m")) == {
+        "Media/Photos/2024/2024-07-12" + name
+    }
 
 
-@pytest.mark.parametrize("status,reply", [(500, ""), (200, "I would rather chat"), (200, '{"name": 7}'), (200, '{"name": "Photos"}')])
+@pytest.mark.parametrize(
+    "status,reply", [(500, ""), (200, "I would rather chat"), (200, '{"name": 7}'), (200, '{"name": "Photos"}')]
+)
 def test_a_failing_model_leaves_the_plain_name(drive, model, status, reply):
     photos(drive, "2024-07-12", 45)
     model.answer = lambda files: (status, reply)
-    assert places(drive.look(model_url=f"http://127.0.0.1:{model.server_port}", model="m")) == {"Media/Photos/2024/2024-07-12"}
+    assert places(drive.look(model_url=f"http://127.0.0.1:{model.server_port}", model="m")) == {
+        "Media/Photos/2024/2024-07-12"
+    }
 
 
 def test_long_odd_names_do_not_hold_up_the_plan():

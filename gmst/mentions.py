@@ -27,10 +27,20 @@ SHELL = {".sh", ".bash", ".zsh"}
 BATCH = {".bat", ".cmd"}
 IMPORTS = JS | {".dart", ".vue", ".svelte", ".astro"}
 DOCS = {".md", ".mdx", ".txt", ".rst", ".adoc"}
-PAST = re.compile(r"(^|/)(change-?log|history|news|releases?)[^/]*$|(^|/)(archives?|_archives?|handoffs?|changelogs?)/|[-_.]archived?\.\w+$", re.I)  # they say how it was then
-MOST = 5_000_000   # bytes. What is bigger is not read
-LONG = 5_000       # letters in a line. No person writes a longer one
-ROOTED = {"CODEOWNERS", ".gitignore", ".gitattributes", ".dockerignore", ".prettierignore", ".eslintignore"}  # in these a path that begins with / begins at the top
+PAST = re.compile(
+    r"(^|/)(change-?log|history|news|releases?)[^/]*$|(^|/)(archives?|_archives?|handoffs?|changelogs?)/|[-_.]archived?\.\w+$",
+    re.I,
+)  # they say how it was then
+MOST = 5_000_000  # bytes. What is bigger is not read
+LONG = 5_000  # letters in a line. No person writes a longer one
+ROOTED = {
+    "CODEOWNERS",
+    ".gitignore",
+    ".gitattributes",
+    ".dockerignore",
+    ".prettierignore",
+    ".eslintignore",
+}  # in these a path that begins with / begins at the top
 
 PUT_TOGETHER = "may be called by a name that is put together while the code runs"
 GOES_THROUGH = "is in a folder that a program goes through"
@@ -43,8 +53,20 @@ TOGETHER = "is brought in together with its folder"
 class Tree:
     """All files of one version of a repository, and the text of those that are text."""
 
-    def __init__(self, files: dict[str, tuple[str, str]], texts: dict[str, str], odd: dict[str, bytes], links: dict[str, str], unread: list[str] = ()):
-        self.files, self.texts, self.odd, self.links = files, texts, odd, links  # path: (mode, id of its content); odd: not UTF-8; links: where they lead
+    def __init__(
+        self,
+        files: dict[str, tuple[str, str]],
+        texts: dict[str, str],
+        odd: dict[str, bytes],
+        links: dict[str, str],
+        unread: list[str] = (),
+    ):
+        self.files, self.texts, self.odd, self.links = (
+            files,
+            texts,
+            odd,
+            links,
+        )  # path: (mode, id of its content); odd: not UTF-8; links: where they lead
         self.unread = list(unread)
         self.folders = {""} | {d for p in files for d in above(p)}
         self.named: dict[str, list[str]] = defaultdict(list)
@@ -52,7 +74,12 @@ class Tree:
             self.named[p.rsplit("/", 1)[-1]].append(p)
 
     def after(self, moves: dict[str, str], texts: dict[str, str]) -> Tree:
-        return Tree({moves.get(p, p): v for p, v in self.files.items()}, {moves.get(p, p): texts.get(p, t) for p, t in self.texts.items()}, self.odd, self.links)
+        return Tree(
+            {moves.get(p, p): v for p, v in self.files.items()},
+            {moves.get(p, p): texts.get(p, t) for p, t in self.texts.items()},
+            self.odd,
+            self.links,
+        )
 
     def ending(self, path: str) -> list[str]:
         """The files whose path ends in this one."""
@@ -67,7 +94,9 @@ def above(path: str) -> list[str]:
     return out
 
 
-def read(repo: str, at: str, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> Tree:
+def read(
+    repo: str, at: str, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False
+) -> Tree:
     got = git.ask(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", at)
     if got is None:
         raise ValueError(f"{repo} cannot be read with git.")
@@ -110,7 +139,9 @@ class Text:
         self.docs = self.ext in DOCS
         self.starts = [0, *(m.end() for m in re.finditer("\n", text))]
         self._talk: dict[int, tuple[int, int]] = {}
-        self._docs: list[tuple[int, int]] | None = None if self.ext == ".py" and ('"""' in text or "\'\'\'" in text) else []  # None: not looked yet
+        self._docs: list[tuple[int, int]] | None = (
+            None if self.ext == ".py" and ('"""' in text or "'''" in text) else []
+        )  # None: not looked yet
 
     def line(self, at: int) -> tuple[int, int]:
         """Where its line begins and ends."""
@@ -128,7 +159,9 @@ class Text:
         """Is this place a comment, or in a document? Then nothing is started from here."""
         a, b = self.line(at)
         if self.docs:
-            return not (self.ext == ".txt" and end and self.text[a:b].strip() == self.text[at:end])  # a list of names, one on each line, is for a program
+            return not (
+                self.ext == ".txt" and end and self.text[a:b].strip() == self.text[at:end]
+            )  # a list of names, one on each line, is for a program
         if b - a > LONG:
             return False
         if self._docs != []:
@@ -170,6 +203,7 @@ class Hit:
     """One place that has the name of a file. base: the folder that its path begins at.
 
     how: “import” begins at the file that says it, “path” at base, “parts” is in pieces, “dots”, “dotted” and “from” are modules of Python, “stop” is not understood."""
+
     __slots__ = ("path", "at", "end", "of", "how", "base", "why")
 
     def __init__(self, path: str, at: int, end: int, of: str, how: str, base: str = "", why: str = ""):
@@ -178,14 +212,20 @@ class Hit:
 
 # ---- imports of JavaScript, TypeScript and Dart ----
 
-_IMPORT = re.compile(r"""(?:\bfrom|\bimport|\bexport|<reference\s{1,9}path=|\bpart(?:\s{1,9}of)?|(?:\b(?:require|import|requireActual|requireMock|importActual|importMock|mock|unmock|doMock|dontMock|setMock|unstable_mockModule)|\brequire\.resolve|\bimport\.meta\.resolve)\s{0,9}(?:<[^<>\n]{0,200}>)?\()\s{0,200}(['"`])([^'"`\n]{1,500})\1""")
+_IMPORT = re.compile(
+    r"""(?:\bfrom|\bimport|\bexport|<reference\s{1,9}path=|\bpart(?:\s{1,9}of)?|(?:\b(?:require|import|requireActual|requireMock|importActual|importMock|mock|unmock|doMock|dontMock|setMock|unstable_mockModule)|\brequire\.resolve|\bimport\.meta\.resolve)\s{0,9}(?:<[^<>\n]{0,200}>)?\()\s{0,200}(['"`])([^'"`\n]{1,500})\1"""
+)
 
 
 def imports(text: str, ext: str) -> dict[int, tuple[int, str]]:
     """Where each import begins: (where it ends, what it says). One that goes on after its quotes is put together, and is not one of these."""
     if ext not in IMPORTS:
         return {}
-    return {m.start(2): (m.end(2), m[2]) for m in _IMPORT.finditer(text) if not re.match(r"\s{0,9}\+", text[m.end():m.end() + 10]) and "${" not in m[2]}
+    return {
+        m.start(2): (m.end(2), m[2])
+        for m in _IMPORT.finditer(text)
+        if not re.match(r"\s{0,9}\+", text[m.end() : m.end() + 10]) and "${" not in m[2]
+    }
 
 
 @lru_cache(4096)
@@ -200,10 +240,15 @@ def imported(tree: Tree, here: str, spec: str) -> str | None:
     whole = join(posixpath.dirname(here), spec)
     if whole is None:
         return None
-    tries = [whole, *(whole + e for e in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts", ".json", ".dart"))]
+    tries = [
+        whole,
+        *(whole + e for e in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts", ".json", ".dart")),
+    ]
     stem, end = posixpath.splitext(whole)
     if end in (".js", ".jsx", ".mjs", ".cjs"):  # TypeScript names the file it will become
-        tries += [stem + e for e in {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}[end]]
+        tries += [
+            stem + e for e in {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cjs": (".cts",)}[end]
+        ]
     tries += [f"{whole}/index{e}" for e in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")]
     return next((t for t in tries if t in tree.files), None)
 
@@ -214,10 +259,16 @@ Q = r"""['"`]"""
 SELF = r"""(?:"?\$0"?|"?\$\{0\}"?|"?\$\{BASH_SOURCE(?:\[0\])?(?::-\$0|:-\$\{0\})?\}"?|"?\$BASH_SOURCE"?)"""
 REAL = rf"""(?:{SELF}|"?\$\((?:readlink -f|realpath)\s{{1,9}}(?:--\s{{1,9}})?{SELF}\)"?)"""
 DIRNAME = rf"""(?:\$\(\s{{0,9}}dirname\s{{1,9}}(?:--\s{{1,9}})?{REAL}\s{{0,9}}\)|`\s{{0,9}}dirname\s{{1,9}}(?:--\s{{1,9}})?{REAL}\s{{0,9}}`|\$\{{(?:0|BASH_SOURCE(?:\[0\])?)%/\*\}})"""
-_SET = {"sh": re.compile(r"^[ \t]{0,40}(?:(?:export|readonly|local|declare(?: -\w+)?)[ \t]{1,9})?(\w+)=([^\n]{1,300})$", re.M),
-        "ps": re.compile(r"^[ \t]{0,40}\$(?:script:)?(\w+)[ \t]{0,9}=(?!=)[ \t]{0,9}([^\n]{1,300})$", re.M | re.I),
-        "py": re.compile(r"^[ \t]{0,40}(\w+)[ \t]{0,9}(?::[ \t]{0,9}[\w.]{1,40}[ \t]{0,9})?=(?!=)[ \t]{0,9}([^\n]{1,300})$", re.M),
-        "js": re.compile(r"\b(?:const|let|var)[ \t]{1,9}(\w+)[ \t]{0,9}=(?!=)[ \t]{0,9}([^\n;]{1,300})")}
+_SET = {
+    "sh": re.compile(
+        r"^[ \t]{0,40}(?:(?:export|readonly|local|declare(?: -\w+)?)[ \t]{1,9})?(\w+)=([^\n]{1,300})$", re.M
+    ),
+    "ps": re.compile(r"^[ \t]{0,40}\$(?:script:)?(\w+)[ \t]{0,9}=(?!=)[ \t]{0,9}([^\n]{1,300})$", re.M | re.I),
+    "py": re.compile(
+        r"^[ \t]{0,40}(\w+)[ \t]{0,9}(?::[ \t]{0,9}[\w.]{1,40}[ \t]{0,9})?=(?!=)[ \t]{0,9}([^\n]{1,300})$", re.M
+    ),
+    "js": re.compile(r"\b(?:const|let|var)[ \t]{1,9}(\w+)[ \t]{0,9}=(?!=)[ \t]{0,9}([^\n;]{1,300})"),
+}
 _TAIL = r"((?:/[\w.-]{1,60}){0,9})/?"
 
 
@@ -237,9 +288,13 @@ def _folder(value: str, kind: str, here: str, known: dict[str, str | None]) -> s
 
     def parts(some: str) -> str:
         return "/".join(x for _, x in re.findall(r"""(['"])([^'"]*)\1""", some))
+
     many = r"""((?:\s{0,9},\s{0,9}(?:'[^'"\n]{0,60}'|"[^'"\n]{0,60}")){1,6})\s{0,9}"""
     if kind == "sh":
-        if m := re.fullmatch(r'"?\$\(\s{0,9}cd\s{1,9}(?:--\s{1,9}|-P\s{1,9})?(.{1,150}?)\s{0,9}(?:>\s?/dev/null\s{1,9}(?:2>&1\s{1,9})?)?(?:&&|;)\s{0,9}pwd(?:\s-P)?\s{0,9}\)"?', value):
+        if m := re.fullmatch(
+            r'"?\$\(\s{0,9}cd\s{1,9}(?:--\s{1,9}|-P\s{1,9})?(.{1,150}?)\s{0,9}(?:>\s?/dev/null\s{1,9}(?:2>&1\s{1,9})?)?(?:&&|;)\s{0,9}pwd(?:\s-P)?\s{0,9}\)"?',
+            value,
+        ):
             value = m[1]
         if m := re.fullmatch(rf'"?{DIRNAME}"?{_TAIL}"?', value):
             return step(here, m[1])
@@ -249,26 +304,49 @@ def _folder(value: str, kind: str, here: str, known: dict[str, str | None]) -> s
         value = re.sub(r"^\(\s?(.*?)\s?\)$", r"\1", value)
         if m := re.fullmatch(r"\$\{?(\w+)\}?", value):
             return var(m[1])
-        if re.fullmatch(r"Split-Path(?:\s-Parent|\s-Path){0,2}\s\$(?:MyInvocation\.MyCommand\.(?:Path|Definition)|PSCommandPath)(?:\s-Parent)?", value, re.I):
+        if re.fullmatch(
+            r"Split-Path(?:\s-Parent|\s-Path){0,2}\s\$(?:MyInvocation\.MyCommand\.(?:Path|Definition)|PSCommandPath)(?:\s-Parent)?",
+            value,
+            re.I,
+        ):
             return here
         if m := re.fullmatch(r"(?:Split-Path)(?:\s-Parent)?(?:\s-Path)?\s\$(\w+)(?:\s-Parent)?", value, re.I):
             return step(var(m[1]), "..")
-        if m := re.fullmatch(r"(?:Resolve-Path\s\(?)?(?:Join-Path\s\$(\w+)\s['\"]?([\w./\\-]{1,80})['\"]?|\"\$(\w+)[\\/]([\w./\\-]{1,80})\")\)?", value, re.I):
+        if m := re.fullmatch(
+            r"(?:Resolve-Path\s\(?)?(?:Join-Path\s\$(\w+)\s['\"]?([\w./\\-]{1,80})['\"]?|\"\$(\w+)[\\/]([\w./\\-]{1,80})\")\)?",
+            value,
+            re.I,
+        ):
             return step(var(m[1] or m[3]), (m[2] or m[4]).replace("\\", "/"))
     elif kind == "py":
         value = re.sub(r"^(?:str|os\.fspath)\((.*)\)$", r"\1", value)
-        if m := re.fullmatch(r"(?:pathlib\.)?Path\(\s?__file__\s?\)(?:\.(?:resolve|absolute)\(\))?((?:\.parent)+|\.parents\[(\d)\])((?:\s?/\s?(?:'[^'\"\n]{0,60}'|\"[^'\"\n]{0,60}\")){0,6})", value):
+        if m := re.fullmatch(
+            r"(?:pathlib\.)?Path\(\s?__file__\s?\)(?:\.(?:resolve|absolute)\(\))?((?:\.parent)+|\.parents\[(\d)\])((?:\s?/\s?(?:'[^'\"\n]{0,60}'|\"[^'\"\n]{0,60}\")){0,6})",
+            value,
+        ):
             return step(here, "/".join([*[".."] * (int(m[2]) if m[2] else m[1].count(".parent") - 1), parts(m[3])]))
-        if m := re.fullmatch(r"((?:(?:os\.)?path\.dirname\(|dirname\()+)(?:(?:os\.)?path\.(?:abspath|realpath)\(\s?__file__\s?\)|__file__)(\)+)", value):
+        if m := re.fullmatch(
+            r"((?:(?:os\.)?path\.dirname\(|dirname\()+)(?:(?:os\.)?path\.(?:abspath|realpath)\(\s?__file__\s?\)|__file__)(\)+)",
+            value,
+        ):
             return step(here, "/".join([".."] * (m[1].count("dirname") - 1)))
         if m := re.fullmatch(r"(\w+)((?:\.parent)*)((?:\s?/\s?(?:'[^'\"\n]{0,60}'|\"[^'\"\n]{0,60}\")){0,6})", value):
             return step(var(m[1]), "/".join([*[".."] * m[2].count(".parent"), parts(m[3])]))
-        if m := re.fullmatch(rf"(?:os\.)?(?:path\.)?(?:abspath\(|normpath\(|realpath\()?(?:os\.)?(?:path\.)?join\(\s?(\w+){many}\){{1,2}}", value):
+        if m := re.fullmatch(
+            rf"(?:os\.)?(?:path\.)?(?:abspath\(|normpath\(|realpath\()?(?:os\.)?(?:path\.)?join\(\s?(\w+){many}\){{1,2}}",
+            value,
+        ):
             return step(var(m[1]), parts(m[2]))
     elif kind == "js":
-        if re.fullmatch(r"(?:path\.)?dirname\(\s?(?:(?:url\.)?fileURLToPath\(\s?import\.meta\.url\s?\)|__filename|import\.meta\.filename)\s?\)", value):
+        if re.fullmatch(
+            r"(?:path\.)?dirname\(\s?(?:(?:url\.)?fileURLToPath\(\s?import\.meta\.url\s?\)|__filename|import\.meta\.filename)\s?\)",
+            value,
+        ):
             return here
-        if m := re.fullmatch(r"(?:url\.)?fileURLToPath\(\s?new URL\(\s?['\"](\.[./\w-]{0,80})['\"]\s?,\s?import\.meta\.url\s?\)\s?\)", value):
+        if m := re.fullmatch(
+            r"(?:url\.)?fileURLToPath\(\s?new URL\(\s?['\"](\.[./\w-]{0,80})['\"]\s?,\s?import\.meta\.url\s?\)\s?\)",
+            value,
+        ):
             return step(here, m[1]) if m[1].endswith(("/", ".")) else None
         if m := re.fullmatch(r"(__dirname|import\.meta\.dirname|\w+)", value):
             return var(m[1])
@@ -282,7 +360,10 @@ def folders(t: Text) -> dict[str, str | None]:
     kind = _kind(t.ext)
     if not kind:
         return {}
-    known: dict[str, str | None] = {"ps": {"psscriptroot": t.here}, "js": {"__dirname": t.here, "import.meta.dirname": t.here}}.get(kind, {})
+    known: dict[str, str | None] = {
+        "ps": {"psscriptroot": t.here},
+        "js": {"__dirname": t.here, "import.meta.dirname": t.here},
+    }.get(kind, {})
     seen: set[str] = set()
     for m in _SET[kind].finditer(t.text):
         name = m[1].lower() if kind == "ps" else m[1]
@@ -296,24 +377,28 @@ def folders(t: Text) -> dict[str, str | None]:
 
 _TOKEN = re.compile(r"[\w@~.+/\\-]+")
 _JOINED = re.compile(r"""((?:(['"])[\w@.-]{1,80}(?:/[\w@.-]{1,80}){0,9}\2\s{0,9}[,/]\s{0,9}){1,9})(['"])$""")
-_STARTS = re.compile(r"(?:\b(?:node|nodemon|tsx|ts-node|bun|deno|zx|jiti)(?:\s{1,3}(?:run|watch|--?[\w-]{1,30}(?:=\S{1,40})?)){0,4}\s{1,3})$")
+_STARTS = re.compile(
+    r"(?:\b(?:node|nodemon|tsx|ts-node|bun|deno|zx|jiti)(?:\s{1,3}(?:run|watch|--?[\w-]{1,30}(?:=\S{1,40})?)){0,4}\s{1,3})$"
+)
 
 
 def _command(t: Text, at: int) -> str:
     """What the line says before this place. In .json, only what the same string says."""
-    line = t.text[max(t.line(at)[0], at - 2000):at]
+    line = t.text[max(t.line(at)[0], at - 2000) : at]
     return re.split(r'(?<!\\)"', line)[-1] if t.ext == ".json" else line
 
 
 def elsewhere(t: Text, at: int) -> bool:
     """Does the line work in another folder?"""
-    return bool(re.search(r"\bcd\s|--prefix|--dir|--cwd|\s-C\s|\bpushd\s|\bPush-Location\s|\bSet-Location\s", _command(t, at)))
+    return bool(
+        re.search(r"\bcd\s|--prefix|--dir|--cwd|\s-C\s|\bpushd\s|\bPush-Location\s|\bSet-Location\s", _command(t, at))
+    )
 
 
 def _place(tree: Tree, t: Text, said: str, at: int, known: dict[str, str | None]) -> tuple[str, str, int, str]:
     """(file, base, where its path begins, why not) for a path in a text that is no import. The file is empty when it cannot be told."""
     text, path = t.text, t.path
-    before = text[max(0, at - 1):at]
+    before = text[max(0, at - 1) : at]
     if "//" in said.replace("\\", "/") and before == ":":
         return "", "", at, "is named in an address on the internet"
     said = re.sub(r"[\\/]+", "/", said) if "\\\\" in said else said.replace("\\", "/")
@@ -328,8 +413,10 @@ def _place(tree: Tree, t: Text, said: str, at: int, known: dict[str, str | None]
         base = known.get(name.lower() if t.ext == ".ps1" else name) if before == "$" else None
         said, at, before = said[cut:], at + cut, "}"
     elif said.startswith("/"):
-        back = text[max(0, at - 120):at]
-        if m := re.search((r"\$?" if t.ext == ".py" else r"\$") + r"\{([\w.]{1,60})\}\"?$|\$(\w{1,60})\"$", back):  # "$ROOT"/scripts/a.sh, ${ROOT}/scripts/a.sh
+        back = text[max(0, at - 120) : at]
+        if m := re.search(
+            (r"\$?" if t.ext == ".py" else r"\$") + r"\{([\w.]{1,60})\}\"?$|\$(\w{1,60})\"$", back
+        ):  # "$ROOT"/scripts/a.sh, ${ROOT}/scripts/a.sh
             name = m[1] or m[2]
             base, before = known.get(name.lower() if t.ext == ".ps1" else name), "}"
         elif t.ext in SHELL and re.search(DIRNAME + r"\"?$", back):
@@ -343,7 +430,9 @@ def _place(tree: Tree, t: Text, said: str, at: int, known: dict[str, str | None]
     hole = said.startswith("/")
     if hole:
         said, at = said[1:], at + 1
-        if before not in ("}", ")", "%", ">") and not (before in ("", " ", "\n", "\t", "!") and path.rsplit("/", 1)[-1] in ROOTED):
+        if before not in ("}", ")", "%", ">") and not (
+            before in ("", " ", "\n", "\t", "!") and path.rsplit("/", 1)[-1] in ROOTED
+        ):
             return "", "", at, "is named with a path that begins at the top of a computer"
     if said.startswith("~") or not said:
         return "", "", at, "is named in the folder of a person"
@@ -363,13 +452,18 @@ def _place(tree: Tree, t: Text, said: str, at: int, known: dict[str, str | None]
     if hole:
         if len(like) != 1 or "/" not in ends or ends != said:
             return "", "", at, "has a path that is put together while the code runs"
-        return like[0], like[0][:-len(ends)].rstrip("/"), at, ""
+        return like[0], like[0][: -len(ends)].rstrip("/"), at, ""
     found: dict[str, str] = {}
     for b in ["", *above(path)]:
         if (whole := join(b, said)) in tree.files:
             found.setdefault(whole, b)
     other = elsewhere(t, at)
-    if other and (m := re.fullmatch(r"(?:.{0,40}\brun:\s{1,9})?\s{0,40}cd\s{1,9}([\w@./-]{1,200})\s{0,9}&&(?:(?!\bcd\s|\bpushd\s|--prefix|--dir|--cwd|\s-C\s)[^\n]){0,1900}", _command(t, at))):
+    if other and (
+        m := re.fullmatch(
+            r"(?:.{0,40}\brun:\s{1,9})?\s{0,40}cd\s{1,9}([\w@./-]{1,200})\s{0,9}&&(?:(?!\bcd\s|\bpushd\s|--prefix|--dir|--cwd|\s-C\s)[^\n]){0,1900}",
+            _command(t, at),
+        )
+    ):
         b = join(t.here if path.rsplit("/", 1)[-1] == "package.json" else "", m[1])  # “cd app && node a.js” says it all
         if b in tree.folders and (whole := join(b, said)) in tree.files:
             return whole, b, at, ""
@@ -377,34 +471,57 @@ def _place(tree: Tree, t: Text, said: str, at: int, known: dict[str, str | None]
     if package and not other and (own := join(t.here, said)) in tree.files:
         return own, t.here, at, ""
     if len(found) == 1 and len(like) <= 1:
-        (whole, b), = found.items()
+        ((whole, b),) = found.items()
         if "/" not in ends and b != "" and not other:
             return "", "", at, BARE
         return whole, b, at, ""
-    if not found and len(like) == 1 and "/" in ends and ends == said.removeprefix("./"):  # “cd app && node scripts/a.js”
-        return like[0], like[0][:-len(ends)].rstrip("/"), at, ""
-    return "", "", at, BARE if "/" not in ends else "has the same name as another file, and it is not clear which one is meant" if len(like) > 1 else "is named with a path that leads nowhere from there"
+    if (
+        not found and len(like) == 1 and "/" in ends and ends == said.removeprefix("./")
+    ):  # “cd app && node scripts/a.js”
+        return like[0], like[0][: -len(ends)].rstrip("/"), at, ""
+    return (
+        "",
+        "",
+        at,
+        BARE
+        if "/" not in ends
+        else "has the same name as another file, and it is not clear which one is meant"
+        if len(like) > 1
+        else "is named with a path that leads nowhere from there",
+    )
 
 
 def _beside(t: Text, at: int, known: dict[str, str | None]) -> tuple[str | None, int | None]:
     """join(HERE, "a.js"), HERE / "sub" / "a.py", Join-Path $PSScriptRoot 'a.ps1': the folder that its last part begins at."""
     if not known and t.ext != ".py":
         return None, None
-    back = t.text[max(0, at - 300):at]
+    back = t.text[max(0, at - 300) : at]
     middle = ""
     if j := _JOINED.search(back):
         middle = "/".join(x for _, x in re.findall(r"""(['"])([^'"]*)\1""", j[1]))
-        back = back[:j.start()]
+        back = back[: j.start()]
     if t.ext == ".ps1":
-        m = re.search(r"Join-Path\s(?:-Path\s)?\$(\w{1,60})((?:\s(?:'[\w./\\-]{1,80}'|\"[\w./\\-]{1,80}\")){0,6})\s(?:-ChildPath\s)?['\"]?$", back, re.I)
+        m = re.search(
+            r"Join-Path\s(?:-Path\s)?\$(\w{1,60})((?:\s(?:'[\w./\\-]{1,80}'|\"[\w./\\-]{1,80}\")){0,6})\s(?:-ChildPath\s)?['\"]?$",
+            back,
+            re.I,
+        )
         name = m and m[1].lower()
         middle = "/".join(re.findall(r"[\w./-]+", m[2].replace("\\", "/"))) if m else ""
-    elif t.ext == ".py" and (m := re.search(r"Path\(\s?__file__\s?\)(?:\.(?:resolve|absolute)\(\))?((?:\.parent)+)\s?/\s?['\"]?$", back)):
+    elif t.ext == ".py" and (
+        m := re.search(r"Path\(\s?__file__\s?\)(?:\.(?:resolve|absolute)\(\))?((?:\.parent)+)\s?/\s?['\"]?$", back)
+    ):
         return join(t.here, "/".join([*[".."] * (m[1].count(".parent") - 1), middle]) or "."), at
-    elif t.ext == ".py" and re.search(r"join\(\s?(?:os\.)?path\.dirname\((?:(?:os\.)?path\.(?:abspath|realpath)\(\s?__file__\s?\)|__file__)\),\s?['\"]?$", back):
+    elif t.ext == ".py" and re.search(
+        r"join\(\s?(?:os\.)?path\.dirname\((?:(?:os\.)?path\.(?:abspath|realpath)\(\s?__file__\s?\)|__file__)\),\s?['\"]?$",
+        back,
+    ):
         return join(t.here, middle or "."), at
     else:
-        m = re.search(r"(?:\b(?:join|resolve|joinpath)\(\s{0,9}((?:import\.meta\.dirname)|\w{1,60})\s{0,9},|(?<![\w.)\]])(\w{1,60})\s{0,9}/)\s{0,9}['\"]?$", back)
+        m = re.search(
+            r"(?:\b(?:join|resolve|joinpath)\(\s{0,9}((?:import\.meta\.dirname)|\w{1,60})\s{0,9},|(?<![\w.)\]])(\w{1,60})\s{0,9}/)\s{0,9}['\"]?$",
+            back,
+        )
         name = m and (m[1] or m[2])
     if not name or known.get(name) is None or back[-1:] not in ("'", '"') and not middle and t.ext != ".ps1":
         return None, None
@@ -413,7 +530,7 @@ def _beside(t: Text, at: int, known: dict[str, str | None]) -> tuple[str | None,
 
 def _in_parts(tree: Tree, t: Text, at: int, end: int, said: str) -> str:
     """The file that join(ROOT, "scripts", "a.ts") and ROOT / "scripts" / "a.py" mean."""
-    if t.text[end:end + 1] not in ("'", '"') or not (j := _JOINED.search(t.text[max(0, at - 300):at])):
+    if t.text[end : end + 1] not in ("'", '"') or not (j := _JOINED.search(t.text[max(0, at - 300) : at])):
         return ""
     whole = "/".join([*(x for _, x in re.findall(r"""(['"])([^'"]*)\1""", j[1])), said])
     while whole.startswith(("../", "./")):
@@ -424,19 +541,32 @@ def _in_parts(tree: Tree, t: Text, at: int, end: int, said: str) -> str:
 
 def _called(text: str, at: int) -> bool:
     """Is this place between the brackets of a call that takes the name of a file or a module?"""
-    back = text[max(0, at - 300):at]
-    began = max(back.rfind(f"{w}(") for w in ("join", "resolve", "require", "import", "joinpath", "import_module", "__import__", "run_module", "run_path"))
+    back = text[max(0, at - 300) : at]
+    began = max(
+        back.rfind(f"{w}(")
+        for w in (
+            "join",
+            "resolve",
+            "require",
+            "import",
+            "joinpath",
+            "import_module",
+            "__import__",
+            "run_module",
+            "run_path",
+        )
+    )
     return began >= 0 and back.count("(", began) > back.count(")", began)
 
 
 def _last_part(t: Text, at: int, end: int, p: str) -> bool:
     """Is “seed” the last part of a path in pieces, such as join(ROOT, 'scripts', 'seed')? It may mean seed.js."""
     text = t.text
-    if not re.match(r"['\"`]\s{0,9}\)", text[end:end + 12]):
+    if not re.match(r"['\"`]\s{0,9}\)", text[end : end + 12]):
         return False
     if not _called(text, at):
         return False
-    back = text[max(0, at - 300):at]
+    back = text[max(0, at - 300) : at]
     if j := _JOINED.search(back):
         near = [x for _, x in re.findall(r"""(['"])([^'"]*)\1""", j[1])][-1].rsplit("/", 1)[-1]
         return near in ("..", ".") or near == posixpath.dirname(p).rsplit("/", 1)[-1]
@@ -448,16 +578,27 @@ def _last_part(t: Text, at: int, end: int, p: str) -> bool:
 _HOLES = r"\$\{\{[^{}\n]{1,80}\}\}|\$\{[^{}\n]{1,60}\}|\$\([^()\n]{1,60}\)|\$\w{1,60}|\$[*@<^?]|\{[^{}\s]{0,60}\}|(?<=[\w/.\\-])\{[^{}\n]{0,60}\}|%[sd]|%[\w~]{1,40}%|%%?~?\w|\([^()\s]{0,80}\|[^()\s]{0,80}\)|\*{1,2}"
 _HOLE = re.compile(_HOLES)
 _PIECES = re.compile(r"(?:[\w@~/.\\-]+|" + _HOLES + ")+")
-_FEW = re.compile(r"\$\{[^{}\n]{1,60}\}|\$\w{1,60}|%[sd]|\([^()\s]{0,80}\|[^()\s]{0,80}\)|\*{1,2}")  # in JavaScript and the like { } is code
-_PLUS = re.compile(r"""(['"`])([\w@~/.\\-]{0,200})\1\s{0,9}\+(?:\s{0,9}[\w.$\[\]()]{1,60}\s{0,9}\+\s{0,9}(['"`])([\w@~/.\\-]{0,200})\3)?|\+\s{0,9}(['"`])([\w@~/.\\-]{1,200})\5""")
+_FEW = re.compile(
+    r"\$\{[^{}\n]{1,60}\}|\$\w{1,60}|%[sd]|\([^()\s]{0,80}\|[^()\s]{0,80}\)|\*{1,2}"
+)  # in JavaScript and the like { } is code
+_PLUS = re.compile(
+    r"""(['"`])([\w@~/.\\-]{0,200})\1\s{0,9}\+(?:\s{0,9}[\w.$\[\]()]{1,60}\s{0,9}\+\s{0,9}(['"`])([\w@~/.\\-]{0,200})\3)?|\+\s{0,9}(['"`])([\w@~/.\\-]{1,200})\5"""
+)
 
 
 def _loop(t: Text, piece: str, known: dict[str, list[str]]) -> list[str]:
     """“for t in lint build; do bash scripts/$t.sh”: the names that this can be. Empty when it cannot be told."""
-    if t.ext not in SHELL | {"", ".yml", ".yaml", ".mk"} or "for " not in t.text or not (var := re.search(r"\$\{?([A-Za-z_]\w{0,60})\}?", piece)) or len(_HOLE.findall(piece)) != 1:
+    if (
+        t.ext not in SHELL | {"", ".yml", ".yaml", ".mk"}
+        or "for " not in t.text
+        or not (var := re.search(r"\$\{?([A-Za-z_]\w{0,60})\}?", piece))
+        or len(_HOLE.findall(piece)) != 1
+    ):
         return []
     if (name := var[1]) not in known:
-        once = len(re.findall(rf"\bfor\s{{1,9}}{name}\b", t.text)) == 1 and not re.search(rf"\b{name}=|\bread\b[^\n]{{0,60}}\b{name}\b", t.text)
+        once = len(re.findall(rf"\bfor\s{{1,9}}{name}\b", t.text)) == 1 and not re.search(
+            rf"\b{name}=|\bread\b[^\n]{{0,60}}\b{name}\b", t.text
+        )
         loop = once and re.search(rf"\bfor\s{{1,9}}{name}\s{{1,9}}in\s{{1,9}}([\w.\- \t]{{1,2000}})(?:;|\n)", t.text)
         known[name] = loop[1].split() if loop else []
     return [piece.replace(var[0], x) for x in known[name]]
@@ -482,10 +623,21 @@ def _holed(text: str, holes: re.Pattern = _HOLE) -> list[tuple[int, str]]:
         if len(piece) > 400:
             continue
         if m := _EITHER.search(piece):  # scripts/(old|legacy) in an expression: each of them, and all that begins so
-            out += [(a, y) for x in m[1].split("|")[:20] for more in ("", "%s") if "/" in (y := piece.replace(m[0], x) + more)]
+            out += [
+                (a, y)
+                for x in m[1].split("|")[:20]
+                for more in ("", "%s")
+                if "/" in (y := piece.replace(m[0], x) + more)
+            ]
         elif _HOLE.sub("", piece):
             out.append((a, piece))
-        out += [(a, x[0]) for h in _HOLE.findall(piece) if len(h) > 5 for x in _PIECES.finditer(h[2:-1]) if _HOLE.sub("", x[0]) not in ("", x[0])]
+        out += [
+            (a, x[0])
+            for h in _HOLE.findall(piece)
+            if len(h) > 5
+            for x in _PIECES.finditer(h[2:-1])
+            if _HOLE.sub("", x[0]) not in ("", x[0])
+        ]
     return out
 
 
@@ -503,7 +655,9 @@ def _made(t: Text, targets: list[str], out: list[Hit]) -> None:
                 if (p := whole.get(re.sub(r"[\\/]+", "/", x).rsplit("/", 1)[-1])) and not t.talk(at):
                     out.append(Hit(t.path, at, at + 1, p, "stop", why=PUT_TOGETHER))
             if not some:
-                if any(h.strip("*") for h in _HOLE.findall(piece)):  # else it is a pattern such as *.py, and patterns() looks at those
+                if any(
+                    h.strip("*") for h in _HOLE.findall(piece)
+                ):  # else it is a pattern such as *.py, and patterns() looks at those
                     seen[piece] = _HOLE.sub("\0", piece)
         if (x := seen[piece]) and len(kinds[x]) < 100:
             kinds[x].append(at)
@@ -512,15 +666,27 @@ def _made(t: Text, targets: list[str], out: list[Hit]) -> None:
             kinds[f"{m[2]}\0{m[4] or ''}" if m[2] is not None else f"\0{m[6]}"].append(m.start())
     forms: dict[tuple, int] = {}
     places = {posixpath.basename(posixpath.dirname(p)) for p in targets}
-    loads = t.ext in work.CODE and bool(re.search(r"\brequire\(|import_module|__import__|\brunpy\b|\bimport\(|\b(?:join|resolve)\(", t.text))
-    names = {p: (n, posixpath.splitext(n)[0], [n, *([posixpath.splitext(n)[0] + ".js"] if n.endswith((".ts", ".tsx")) else [])]) for p in targets for n in [posixpath.basename(p)]}
+    loads = t.ext in work.CODE and bool(
+        re.search(r"\brequire\(|import_module|__import__|\brunpy\b|\bimport\(|\b(?:join|resolve)\(", t.text)
+    )
+    names = {
+        p: (
+            n,
+            posixpath.splitext(n)[0],
+            [n, *([posixpath.splitext(n)[0] + ".js"] if n.endswith((".ts", ".tsx")) else [])],
+        )
+        for p in targets
+        for n in [posixpath.basename(p)]
+    }
     for k, places_ in kinds.items():
         k = re.sub(r"\\+\.", ".", k)
         *up, last = re.sub(r"[\\/]+", "/", k).strip("^").split("/")
         if "\0" not in last or not up and not re.search(r"\w", last):
             continue
         if not up and posixpath.splitext(last)[1].lower() not in work.CODE | {".\0"}:
-            places_ = [a for a in places_ if loads and _called(t.text, a)]  # else it is a word with something behind it, and no name of a file
+            places_ = [
+                a for a in places_ if loads and _called(t.text, a)
+            ]  # else it is a word with something behind it, and no name of a file
         literal = []
         for x in reversed(up):
             if "\0" in x:
@@ -535,15 +701,25 @@ def _made(t: Text, targets: list[str], out: list[Hit]) -> None:
         if not near and not last.strip("\0"):
             places_ = [a for a in places_ if loads and _called(t.text, a)]
         pieces, end = last.split("\0"), posixpath.splitext(last)[1]
-        fits = [p for p, (_, stem, some) in names.items() if any(work._fits(pieces, n) for n in some) or ("\0" in end or not end) and work._fits(pieces, stem)]
+        fits = [
+            p
+            for p, (_, stem, some) in names.items()
+            if any(work._fits(pieces, n) for n in some) or ("\0" in end or not end) and work._fits(pieces, stem)
+        ]
         if fits and (at := next((a for a in places_ if not t.talk(a)), None)) is not None:
-            forms.setdefault((last, near, k.startswith(("./", "../")) and "\0" not in "".join(up), "/".join(up), tuple(fits)), at)
+            forms.setdefault(
+                (last, near, k.startswith(("./", "../")) and "\0" not in "".join(up), "/".join(up), tuple(fits)), at
+            )
     if not forms:
         return
     words, near_by = None, None
 
     def quoted() -> set[str]:
-        return {f"/{m[1]}" for m in re.finditer(r"""(?<=["'`/=])([\w@.-]{1,100})/?(?=["'`\n;])""", t.text) if not t.talk(m.start())}
+        return {
+            f"/{m[1]}"
+            for m in re.finditer(r"""(?<=["'`/=])([\w@.-]{1,100})/?(?=["'`\n;])""", t.text)
+            if not t.talk(m.start())
+        }
 
     def said() -> set[str]:
         """All words of it. With its ending a name is a path, and those are looked at already, as are imports."""
@@ -551,6 +727,7 @@ def _made(t: Text, targets: list[str], out: list[Hit]) -> None:
         if t.ext in IMPORTS:
             text = _IMPORT.sub(lambda m: " " * len(m[0]), text)
         return {m[0] for m in re.finditer(r"[\w-]+(?:\.\w+)?", text) if not t.talk(m.start())}
+
     for p in targets:
         d, stem = posixpath.dirname(p), names[p][1]
         for (last, near, relative, up, fits), at in forms.items():
@@ -573,7 +750,9 @@ def _made(t: Text, targets: list[str], out: list[Hit]) -> None:
                         break
                 if last.strip("\0") == "" and not re.search(r"[-_\d]", stem):
                     continue
-                words = said() if words is None else words  # nothing to go by: then it counts when the rest of the name is in this text too
+                words = (
+                    said() if words is None else words
+                )  # nothing to go by: then it counts when the rest of the name is in this text too
                 if stem not in words:
                     continue
             out.append(Hit(t.path, at, at + 1, p, "stop", why=PUT_TOGETHER))
@@ -584,42 +763,62 @@ def _made(t: Text, targets: list[str], out: list[Hit]) -> None:
 
 _CALLS = r"\b(?:readdir|readdirSync|opendir|opendirSync|listdir|scandir|iterdir|i?glob|globSync|listSync|fg|iter_modules|walk_packages|context|requireDir|require_dir|autoload)\s{0,9}\("
 _LISTS = re.compile(_CALLS)
-_LISTS_SH = re.compile(_CALLS + r"|(?<![\w$.-])(?:[Gg]et-[Cc]hild[Ii]tem|gci|GCI|dir|DIR|ls|LS)\b(?!\s?=)|\bfind\s|\bfor\s{1,9}\w{1,60}\s{1,9}in\s")
+_LISTS_SH = re.compile(
+    _CALLS
+    + r"|(?<![\w$.-])(?:[Gg]et-[Cc]hild[Ii]tem|gci|GCI|dir|DIR|ls|LS)\b(?!\s?=)|\bfind\s|\bfor\s{1,9}\w{1,60}\s{1,9}in\s"
+)
 
 
 def _lists(t: Text, targets: list[str], out: list[Hit]) -> None:
     """What goes through one folder finds nothing in a folder that is in it. What goes through all of them finds a file at its new place too."""
     text, shell = t.text, t.ext not in work.CODE - SHELL - {".ps1"}
-    calls: dict[tuple[str, str, str], int] = {}  # what it is given, its name, and the one file it looks for if that is certain
+    calls: dict[
+        tuple[str, str, str], int
+    ] = {}  # what it is given, its name, and the one file it looks for if that is certain
     for m in (_LISTS_SH if shell or t.ext == ".ps1" else _LISTS).finditer(text):
         a, b = t.line(m.start())
         if t.talk(m.start()):
             continue
-        rest = text[m.end():min(b, m.end() + 300)]
+        rest = text[m.end() : min(b, m.end() + 300)]
         word, only = m[0].split()[0].rstrip("( ").lower(), ""
         if m[0].endswith("("):
-            if word in ("context", "autoload") and "require." not in text[max(0, m.start() - 9):m.start()]:
+            if word in ("context", "autoload") and "require." not in text[max(0, m.start() - 9) : m.start()]:
                 continue
             depth = 1
             for i, c in enumerate(rest):
                 depth += (c == "(") - (c == ")")
                 if depth == 0:
-                    more, rest = rest[i:i + 1], rest[:i]
+                    more, rest = rest[i : i + 1], rest[:i]
                     break
             else:
                 more = ""
             if re.match(r"\s{0,9}[fr]?['\"`](?:\./)?\*\*/", rest) or re.search(r"recursive\s?[:=]\s?true", rest, re.I):
                 continue
             # root.glob(depth + "/train.log") looks for this one name, whatever comes before it. Only when nothing else is in the call.
-            if more and word in ("glob", "iglob", "globsync", "fg") and (one := re.fullmatch(r"\s{0,9}(?:[\w.]{1,60}\s{0,9}\+\s{0,9})?[fr]?['\"`][^'\"`\n{},]{0,200}/([\w@-]{1,100}\.\w{1,8})['\"`]\s{0,9}", rest)):
+            if (
+                more
+                and word in ("glob", "iglob", "globsync", "fg")
+                and (
+                    one := re.fullmatch(
+                        r"\s{0,9}(?:[\w.]{1,60}\s{0,9}\+\s{0,9})?[fr]?['\"`][^'\"`\n{},]{0,200}/([\w@-]{1,100}\.\w{1,8})['\"`]\s{0,9}",
+                        rest,
+                    )
+                )
+            ):
                 only = one[1]
             if word in ("glob", "iglob", "iterdir") and more is not None:  # Path(…).glob(…): the folder is before it
-                rest = text[max(a, m.start() - 160):m.start()] + rest
+                rest = text[max(a, m.start() - 160) : m.start()] + rest
         elif word in ("get-childitem", "gci", "dir", "ls"):
             if t.ext == ".ps1":
                 if re.search(r"-Recurse|-r\b", rest, re.I):
                     continue
-            elif not shell or word == "dir" and t.ext not in BATCH or word in ("gci", "get-childitem") or not re.match(r"\s{1,9}[\"'$.\w/-]", rest):
+            elif (
+                not shell
+                or word == "dir"
+                and t.ext not in BATCH
+                or word in ("gci", "get-childitem")
+                or not re.match(r"\s{1,9}[\"'$.\w/-]", rest)
+            ):
                 continue
         elif word == "find":
             if not shell or "-maxdepth" not in rest:
@@ -643,29 +842,75 @@ def _lists(t: Text, targets: list[str], out: list[Hit]) -> None:
 def _speaks_of(t: Text) -> set[str]:
     """The words that stand alone in quotes or between bars, and what it brings in. One of them may be the folder."""
     loose = r"\s" if t.ext not in work.CODE - SHELL else ""
-    quoted = {m[1] for m in re.finditer(rf"""(?<=["'`/{loose}])([\w@.-]{{1,100}})/?(?=["'`{loose}])""", t.text) if not t.talk(m.start())}
-    return quoted | {w for x in re.findall(r"^[ \t]{0,40}(?:import|from)\s{1,9}([^\n]{1,200})", t.text, re.M) for w in re.findall(r"\w+", x)}
+    quoted = {
+        m[1]
+        for m in re.finditer(rf"""(?<=["'`/{loose}])([\w@.-]{{1,100}})/?(?=["'`{loose}])""", t.text)
+        if not t.talk(m.start())
+    }
+    return quoted | {
+        w
+        for x in re.findall(r"^[ \t]{0,40}(?:import|from)\s{1,9}([^\n]{1,200})", t.text, re.M)
+        for w in re.findall(r"\w+", x)
+    }
 
 
-def _goes_through(t: Text, d: str, folder: str, name: str, calls: dict[tuple[str, str, str], int], words: Callable[[], set[str]]) -> int:
+def _goes_through(
+    t: Text, d: str, folder: str, name: str, calls: dict[tuple[str, str, str], int], words: Callable[[], set[str]]
+) -> int:
     """Where it goes through this folder, or -1."""
     for (rest, word, only), at in calls.items():
         if only and only != name:
             continue
-        said = [x or y for x, y in re.findall(r"""['"`]([^'"`\n]{0,200})['"`]|((?:[\w@~.*{}\[\]?-]*/)+[\w@~.*{}\[\]?-]*)""", rest)]
-        said = [x for x in said if re.fullmatch(r"[\w@~./\\*{},\[\]?$()-]+", x) and not re.fullmatch(r"utf-?8|\.{1,2}/?|-+\w*", x, re.I)]
+        said = [
+            x or y
+            for x, y in re.findall(r"""['"`]([^'"`\n]{0,200})['"`]|((?:[\w@~.*{}\[\]?-]*/)+[\w@~.*{}\[\]?-]*)""", rest)
+        ]
+        said = [
+            x
+            for x in said
+            if re.fullmatch(r"[\w@~./\\*{},\[\]?$()-]+", x) and not re.fullmatch(r"utf-?8|\.{1,2}/?|-+\w*", x, re.I)
+        ]
         stars = [x for x in said if "*" in x.replace("\\", "/").rsplit("/", 1)[-1]]
-        if stars and not any(match(re.sub(r"\$\{?\w*\}?", "*", x.replace("\\", "/").rsplit("/", 1)[-1]), name) in (True, None) for x in stars):
+        if stars and not any(
+            match(re.sub(r"\$\{?\w*\}?", "*", x.replace("\\", "/").rsplit("/", 1)[-1]), name) in (True, None)
+            for x in stars
+        ):
             continue  # it looks for other names
-        if not stars and word in ("glob", "iglob", "globsync", "fg") and said and re.fullmatch(r"[\w@.-]*\.\w{1,8}", x := said[-1].rsplit("/", 1)[-1]) and x != name:
+        if (
+            not stars
+            and word in ("glob", "iglob", "globsync", "fg")
+            and said
+            and re.fullmatch(r"[\w@.-]*\.\w{1,8}", x := said[-1].rsplit("/", 1)[-1])
+            and x != name
+        ):
             continue  # and here for one other name
         if folder and re.search(rf"(?<![\w-]){re.escape(folder)}(?![\w-])", rest):
             return at
-        if any("/" not in x.replace("\\", "/") for x in stars):  # glob('*.py' if all else 'jobs/main.py'): the second is a file, and not where the first one looks
+        if any(
+            "/" not in x.replace("\\", "/") for x in stars
+        ):  # glob('*.py' if all else 'jobs/main.py'): the second is a file, and not where the first one looks
             said = [x for x in said if x in stars or not re.search(r"[/\\][^/\\]*\.\w{1,8}$", x)]
-        places = [x for x in (x.replace("\\", "/").rsplit("/", 1)[0] if x in stars and "/" in x.replace("\\", "/") else "" if x in stars else x for x in said) if x.strip("./")]
+        places = [
+            x
+            for x in (
+                x.replace("\\", "/").rsplit("/", 1)[0]
+                if x in stars and "/" in x.replace("\\", "/")
+                else ""
+                if x in stars
+                else x
+                for x in said
+            )
+            if x.strip("./")
+        ]
         if places:
-            if folder and any(x.rstrip("/").rsplit("/", 1)[-1] == folder or x.rstrip("/").endswith("*") and {y for y in x.split("/") if re.fullmatch(r"[\w@.-]+", y)} <= {".", "..", *d.split("/")} or "$" in x.rstrip("/").rsplit("/", 1)[-1] and d == t.here for x in places):
+            if folder and any(
+                x.rstrip("/").rsplit("/", 1)[-1] == folder
+                or x.rstrip("/").endswith("*")
+                and {y for y in x.split("/") if re.fullmatch(r"[\w@.-]+", y)} <= {".", "..", *d.split("/")}
+                or "$" in x.rstrip("/").rsplit("/", 1)[-1]
+                and d == t.here
+                for x in places
+            ):
                 return at
             continue
         if d == t.here:
@@ -677,14 +922,15 @@ def _goes_through(t: Text, d: str, folder: str, name: str, calls: dict[tuple[str
 
 # ---- modules of Python ----
 
+
 class Module:
     """What one file of Python brings in: (dots, module, names, where the statement begins and ends)."""
 
     def __init__(self, text: str):
         self.froms: list[tuple[int, str, list[str], int, int]] = []
-        self.plain: list[tuple[str, str]] = []   # (module, the name it gets or "")
+        self.plain: list[tuple[str, str]] = []  # (module, the name it gets or "")
         self.strings: list[str] = []
-        self.docs: list[tuple[int, int]] = []    # where a text for people begins and ends
+        self.docs: list[tuple[int, int]] = []  # where a text for people begins and ends
         self.good = len(text) <= 1_000_000
         if not self.good:
             return
@@ -695,7 +941,11 @@ class Module:
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             self.good = False
             return
-        lines = text.splitlines(keepends=True) if not re.search(r"[\f\v\x1c-\x1e\x85\u2028\u2029]", text) else re.split(r"(?<=\n)", text)
+        lines = (
+            text.splitlines(keepends=True)
+            if not re.search(r"[\f\v\x1c-\x1e\x85\u2028\u2029]", text)
+            else re.split(r"(?<=\n)", text)
+        )
         starts, at = [], 0
         if text.startswith("\ufeff"):
             lines[0], at = lines[0][1:], 1
@@ -706,12 +956,27 @@ class Module:
         def place(row: int, col: int) -> int:
             line = lines[row - 1]
             return starts[row - 1] + (col if line.isascii() else len(line.encode()[:col].decode("utf-8", "ignore")))
+
         for n in ast.walk(tree):
-            if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) and isinstance(n.body[0].value.value, str):
+            if (
+                isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and n.body
+                and isinstance(n.body[0], ast.Expr)
+                and isinstance(n.body[0].value, ast.Constant)
+                and isinstance(n.body[0].value.value, str)
+            ):
                 x = n.body[0]
                 self.docs.append((place(x.lineno, x.col_offset), place(x.end_lineno, x.end_col_offset)))
             if isinstance(n, ast.ImportFrom):
-                self.froms.append((n.level, n.module or "", [x.name for x in n.names], place(n.lineno, n.col_offset), place(n.end_lineno, n.end_col_offset)))
+                self.froms.append(
+                    (
+                        n.level,
+                        n.module or "",
+                        [x.name for x in n.names],
+                        place(n.lineno, n.col_offset),
+                        place(n.end_lineno, n.end_col_offset),
+                    )
+                )
             elif isinstance(n, ast.Import):
                 self.plain += [(x.name, x.asname or "") for x in n.names]
             elif isinstance(n, ast.Constant) and isinstance(n.value, str) and len(n.value) < 5000:
@@ -772,7 +1037,12 @@ class _Modules:
 
     def unreadable(self) -> None:
         for m in re.finditer(r"\w+", self.t.text):
-            self.stop([p for p in self.stems.get(m[0], ()) if p in self.mine], "may be brought in by a Python file that cannot be read", m.start(), m.end())
+            self.stop(
+                [p for p in self.stems.get(m[0], ()) if p in self.mine],
+                "may be brought in by a Python file that cannot be read",
+                m.start(),
+                m.end(),
+            )
 
     def _import(self, name: str) -> None:
         like, some = self.like(name)
@@ -802,6 +1072,7 @@ class _Modules:
                 return self.like(dotted)
             like = [path] if path in self.tree.files else []
             return like, set(like) & self.mine
+
         like, some = named(f"{into}.py", name)
         if some and not as_said:
             self.stop(some, "cannot be named in the way it is there", a, b)
@@ -820,15 +1091,27 @@ class _Modules:
             if some and (len(names) > 1 or len(like) > 1 or not as_said):
                 self.stop(some, TOGETHER, a, b)
             elif some:
-                self.hit(a + head.start(1 if level else 2), a + head.end(2), like[0], "from", "" if level else _above(like[0], f"{name}.{x}"))
+                self.hit(
+                    a + head.start(1 if level else 2),
+                    a + head.end(2),
+                    like[0],
+                    "from",
+                    "" if level else _above(like[0], f"{name}.{x}"),
+                )
 
     def _string(self, s: str) -> None:
         text, path = self.t.text, self.t.path
         if path.endswith("__init__.py") and s in self.stems:  # __all__ = ["check_a"]
             self.stop([p for p in set(self.stems[s]) & self.mine if posixpath.dirname(p) == self.t.here], TOGETHER)
-        if "import" in s or s in self.stems and re.search(r"import_module|__import__|runpy|spec_from_file|run_module|py_modules|hiddenimports", text):
+        if (
+            "import" in s
+            or s in self.stems
+            and re.search(r"import_module|__import__|runpy|spec_from_file|run_module|py_modules|hiddenimports", text)
+        ):
             for w in set(re.findall(r"\w+", s)) & set(self.stems):
-                if s == w or re.search(rf"\bimport\b[^\n]{{0,300}}\b{w}\b|\bfrom\s{{1,9}}[\w.]{{0,200}}\b{w}\s{{1,9}}import\b", s):
+                if s == w or re.search(
+                    rf"\bimport\b[^\n]{{0,300}}\b{w}\b|\bfrom\s{{1,9}}[\w.]{{0,200}}\b{w}\s{{1,9}}import\b", s
+                ):
                     self.stop(set(self.stems[w]) & self.mine, PUT_TOGETHER)
 
     # ---- in any file ----
@@ -848,9 +1131,13 @@ class _Modules:
     def _one_dotted(self, name: str, first: str, a: int) -> None:
         t, text, b = self.t, self.t.text, a + len(name)
         like, some = self.like(name)
-        quoted, back = text[max(0, a - 1):a] in ("'", '"', "`"), text[max(0, a - 40):a]
+        quoted, back = text[max(0, a - 1) : a] in ("'", '"', "`"), text[max(0, a - 40) : a]
         started = bool(re.search(r"(?:^|[\s\"'])-m[\s\"',]{1,9}$", back))
-        called = started or bool(re.match(r":[A-Za-z_]", text[b:b + 2])) or bool(re.search(r"\b(?:patch|import_module|run_module)\(\s{0,9}['\"]$|-c\s['\"](?:from|import)\s$", back))
+        called = (
+            started
+            or bool(re.match(r":[A-Za-z_]", text[b : b + 2]))
+            or bool(re.search(r"\b(?:patch|import_module|run_module)\(\s{0,9}['\"]$|-c\s['\"](?:from|import)\s$", back))
+        )
         base = _above(like[0], name)
         clear = len(like) == 1 and not t.long(a)
         if t.ext == ".py" and not quoted and not started:
@@ -869,9 +1156,15 @@ class _Modules:
     def bare(self) -> None:
         """Its bare name: python -m check_a, server:app, python -c "from scripts import check_a"."""
         t, text = self.t, self.t.text
-        for m in re.finditer(r"(?:^|[\s\"'])-m[\s\"',]{1,9}(\w+)(?![\w.])|(?<![\w./:-])(\w+):[A-Za-z_]\w*(?![\w:/])", text):
+        for m in re.finditer(
+            r"(?:^|[\s\"'])-m[\s\"',]{1,9}(\w+)(?![\w.])|(?<![\w./:-])(\w+):[A-Za-z_]\w*(?![\w:/])", text
+        ):
             w = m[1] or m[2]
-            if w in self.stems and not t.talk(m.start()) and (m[1] or t.ext not in work.CODE - SHELL - {".py", ".ps1"} | {".css", ".scss", ".html"}):
+            if (
+                w in self.stems
+                and not t.talk(m.start())
+                and (m[1] or t.ext not in work.CODE - SHELL - {".py", ".ps1"} | {".css", ".scss", ".html"})
+            ):
                 self.stop(set(self.stems[w]) & self.mine, BARE_MODULE, m.start(), m.end())
         if t.ext == ".py":
             return
@@ -879,13 +1172,17 @@ class _Modules:
             if t.talk(m.start()):
                 continue
             a, b = t.line(m.start())
-            for w in set(re.findall(r"(?<![\w.])\w+(?![\w.])", text[max(a, m.start() - 300):min(b, m.end() + 600)])) & set(self.stems):
-                self.stop(set(self.stems[w]) & self.mine, BARE_MODULE if m[0] != "-c" else PUT_TOGETHER, m.start(), m.end())
+            for w in set(
+                re.findall(r"(?<![\w.])\w+(?![\w.])", text[max(a, m.start() - 300) : min(b, m.end() + 600)])
+            ) & set(self.stems):
+                self.stop(
+                    set(self.stems[w]) & self.mine, BARE_MODULE if m[0] != "-c" else PUT_TOGETHER, m.start(), m.end()
+                )
 
 
 def _above(path: str, name: str) -> str:
     """The folder that a module is named from: tools for tools/scripts/a.py, when it is called scripts.a."""
-    return path[:-len(name) - 3].rstrip("/")
+    return path[: -len(name) - 3].rstrip("/")
 
 
 def _python(tree: Tree, t: Text, stems: dict[str, list[str]], out: list[Hit]) -> None:
@@ -917,10 +1214,17 @@ def _loaded(t: Text, targets: list[str], out: list[Hit]) -> None:
 
 # ---- all of it ----
 
-def find(tree: Tree, targets: list[str], progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, only: set[str] | None = None) -> list[Hit]:
+
+def find(
+    tree: Tree,
+    targets: list[str],
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    only: set[str] | None = None,
+) -> list[Hit]:
     """Every place that has the name of one of these files, and how it is to be read. only: look in these files alone."""
-    names: dict[str, list[str]] = defaultdict(list)   # with the ending
-    stems: dict[str, list[str]] = defaultdict(list)   # without, as imports have it
+    names: dict[str, list[str]] = defaultdict(list)  # with the ending
+    stems: dict[str, list[str]] = defaultdict(list)  # without, as imports have it
     for p in targets:
         name = p.rsplit("/", 1)[-1]
         names[name].append(p)
@@ -931,7 +1235,9 @@ def find(tree: Tree, targets: list[str], progress: Progress = lambda **_: None, 
     low = {n.lower(): ps for n, ps in names.items()}
     short = {s.lower() for s in stems}
     places = {posixpath.dirname(p) for p in targets}
-    bits = {w for s in short for w in re.split(r"[-_.\d]+", s) if len(w) > 2} | {posixpath.basename(d).lower() for d in places if d}  # a name that is put together has at least one of these in one piece
+    bits = {w for s in short for w in re.split(r"[-_.\d]+", s) if len(w) > 2} | {
+        posixpath.basename(d).lower() for d in places if d
+    }  # a name that is put together has at least one of these in one piece
     bits |= {s for s in short if not any(w in s for w in bits)}
     keys = set(low) | short
     out: list[Hit] = []
@@ -942,7 +1248,9 @@ def find(tree: Tree, targets: list[str], progress: Progress = lambda **_: None, 
     for path, raw in tree.odd.items():
         for name, ps in names.items():
             if name.encode() in raw:
-                out += [Hit(path, 0, 0, p, "stop", why="is named in a file with letters that cannot be read") for p in ps]
+                out += [
+                    Hit(path, 0, 0, p, "stop", why="is named in a file with letters that cannot be read") for p in ps
+                ]
     for i, (path, text) in enumerate(tree.texts.items()):
         if only is not None and path not in only:
             continue
@@ -951,7 +1259,9 @@ def find(tree: Tree, targets: list[str], progress: Progress = lambda **_: None, 
                 raise Cancelled
             progress(stage="Looking who names them", done=i, total=len(tree.texts), at=path)
         t = Text(path, text)
-        if t.docs and (tools._FOREIGN & set(path.lower().split("/")[:-1]) - {"fixtures", "testdata"} or PAST.search(path)):
+        if t.docs and (
+            tools._FOREIGN & set(path.lower().split("/")[:-1]) - {"fixtures", "testdata"} or PAST.search(path)
+        ):
             continue
         some: list[Hit] = []
         small = text.lower()
@@ -963,7 +1273,10 @@ def find(tree: Tree, targets: list[str], progress: Progress = lambda **_: None, 
         if not t.docs:
             if t.here in places or any(w in small for w in bits):
                 _made(t, targets, some)
-            if t.ext in work.CODE | BATCH | {".ipynb", ".vue", ".svelte", ".astro"} or work._user(path, t.ext) in ("ci", "run"):
+            if t.ext in work.CODE | BATCH | {".ipynb", ".vue", ".svelte", ".astro"} or work._user(path, t.ext) in (
+                "ci",
+                "run",
+            ):
                 _lists(t, targets, some)
         if t.ext == ".ipynb":
             for h in some:
@@ -972,7 +1285,16 @@ def find(tree: Tree, targets: list[str], progress: Progress = lambda **_: None, 
     return out
 
 
-def _paths(tree: Tree, t: Text, names: dict[str, list[str]], stems: dict[str, list[str]], low: dict[str, list[str]], keys: set[str], cancelled: Callable[[], bool], out: list[Hit]) -> None:
+def _paths(
+    tree: Tree,
+    t: Text,
+    names: dict[str, list[str]],
+    stems: dict[str, list[str]],
+    low: dict[str, list[str]],
+    keys: set[str],
+    cancelled: Callable[[], bool],
+    out: list[Hit],
+) -> None:
     text, path, ext = t.text, t.path, t.ext
     spans = sorted((a, b, spec) for a, (b, spec) in imports(text, ext).items())
     begins = [a for a, _, _ in spans]
@@ -981,6 +1303,7 @@ def _paths(tree: Tree, t: Text, names: dict[str, list[str]], stems: dict[str, li
 
     def stop(some, a: int, b: int, why: str) -> None:
         out.extend(Hit(path, a, b, p, "stop", why=why) for p in some)
+
     for count, m in enumerate(_TOKEN.finditer(text)):
         if count % 50_000 == 49_999 and cancelled():
             raise Cancelled
@@ -989,7 +1312,11 @@ def _paths(tree: Tree, t: Text, names: dict[str, list[str]], stems: dict[str, li
         said = raw.replace("\\", "/")
         last = said.rsplit("/", 1)[-1]
         if last.lower() not in keys:
-            if "\\." in raw and (plain := re.sub(r"\\+([./-])", r"\1", raw).rsplit("/", 1)[-1]).lower() in low and not t.talk(at):
+            if (
+                "\\." in raw
+                and (plain := re.sub(r"\\+([./-])", r"\1", raw).rsplit("/", 1)[-1]).lower() in low
+                and not t.talk(at)
+            ):
                 stop(low[plain.lower()], at, end, "is named in a pattern")
             elif "+" in last and last.rsplit("+", 1)[-1].lower() in low and not t.talk(at):
                 stop(low[last.rsplit("+", 1)[-1].lower()], at, end, PUT_TOGETHER)
@@ -1032,26 +1359,50 @@ def _paths(tree: Tree, t: Text, names: dict[str, list[str]], stems: dict[str, li
                 out.append(Hit(path, at, end, parts, "parts"))
         elif "internet" in why:
             stop([p for p in some if said.endswith("/" + p)], at, end, why)
-        elif docker and "computer" in why and all(re.search(rf"^(?:COPY|ADD)\s[^\n]{{0,300}}(?<![\w/]){re.escape(p)}\s", text, re.M | re.I) for p in some):
+        elif (
+            docker
+            and "computer" in why
+            and all(
+                re.search(rf"^(?:COPY|ADD)\s[^\n]{{0,300}}(?<![\w/]){re.escape(p)}\s", text, re.M | re.I) for p in some
+            )
+        ):
             continue  # it was copied to there, one line up, and that line is followed
         else:
             stop(some, at, end, why)
 
 
-def _an_import(tree: Tree, t: Text, span: tuple[int, int, str], end: int, last: str, some: list[str], out: list[Hit]) -> None:
+def _an_import(
+    tree: Tree, t: Text, span: tuple[int, int, str], end: int, last: str, some: list[str], out: list[Hit]
+) -> None:
     begin, close, spec = span
     if end != close and t.text[end] not in "?#":
         return  # the name of a folder on the way
-    spec = spec[:end - begin]
+    spec = spec[: end - begin]
     if spec.startswith("."):
         got = imported(tree, t.path, spec)
         if got in some:
             out.append(Hit(t.path, begin, end, got, "import"))
-        elif got is None and t.ext in JS and (built := [p for p in some if posixpath.splitext(p)[1] in (".ts", ".tsx", ".mts", ".cts") and posixpath.splitext(spec)[1]]):
-            out.extend(Hit(t.path, begin, end, p, "stop", why="is started from the place where a build puts it") for p in built)
+        elif (
+            got is None
+            and t.ext in JS
+            and (
+                built := [
+                    p
+                    for p in some
+                    if posixpath.splitext(p)[1] in (".ts", ".tsx", ".mts", ".cts") and posixpath.splitext(spec)[1]
+                ]
+            )
+        ):
+            out.extend(
+                Hit(t.path, begin, end, p, "stop", why="is started from the place where a build puts it") for p in built
+            )
     elif spec.startswith(("package:", "/")) or "/" in spec and not spec.startswith(("node:", "http")):
         rest = posixpath.splitext(spec.split("/", 1)[1])[0]
-        out.extend(Hit(t.path, begin, end, p, "stop", why="is brought in under a short name, such as @/ or package:") for p in some if f"/{posixpath.splitext(p)[0]}".endswith("/" + rest))
+        out.extend(
+            Hit(t.path, begin, end, p, "stop", why="is brought in under a short name, such as @/ or package:")
+            for p in some
+            if f"/{posixpath.splitext(p)[0]}".endswith("/" + rest)
+        )
     elif t.ext == ".dart" and ":" not in spec and (got := imported(tree, t.path, "./" + spec)) in some:
         out.append(Hit(t.path, begin, end, got, "import"))
 
@@ -1059,9 +1410,15 @@ def _an_import(tree: Tree, t: Text, span: tuple[int, int, str], end: int, last: 
 def _no_ending(tree: Tree, t: Text, some: list[str], said: str, last: str, at: int, end: int, out: list[Hit]) -> None:
     """“node tools/cli”, join(ROOT, "tools", "cli") and DIR + "/cli" can all mean tools/cli.js."""
     text = t.text
-    before = text[at - 1:at] if at else ""
-    quoted = before in ("'", '"', "`") and text[end:end + 1] == before
-    if "/" in said and said[0] not in "/~" and before in ("", " ", '"', "'") and _STARTS.search(text[max(0, at - 200):at]) and not elsewhere(t, at):
+    before = text[at - 1 : at] if at else ""
+    quoted = before in ("'", '"', "`") and text[end : end + 1] == before
+    if (
+        "/" in said
+        and said[0] not in "/~"
+        and before in ("", " ", '"', "'")
+        and _STARTS.search(text[max(0, at - 200) : at])
+        and not elsewhere(t, at)
+    ):
         base = t.here if t.path.rsplit("/", 1)[-1] == "package.json" else ""
         whole = join(base, said)
         like = [p for e in JS if (p := f"{whole}{e}") in tree.files]
@@ -1075,16 +1432,31 @@ def _no_ending(tree: Tree, t: Text, some: list[str], said: str, last: str, at: i
         stem = posixpath.splitext(p)[0]
         ends = said.lstrip("./~")
         if "/" in said:
-            more = "/" in ends and (stem == ends or stem.endswith("/" + ends) or any(join(b, said.lstrip("/")) == stem for b in ["", *above(t.path)]))
-            open_ = "/" not in ends and (said.startswith(("./", "../")) and (join(t.here, said) == stem or join("", said) == stem)
-                                         or said.startswith("/") and (before in ("}", ")", "%") or bool(re.search(r"\+\s{0,9}['\"`]$|\$\{?\w{1,60}\}?['\"]$", text[max(0, at - 80):at]))))
+            more = "/" in ends and (
+                stem == ends
+                or stem.endswith("/" + ends)
+                or any(join(b, said.lstrip("/")) == stem for b in ["", *above(t.path)])
+            )
+            open_ = "/" not in ends and (
+                said.startswith(("./", "../"))
+                and (join(t.here, said) == stem or join("", said) == stem)
+                or said.startswith("/")
+                and (
+                    before in ("}", ")", "%")
+                    or bool(re.search(r"\+\s{0,9}['\"`]$|\$\{?\w{1,60}\}?['\"]$", text[max(0, at - 80) : at]))
+                )
+            )
             first = said.split("/", 1)[0]
-            var = before == "$" and said.count("/") >= 1 and (stem == said[len(first) + 1:] or stem.endswith("/" + said[len(first) + 1:]))
+            var = (
+                before == "$"
+                and said.count("/") >= 1
+                and (stem == said[len(first) + 1 :] or stem.endswith("/" + said[len(first) + 1 :]))
+            )
             if more or open_ or var:
                 out.append(Hit(t.path, at, end, p, "stop", why="is named without its ending"))
         elif quoted and t.ext in work.CODE and _last_part(t, at, end, p):
             out.append(Hit(t.path, at, end, p, "stop", why="is named without its ending"))
-        elif posixpath.splitext(p)[1] in JS and _STARTS.search(text[max(0, at - 200):at]):
+        elif posixpath.splitext(p)[1] in JS and _STARTS.search(text[max(0, at - 200) : at]):
             out.append(Hit(t.path, at, end, p, "stop", why="is named without its ending"))
 
 
@@ -1120,7 +1492,7 @@ def braces(glob: str) -> list[str] | None:
         new = []
         for g in out:
             if m := re.search(r"\{([^{}]*)\}", g):
-                new += [g[:m.start()] + x + g[m.end():] for x in m[1].split(",")]
+                new += [g[: m.start()] + x + g[m.end() :] for x in m[1].split(",")]
             else:
                 new.append(g)
         if len(new) > 64 or new == out:
@@ -1144,12 +1516,12 @@ def _bits(part: str) -> tuple[tuple[str, frozenset[str] | bool], ...] | None:
             j = part.find("]", i + 2)
             if j < 0:
                 return None
-            inner = part[i + 1:j]
+            inner = part[i + 1 : j]
             no = inner[:1] in "!^"
             inner, letters = inner[no:], set()
             k = 0
             while k < len(inner):
-                if inner[k + 1:k + 2] == "-" and k + 2 < len(inner):
+                if inner[k + 1 : k + 2] == "-" and k + 2 < len(inner):
                     if ord(inner[k + 2]) - ord(inner[k]) > 300:
                         return None
                     letters |= {chr(x) for x in range(ord(inner[k]), ord(inner[k + 2]) + 1)}
@@ -1176,7 +1548,13 @@ def _part(bits: tuple, name: str) -> bool:
                 star, mark = i, k
                 i += 1
                 continue
-            if kind == "?" or what is True and kind == name[k] or what is not True and (name[k] in what) == (kind == "["):
+            if (
+                kind == "?"
+                or what is True
+                and kind == name[k]
+                or what is not True
+                and (name[k] in what) == (kind == "[")
+            ):
                 i, k = i + 1, k + 1
                 continue
         if star < 0:
@@ -1218,10 +1596,22 @@ def patterns(tree: Tree, moves: dict[str, str]) -> dict[str, tuple[str, str]]:
         runs = ext in work.CODE | BATCH or work._user(path, ext) in ("ci", "run")
         here = posixpath.dirname(path)
         seen: set[tuple[str, bool]] = set()
-        went = {w for m in re.finditer(r"(?:\bcd|\bpushd|-C|Set-Location|Push-Location|working-directory:)\s{1,9}([^\n]{0,200})", text) for w in re.findall(r"[\w@.-]+", m[1])} if runs else set()
+        went = (
+            {
+                w
+                for m in re.finditer(
+                    r"(?:\bcd|\bpushd|-C|Set-Location|Push-Location|working-directory:)\s{1,9}([^\n]{0,200})", text
+                )
+                for w in re.findall(r"[\w@.-]+", m[1])
+            }
+            if runs
+            else set()
+        )
         for a, said in globs(text):
             before = text[a - 1] if a else ""
-            seen.add((said, before == "$" and said[0] not in "*.!" or before != "" and before in "})\"%" and said[0] == "/"))
+            seen.add(
+                (said, before == "$" and said[0] not in "*.!" or before != "" and before in '})"%' and said[0] == "/")
+            )
         for said, hole in seen:
             glob = said.replace("\\", "/").lstrip("!").removeprefix("./").strip(",")
             if hole and not glob.startswith("/"):
@@ -1234,7 +1624,11 @@ def patterns(tree: Tree, moves: dict[str, str]) -> dict[str, tuple[str, str]]:
                     continue
                 for p in moves:  # “for f in *.sh”, in the folder itself or in one it went to
                     d, name = posixpath.split(p)
-                    if (d == here or posixpath.basename(d) in went) and ext not in work.C_LIKE | {".py", ".json"} and match(glob, name) is not False:
+                    if (
+                        (d == here or posixpath.basename(d) in went)
+                        and ext not in work.C_LIKE | {".py", ".json"}
+                        and match(glob, name) is not False
+                    ):
                         out.setdefault(p, (path, said))
                 continue
             first = re.split(r"[*?\[{]", glob, maxsplit=1)[0].rpartition("/")[0]
@@ -1242,7 +1636,7 @@ def patterns(tree: Tree, moves: dict[str, str]) -> dict[str, tuple[str, str]]:
                 if p in out:
                     continue
                 for b in ["", *above(path), *(above(p) if hole else ())]:
-                    a, z = (x[len(b) + 1:] if b and x.startswith(b + "/") else x if not b else None for x in (p, new))
+                    a, z = (x[len(b) + 1 :] if b and x.startswith(b + "/") else x if not b else None for x in (p, new))
                     if a is None or z is None or first and not (a.startswith(first + "/") or z.startswith(first + "/")):
                         continue
                     was, now = match(glob, a), match(glob, z)
@@ -1257,12 +1651,21 @@ def patterns(tree: Tree, moves: dict[str, str]) -> dict[str, tuple[str, str]]:
 def ignored(tree: Tree, old: str, new: str) -> str:
     """The file, such as .gitignore, that leaves out the new place."""
     for path, text in tree.texts.items():
-        if path.rsplit("/", 1)[-1] not in (".gitignore", ".dockerignore", ".npmignore", ".gcloudignore", ".vercelignore"):
+        if path.rsplit("/", 1)[-1] not in (
+            ".gitignore",
+            ".dockerignore",
+            ".npmignore",
+            ".gcloudignore",
+            ".vercelignore",
+        ):
             continue
         base = posixpath.dirname(path)
         if base and not new.startswith(base + "/"):
             continue
-        was, now = (["/".join(x.split("/")[:n]) for n in range(1, x.count("/") + 2)] for x in (old[len(base):].strip("/"), new[len(base):].strip("/")))
+        was, now = (
+            ["/".join(x.split("/")[:n]) for n in range(1, x.count("/") + 2)]
+            for x in (old[len(base) :].strip("/"), new[len(base) :].strip("/"))
+        )
         for line in map(str.strip, text.split("\n")):
             if not line or line[0] in "#!":
                 continue

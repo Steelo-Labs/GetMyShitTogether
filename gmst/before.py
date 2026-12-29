@@ -25,24 +25,68 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 14         # goes up when what is kept has another shape
-NEAR = 240         # how many the words pick, and how many the language model
-BOTH = .05         # how much the words of the question count next to what it means
-SAME = .8          # as near as this is the same job, whatever the words
-JOB = .74          # and this near with WHOLE of the words too
-CLOSE = .71        # below this it is no answer. Questions about chess, sheet music and faxes came to .70 at most
-WHOLE = .62        # this much of the question must be in the words of one thing. Without the model this is all there is to go by
-ALIKE = .6         # two things that share this much code are versions of each other
+ORDER = 14  # goes up when what is kept has another shape
+NEAR = 240  # how many the words pick, and how many the language model
+BOTH = 0.05  # how much the words of the question count next to what it means
+SAME = 0.8  # as near as this is the same job, whatever the words
+JOB = 0.74  # and this near with WHOLE of the words too
+CLOSE = 0.71  # below this it is no answer. Questions about chess, sheet music and faxes came to .70 at most
+WHOLE = (
+    0.62  # this much of the question must be in the words of one thing. Without the model this is all there is to go by
+)
+ALIKE = 0.6  # two things that share this much code are versions of each other
 # Code whose functions it cannot tell apart. It says so, as “nothing here does this” would not be true then.
-STRANGE = {".ex", ".exs", ".erl", ".hs", ".lua", ".clj", ".cljs", ".zig", ".nim", ".ml", ".fs", ".vb", ".m", ".mm", ".pl", ".pm", ".r", ".jl", ".groovy", ".sol", ".fish", ".sql", ".astro", ".cr", ".elm", ".pas", ".gd", ".f90", ".vala", ".hx", ".coffee"}
+STRANGE = {
+    ".ex",
+    ".exs",
+    ".erl",
+    ".hs",
+    ".lua",
+    ".clj",
+    ".cljs",
+    ".zig",
+    ".nim",
+    ".ml",
+    ".fs",
+    ".vb",
+    ".m",
+    ".mm",
+    ".pl",
+    ".pm",
+    ".r",
+    ".jl",
+    ".groovy",
+    ".sol",
+    ".fish",
+    ".sql",
+    ".astro",
+    ".cr",
+    ".elm",
+    ".pas",
+    ".gd",
+    ".f90",
+    ".vala",
+    ".hx",
+    ".coffee",
+}
 _SCRIPT = re.compile(r"<script\b([^>]*)>([\s\S]*?)</script>", re.I)
-_NAMES = {"main", "default", "build", "dispose", "initState", "toString"}  # so many have one of these that it says nothing
+_NAMES = {
+    "main",
+    "default",
+    "build",
+    "dispose",
+    "initState",
+    "toString",
+}  # so many have one of these that it says nothing
 _NOTE = re.compile(r"^\s*(?:///?|\*|#|/\*\*?)\s?")
 _LINES = re.compile(r"^\s*(?://|\*|#|/\*|@|\*/)")
-_TITLED = re.compile(r"\b(?:it|test|describe|group|testWidgets)\s*(?:\.\w+)*\(\s*['\"`]|^[ \t]*(?:async )?def test_", re.M)
+_TITLED = re.compile(
+    r"\b(?:it|test|describe|group|testWidgets)\s*(?:\.\w+)*\(\s*['\"`]|^[ \t]*(?:async )?def test_", re.M
+)
 
 
 # ---- what there is ----
+
 
 def _above(lines: list[str], line: int) -> str:
     """The comment that stands right above this line, and marks such as @override in between do not matter."""
@@ -60,9 +104,18 @@ def _above(lines: list[str], line: int) -> str:
 
 def _inside(lines: list[str], line: int, end: int) -> str:
     """Of Python: what stands between three quotes under the first line."""
-    if top := shape.tree(textwrap.dedent("\n".join(lines[line - 1:end]))):  # never what a function further on says
-        return re.sub(r"\s+", " ", (ast.get_docstring(top.body[0]) or "") if top.body and isinstance(top.body[0], (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else "").strip()
-    m = re.match(r"(?:.*\n){0,12}?[^\n]*:[ \t]*(?:#[^\n]*)?\n\s*[rRuU]?(\"\"\"|''')([\s\S]*?)\1", "\n".join(x[:500] for x in lines[line - 1:line + 60]) + "\n")
+    if top := shape.tree(textwrap.dedent("\n".join(lines[line - 1 : end]))):  # never what a function further on says
+        return re.sub(
+            r"\s+",
+            " ",
+            (ast.get_docstring(top.body[0]) or "")
+            if top.body and isinstance(top.body[0], (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            else "",
+        ).strip()
+    m = re.match(
+        r"(?:.*\n){0,12}?[^\n]*:[ \t]*(?:#[^\n]*)?\n\s*[rRuU]?(\"\"\"|''')([\s\S]*?)\1",
+        "\n".join(x[:500] for x in lines[line - 1 : line + 60]) + "\n",
+    )
     return re.sub(r"\s+", " ", m[2]).strip() if m else ""
 
 
@@ -72,32 +125,102 @@ def _one(said: str) -> str:
     return one[:197] + "…" if len(one) > 198 else one
 
 
-def _thing(path: str, lines: list[str], line: int, end: int, name: str, kind: str, open_: bool, role: str, of: str = "", parts: str = "") -> dict:
+def _thing(
+    path: str,
+    lines: list[str],
+    line: int,
+    end: int,
+    name: str,
+    kind: str,
+    open_: bool,
+    role: str,
+    of: str = "",
+    parts: str = "",
+) -> dict:
     said = (_inside(lines, line, end) if path.endswith(".py") else "") or _above(lines, line)
-    return {"path": path, "line": line, "end": end, "name": f"{of}.{name}" if of else name, "kind": kind, "open": open_, "role": role, "does": tools.hush(_one(said)), "by": [], "n": 0, "at": -1,
-            "words": {"name": f"{of} {name}" if of else name, "does": tools.hush(said[:700]), "folder": " ".join(path.rsplit(".", 1)[0].split("/")[-2:]), "parts": parts}}
+    return {
+        "path": path,
+        "line": line,
+        "end": end,
+        "name": f"{of}.{name}" if of else name,
+        "kind": kind,
+        "open": open_,
+        "role": role,
+        "does": tools.hush(_one(said)),
+        "by": [],
+        "n": 0,
+        "at": -1,
+        "words": {
+            "name": f"{of} {name}" if of else name,
+            "does": tools.hush(said[:700]),
+            "folder": " ".join(path.rsplit(".", 1)[0].split("/")[-2:]),
+            "parts": parts,
+        },
+    }
 
 
 # What a file gives away in a line of its own: export { a, b }; export default a; module.exports = { a }; exports.a = a
-_GIVEN = re.compile(r"^[ \t]*(?:export\s*\{([^}]*)\}(?!\s*from)|export\s+default\s+([\w$]+)\s*;?\s*$|(?:module\.)?exports(?:\.\w+)?\s*=\s*(\{[^}]*\}|[\w$]+))", re.M)
+_GIVEN = re.compile(
+    r"^[ \t]*(?:export\s*\{([^}]*)\}(?!\s*from)|export\s+default\s+([\w$]+)\s*;?\s*$|(?:module\.)?exports(?:\.\w+)?\s*=\s*(\{[^}]*\}|[\w$]+))",
+    re.M,
+)
 
 
 def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
     """The functions and classes of one file that somebody else could want."""
     lines, out, role = text.split("\n"), [], "helper" if helper else f.role
-    given = {x for m in _GIVEN.finditer(text) for x in re.findall(r"[\w$]+", m[1] or m[2] or m[3] or "")} if f.ext not in (".py", ".dart") else set()
+    given = (
+        {x for m in _GIVEN.finditer(text) for x in re.findall(r"[\w$]+", m[1] or m[2] or m[3] or "")}
+        if f.ext not in (".py", ".dart")
+        else set()
+    )
     for k, p in enumerate(f.pieces):
-        if p.kind not in ("function", "class", "method", "extension") or p.name in _NAMES or p.kind == "method" and (p.name.startswith("_") or p.end - p.line < 3):
+        if (
+            p.kind not in ("function", "class", "method", "extension")
+            or p.name in _NAMES
+            or p.kind == "method"
+            and (p.name.startswith("_") or p.end - p.line < 3)
+        ):
             continue
         of = f.pieces[p.of] if p.of >= 0 else None
-        out.append(_thing(f.path, lines, p.line, p.end, p.name, p.kind, (of or p).offered or (of or p).name in given or f.ext == ".py", role, of.name if of else "", " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60])) | {"at": k})
+        out.append(
+            _thing(
+                f.path,
+                lines,
+                p.line,
+                p.end,
+                p.name,
+                p.kind,
+                (of or p).offered or (of or p).name in given or f.ext == ".py",
+                role,
+                of.name if of else "",
+                " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60]),
+            )
+            | {"at": k}
+        )
     # The methods of a class that builds on another one belong to the class there. Here each is a thing of its own.
-    whole = [p for k, p in enumerate(f.pieces) if p.kind == "class" and p.end - p.line > 3 and not any(q.of == k for q in f.pieces)]
+    whole = [
+        p
+        for k, p in enumerate(f.pieces)
+        if p.kind == "class" and p.end - p.line > 3 and not any(q.of == k for q in f.pieces)
+    ]
     if whole:
         for name, a, b in _outer(text, f.ext):
             of = next((p for p in whole if p.line <= a and b <= p.end), None)
             if of and name not in _NAMES and not name.startswith("_") and b - a >= 3:
-                out.append(_thing(f.path, lines, a, b, name, "method", of.offered or of.name in given or f.ext == ".py", role, of.name))
+                out.append(
+                    _thing(
+                        f.path,
+                        lines,
+                        a,
+                        b,
+                        name,
+                        "method",
+                        of.offered or of.name in given or f.ext == ".py",
+                        role,
+                        of.name,
+                    )
+                )
     return out
 
 
@@ -115,10 +238,14 @@ def _others(path: str, ext: str, text: str, helper: bool) -> list[dict]:
     if ext in (".vue", ".svelte"):
         code, ext = list(re.sub(r"[^\n]", " ", text)), ".ts"
         for m in _SCRIPT.finditer(text):
-            code[m.start(2):m.end(2)] = m[2]
+            code[m.start(2) : m.end(2)] = m[2]
         text = "".join(code)
     lines = text.split("\n")
-    return [_thing(path, lines, a, b, name, "function", ext != ".ts", "helper" if helper else work.role(path)) for name, a, b in _outer(text, ext) if name not in _NAMES]
+    return [
+        _thing(path, lines, a, b, name, "function", ext != ".ts", "helper" if helper else work.role(path))
+        for name, a, b in _outer(text, ext)
+        if name not in _NAMES
+    ]
 
 
 def _read(path: str, ext: str, text: str) -> dict:
@@ -140,25 +267,61 @@ def _read(path: str, ext: str, text: str) -> dict:
     if ext in tools.SCRIPTS and not made and tools._kind(path, ext, text) in ("tool", "hook"):
         one, whole = (tools.hush(x) for x in tools.says(path, text, ext))
         stem = posixpath.basename(path).split(".")[0]
-        out["tool"] = {"path": path, "line": 0, "end": 0, "name": posixpath.basename(path), "kind": tools._kind(path, ext, text), "open": True, "role": "tool", "does": one, "by": [], "n": 0,
-                       "words": {"name": stem if stem.lower() not in tools.PLAIN else f"{stem} {posixpath.basename(posixpath.dirname(path))}", "does": one, "more": whole[len(one):][:1500], "folder": " ".join(path.split("/")[-3:-1]),
-                                 "parts": " ".join(sorted(set(tools._FLAG.findall(text)))[:40])}}
+        out["tool"] = {
+            "path": path,
+            "line": 0,
+            "end": 0,
+            "name": posixpath.basename(path),
+            "kind": tools._kind(path, ext, text),
+            "open": True,
+            "role": "tool",
+            "does": one,
+            "by": [],
+            "n": 0,
+            "words": {
+                "name": stem
+                if stem.lower() not in tools.PLAIN
+                else f"{stem} {posixpath.basename(posixpath.dirname(path))}",
+                "does": one,
+                "more": whole[len(one) :][:1500],
+                "folder": " ".join(path.split("/")[-3:-1]),
+                "parts": " ".join(sorted(set(tools._FLAG.findall(text)))[:40]),
+            },
+        }
     return out
 
 
-def look(repo: str, version: str = "HEAD", progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+def look(
+    repo: str,
+    version: str = "HEAD",
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
     """Everything in this repository that can be used again. Kept. After a commit only the files that changed are read again, and who uses what is worked out anew."""
     commit = (git.ask(repo, "rev-parse", "--verify", "-q", git._named(version) + "^{commit}") or "").strip()
     if not commit:
         raise ValueError(f"{repo} cannot be read with git at {version}.")
-    home = os.path.normcase(os.path.abspath(os.path.join(repo, (git.ask(repo, "rev-parse", "--git-common-dir") or ".git").strip())))  # the same for all worktrees of it
+    home = os.path.normcase(
+        os.path.abspath(os.path.join(repo, (git.ask(repo, "rev-parse", "--git-common-dir") or ".git").strip()))
+    )  # the same for all worktrees of it
     kept = work.load("before " + home)
-    kept = kept if kept and kept["order"] == ORDER and kept.get("model") == (meaning.MODEL if meaning.ready() else None) else None
+    kept = (
+        kept
+        if kept and kept["order"] == ORDER and kept.get("model") == (meaning.MODEL if meaning.ready() else None)
+        else None
+    )
     if kept and kept["commit"] == commit:
         return kept | {"repo": repo}
     began = time.time()
     every = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in git.files(repo, commit) if p != keep.FILE]
-    want = [(p, b, ext) for p, b, ext, size in every if size < work.MOST and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS and not tools._aside(p) and ext != ".md"]
+    want = [
+        (p, b, ext)
+        for p, b, ext, size in every
+        if size < work.MOST
+        and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS
+        and not tools._aside(p)
+        and ext != ".md"
+    ]
     there, had = {p for p, *_ in every}, work.load("before-files " + home) or {}
     had = had["files"] if had.get("order") == ORDER else {}
     files = {p: had[p] for p, b, _ in want if p in had and had[p]["blob"] == b}
@@ -185,7 +348,11 @@ def look(repo: str, version: str = "HEAD", progress: Progress = lambda **_: None
         elif ext in settings:
             if path in texts:
                 known.other(path, texts[path], ext)
-                defined += [(path, *c, tools._call(path, c[0], texts[path], there)) for c in tools.commands(path, texts[path]) if work._user(path, "") != "ci"]
+                defined += [
+                    (path, *c, tools._call(path, c[0], texts[path], there))
+                    for c in tools.commands(path, texts[path])
+                    if work._user(path, "") != "ci"
+                ]
         else:
             known._name(path, set(f["names"]))
         items += [e | {"words": dict(e["words"])} for e in f["items"]]
@@ -201,8 +368,22 @@ def look(repo: str, version: str = "HEAD", progress: Progress = lambda **_: None
                 scripts[p]["calls"].append(call)
                 scripts[p]["words"]["call"] = " ".join(scripts[p]["calls"][:6])
         if len(starts) != 1:
-            items.append({"path": path, "line": 0, "end": 0, "name": name, "kind": "command", "open": True, "role": "tool", "does": tools.hush(said.split("\n")[0] or re.sub(r"\s+", " ", runs))[:198], "by": [], "n": 0, "calls": [call],
-                          "words": {"name": name, "does": tools.hush(said[:700]), "more": tools.hush(runs[:600])}})
+            items.append(
+                {
+                    "path": path,
+                    "line": 0,
+                    "end": 0,
+                    "name": name,
+                    "kind": "command",
+                    "open": True,
+                    "role": "tool",
+                    "does": tools.hush(said.split("\n")[0] or re.sub(r"\s+", " ", runs))[:198],
+                    "by": [],
+                    "n": 0,
+                    "calls": [call],
+                    "words": {"name": name, "does": tools.hush(said[:700]), "more": tools.hush(runs[:600])},
+                }
+            )
     items += scripts.values()
     progress(stage="Looking who uses what")
     users, idle = known.users(), {}
@@ -212,9 +393,28 @@ def look(repo: str, version: str = "HEAD", progress: Progress = lambda **_: None
     for e in items:
         if (at := e.pop("at", None)) is not None:
             some = users.get((e["path"], at), [])
-            e["n"], e["by"], e["idle"], e["followed"] = len(some), some[:40], (idle.get((e["path"], e["line"])) or idle.get((e["path"], 0), "")) if at >= 0 else "", at >= 0
-    unread = Counter(ext for p, _, ext, size in every if (ext in STRANGE or size >= work.MOST and ext in work.CODE) and not work.aside(p)) + Counter(ext for p, _, ext in want if files[p]["strange"])
-    result = {"order": ORDER, "repo": repo, "commit": commit, "at": time.time(), "took": round(time.time() - began, 1), "items": items, "unread": dict(unread.most_common()), "files": len(want), "model": None}
+            e["n"], e["by"], e["idle"], e["followed"] = (
+                len(some),
+                some[:40],
+                (idle.get((e["path"], e["line"])) or idle.get((e["path"], 0), "")) if at >= 0 else "",
+                at >= 0,
+            )
+    unread = Counter(
+        ext
+        for p, _, ext, size in every
+        if (ext in STRANGE or size >= work.MOST and ext in work.CODE) and not work.aside(p)
+    ) + Counter(ext for p, _, ext in want if files[p]["strange"])
+    result = {
+        "order": ORDER,
+        "repo": repo,
+        "commit": commit,
+        "at": time.time(),
+        "took": round(time.time() - began, 1),
+        "items": items,
+        "unread": dict(unread.most_common()),
+        "files": len(want),
+        "model": None,
+    }
     _mean(result, kept, progress, cancelled)
     work.save("before-files " + home, {"order": ORDER, "files": files})
     work.save("before " + home, result)
@@ -225,7 +425,12 @@ def _mean(result: dict, before: dict | None, progress: Progress, cancelled: Call
     """What each one means, in numbers. What was read the last time is not read again."""
     if not meaning.ready():
         return
-    note = meaning.noted([_text(e) for e in result["items"]], before, lambda done, total: progress(stage="Reading what it all means", done=done, total=total), cancelled)
+    note = meaning.noted(
+        [_text(e) for e in result["items"]],
+        before,
+        lambda done, total: progress(stage="Reading what it all means", done=done, total=total),
+        cancelled,
+    )
     if note is None:
         raise Cancelled
     result.update(note)
@@ -233,9 +438,11 @@ def _mean(result: dict, before: dict | None, progress: Progress, cancelled: Call
 
 # ---- the question ----
 
+
 def _text(e: dict) -> str:
     def plain(s: str) -> str:
         return " ".join(re.sub(r"[-_.]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", s)).split())
+
     name, file = plain(e["words"]["name"]), plain(posixpath.basename(e["path"]).split(".")[0])
     return (f"{name}. {e['does']}" if e["does"] else f"{name} ({file})" if e["line"] else name)[:300]
 
@@ -255,9 +462,13 @@ def rank(found: dict, question: str) -> list[dict]:
     best: dict[int, dict] = {}
     index = tools.Index(found["items"])
     for way in _asked(question):
-        for at, e in enumerate(sorted(_rank(found, way, index), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))):
+        for at, e in enumerate(
+            sorted(_rank(found, way, index), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))
+        ):
             had = best.get(e["id"])
-            best[e["id"]] = (e if not had or e["fit"] > had["fit"] else had) | {"place": min(at, had["place"]) if had else at}  # the best of one wording counts, however low its score
+            best[e["id"]] = (e if not had or e["fit"] > had["fit"] else had) | {
+                "place": min(at, had["place"]) if had else at
+            }  # the best of one wording counts, however low its score
     return sorted(best.values(), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))
 
 
@@ -266,7 +477,9 @@ def _rank(found: dict, question: str, index: tools.Index) -> list[dict]:
     items, asked = found["items"], list(dict.fromkeys(tools.terms(question)))
     if not asked:
         raise ValueError("Say in a few words what it should do.")
-    said_as = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}  # “inside”, not “insid”
+    said_as = {
+        t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)
+    }  # “inside”, not “insid”
     got = {i: s for s, i, _ in index.ask(question, NEAR)}
     near: dict[int, float] = {}
     if found.get("rows") and meaning.ready() and (said := meaning.question(question)) is not None:
@@ -275,12 +488,24 @@ def _rank(found: dict, question: str, index: tools.Index) -> list[dict]:
     weight = {w: index.rare(w) if w in index.where else 2.0 for w in asked}
     out = []
     for i in {*got, *near}:
-        words = {w for f in ("name", "does", "more", "folder", "call") for w in tools.terms(items[i]["words"].get(f, ""))}
+        words = {
+            w for f in ("name", "does", "more", "folder", "call") for w in tools.terms(items[i]["words"].get(f, ""))
+        }
         about = {v for w in words for n in tools._FAMILY.get(w, ()) for v in tools._MEMBERS[n]}
-        has = sum(weight[w] * (1 if w in words else .6 if w in about else 0) for w in asked) / (sum(weight.values()) or 1)
+        has = sum(weight[w] * (1 if w in words else 0.6 if w in about else 0) for w in asked) / (
+            sum(weight.values()) or 1
+        )
         means = near.get(i, 0)
-        out.append(items[i] | {"id": i, "has": round(has, 3), "means": round(means, 3), "lacks": [said_as.get(w, w) for w in asked if w not in words and w not in about],
-                               "fit": round((means + BOTH * has if near else got.get(i, 0) + .5 * has) + .01 * items[i]["open"], 4)})
+        out.append(
+            items[i]
+            | {
+                "id": i,
+                "has": round(has, 3),
+                "means": round(means, 3),
+                "lacks": [said_as.get(w, w) for w in asked if w not in words and w not in about],
+                "fit": round((means + BOTH * has if near else got.get(i, 0) + 0.5 * has) + 0.01 * items[i]["open"], 4),
+            }
+        )
     return out
 
 
@@ -288,17 +513,29 @@ def _body(repo: str, commit: str, some: list[dict]) -> list[list[str]]:
     """The code of each of these, without the names that somebody made up."""
     ids = {p: b for p, b, _ in git.files(repo, commit)}
     paths = sorted({e["path"] for e in some})
-    text = {p: raw.decode("utf-8", "replace").replace("\r\n", "\n").split("\n") for p, raw in zip(paths, git.read(repo, [ids[p] for p in paths]))}
+    text = {
+        p: raw.decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+        for p, raw in zip(paths, git.read(repo, [ids[p] for p in paths]))
+    }
     out = []
     for e in some:
-        lines = text[e["path"]][e["line"] - 1:e["end"]] if e["line"] else text[e["path"]]
+        lines = text[e["path"]][e["line"] - 1 : e["end"]] if e["line"] else text[e["path"]]
         out.append(work.tokens("\n".join(lines), posixpath.splitext(e["path"])[1].lower())[0])
     return out
 
 
 def _versions(repo: str, commit: str, first: dict, others: list[dict]) -> list[tuple[dict, list[str], list[str]]]:
     """Which of these are the same thing written again, with the names each one uses and the other does not."""
-    some = [first, *(e for e in others if e["kind"] != "command" and first["kind"] != "command" and not (e["path"] == first["path"] and e["line"] <= first["end"] and first["line"] <= e["end"]))]  # a class and its method are no two
+    some = [
+        first,
+        *(
+            e
+            for e in others
+            if e["kind"] != "command"
+            and first["kind"] != "command"
+            and not (e["path"] == first["path"] and e["line"] <= first["end"] and first["line"] <= e["end"])
+        ),
+    ]  # a class and its method are no two
     if len(some) < 2:
         return []
     words = _body(repo, commit, some)
@@ -311,15 +548,30 @@ def _versions(repo: str, commit: str, first: dict, others: list[dict]) -> list[t
     for k in range(1, len(some)):
         small, big = sorted((0, k), key=lambda i: len(words[i]))
         # Two next to each other in one file are most often a pair that somebody made on purpose, such as toWhole and toFraction.
-        same = min(len(words[0]), len(words[k])) >= work.SMALL and pool.share(small, big) >= (.9 if some[k]["path"] == first["path"] else ALIKE) and len(words[small]) >= .35 * len(words[big])
-        if same or some[k]["path"] != first["path"] and some[k]["name"] == first["name"] and (len(title[0]) == 1 or len(names[0] & names[k]) >= .4 * min(len(names[0]), len(names[k]))):
+        same = (
+            min(len(words[0]), len(words[k])) >= work.SMALL
+            and pool.share(small, big) >= (0.9 if some[k]["path"] == first["path"] else ALIKE)
+            and len(words[small]) >= 0.35 * len(words[big])
+        )
+        if (
+            same
+            or some[k]["path"] != first["path"]
+            and some[k]["name"] == first["name"]
+            and (len(title[0]) == 1 or len(names[0] & names[k]) >= 0.4 * min(len(names[0]), len(names[k])))
+        ):
             out.append((some[k], sorted(names[k] - names[0])[:12], sorted(names[0] - names[k])[:12]))
     return out
 
 
 def _worth(e: dict) -> tuple:
     """The one to keep: open to others, used by more, with words about itself."""
-    return e["open"] and not e.get("idle"), e["role"] != "helper", e["n"] + len(e.get("calls", ())), bool(e["does"]), -len(e["path"])
+    return (
+        e["open"] and not e.get("idle"),
+        e["role"] != "helper",
+        e["n"] + len(e.get("calls", ())),
+        bool(e["does"]),
+        -len(e["path"]),
+    )
 
 
 def _where(some: list[dict]) -> dict:
@@ -330,24 +582,48 @@ def _where(some: list[dict]) -> dict:
     if not count:
         return {}
     folder = count.most_common(1)[0][0]
-    return {"folder": folder, "like": list(dict.fromkeys(e["path"] for e in some[:12] if posixpath.dirname(e["path"]) == folder))[:3]}
+    return {
+        "folder": folder,
+        "like": list(dict.fromkeys(e["path"] for e in some[:12] if posixpath.dirname(e["path"]) == folder))[:3],
+    }
 
 
 def _short(e: dict) -> dict:
     return {k: v for k, v in e.items() if k not in ("words", "fit", "id", "place")}
 
 
-def ask(repo: str, question: str, version: str = "HEAD", progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+def ask(
+    repo: str,
+    question: str,
+    version: str = "HEAD",
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
     """The one answer: use, extend, merge or new."""
     found = look(repo, version, progress, cancelled)
     some = rank(found, question)
-    out = {"question": question, "repo": found["repo"], "commit": found["commit"], "meant": meaning.ready(), "answer": "new", "keep": None, "others": [], "lacks": [], "near": [_short(e) for e in sorted(some, key=lambda e: e["place"])[:20]], "ways": len(_asked(question)), "unread": found["unread"], "files": found["files"], "where": _where(some)}
+    out = {
+        "question": question,
+        "repo": found["repo"],
+        "commit": found["commit"],
+        "meant": meaning.ready(),
+        "answer": "new",
+        "keep": None,
+        "others": [],
+        "lacks": [],
+        "near": [_short(e) for e in sorted(some, key=lambda e: e["place"])[:20]],
+        "ways": len(_asked(question)),
+        "unread": found["unread"],
+        "files": found["files"],
+        "where": _where(some),
+    }
 
     def fits(e: dict) -> int:
         """2: the same job. 1: close to it. 0: something else."""
         if not found.get("rows") or not out["meant"]:
-            return 2 if e["has"] >= .9 else e["has"] >= WHOLE
+            return 2 if e["has"] >= 0.9 else e["has"] >= WHOLE
         return 2 if e["means"] >= SAME or e["means"] >= JOB and e["has"] >= WHOLE else e["means"] >= CLOSE
+
     first = next((e for e in some[:5] if fits(e)), None)
     if not first:
         return out
@@ -357,7 +633,19 @@ def ask(repo: str, question: str, version: str = "HEAD", progress: Progress = la
         keep = family[0]
         # What the others can do is told from the one to keep, and that may be another one than the first.
         told = {e["id"]: (more, less) for e, more, less in _versions(repo, found["commit"], keep, family[1:])}
-        out |= {"answer": "merge", "keep": _short(keep), "others": [_short(e) | {"more": told.get(e["id"], ([], []))[0], "less": told.get(e["id"], ([], []))[1]} for e in family[1:]], "lacks": keep["lacks"]}
+        out |= {
+            "answer": "merge",
+            "keep": _short(keep),
+            "others": [
+                _short(e) | {"more": told.get(e["id"], ([], []))[0], "less": told.get(e["id"], ([], []))[1]}
+                for e in family[1:]
+            ],
+            "lacks": keep["lacks"],
+        }
         return out
-    out |= {"answer": "use" if fits(first) == 2 and first["open"] else "extend", "keep": _short(first), "lacks": first["lacks"]}
+    out |= {
+        "answer": "use" if fits(first) == 2 and first["open"] else "extend",
+        "keep": _short(first),
+        "lacks": first["lacks"],
+    }
     return out

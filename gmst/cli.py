@@ -17,13 +17,16 @@ def _open(a) -> int:
     """The app, in a window of its own if it can."""
     from . import window
     from .server import serve
+
     path = getattr(a, "path", None)
     browser, quiet = getattr(a, "browser", False), getattr(a, "no_browser", False)
     try:
         if not browser and not quiet and window.can():
             window.run(path)
             return 0
-        if sys.stdout is None and window.missing():  # the app without a terminal: a page in a browser could not be closed
+        if (
+            sys.stdout is None and window.missing()
+        ):  # the app without a terminal: a page in a browser could not be closed
             return 1
         serve(path, getattr(a, "port", 0), not quiet)
     except scanner.RootRefused as e:
@@ -46,7 +49,9 @@ def _in_a_place(a, line) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if (told := sys.argv[1:] if argv is None else argv)[:1] == [table.COMMAND]:  # gmst.exe, started again as administrator
+    if (told := sys.argv[1:] if argv is None else argv)[:1] == [
+        table.COMMAND
+    ]:  # gmst.exe, started again as administrator
         return table.helper(*told[1:4])
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

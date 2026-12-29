@@ -17,8 +17,23 @@ from . import paths as P
 
 ASKS = {"rev-parse", "ls-tree", "cat-file", "log", "for-each-ref"}
 # A repository may come from anywhere, and its settings can name programs to run. None of these asks needs one.
-CALM = ["--no-pager", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
-        "-c", "protocol.allow=never", "-c", "core.quotePath=false", "-c", "safe.bareRepository=explicit"]
+CALM = [
+    "--no-pager",
+    "--no-optional-locks",
+    "--no-replace-objects",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "core.quotePath=false",
+    "-c",
+    "safe.bareRepository=explicit",
+]
 
 
 def program() -> str | None:
@@ -26,7 +41,12 @@ def program() -> str | None:
     name, here = "git.exe" if P.WINDOWS else "git", os.path.realpath(os.getcwd())
     for d in os.environ.get("PATH", "").split(os.pathsep):
         d = d.strip('"')
-        if os.path.isabs(d) and os.path.realpath(d) != here and os.path.isfile(p := os.path.join(d, name)) and os.access(p, os.X_OK):
+        if (
+            os.path.isabs(d)
+            and os.path.realpath(d) != here
+            and os.path.isfile(p := os.path.join(d, name))
+            and os.access(p, os.X_OK)
+        ):
             return p
     return None
 
@@ -53,7 +73,10 @@ def _setting_away(text: str) -> bool:
     lines, rest = text.split("\n"), []
     for i, line in enumerate(lines):
         # Where to fetch from may be anywhere, and nothing here fetches. Only when the line is nothing but that.
-        if not (re.fullmatch(r"[ \t]*(push)?url[ \t]*=[^\r\n]*\r?", line, re.I) and not (i and lines[i - 1].rstrip("\r").endswith("\\"))):
+        if not (
+            re.fullmatch(r"[ \t]*(push)?url[ \t]*=[^\r\n]*\r?", line, re.I)
+            and not (i and lines[i - 1].rstrip("\r").endswith("\\"))
+        ):
             rest.append(line)
     return _says_away("\n".join(rest), settings=True)
 
@@ -65,7 +88,11 @@ def _points_away(folder: str) -> bool:
     if P.leads_away(folder):
         return True
     # Every one on the way up: git passes over one that is empty or broken, and goes on to the next.
-    todo = [("git", g) for d in (folder, *map(str, Path(os.path.abspath(folder)).parents)) if os.path.lexists(g := os.path.join(d, ".git"))]
+    todo = [
+        ("git", g)
+        for d in (folder, *map(str, Path(os.path.abspath(folder)).parents))
+        if os.path.lexists(g := os.path.join(d, ".git"))
+    ]
     seen = set()
     while todo:
         kind, path = todo.pop()
@@ -76,9 +103,23 @@ def _points_away(folder: str) -> bool:
         if len(seen) > 100 or P.leads_away(path):
             return True
         if kind == "git" and os.path.isdir(path):
-            todo += [("config", os.path.join(path, "config")), ("config", os.path.join(path, "config.worktree")),
-                     ("git", os.path.join(path, "commondir")), ("store", os.path.join(path, "objects/info/alternates"))]
-            for sub in ("", "info", "logs", "refs", "refs/heads", "refs/remotes", "objects", "objects/info", "objects/pack"):
+            todo += [
+                ("config", os.path.join(path, "config")),
+                ("config", os.path.join(path, "config.worktree")),
+                ("git", os.path.join(path, "commondir")),
+                ("store", os.path.join(path, "objects/info/alternates")),
+            ]
+            for sub in (
+                "",
+                "info",
+                "logs",
+                "refs",
+                "refs/heads",
+                "refs/remotes",
+                "objects",
+                "objects/info",
+                "objects/pack",
+            ):
                 if not P.is_link(at := os.path.join(path, sub)) and os.path.isdir(at):
                     with os.scandir(at) as it:
                         if any(P.is_door(e) and P.leads_away(e.path) for e in it):
@@ -102,7 +143,11 @@ def _points_away(folder: str) -> bool:
             if line.startswith('"'):  # written in a code of its own
                 return True
             line = line.removeprefix("gitdir:").strip()
-            todo.append(("git", os.path.join(here, line)) if kind == "git" else ("store", os.path.join(here, "..", line, "info/alternates")))
+            todo.append(
+                ("git", os.path.join(here, line))
+                if kind == "git"
+                else ("store", os.path.join(here, "..", line, "info/alternates"))
+            )
     return False
 
 
@@ -122,10 +167,19 @@ def _start(repo: str, ask: str, *rest: str, **how) -> subprocess.Popen:
     if why := refused(repo):
         raise ValueError(why)
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
-        "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C",
-        "GIT_ALLOW_PROTOCOL": "none"}  # a list of what may be used to fetch. The settings of a repository cannot add to it
-    return subprocess.Popen([exe, *CALM, "-C", repo, ask, *rest], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-                            creationflags=0x08000000 if P.WINDOWS else 0, **how)  # no black window for each question
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_LAZY_FETCH": "1",
+        "LC_ALL": "C",
+        "GIT_ALLOW_PROTOCOL": "none",
+    }  # a list of what may be used to fetch. The settings of a repository cannot add to it
+    return subprocess.Popen(
+        [exe, *CALM, "-C", repo, ask, *rest],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        creationflags=0x08000000 if P.WINDOWS else 0,
+        **how,
+    )  # no black window for each question
 
 
 def ask(repo: str, question: str, *rest: str) -> str | None:
@@ -146,7 +200,12 @@ def versions(repo: str) -> list[str]:
     out = ["HEAD"] if ask(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}") else []
     for ref in ("origin/HEAD", "origin/main", "origin/master"):
         got = ask(repo, "rev-parse", "--abbrev-ref", ref) if ref == "origin/HEAD" else ref
-        if got and got.strip().startswith("origin/") and got.strip() != "origin/HEAD" and ask(repo, "rev-parse", "--verify", "-q", got.strip() + "^{commit}"):
+        if (
+            got
+            and got.strip().startswith("origin/")
+            and got.strip() != "origin/HEAD"
+            and ask(repo, "rev-parse", "--verify", "-q", got.strip() + "^{commit}")
+        ):
             return [*out, got.strip()]
     return out
 
@@ -158,7 +217,9 @@ def commit(repo: str, version: str) -> str:
 
 def _own(path: str) -> bool:
     """Git puts no links among its notes. One that is there was put there by someone, and could lead to another computer."""
-    return not P.is_link(os.path.dirname(path)) and not P.is_link(path)  # in this order, as asking about the file goes through the folder
+    return not P.is_link(os.path.dirname(path)) and not P.is_link(
+        path
+    )  # in this order, as asking about the file goes through the folder
 
 
 def _line(path: str) -> str:
@@ -188,7 +249,10 @@ def _there(folder: str) -> bool | None:
 def worktrees(repo: str) -> list[dict] | None:
     """The other folders this repository is checked out in: path, branch, commit, locked, busy (something such as a rebase was
     not finished), when git last did something there, and whether the folder is there. None when git does not answer."""
-    common, refs = ask(repo, "rev-parse", "--git-common-dir"), ask(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+    common, refs = (
+        ask(repo, "rev-parse", "--git-common-dir"),
+        ask(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"),
+    )
     if not common or refs is None:
         return None
     base = os.path.join(repo, common.strip(), "worktrees")
@@ -216,15 +280,33 @@ def worktrees(repo: str) -> list[dict] | None:
                 pass
         ref = head.removeprefix("ref:").strip() if head.startswith("ref:") else ""
         commit = heads.get(ref, "") if ref else head
-        out.append({"path": folder, "branch": ref.removeprefix("refs/heads/"), "commit": commit if re.fullmatch(r"[0-9a-f]{40,64}", commit) else "",
-                    "locked": os.path.lexists(os.path.join(note, "locked")), "touched": int(touched), "there": None if odd else _there(folder),
-                    "busy": any(os.path.lexists(os.path.join(note, n)) for n in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"))})
+        out.append(
+            {
+                "path": folder,
+                "branch": ref.removeprefix("refs/heads/"),
+                "commit": commit if re.fullmatch(r"[0-9a-f]{40,64}", commit) else "",
+                "locked": os.path.lexists(os.path.join(note, "locked")),
+                "touched": int(touched),
+                "there": None if odd else _there(folder),
+                "busy": any(
+                    os.path.lexists(os.path.join(note, n))
+                    for n in (
+                        "rebase-merge",
+                        "rebase-apply",
+                        "MERGE_HEAD",
+                        "CHERRY_PICK_HEAD",
+                        "REVERT_HEAD",
+                        "BISECT_LOG",
+                    )
+                ),
+            }
+        )
     return out
 
 
 def _parts(ids: list[str]) -> Iterator[list[str]]:
     for i in range(0, len(ids), 300):  # Windows takes only so many letters in one command
-        yield ids[i:i + 300]
+        yield ids[i : i + 300]
 
 
 def dates(repo: str, ids: list[str]) -> dict[str, int]:
@@ -239,7 +321,10 @@ def dates(repo: str, ids: list[str]) -> dict[str, int]:
 def main_line(repo: str) -> str:
     """The branch that everyone's work ends up in, by its whole name, as a branch here can be called origin/main too. Empty when there is none."""
     shared = versions(repo)[-1:]
-    for ref in ([f"refs/remotes/{shared[0]}"] if shared and shared[0].startswith("origin/") else []) + ["refs/heads/main", "refs/heads/master"]:
+    for ref in ([f"refs/remotes/{shared[0]}"] if shared and shared[0].startswith("origin/") else []) + [
+        "refs/heads/main",
+        "refs/heads/master",
+    ]:
         if ask(repo, "rev-parse", "--verify", "-q", ref + "^{commit}"):
             return ref
     return ""
@@ -249,7 +334,16 @@ def within(repo: str, ids: list[str], where: str) -> set[str]:
     """Which of these commits are also in that version, or, with --remotes, in any that came from a server."""
     out: set[str] = set()
     for part in _parts(ids):
-        got = ask(repo, "log", "--ignore-missing", "--format=%H", *part, "--not", where if where == "--remotes" else _named(where), "--")
+        got = ask(
+            repo,
+            "log",
+            "--ignore-missing",
+            "--format=%H",
+            *part,
+            "--not",
+            where if where == "--remotes" else _named(where),
+            "--",
+        )
         if got is not None:  # what git did not say is not known to be there
             out |= set(part) - set(got.split())
     return out
@@ -285,7 +379,7 @@ def read(repo: str, ids: list[str]) -> Iterator[bytes]:
     with _start(repo, "cat-file", "--batch", stdin=subprocess.PIPE) as p:
         try:
             for start in range(0, len(ids), 100):  # so that neither side waits for the other with a full pipe
-                part = ids[start:start + 100]
+                part = ids[start : start + 100]
                 p.stdin.write("".join(i + "\n" for i in part).encode())
                 p.stdin.flush()
                 for _ in part:
@@ -302,7 +396,17 @@ def read(repo: str, ids: list[str]) -> Iterator[bytes]:
 def history(repo: str, version: str) -> dict[str, tuple[int, int]]:
     """For each path: when it last changed, in seconds, and in how many commits it changed."""
     out: dict[str, tuple[int, int]] = {}
-    with _start(repo, "log", "--format=%x01%ct", "--name-only", "--no-renames", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
+    with _start(
+        repo,
+        "log",
+        "--format=%x01%ct",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        _named(version),
+        "--",
+        stdin=subprocess.DEVNULL,
+    ) as p:
         when, rest = 0, b""
         while chunk := p.stdout.read(1 << 20):
             *whole, rest = (rest + chunk).split(b"\0")
@@ -332,8 +436,17 @@ def story(repo: str, version: str) -> dict[str, list]:
             for path in together:
                 out[path][4] += 1
         together.clear()
-    with _start(repo, "log", "--format=%x01%ct %s", "--name-status", "-M", "-z", _named(version), "--", stdin=subprocess.DEVNULL) as p:
-        when, said, rest, how, was = 0, "", b"", "", ""  # how: what happened to the path that comes next. was: its old name
+
+    with _start(
+        repo, "log", "--format=%x01%ct %s", "--name-status", "-M", "-z", _named(version), "--", stdin=subprocess.DEVNULL
+    ) as p:
+        when, said, rest, how, was = (
+            0,
+            "",
+            b"",
+            "",
+            "",
+        )  # how: what happened to the path that comes next. was: its old name
         while chunk := p.stdout.read(1 << 20):
             *whole, rest = (rest + chunk).split(b"\0")
             for part in whole:

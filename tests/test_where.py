@@ -20,7 +20,7 @@ def at(drive, rel):
 def test_an_old_path_leads_to_the_file(drive):
     drive.put("Downloads/IMG_20200101_1.jpg", "1")
     go(drive)
-    hit, = where.find(at(drive, "Downloads/IMG_20200101_1.jpg"))
+    (hit,) = where.find(at(drive, "Downloads/IMG_20200101_1.jpg"))
     assert hit["path"] == at(drive, "Media/Photos/2020/IMG_20200101_1.jpg") and hit["exists"]
 
 
@@ -35,8 +35,15 @@ def test_an_old_folder_leads_to_the_new_one(drive):
 def test_a_second_move_and_an_undo_are_followed(drive):
     drive.put("Downloads/IMG_20200101_1.jpg", "1")
     first = go(drive)
-    drive.store.set("recipe", {"name": "x", "folders": [
-        {"id": "p", "path": "Album", "about": "", "words": [], "kinds": ["photo"], "exts": "", "off": False}]})
+    drive.store.set(
+        "recipe",
+        {
+            "name": "x",
+            "folders": [
+                {"id": "p", "path": "Album", "about": "", "words": [], "kinds": ["photo"], "exts": "", "off": False}
+            ],
+        },
+    )
     with drive.store.db:
         drive.store.db.execute("INSERT INTO overrides VALUES('Media/Photos/2020/IMG_20200101_1.jpg','p')")
     second = go(drive)
@@ -54,7 +61,9 @@ def test_a_file_inside_a_folder_that_went_whole(drive):
     clear.choose(drive.store, ["code/shop/node_modules"], "discard")
     plan.make(drive.store)
     mover.apply(drive.store)
-    assert where.find(at(drive, "code/shop/node_modules/big/a.js"))[0]["path"] == at(drive, "_SetAside/code/shop/node_modules/big/a.js")
+    assert where.find(at(drive, "code/shop/node_modules/big/a.js"))[0]["path"] == at(
+        drive, "_SetAside/code/shop/node_modules/big/a.js"
+    )
 
 
 def test_words_find_folders_and_what_was_never_moved(drive, capsys):
@@ -62,7 +71,10 @@ def test_words_find_folders_and_what_was_never_moved(drive, capsys):
     drive.put("code/acme-site/package.json", "{}", 1_750_000_000)
     drive.look()
     found = where.find("acme")
-    assert [h["path"] for h in found] == [at(drive, "code/acme-site"), at(drive, "Clients/Acme Ltd")]  # the newest first
+    assert [h["path"] for h in found] == [
+        at(drive, "code/acme-site"),
+        at(drive, "Clients/Acme Ltd"),
+    ]  # the newest first
     assert main(["where", "acme", "ltd", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["path"] == at(drive, "Clients/Acme Ltd")
     assert main(["where", "100%_nothing"]) == 1

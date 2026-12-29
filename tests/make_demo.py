@@ -1,6 +1,6 @@
 """Fill a new folder with a made-up, messy drive. For demos, screenshots and speed checks.
 
-    python tests/make_demo.py E:/somewhere/demo [how many files]
+python tests/make_demo.py E:/somewhere/demo [how many files]
 """
 
 import os
@@ -9,15 +9,25 @@ import sys
 import zipfile
 from pathlib import Path
 
-SUBJECTS = "invoice acme;bank statement;payslip;tenancy agreement;boarding pass;cv final;lecture notes;user manual;prescription;letter;notes;list;draft".split(";")
+SUBJECTS = "invoice acme;bank statement;payslip;tenancy agreement;boarding pass;cv final;lecture notes;user manual;prescription;letter;notes;list;draft".split(
+    ";"
+)
 
 
-INVOICE = ("Bright Spark Electrical", "Invoice 3307", "Rewiring of the kitchen, two days", "Total 842.00 including VAT", "Payment within 30 days", "Thank you for your business")
+INVOICE = (
+    "Bright Spark Electrical",
+    "Invoice 3307",
+    "Rewiring of the kitchen, two days",
+    "Total 842.00 including VAT",
+    "Payment within 30 days",
+    "Thank you for your business",
+)
 
 
 def page(lines, size=(900, 1200)):
     """A paper with these lines, as a picture. It needs Pillow."""
     from PIL import Image, ImageDraw, ImageFont
+
     im = Image.new("RGB", size, "white")
     for i, line in enumerate(lines):
         ImageDraw.Draw(im).text((70, 90 + 90 * i), line, "black", ImageFont.load_default(38))
@@ -41,24 +51,33 @@ def make(root: Path, count: int = 1500, seed: int = 7) -> None:
     keep: list[tuple[str, bytes]] = []
     for i in range(count):
         year, roll = rnd.randint(2015, 2026), rnd.random()
-        place = rnd.choice(["Downloads", "Desktop", "New folder (2)", "Documents", "Old laptop/Desktop", "Phone backup/DCIM"])
-        if roll < .40:
+        place = rnd.choice(
+            ["Downloads", "Desktop", "New folder (2)", "Documents", "Old laptop/Desktop", "Phone backup/DCIM"]
+        )
+        if roll < 0.40:
             name = f"IMG_{year}{rnd.randint(1, 12):02}{rnd.randint(1, 28):02}_{i:06}.jpg"
             where = rnd.choice(["Pictures/Rome 2019", "Pictures/Skiing", "Phone backup/DCIM", "Pictures", place])
             keep.append((name, put(f"{where}/{name}", rnd.uniform(20, 90))))
-        elif roll < .62:
+        elif roll < 0.62:
             name = f"{rnd.choice(SUBJECTS)} {year}-{i}{rnd.choice(['.pdf', '.docx', '.txt'])}"
             keep.append((name, put(f"{place}/{name}", rnd.uniform(2, 30))))
-        elif roll < .70:
+        elif roll < 0.70:
             put(f"{rnd.choice(['Videos', place])}/clip_{i}.mp4", rnd.uniform(200, 900))
-        elif roll < .80:
+        elif roll < 0.80:
             put(f"{rnd.choice(['Music/Mixtapes', place])}/track {i}.mp3", rnd.uniform(60, 200))
-        elif roll < .86:
-            put(f"Downloads/{rnd.choice(['setup', 'installer', 'archive'])}_{i}{rnd.choice(['.exe', '.zip', '.msi'])}", rnd.uniform(100, 500))
-        elif roll < .97 and keep:
+        elif roll < 0.86:
+            put(
+                f"Downloads/{rnd.choice(['setup', 'installer', 'archive'])}_{i}{rnd.choice(['.exe', '.zip', '.msi'])}",
+                rnd.uniform(100, 500),
+            )
+        elif roll < 0.97 and keep:
             name, data = rnd.choice(keep)
             stem, ext = os.path.splitext(name)
-            put(f"{rnd.choice(['Old laptop/Desktop', 'Downloads', 'Desktop'])}/{stem} ({rnd.randint(1, 4)}){ext}", 0, data)
+            put(
+                f"{rnd.choice(['Old laptop/Desktop', 'Downloads', 'Desktop'])}/{stem} ({rnd.randint(1, 4)}){ext}",
+                0,
+                data,
+            )
         else:
             put(f"Projects/shop/src/{i}.js", 4)
     put("Projects/shop/.git/objects/pack/a.pack", 9000)
@@ -71,7 +90,13 @@ def make(root: Path, count: int = 1500, seed: int = 7) -> None:
         put(path, kb)
         when = (year - 1970) * 31_557_600
         os.utime(root / path, (when, when))
-    for name, kb in (("node_modules/three/build.js", 9000), ("node_modules/lodash/all.js", 5000), ("package.json", 1), ("index.html", 2)):
+
+    for name, kb in (
+        ("node_modules/three/build.js", 9000),
+        ("node_modules/lodash/all.js", 5000),
+        ("package.json", 1),
+        ("index.html", 2),
+    ):
         long_ago(f"Projects/old website/{name}", kb, 2019)
     for i, name in enumerate(("PrinterSetup_v3.exe", "chat-installer.msi", "photo-editor-setup.exe", "vpn-client.exe")):
         long_ago(f"Downloads/{name}", 2500 + 900 * i, 2018 + i)

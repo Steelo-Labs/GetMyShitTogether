@@ -20,15 +20,16 @@ from .scan import Cancelled, Progress, add_up
 from .store import Store
 
 DEFAULTS = {
-    "scope": "all",      # all: also folders with a name that lie in Downloads and the like, whole
-                         # loose: only loose files
-    "dupes": True,       # gather extra copies in _Duplicates
-    "review": True,      # gather unplaceable loose files in _Review; else leave them
-    "scans": True,       # read scans and photos of papers, if this version can
-    "split": True,       # folders within folders: days, clients, and the folders a person already has
-    "learn": True,       # a file that a person placed is an example for others like it
-    "share": True,       # also on the other drives that this person opens
-    "model_url": "", "model": "",
+    "scope": "all",  # all: also folders with a name that lie in Downloads and the like, whole
+    # loose: only loose files
+    "dupes": True,  # gather extra copies in _Duplicates
+    "review": True,  # gather unplaceable loose files in _Review; else leave them
+    "scans": True,  # read scans and photos of papers, if this version can
+    "split": True,  # folders within folders: days, clients, and the folders a person already has
+    "learn": True,  # a file that a person placed is an example for others like it
+    "share": True,  # also on the other drives that this person opens
+    "model_url": "",
+    "model": "",
 }
 OWN = "_own"  # stands for all folders that the person made and the recipe does not know
 # Files that mean nothing without the one they belong to.
@@ -62,7 +63,13 @@ def is_stale(store: Store) -> bool:
     """Was something changed since the plan was made? Also from another root: a folder to leave alone, or a new lesson.
     A plan of an older version may name a folder that is called something else now."""
     plan = store.get("plan") or {}
-    return bool(store.get("stale")) or bool(store.rows("SELECT 1 FROM moves WHERE folder=? LIMIT 1", [P.CLEAR_BEFORE])) or plan.get("alone", []) != alone(store) or "elsewhere" in plan and plan["elsewhere"] != _elsewhere(store)
+    return (
+        bool(store.get("stale"))
+        or bool(store.rows("SELECT 1 FROM moves WHERE folder=? LIMIT 1", [P.CLEAR_BEFORE]))
+        or plan.get("alone", []) != alone(store)
+        or "elsewhere" in plan
+        and plan["elsewhere"] != _elsewhere(store)
+    )
 
 
 def _elsewhere(store: Store) -> str:
@@ -71,8 +78,9 @@ def _elsewhere(store: Store) -> str:
     return learn.state(store) if opts["learn"] and opts["share"] else ""
 
 
-def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Progress,
-               cancelled: Callable[[], bool]) -> tuple[dict[str, judge.Verdict], str | None]:
+def _judge_all(
+    store: Store, rows: list, recipe: dict, opts: dict, progress: Progress, cancelled: Callable[[], bool]
+) -> tuple[dict[str, judge.Verdict], str | None]:
     """Cheapest signal first: name and folder, then the text, then a model."""
     root = P.native(store.root)
     reads = extract.available()
@@ -82,16 +90,35 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     seen: dict[str, str] = {}
     if opts["scans"]:
         # A model that can see looks at the pictures itself, but nobody asks it about the photos of a camera.
-        seen, end = _read_scans(store, root, [r for r in rows if scans.unread(r["ext"], r["text"]) and judge.rules(r["path"], r["ext"], r["kind"], None, recipe).conf < 0.85
-                                              and not (model and model.sees and r["ext"] in scans.PICTURES and not extract.camera_year(os.path.join(root, *r["path"].split("/"))))], progress, cancelled)
+        seen, end = _read_scans(
+            store,
+            root,
+            [
+                r
+                for r in rows
+                if scans.unread(r["ext"], r["text"])
+                and judge.rules(r["path"], r["ext"], r["kind"], None, recipe).conf < 0.85
+                and not (
+                    model
+                    and model.sees
+                    and r["ext"] in scans.PICTURES
+                    and not extract.camera_year(os.path.join(root, *r["path"].split("/")))
+                )
+            ],
+            progress,
+            cancelled,
+        )
         if end == "skipped":  # and not only for now: every small change makes the plan again
             opts["scans"] = False
             store.set("settings", settings(store) | {"scans": False})
         elif end == "broken":
             problem = "The reader for scans does not start on this computer. Scans and photos of papers were placed by their names."
     folders = [{k: v for k, v in f.items() if k not in ("path", "off")} for f in recipe["folders"]]
-    key = hashlib.sha256(json.dumps([folders, opts["scans"], opts["model_url"], opts["model"], reads, meaning.ready(), judge.RULES])
-                         .encode()).hexdigest()[:16]
+    key = hashlib.sha256(
+        json.dumps(
+            [folders, opts["scans"], opts["model_url"], opts["model"], reads, meaning.ready(), judge.RULES]
+        ).encode()
+    ).hexdigest()[:16]
     cached = {r["path"]: r for r in store.rows("SELECT * FROM judged WHERE recipe=?", (key,))}
     out: dict[str, judge.Verdict] = {}
     fresh: list[str] = []
@@ -102,9 +129,13 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     def save():
         with store.db:
             store.db.executemany("UPDATE files SET text=? WHERE path=?", texts)
-            store.db.executemany("INSERT OR REPLACE INTO judged VALUES(?,?,?,?,?,?,?)", [
-                (p, by_path[p]["size"], by_path[p]["mtime"], key, out[p].folder, out[p].conf, out[p].why)
-                for p in fresh])
+            store.db.executemany(
+                "INSERT OR REPLACE INTO judged VALUES(?,?,?,?,?,?,?)",
+                [
+                    (p, by_path[p]["size"], by_path[p]["mtime"], key, out[p].folder, out[p].conf, out[p].why)
+                    for p in fresh
+                ],
+            )
         texts.clear()
         fresh.clear()
 
@@ -122,7 +153,9 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
         v = judge.rules(r["path"], r["ext"], r["kind"], None, recipe)
         full = os.path.join(root, *r["path"].split("/"))
         picture = r["ext"] in scans.PICTURES and v.conf < 0.85
-        if picture and model and model.sees and not extract.camera_year(full):  # a camera photo needs nobody to look at it
+        if (
+            picture and model and model.sees and not extract.camera_year(full)
+        ):  # a camera photo needs nobody to look at it
             hard.append((r["path"], ""))
         elif r["ext"] in extract.QUICK or v.conf < 0.85 and (r["ext"] in extract.READERS or picture):
             text = seen.get(r["path"], r["text"])  # also what was read before the reading was turned off
@@ -148,15 +181,22 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
             if r["kind"] == "document" and r["ext"] not in P.TECHNICAL and len(text) >= 40 and judge.in_doubt(v):
                 doubted.append((r["path"], text))
         out[r["path"]] = v
-        if not any(waiting and waiting[-1][0] == r["path"] for waiting in (hard, doubted)):  # those are remembered once everybody was asked
+        if not any(
+            waiting and waiting[-1][0] == r["path"] for waiting in (hard, doubted)
+        ):  # those are remembered once everybody was asked
             fresh.append(r["path"])
         if len(fresh) > 2000:
             save()
 
     # What the rules could not place, or by one word only: does it mean much the same as papers of one kind?
     if doubted:
-        second = judge.by_meaning([text for _, text in doubted], [out[p] for p, _ in doubted], recipe,
-                                  lambda done, total: progress(stage="Comparing with other papers", done=done, total=total), cancelled)
+        second = judge.by_meaning(
+            [text for _, text in doubted],
+            [out[p] for p, _ in doubted],
+            recipe,
+            lambda done, total: progress(stage="Comparing with other papers", done=done, total=total),
+            cancelled,
+        )
         if cancelled():
             save()
             raise Cancelled
@@ -169,11 +209,18 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
             for i in range(0, len(hard), model.BATCH):
                 if cancelled():
                     raise Cancelled
-                part = hard[i:i + model.BATCH]
+                part = hard[i : i + model.BATCH]
                 progress(stage="Asking the local model", done=i, total=len(hard), at=part[0][0])
-                files = [{"path": p, "text": t, "image": judge.picture(os.path.join(root, *p.split("/")), by_path[p]["ext"],
-                                                                       by_path[p]["size"]) if model.sees else None}
-                         for p, t in part]
+                files = [
+                    {
+                        "path": p,
+                        "text": t,
+                        "image": judge.picture(os.path.join(root, *p.split("/")), by_path[p]["ext"], by_path[p]["size"])
+                        if model.sees
+                        else None,
+                    }
+                    for p, t in part
+                ]
                 for (path, _), v in zip(part, model.judge(files, recipe)):
                     if v and v.folder and (v.conf >= judge.SURE or out[path].conf < judge.SURE):
                         out[path] = v
@@ -189,7 +236,9 @@ def _judge_all(store: Store, rows: list, recipe: dict, opts: dict, progress: Pro
     return out, problem
 
 
-def _read_scans(store: Store, root: str, rows: list, progress: Progress, cancelled: Callable[[], bool]) -> tuple[dict[str, str], str]:
+def _read_scans(
+    store: Store, root: str, rows: list, progress: Progress, cancelled: Callable[[], bool]
+) -> tuple[dict[str, str], str]:
     """The text of pictures and PDFs, several at once, as each takes a moment. And how it ended: done, skipped or broken. What was read is kept, also when it is stopped halfway."""
     scans.ENOUGH.clear()
     out: dict[str, str] = {}
@@ -200,15 +249,25 @@ def _read_scans(store: Store, root: str, rows: list, progress: Progress, cancell
         new = list(out.items())[kept:]
         with store.db:
             store.db.executemany("UPDATE files SET text=? WHERE path=?", [(t, p) for p, t in new])
-            store.db.executemany("DELETE FROM judged WHERE path=?", [(p,) for p, _ in new])  # that was said before anybody read it
+            store.db.executemany(
+                "DELETE FROM judged WHERE path=?", [(p,) for p, _ in new]
+            )  # that was said before anybody read it
         kept = len(out)
+
     with ThreadPoolExecutor(scans.AT_ONCE) as pool:
         asked = deque()
         todo = iter(rows)
         try:
             while True:
                 while len(asked) < 4 * scans.AT_ONCE and (r := next(todo, None)) is not None:
-                    asked.append((r["path"], pool.submit(extract.text, os.path.join(root, *r["path"].split("/")), r["ext"], r["size"], True)))
+                    asked.append(
+                        (
+                            r["path"],
+                            pool.submit(
+                                extract.text, os.path.join(root, *r["path"].split("/")), r["ext"], r["size"], True
+                            ),
+                        )
+                    )
                 if not asked:
                     break
                 if scans.ENOUGH.is_set():
@@ -236,7 +295,9 @@ def _year(store: Store, r, root: str) -> int:
         return r["year"]
     year = extract.name_year(r["name"])
     if not year:  # “Images/2021/a.jpg”: someone sorted it before
-        year = next((int(f) for f in reversed(r["path"].split("/")[:-1]) if re.fullmatch(r"(19[89]|20[0-4])\d", f)), None)
+        year = next(
+            (int(f) for f in reversed(r["path"].split("/")[:-1]) if re.fullmatch(r"(19[89]|20[0-4])\d", f)), None
+        )
     if not year and r["kind"] == "photo" and (t := _taken(store, r, root)):
         year = group.day(t).year
     year = year or dt.datetime.fromtimestamp(max(0, r["mtime"]) / 1e9).year
@@ -291,7 +352,9 @@ def _agree(judged: dict[str, judge.Verdict], sets: dict[str, list[str]], why: st
             continue
         fid, weight = votes.most_common(1)[0]
         # One lucky word must not decide for a dozen files.
-        if weight < 0.6 * votes.total() or 3 * sum(judged[p].folder == fid and judged[p].conf >= judge.SURE for p in paths) < len(paths):
+        if weight < 0.6 * votes.total() or 3 * sum(
+            judged[p].folder == fid and judged[p].conf >= judge.SURE for p in paths
+        ) < len(paths):
             continue
         for p in paths:
             if judged[p].folder != fid and judged[p].conf < 0.85 or judged[p].conf < judge.SURE:
@@ -306,7 +369,7 @@ def _companions(rows: list) -> dict[str, str]:
             continue
         folder = r["path"].rpartition("/")[0].lower()
         name = r["name"].lower()
-        stem = name[:len(name) - len(r["ext"])]
+        stem = name[: len(name) - len(r["ext"])]
         leads[(folder, name)] = r["path"]
         if (folder, stem) not in leads or r["ext"] in PHOTOS:
             leads[(folder, stem)] = r["path"]
@@ -349,8 +412,16 @@ def _above(follows: dict[str, str], path: str) -> list[str]:
     return out
 
 
-def _split(store: Store, root: str, f: dict, folder: str, rows: list, there: list[str], names: group.Names,
-           read: Callable[[str], str]) -> dict[str, str]:
+def _split(
+    store: Store,
+    root: str,
+    f: dict,
+    folder: str,
+    rows: list,
+    there: list[str],
+    names: group.Names,
+    read: Callable[[str], str],
+) -> dict[str, str]:
     """{file: the folder in this folder}. First the ones that are there from an earlier run, then new ones if it is a pile."""
     out: dict[str, str] = {}
     kind = Counter(r["kind"] for r in rows).most_common(1)[0][0]
@@ -360,8 +431,11 @@ def _split(store: Store, root: str, f: dict, folder: str, rows: list, there: lis
         if not old and not months and group.MADE_NAME not in there and len(rows) <= group.PILE[kind]:
             return out
         year = folder.rpartition("/")[2]
-        taken = {r["path"]: t for r in rows if (t := _taken(store, r, root))
-                 and ("{year}" not in f["path"] or str(group.day(t).year) == year)}
+        taken = {
+            r["path"]: t
+            for r in rows
+            if (t := _taken(store, r, root)) and ("{year}" not in f["path"] or str(group.day(t).year) == year)
+        }
         for p, t in taken.items():
             hit = [k for (a, b), k in old if a <= group.day(t) <= b]
             if hit:
@@ -375,14 +449,22 @@ def _split(store: Store, root: str, f: dict, folder: str, rows: list, there: lis
             if not f["words"]:
                 for name, paths in group.events({p: t for p, t in taken.items() if p not in out}).items():
                     out.update(dict.fromkeys(paths, name))
-            for name, paths in group.series(r["path"] for r in left if r["path"] not in out and r["path"] not in taken).items():
+            for name, paths in group.series(
+                r["path"] for r in left if r["path"] not in out and r["path"] not in taken
+            ).items():
                 if name := group.label(name):
                     out.update(dict.fromkeys(paths, name))
             left = [r for r in rows if r["path"] not in out]
         month = {r["path"]: f"{group.day(taken.get(r['path']) or max(0, r['mtime']) // 10**9):%Y-%m}" for r in left}
         size = Counter(month.values())
         for p, m in month.items():
-            if m in months or "{year}" in f["path"] and len(left) > group.PILE[kind] and size[m] >= group.EVENT and m[:4] == year:
+            if (
+                m in months
+                or "{year}" in f["path"]
+                and len(left) > group.PILE[kind]
+                and size[m] >= group.EVENT
+                and m[:4] == year
+            ):
                 out[p] = months.get(m, m)
     elif kind in ("document", "archive"):
         papers = [r["path"] for r in rows]
@@ -410,15 +492,34 @@ def groups(store: Store, folder: str) -> list[dict]:
     """The folders within one folder of the plan, the biggest first, for a person to rename or undo."""
     given = {r["key"]: r for r in store.rows("SELECT key,name,by FROM names WHERE name<>'' OR by='flat'")}
     out = []
-    for r in store.rows("SELECT grp, COUNT(*) n, MIN(dst) dst FROM moves WHERE folder=? AND grp IS NOT NULL GROUP BY grp ORDER BY 2 DESC, 1", (folder,)):
+    for r in store.rows(
+        "SELECT grp, COUNT(*) n, MIN(dst) dst FROM moves WHERE folder=? AND grp IS NOT NULL GROUP BY grp ORDER BY 2 DESC, 1",
+        (folder,),
+    ):
         plain = r["grp"].rpartition("/")[2]
         g = given.get(r["grp"])
         by = g["by"] if g else ""
         there = r["dst"].rpartition("/")[0]
         # What a person just typed is shown at once, also while the plan still has the old name.
-        name = plain if by == "flat" else (f"{plain} {g['name']}" if certain(plain) else g["name"]) if by == "you" else there.rpartition("/")[2]
-        out.append({"key": r["grp"], "n": r["n"], "folder": there, "name": name,
-                    "by": by, "plain": plain, "certain": certain(plain), "own": folder == OWN})
+        name = (
+            plain
+            if by == "flat"
+            else (f"{plain} {g['name']}" if certain(plain) else g["name"])
+            if by == "you"
+            else there.rpartition("/")[2]
+        )
+        out.append(
+            {
+                "key": r["grp"],
+                "n": r["n"],
+                "folder": there,
+                "name": name,
+                "by": by,
+                "plain": plain,
+                "certain": certain(plain),
+                "own": folder == OWN,
+            }
+        )
     return out
 
 
@@ -431,11 +532,22 @@ def name_group(store: Store, key: str, name: str | None, flat: bool = False) -> 
     with store.db:
         store.db.execute("DELETE FROM names WHERE key=?", (key,))
         if flat or name:
-            store.db.execute("INSERT INTO names VALUES(?,?,?,'')", (key, "" if flat else name, "flat" if flat else "you"))
+            store.db.execute(
+                "INSERT INTO names VALUES(?,?,?,'')", (key, "" if flat else name, "flat" if flat else "you")
+            )
 
 
-def _titles(store: Store, opts: dict, sets: dict, by_path: dict, texts: dict, root: str, kids: dict, progress: Progress,
-            cancelled: Callable[[], bool]) -> tuple[dict[str, str], str | None]:
+def _titles(
+    store: Store,
+    opts: dict,
+    sets: dict,
+    by_path: dict,
+    texts: dict,
+    root: str,
+    kids: dict,
+    progress: Progress,
+    cancelled: Callable[[], bool],
+) -> tuple[dict[str, str], str | None]:
     """{group: its folder} where a person, or a model on this computer, has a better name than its days or its number."""
     out: dict[str, str] = {}
     given = {r["key"]: r for r in store.rows("SELECT * FROM names")}
@@ -456,7 +568,9 @@ def _titles(store: Store, opts: dict, sets: dict, by_path: dict, texts: dict, ro
             continue  # it is there already, with the name it has
         elif ref and (old := [k for k in kids[up.lower()] if k == plain or k.startswith(plain + " ")]):
             out[key] = f"{up}/{min(old)}"
-        elif ref and (name := group.case_name(ref, [by_path[x[0]]["name"] for x in files], [texts.get(x[0], "") for x in files])):
+        elif ref and (
+            name := group.case_name(ref, [by_path[x[0]]["name"] for x in files], [texts.get(x[0], "") for x in files])
+        ):
             out[key] = f"{up}/{plain} {name}"
         elif ref or group.spans(plain):
             ask.append((key, up, plain, sorted(x[0] for x in files)))
@@ -474,11 +588,26 @@ def _titles(store: Store, opts: dict, sets: dict, by_path: dict, texts: dict, ro
                 raise Cancelled
             progress(stage="Asking the local model for names", done=i, total=min(60, len(ask)), at=key)
             step = max(1, len(paths) // 3)
-            shown = [x for p in paths[::step][:3] if by_path[p]["kind"] == "photo" and (x := group.thumb(os.path.join(root, *p.split("/"))))] \
-                if model.sees_groups else []
+            shown = (
+                [
+                    x
+                    for p in paths[::step][:3]
+                    if by_path[p]["kind"] == "photo" and (x := group.thumb(os.path.join(root, *p.split("/"))))
+                ]
+                if model.sees_groups
+                else []
+            )
             try:
-                name = group.label(model.title(plain, [{"name": p.rpartition("/")[2], "in": p.rpartition("/")[0], "text": texts.get(p, "")[:300]}
-                                                       for p in paths[::max(1, len(paths) // 20)][:20]], shown))
+                name = group.label(
+                    model.title(
+                        plain,
+                        [
+                            {"name": p.rpartition("/")[2], "in": p.rpartition("/")[0], "text": texts.get(p, "")[:300]}
+                            for p in paths[:: max(1, len(paths) // 20)][:20]
+                        ],
+                        shown,
+                    )
+                )
             except judge.ModelError as e:
                 return out, f"{e} Some folders have only their dates or number as a name."
             with store.db:
@@ -508,7 +637,9 @@ def _an_app(top: str, inside: list, follows: dict[str, str]) -> bool:
     parent = top.rpartition("/")[0]
     # Outside a dumping ground, a file of an unknown kind may mean that an app lives here.
     if not any(P.is_dump(d) for d in parent.split("/")) and any(
-            r["kind"] == "other" and r["ext"] not in P.PLAYLISTS and r["path"] not in follows or r["ext"] in P.TECHNICAL for r in inside):
+        r["kind"] == "other" and r["ext"] not in P.PLAYLISTS and r["path"] not in follows or r["ext"] in P.TECHNICAL
+        for r in inside
+    ):
         return True
     if parent:
         return False
@@ -531,8 +662,14 @@ class _Making:
         self.out_of_it, self.stays = P.holds(self.keep_out), hold.held(store)
         self.going = self._going()
         self.gone_soon = P.holds([g["path"] for g in self.going])
-        self.every = [r for r in store.rows("SELECT path,name,ext,kind,size,mtime,text,year,state,full FROM files "
-                                            "WHERE state IN ('ok','beside') ORDER BY path") if not self.out_of_it(r["path"]) and not self.gone_soon(r["path"])]
+        self.every = [
+            r
+            for r in store.rows(
+                "SELECT path,name,ext,kind,size,mtime,text,year,state,full FROM files "
+                "WHERE state IN ('ok','beside') ORDER BY path"
+            )
+            if not self.out_of_it(r["path"]) and not self.gone_soon(r["path"])
+        ]
         self.by_path = {r["path"]: r for r in self.every}
         self.taken = {r[0].lower() for r in store.rows("SELECT path FROM files UNION ALL SELECT path FROM units")}
         self.units = [r[0] for r in store.rows("SELECT path FROM units")] + self.keep_out
@@ -546,9 +683,11 @@ class _Making:
         for child, lead in self.follows.items():
             self.company[lead].append(child)
         self.moves: dict[str, tuple] = {}
-        self.keepers: set[str] = set()     # of the extra copies, the ones that stay
+        self.keepers: set[str] = set()  # of the extra copies, the ones that stay
         self.gone_to: dict[str, str] = {}  # folders that move whole, and where to
-        self.goes: dict[str, list[tuple]] = defaultdict(list)  # {folder: [(file, recipe folder, how sure, why, number)]}
+        self.goes: dict[str, list[tuple]] = defaultdict(
+            list
+        )  # {folder: [(file, recipe folder, how sure, why, number)]}
         self.judged: dict[str, judge.Verdict] = {}
         self.texts: dict[str, str] = {}
         self.refs: dict[str, str] = _refs(self.every)
@@ -559,10 +698,19 @@ class _Making:
 
     def _going(self) -> list:
         """What the person said may go."""
-        clear.look(self.store, lambda path, kind: self.out_of_it(path) or P.is_home_copy(path) or self.stays(path, kind) or path in self.overrides,
-                   self.keep_out, self.progress, self.cancelled)
-        going = clear.discarded(self.store) + self.store.rows("SELECT f.path, f.size, 1 n, f.mtime newest, 0 whole FROM files f JOIN overrides o ON o.path=f.path "
-                                                              "WHERE o.folder='clear' AND f.state='ok'")
+        clear.look(
+            self.store,
+            lambda path, kind: (
+                self.out_of_it(path) or P.is_home_copy(path) or self.stays(path, kind) or path in self.overrides
+            ),
+            self.keep_out,
+            self.progress,
+            self.cancelled,
+        )
+        going = clear.discarded(self.store) + self.store.rows(
+            "SELECT f.path, f.size, 1 n, f.mtime newest, 0 whole FROM files f JOIN overrides o ON o.path=f.path "
+            "WHERE o.folder='clear' AND f.state='ok'"
+        )
         return [g for g in going if not self.out_of_it(g["path"])]
 
     # ---- a move ----
@@ -576,7 +724,9 @@ class _Making:
         folder, name = "/".join(parts[:-1]), parts[-1]
         stem, ext = os.path.splitext(name)
         n = 1
-        while (new := f"{folder}/{stem}{f' ({n})' if n > 1 else ''}{ext}").lower() in self.taken or new.lower() in self.dirs:
+        while (
+            new := f"{folder}/{stem}{f' ({n})' if n > 1 else ''}{ext}"
+        ).lower() in self.taken or new.lower() in self.dirs:
             n += 1
         self.taken.add(new.lower())
         return new
@@ -585,7 +735,17 @@ class _Making:
         """Many Windows programs cannot open a longer path. Such a file stays where it is."""
         return not P.WINDOWS or len(str(self.store.root)) + len(dst) < 235
 
-    def send(self, path: str, dst: str, job: str, folder: str, conf: float, why: str, keeper: str | None = None, grp: str | None = None) -> None:
+    def send(
+        self,
+        path: str,
+        dst: str,
+        job: str,
+        folder: str,
+        conf: float,
+        why: str,
+        keeper: str | None = None,
+        grp: str | None = None,
+    ) -> None:
         r = self.by_path[path]
         self.moves[path] = (path, self.place(dst), job, folder, conf, why, r["size"], r["mtime"], keeper, 1, 0, grp)
 
@@ -597,12 +757,29 @@ class _Making:
         self.unit_set |= {g["path"].lower() for g in self.going if g["whole"]}
         for g in self.going:
             if self.fits(f"{P.CLEAR}/{g['path']}"):
-                self.moves[g["path"]] = (g["path"], self.place(f"{P.CLEAR}/{g['path']}"), "clear", P.CLEAR, 1.0, "you said it may go", g["size"],
-                                         self.store.get("at") if g["whole"] else g["newest"], None, g["n"], g["whole"], None)
+                self.moves[g["path"]] = (
+                    g["path"],
+                    self.place(f"{P.CLEAR}/{g['path']}"),
+                    "clear",
+                    P.CLEAR,
+                    1.0,
+                    "you said it may go",
+                    g["size"],
+                    self.store.get("at") if g["whole"] else g["newest"],
+                    None,
+                    g["n"],
+                    g["whole"],
+                    None,
+                )
 
     def extra_copies(self) -> None:
         """A file and its companions go together or not at all."""
-        keep_of = {p: g["keep"] for g in dupes.groups(self.store, self.gone_soon) for p in g["extra"] if self.overrides.get(p) != "stay"}
+        keep_of = {
+            p: g["keep"]
+            for g in dupes.groups(self.store, self.gone_soon)
+            for p in g["extra"]
+            if self.overrides.get(p) != "stay"
+        }
         for path, keep in keep_of.items():
             lead = self.follows.get(path, path)
             if all(p in keep_of and self.fits(f"{P.DUPES}/{p}") for p in (lead, *self.company[lead])):
@@ -618,30 +795,53 @@ class _Making:
             if r["state"] != "ok" or path in self.moves or P.is_home_copy(path) and not chosen:
                 continue
             if P.is_loose(path) or chosen:
-                if chosen or path not in self.follows and not self.stays(path, r["kind"]) and r["ext"] not in P.PLAYLISTS:
+                if (
+                    chosen
+                    or path not in self.follows
+                    and not self.stays(path, r["kind"])
+                    and r["ext"] not in P.PLAYLISTS
+                ):
                     loose.append(r)
             elif self.opts["scope"] == "all":
                 top, movable = P.named_folder(path)
                 if movable or "/" not in top:  # one at the very top goes only if it is all media
                     named[top].append(r)
-        fixed = [*self.units, *(self.store.get("held") or []), *(r[0] for r in self.store.rows("SELECT path FROM files WHERE state IN ('pinned','cloud','sorted')"))]
+        fixed = [
+            *self.units,
+            *(self.store.get("held") or []),
+            *(r[0] for r in self.store.rows("SELECT path FROM files WHERE state IN ('pinned','cloud','sorted')")),
+        ]
         # Also a copy of someone's computer, and a song or photo that some program finds by path.
         fixed += [r["path"] for r in self.every if P.is_home_copy(r["path"]) or self.stays(r["path"], r["kind"])]
         broken = P.with_parents(fixed)
-        return loose, {top: inside for top, inside in named.items() if top not in broken and not _an_app(top, inside, self.follows)}
+        return loose, {
+            top: inside for top, inside in named.items() if top not in broken and not _an_app(top, inside, self.follows)
+        }
 
     def judge(self, loose: list, named: dict[str, list]) -> str | None:
         """What each file is. Gives back what went wrong with a model or the scans."""
-        self.judged, problem = _judge_all(self.store, [r for r in loose if r["path"] not in self.overrides] + [r for g in named.values() for r in g],
-                                          self.recipe, self.opts, self.progress, self.cancelled)
+        self.judged, problem = _judge_all(
+            self.store,
+            [r for r in loose if r["path"] not in self.overrides] + [r for g in named.values() for r in g],
+            self.recipe,
+            self.opts,
+            self.progress,
+            self.cancelled,
+        )
         # The number of a case often stands in the first lines, and not in the name.
-        self.texts = {p: t for p, t in self.store.db.execute("SELECT path,text FROM files WHERE text<>''") if p in self.judged}
+        self.texts = {
+            p: t for p, t in self.store.db.execute("SELECT path,text FROM files WHERE text<>''") if p in self.judged
+        }
         return problem
 
     def read(self, path: str) -> str:
         """The first words, also of a file whose name was enough so far."""
         r, db = self.by_path[path], self.store.db
-        if path not in self.texts and r["ext"] in extract.READERS and db.execute("SELECT text FROM files WHERE path=?", (path,)).fetchone()[0] is None:
+        if (
+            path not in self.texts
+            and r["ext"] in extract.READERS
+            and db.execute("SELECT text FROM files WHERE path=?", (path,)).fetchone()[0] is None
+        ):
             self.texts[path] = extract.text(os.path.join(self.native, *path.split("/")), r["ext"], r["size"], False)
             db.execute("UPDATE files SET text=? WHERE path=?", (self.texts[path], path))
         return self.texts.get(path, "")
@@ -650,8 +850,17 @@ class _Making:
         opts, chosen = self.opts, {p: f for p, f in self.overrides.items() if f not in ("stay", "clear")}
         lessons = learn.note(self.store, chosen, self.by_path, self.read, self.folders, opts["learn"] and opts["share"])
         if opts["learn"]:
-            self.taught = learn.apply(self.store, lessons, opts["share"], [r for r in loose if r["path"] in self.judged], self.judged,
-                                      lambda p: self.texts.get(p, ""), known, self.folders, _numbers)
+            self.taught = learn.apply(
+                self.store,
+                lessons,
+                opts["share"],
+                [r for r in loose if r["path"] in self.judged],
+                self.judged,
+                lambda p: self.texts.get(p, ""),
+                known,
+                self.folders,
+                _numbers,
+            )
 
     def agree(self, papers: list) -> None:
         """One case, one place: first the same name again, then the same number."""
@@ -676,12 +885,16 @@ class _Making:
 
     def whole_folder(self, top: str, inside: list) -> None:
         """An album or a trip goes in one piece, if nearly all in it belongs in one place."""
-        votes = Counter(v.folder for r in inside if (v := self.judged[r["path"]]).folder in self.folders and v.conf >= judge.SURE)
+        votes = Counter(
+            v.folder for r in inside if (v := self.judged[r["path"]]).folder in self.folders and v.conf >= judge.SURE
+        )
         if not votes:
             return
         fid, agree = votes.most_common(1)[0]
         f = self.folders[fid]
-        if all(r["kind"] in MEDIA or r["ext"] in P.PLAYLISTS for r in inside):  # a trip is one trip, films and pictures together
+        if all(
+            r["kind"] in MEDIA or r["ext"] in P.PLAYLISTS for r in inside
+        ):  # a trip is one trip, films and pictures together
             agree = sum(n for i, n in votes.items() if self.folders[i]["path"].split("/")[0] == f["path"].split("/")[0])
         if agree < 0.8 * sum(r["ext"] not in P.PLAYLISTS for r in inside) or f["off"] or _at_home(f, top + "/"):
             return
@@ -694,31 +907,57 @@ class _Making:
             year, most = years.most_common(1)[0]
             # “WhatsApp” or “Wallpapers”, filled over many years, belongs to none of them.
             return year if most >= 0.6 * years.total() or max(years) - min(years) <= 1 else None
+
         dest, n = _base(f, album_year), 1
         while f"{dest}/{name}".lower() in self.dirs or f"{dest}/{name}".lower() in self.unit_set:
             n += 1
             name = f"{plain} ({n})"  # two trips called “Trip” stay two trips
-        members = [r["path"] for r in inside] + [c for r in inside for c in self.company[r["path"]] if self.by_path[c]["state"] == "beside"]
-        if not all(self.fits(f"{dest}/{name}{p[len(top):]}") for p in members):
+        members = [r["path"] for r in inside] + [
+            c for r in inside for c in self.company[r["path"]] if self.by_path[c]["state"] == "beside"
+        ]
+        if not all(self.fits(f"{dest}/{name}{p[len(top) :]}") for p in members):
             return
         self.dirs.add(f"{dest}/{name}".lower())
         self.gone_to[top] = f"{dest}/{name}"
         for path in members:
-            self.send(path, f"{dest}/{name}{path[len(top):]}", "tidy", fid, 0.8 if agree < len(inside) else self.judged[inside[0]["path"]].conf, f"“{plain}” moves as a whole")
+            self.send(
+                path,
+                f"{dest}/{name}{path[len(top) :]}",
+                "tidy",
+                fid,
+                0.8 if agree < len(inside) else self.judged[inside[0]["path"]].conf,
+                f"“{plain}” moves as a whole",
+            )
 
     def own_folders(self, loose: list, papers: list, known: dict) -> None:
         """The folders that the person made, and what is in them, so that a new file can join its own kind."""
         self.names = group.Names(known)
         for r in papers:
             self.names.add(r["path"], self.texts.get(r["path"], ""), self.judged[r["path"]].folder)
-        no_go = P.holds([*self.units, *(self.store.get("held") or []), *(r[0] for r in self.store.rows("SELECT path FROM spare"))])
-        cloud = P.is_synced(self.native)  # in a synced folder all is synced already. Elsewhere, a move into one is an upload
-        self.own = group.Own(self.recipe, known, lambda d: no_go(d) or P.is_sorted(d + "/x") or
-                             not cloud and P.is_synced(os.path.join(self.native, *d.split("/"))), _numbers)
+        no_go = P.holds(
+            [*self.units, *(self.store.get("held") or []), *(r[0] for r in self.store.rows("SELECT path FROM spare"))]
+        )
+        cloud = P.is_synced(
+            self.native
+        )  # in a synced folder all is synced already. Elsewhere, a move into one is an upload
+        self.own = group.Own(
+            self.recipe,
+            known,
+            lambda d: (
+                no_go(d) or P.is_sorted(d + "/x") or not cloud and P.is_synced(os.path.join(self.native, *d.split("/")))
+            ),
+            _numbers,
+        )
         here = {r["path"] for r in loose}
         for r in self.every:
             path = r["path"]
-            if r["state"] == "ok" and path not in here and self.moves.get(path, ("", "", "tidy"))[2] == "tidy" and not P.is_loose(path) and not P.is_home_copy(path):
+            if (
+                r["state"] == "ok"
+                and path not in here
+                and self.moves.get(path, ("", "", "tidy"))[2] == "tidy"
+                and not P.is_loose(path)
+                and not P.is_home_copy(path)
+            ):
                 self.own.add(path, r["kind"], r["ext"] in P.TECHNICAL)
         self.own.ready(self.names.everywhere)
 
@@ -728,21 +967,38 @@ class _Making:
         if choice == "stay":
             return
         by_hand, technical = choice in self.folders, r["ext"] in P.TECHNICAL
-        v = judge.Verdict(choice, 1.0, "you chose this") if by_hand else \
-            self.judged.get(path) or judge.rules(path, r["ext"], r["kind"], r["text"] or "", self.recipe)
+        v = (
+            judge.Verdict(choice, 1.0, "you chose this")
+            if by_hand
+            else self.judged.get(path) or judge.rules(path, r["ext"], r["kind"], r["text"] or "", self.recipe)
+        )
         f = self.folders.get(v.folder) if v.conf >= judge.SURE else None
         if f and not by_hand and (f["off"] or _at_home(f, path)):
             return
-        if self.own and not by_hand and self.taught.get(path, 0) < learn.NEAR and r["kind"] in ("document", "archive") and not technical and not self.own.of_recipe(path) and \
-                (mine := self.own.find(r["name"], self.texts.get(path, ""), f and f["id"], path in self.refs)):
+        if (
+            self.own
+            and not by_hand
+            and self.taught.get(path, 0) < learn.NEAR
+            and r["kind"] in ("document", "archive")
+            and not technical
+            and not self.own.of_recipe(path)
+            and (mine := self.own.find(r["name"], self.texts.get(path, ""), f and f["id"], path in self.refs))
+        ):
             self.goes[mine[0]].append((path, OWN, mine[1], mine[2], ""))
         elif f:
             ref = self.refs.get(path, "") if "/{ref}" in f["path"] else ""
-            self.goes[_base(f, lambda: _year(self.store, r, self.native), ref)].append((path, f["id"], v.conf, v.why, ref))
+            self.goes[_base(f, lambda: _year(self.store, r, self.native), ref)].append(
+                (path, f["id"], v.conf, v.why, ref)
+            )
         elif r["kind"] != "other" and not technical:  # else it may belong to a program
             self.unsure += 1
             # The kept one of a set of copies never joins the others in a holding folder.
-            if self.opts["review"] and self.fits(f"{P.REVIEW}/{path}") and path not in self.keepers and not (r["full"] and r["full"] in gone):
+            if (
+                self.opts["review"]
+                and self.fits(f"{P.REVIEW}/{path}")
+                and path not in self.keepers
+                and not (r["full"] and r["full"] in gone)
+            ):
                 self.send(path, f"{P.REVIEW}/{path}", "review", P.REVIEW, v.conf, v.why)
 
     def within(self) -> str | None:
@@ -754,13 +1010,31 @@ class _Making:
             self.progress(stage="Making folders within folders", done=done, total=len(self.goes), at=folder)
             split = {}
             if self.opts["split"] and files[0][1] != OWN and not files[0][4]:
-                split = _split(self.store, self.native, self.folders[files[0][1]], folder, [self.by_path[x[0]] for x in files],
-                               [k for k in self.kids[folder.lower()] if f"{folder}/{k}".lower() not in self.unit_set], self.names, self.read)
+                split = _split(
+                    self.store,
+                    self.native,
+                    self.folders[files[0][1]],
+                    folder,
+                    [self.by_path[x[0]] for x in files],
+                    [k for k in self.kids[folder.lower()] if f"{folder}/{k}".lower() not in self.unit_set],
+                    self.names,
+                    self.read,
+                )
             for x in files:
                 sets.setdefault((folder, split.get(x[0], "")), []).append(x)
         titles, trouble = {}, None
         if self.opts["split"]:
-            titles, trouble = _titles(self.store, self.opts, sets, self.by_path, self.texts, self.native, self.kids, self.progress, self.cancelled)
+            titles, trouble = _titles(
+                self.store,
+                self.opts,
+                sets,
+                self.by_path,
+                self.texts,
+                self.native,
+                self.kids,
+                self.progress,
+                self.cancelled,
+            )
         for (folder, sub), files in sets.items():
             self._into(folder, sub, files, titles)
         return trouble
@@ -768,7 +1042,14 @@ class _Making:
     def _into(self, folder: str, sub: str, files: list[tuple], titles: dict[str, str]) -> None:
         own, numbered = files[0][1] == OWN, files[0][4]
         # A folder of the person may itself move in this plan. Then the file goes along.
-        to = next((b + folder[len(a):] for a, b in self.gone_to.items() if folder == a or folder.startswith(a + "/")), folder) if own else folder
+        to = (
+            next(
+                (b + folder[len(a) :] for a, b in self.gone_to.items() if folder == a or folder.startswith(a + "/")),
+                folder,
+            )
+            if own
+            else folder
+        )
         key = f"{folder}/{sub}" if sub else folder if numbered or own else None
         better = titles.get(key, to + (f"/{sub}" if sub else ""))
         for path, fid, conf, why, _ in files:
@@ -782,7 +1063,12 @@ class _Making:
     def companions(self) -> None:
         """What means nothing without another file goes with it, and gets its new name too."""
         for child, lead in sorted(self.follows.items(), key=lambda f: len(_above(self.follows, f[0]))):
-            if lead not in self.moves or child in self.moves or self.moves[lead][2] == "dupe" or self.overrides.get(child) == "stay":
+            if (
+                lead not in self.moves
+                or child in self.moves
+                or self.moves[lead][2] == "dupe"
+                or self.overrides.get(child) == "stay"
+            ):
                 continue
             _, dst, job, fid, conf, *_, grp = self.moves[lead]
             old, name = self.by_path[lead]["name"], self.by_path[child]["name"]
@@ -790,31 +1076,47 @@ class _Making:
             if name.startswith("._"):
                 name = "._" + new
             elif name.lower().startswith(old.lower()):
-                name = new + name[len(old):]
+                name = new + name[len(old) :]
             else:
-                name = os.path.splitext(new)[0] + name[len(os.path.splitext(old)[0]):]
+                name = os.path.splitext(new)[0] + name[len(os.path.splitext(old)[0]) :]
             self.send(child, f"{dst.rpartition('/')[0]}/{name}", job, fid, conf, f"goes with {old}", grp=grp)
 
     def keep(self, problem: str | None) -> dict:
         store, moves = self.store, self.moves
         with store.db:
             store.db.execute("DELETE FROM moves")
-            store.db.executemany("INSERT INTO moves(src,dst,job,folder,conf,why,size,mtime,keeper,n,whole,grp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", moves.values())
+            store.db.executemany(
+                "INSERT INTO moves(src,dst,job,folder,conf,why,size,mtime,keeper,n,whole,grp) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                moves.values(),
+            )
             store.db.executemany("UPDATE moves SET lead=? WHERE src=?", _leads(self.follows, moves))
         # The id names this very plan: a yes to it is no yes to another one with as many files.
-        result = {"id": secrets.token_hex(4), "moves": sum(m[9] for m in moves.values()), "unsure": self.unsure, "problem": problem, "alone": self.keep_out, "elsewhere": _elsewhere(store),
-                  "taught": sum(p in moves and moves[p][5].startswith(("like “", "has “")) for p in self.taught)}
+        result = {
+            "id": secrets.token_hex(4),
+            "moves": sum(m[9] for m in moves.values()),
+            "unsure": self.unsure,
+            "problem": problem,
+            "alone": self.keep_out,
+            "elsewhere": _elsewhere(store),
+            "taught": sum(p in moves and moves[p][5].startswith(("like “", "has “")) for p in self.taught),
+        }
         store.set("plan", result)
         store.set("stale", False)
         return result
 
 
-def make(store: Store, progress: Progress = lambda **_: None,
-         cancelled: Callable[[], bool] = lambda: False, quick: bool = False) -> dict:
+def make(
+    store: Store,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    quick: bool = False,
+) -> dict:
     """quick: a first plan, without the scans, as reading them takes long."""
     if P.is_system_drive_root(store.root):
-        raise ValueError("This drive runs the computer, so it can be looked at but not rearranged as a whole. "
-                         "Choose your own user folder, or another drive.")
+        raise ValueError(
+            "This drive runs the computer, so it can be looked at but not rearranged as a whole. "
+            "Choose your own user folder, or another drive."
+        )
     m = _Making(store, quick, progress, cancelled)
     m.set_aside()
     if m.opts["dupes"]:
@@ -829,8 +1131,11 @@ def make(store: Store, progress: Progress = lambda **_: None,
         m.whole_folder(top, inside)
     if m.opts["split"]:
         m.own_folders(loose, papers, known)
-    gone = {r["full"] for r in store.rows("SELECT path,full FROM files WHERE state='sorted' AND full IS NOT NULL")
-            if P.DUPES.lower() in r["path"].lower().split("/")}
+    gone = {
+        r["full"]
+        for r in store.rows("SELECT path,full FROM files WHERE state='sorted' AND full IS NOT NULL")
+        if P.DUPES.lower() in r["path"].lower().split("/")
+    }
     for r in loose:
         m.loose_file(r, gone)
     trouble = m.within()
@@ -841,8 +1146,10 @@ def make(store: Store, progress: Progress = lambda **_: None,
 def summary(store: Store) -> dict:
     """The plan folder by folder, for a person to read."""
     recipe = current_recipe(store)
-    count = {r["folder"]: r for r in store.rows(
-        "SELECT folder, SUM(n) n, SUM(size) bytes, SUM(conf<0.8) shaky FROM moves GROUP BY folder")}
+    count = {
+        r["folder"]: r
+        for r in store.rows("SELECT folder, SUM(n) n, SUM(size) bytes, SUM(conf<0.8) shaky FROM moves GROUP BY folder")
+    }
     total = store.rows("SELECT COALESCE(SUM(n),0) n, COALESCE(SUM(size),0) bytes FROM moves")[0]
     # From the scan, as the table has no rows for the files inside a project.
     files = (store.get("scan") or {}).get("files", total["n"])
@@ -850,12 +1157,26 @@ def summary(store: Store) -> dict:
     def row(fid: str) -> dict:
         c = count.get(fid)
         return {"n": c["n"] if c else 0, "bytes": c["bytes"] if c else 0, "shaky": c["shaky"] if c else 0}
-    return {"recipe": recipe["name"], "moves": total["n"], "bytes": total["bytes"], "files": files,
-            "folders": [{**f, **row(f["id"])} for f in recipe["folders"]],
-            "own": row(OWN), "dupes": row(P.DUPES), "review": row(P.REVIEW), "clear": row(P.CLEAR), "id": (store.get("plan") or {}).get("id"), "settings": settings(store),
-            "problem": (store.get("plan") or {}).get("problem"), "taught": (store.get("plan") or {}).get("taught", 0), "planned": store.get("plan") is not None,
-            "stale": store.get("plan") is not None and is_stale(store), "alone": alone(store),
-            "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0]}
+
+    return {
+        "recipe": recipe["name"],
+        "moves": total["n"],
+        "bytes": total["bytes"],
+        "files": files,
+        "folders": [{**f, **row(f["id"])} for f in recipe["folders"]],
+        "own": row(OWN),
+        "dupes": row(P.DUPES),
+        "review": row(P.REVIEW),
+        "clear": row(P.CLEAR),
+        "id": (store.get("plan") or {}).get("id"),
+        "settings": settings(store),
+        "problem": (store.get("plan") or {}).get("problem"),
+        "taught": (store.get("plan") or {}).get("taught", 0),
+        "planned": store.get("plan") is not None,
+        "stale": store.get("plan") is not None and is_stale(store),
+        "alone": alone(store),
+        "overrides": store.rows("SELECT COUNT(*) FROM overrides")[0][0],
+    }
 
 
 def draft(store: Store) -> dict:
@@ -868,8 +1189,14 @@ def draft(store: Store) -> dict:
         one.setdefault(r["folder"], {"src": r["src"], "dst": r["dst"], "why": r["why"]})
     may = store.rows("SELECT grp, SUM(size) bytes FROM offers GROUP BY grp ORDER BY 2 DESC")
     title = {g: t for g, t, _ in clear.GROUPS}
-    return {"moves": sum(r["n"] for r in rows), "places": [{"name": names.get(r["folder"], r["folder"]), "n": r["n"], "bytes": r["bytes"], "one": one.get(r["folder"])} for r in rows[:8]],
-            "maybe": [{"title": title.get(r["grp"], r["grp"]), "bytes": r["bytes"]} for r in may[:5]]}
+    return {
+        "moves": sum(r["n"] for r in rows),
+        "places": [
+            {"name": names.get(r["folder"], r["folder"]), "n": r["n"], "bytes": r["bytes"], "one": one.get(r["folder"])}
+            for r in rows[:8]
+        ],
+        "maybe": [{"title": title.get(r["grp"], r["grp"]), "bytes": r["bytes"]} for r in may[:5]],
+    }
 
 
 def destinations(store: Store) -> dict[str, tuple[str, str, str]]:
@@ -878,8 +1205,15 @@ def destinations(store: Store) -> dict[str, tuple[str, str, str]]:
     for m in store.rows("SELECT src,dst,job,why,whole FROM moves"):
         if m["whole"]:
             for t in ("files", "units"):
-                out.update({r[0]: (m["dst"] + r[0][len(m["src"]):], m["job"], m["why"]) for r in store.rows(
-                    f"SELECT path FROM {t} WHERE path=? OR path>? AND path<?", (m["src"], m["src"] + "/", m["src"] + "0"))})
+                out.update(
+                    {
+                        r[0]: (m["dst"] + r[0][len(m["src"]) :], m["job"], m["why"])
+                        for r in store.rows(
+                            f"SELECT path FROM {t} WHERE path=? OR path>? AND path<?",
+                            (m["src"], m["src"] + "/", m["src"] + "0"),
+                        )
+                    }
+                )
         else:
             out[m["src"]] = (m["dst"], m["job"], m["why"])
     return out
@@ -887,9 +1221,13 @@ def destinations(store: Store) -> dict[str, tuple[str, str, str]]:
 
 def _moving(store: Store):
     """(path, kind, size) of every file that the plan moves, on its own or in a folder."""
-    yield from store.db.execute("SELECT f.path, f.kind, f.size FROM moves m JOIN files f ON f.path=m.src WHERE NOT m.whole")
+    yield from store.db.execute(
+        "SELECT f.path, f.kind, f.size FROM moves m JOIN files f ON f.path=m.src WHERE NOT m.whole"
+    )
     for m in store.rows("SELECT src FROM moves WHERE whole"):
-        yield from store.db.execute("SELECT path,kind,size FROM files WHERE path>? AND path<?", (m["src"] + "/", m["src"] + "0"))
+        yield from store.db.execute(
+            "SELECT path,kind,size FROM files WHERE path>? AND path<?", (m["src"] + "/", m["src"] + "0")
+        )
 
 
 def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = False, direct: bool = False) -> dict:
@@ -902,27 +1240,50 @@ def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = 
     def place(path: str) -> str:
         parts = path.split("/")[:-1]
         return parts[0] if parts and parts[0] in P.ASIDE else "/".join(parts[:2])
+
     if kind in ("project", "system"):
         of = "units" if kind == "project" else "closed"
-        rows = [r for r in store.rows(f"SELECT path,why,size,count FROM {of} ORDER BY size DESC") if (r["path"] + "/").startswith(prefix)]
-        one = rows[0] if len(rows) == 1 else next((r for r in store.rows(f"SELECT path,why,size,count FROM {of}") if prefix.startswith(r["path"] + "/")), None)
+        rows = [
+            r
+            for r in store.rows(f"SELECT path,why,size,count FROM {of} ORDER BY size DESC")
+            if (r["path"] + "/").startswith(prefix)
+        ]
+        one = (
+            rows[0]
+            if len(rows) == 1
+            else next(
+                (r for r in store.rows(f"SELECT path,why,size,count FROM {of}") if prefix.startswith(r["path"] + "/")),
+                None,
+            )
+        )
         if one:  # one of them, or a folder in it: its biggest folders
             here_ = max(prefix, one["path"] + "/", key=len)
             found: dict[str, list[int]] = {}
             all_ = [0, 0]
             for r in store.db.execute("SELECT path,size,n FROM inside WHERE unit=?", (one["path"],)):
                 if (r["path"] + "/").startswith(here_):
-                    name = r["path"][len(here_):].partition("/")[0]
+                    name = r["path"][len(here_) :].partition("/")[0]
                     cell = found.setdefault(name, [0, 0])
                     for c in (cell, all_):
                         c[0], c[1] = c[0] + r["size"], c[1] + r["n"]
             if all_[1]:
                 top = sorted(((s, name) for name, (s, _) in found.items() if name), reverse=True)[:6]
-                return {"n": all_[1], "bytes": all_[0], "goes": [], "files": [{"path": here_ + name, "size": s, "why": ""} for s, name in top], "why": one["why"]}
-        return {"n": sum(r["count"] for r in rows), "bytes": sum(r["size"] for r in rows), "goes": [],
-                "files": [{"path": r["path"], "size": r["size"], "why": r["why"]} for r in rows[:6]]}
+                return {
+                    "n": all_[1],
+                    "bytes": all_[0],
+                    "goes": [],
+                    "files": [{"path": here_ + name, "size": s, "why": ""} for s, name in top],
+                    "why": one["why"],
+                }
+        return {
+            "n": sum(r["count"] for r in rows),
+            "bytes": sum(r["size"] for r in rows),
+            "goes": [],
+            "files": [{"path": r["path"], "size": r["size"], "why": r["why"]} for r in rows[:6]],
+        }
+
     def here(path: str) -> bool:
-        return path.startswith(prefix) and not (direct and "/" in path[len(prefix):])
+        return path.startswith(prefix) and not (direct and "/" in path[len(prefix) :])
 
     to = destinations(store)
     big: list[tuple] = []
@@ -941,10 +1302,14 @@ def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = 
     if not (kind and dupe):  # and those that stay
         where, args = "WHERE (?='' OR kind=?)", [kind, kind]
         if direct:
-            t = store.rows(f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where} AND folder=?", [*args, at])[0]
+            t = store.rows(
+                f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where} AND folder=?", [*args, at]
+            )[0]
         elif prefix:
-            t = store.rows(f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where} AND (folder=? OR folder>? AND folder<?)",
-                           [*args, at, prefix, at + "0"])[0]
+            t = store.rows(
+                f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where} AND (folder=? OR folder>? AND folder<?)",
+                [*args, at, prefix, at + "0"],
+            )[0]
         else:
             t = store.rows(f"SELECT COALESCE(SUM(n),0), COALESCE(SUM(size),0) FROM totals {where}", args)[0]
         stay = t[0] - gone_n
@@ -961,8 +1326,12 @@ def peek(store: Store, at: str, mode: str = "now", kind: str = "", dupe: bool = 
                     if found == 6:
                         break
     big = sorted(big, key=lambda b: (-b[0], b[1]))[:6]
-    return {"n": n, "bytes": size, "files": [{"path": p, "size": s, "why": w} for s, p, w in big],
-            "goes": [{"place": p, "n": c} for p, c in other.most_common(4)]}
+    return {
+        "n": n,
+        "bytes": size,
+        "files": [{"path": p, "size": s, "why": w} for s, p, w in big],
+        "goes": [{"place": p, "n": c} for p, c in other.most_common(4)],
+    }
 
 
 def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> dict:
@@ -972,7 +1341,9 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
     after = {src: d[0] for src, d in to.items()}
     dupe = {src for src, d in to.items() if d[1] == "dupe"}
     # A part of a project that goes, such as its node_modules, is a row of its own on the map.
-    parts = store.rows("SELECT m.src, m.dst, m.size, m.n, u.path unit FROM moves m JOIN units u ON m.src>u.path||'/' AND m.src<u.path||'0' WHERE m.whole")
+    parts = store.rows(
+        "SELECT m.src, m.dst, m.size, m.n, u.path unit FROM moves m JOIN units u ON m.src>u.path||'/' AND m.src<u.path||'0' WHERE m.whole"
+    )
     at = at.strip("/")
     prefix = at + "/" if at else ""
 
@@ -984,7 +1355,7 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
         if not (here + "/" if folder else here).startswith(prefix):
             return
         if at:
-            a = b = P.three(here[len(prefix):] + ("/." if folder else ""))
+            a = b = P.three(here[len(prefix) :] + ("/." if folder else ""))
         else:
             a, b = (P.three(p + ("/." if folder else "")) for p in (path, dst))
         cell = cells[(*a, *b, kind, moved and path in dupe)]
@@ -996,8 +1367,12 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
         with store.db:
             add_up(store)
     inside = " WHERE folder=? OR folder>? AND folder<?" if at and mode == "now" else ""
-    for r in store.db.execute(f"SELECT folder,kind,size,n FROM totals{inside}", (at, at + "/", at + "0") if inside else ()):
-        here = P.three(f"{r['folder']}/."[len(prefix):] if r["folder"] else ".")  # like add(), for a million files at once
+    for r in store.db.execute(
+        f"SELECT folder,kind,size,n FROM totals{inside}", (at, at + "/", at + "0") if inside else ()
+    ):
+        here = P.three(
+            f"{r['folder']}/."[len(prefix) :] if r["folder"] else "."
+        )  # like add(), for a million files at once
         if not r["folder"].startswith(prefix) and r["folder"] != at:
             continue
         cell = cells[(*here, *here, r["kind"], False)]
@@ -1031,6 +1406,12 @@ def treemap(store: Store, mode: str = "now", at: str = "", limit: int = 220) -> 
             k = (k[0], "…", "", k[3], "…", "", k[6] if k[6] in ("project", "system") else "other", False)
         merged[k][0] += size
         merged[k][1] += n
-    return {"at": at, "mode": mode, "tiles": [
-        {"now": k[:3], "after": k[3:6], "kind": k[6], "dupe": k[7], "bytes": v[0], "n": v[1]}
-        for k, v in sorted(merged.items(), key=lambda c: -c[1][0]) if v[0] > 0]}
+    return {
+        "at": at,
+        "mode": mode,
+        "tiles": [
+            {"now": k[:3], "after": k[3:6], "kind": k[6], "dupe": k[7], "bytes": v[0], "n": v[1]}
+            for k, v in sorted(merged.items(), key=lambda c: -c[1][0])
+            if v[0] > 0
+        ],
+    }

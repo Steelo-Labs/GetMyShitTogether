@@ -26,48 +26,158 @@ from . import git
 from . import paths as P
 from .scan import Cancelled, Progress
 
-C_LIKE = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".dart", ".go", ".java", ".kt", ".kts", ".swift", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".php", ".scala"}
+C_LIKE = {
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".mjs",
+    ".cjs",
+    ".mts",
+    ".cts",
+    ".dart",
+    ".go",
+    ".java",
+    ".kt",
+    ".kts",
+    ".swift",
+    ".rs",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".hpp",
+    ".cs",
+    ".php",
+    ".scala",
+}
 HASH_LIKE = {".py", ".sh", ".bash", ".zsh", ".rb", ".ps1", ".psm1"}
 CODE = C_LIKE | HASH_LIKE
-TEXT = CODE | {".json", ".yml", ".yaml", ".toml", ".md", ".mdx", ".txt", ".rst", ".html", ".xml", ".gradle", ".cfg", ".ini", ".bat", ".cmd", ".arb", ""}
+TEXT = CODE | {
+    ".json",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".md",
+    ".mdx",
+    ".txt",
+    ".rst",
+    ".html",
+    ".xml",
+    ".gradle",
+    ".cfg",
+    ".ini",
+    ".bat",
+    ".cmd",
+    ".arb",
+    "",
+}
 MOST = 600_000  # bytes. A bigger one was made by a program
 # Made by a program, brought in from elsewhere, or put away: a copy there is no news.
-ASIDE = {"node_modules", "vendor", "third_party", "third-party", "dist", "build", "out", "coverage", "generated", "gen", "__generated__", "archive", "archives", "_archive", "_archives",
-         "deprecated", "fixtures", "__fixtures__", "__snapshots__", "snapshots", "goldens", "testdata", "pods", "migrations_archive"}
-MADE = re.compile(r"(\.min|\.bundle|\.g|\.freezed|\.gen|\.generated|\.mocks|\.pb(\.\w+)?|\.d|_pb2|_pb2_grpc)\.\w+$|^generated[-_.]")
+ASIDE = {
+    "node_modules",
+    "vendor",
+    "third_party",
+    "third-party",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "generated",
+    "gen",
+    "__generated__",
+    "archive",
+    "archives",
+    "_archive",
+    "_archives",
+    "deprecated",
+    "fixtures",
+    "__fixtures__",
+    "__snapshots__",
+    "snapshots",
+    "goldens",
+    "testdata",
+    "pods",
+    "migrations_archive",
+}
+MADE = re.compile(
+    r"(\.min|\.bundle|\.g|\.freezed|\.gen|\.generated|\.mocks|\.pb(\.\w+)?|\.d|_pb2|_pb2_grpc)\.\w+$|^generated[-_.]"
+)
 SAYS_MADE = re.compile(r"@generated|do not edit|auto-?generated|generated (by|from|file|code)", re.I)
-TESTS = {"test", "tests", "__tests__", "spec", "specs", "e2e", "integration_test", "integration-tests", "test_driver", "testing", "__mocks__"}
+TESTS = {
+    "test",
+    "tests",
+    "__tests__",
+    "spec",
+    "specs",
+    "e2e",
+    "integration_test",
+    "integration-tests",
+    "test_driver",
+    "testing",
+    "__mocks__",
+}
 TEST = re.compile(r"[._-](test|spec|tests|e2e)\.\w+$|^test_.*\.py$|^conftest\.py$")
-NAMED = re.compile(r"[a-z\d.](?:UI)?Tests$|^androidTest$")  # Xcode and Visual Studio name the folder after what it tests: RunnerTests, Shop.Tests
-TOOLS = {"script", "scripts", "tool", "tools", "ci", "bin", "hack", "tasks", "ops", "hooks", "githooks", ".github", "utilities", "automation", "maintenance"}
+NAMED = re.compile(
+    r"[a-z\d.](?:UI)?Tests$|^androidTest$"
+)  # Xcode and Visual Studio name the folder after what it tests: RunnerTests, Shop.Tests
+TOOLS = {
+    "script",
+    "scripts",
+    "tool",
+    "tools",
+    "ci",
+    "bin",
+    "hack",
+    "tasks",
+    "ops",
+    "hooks",
+    "githooks",
+    ".github",
+    "utilities",
+    "automation",
+    "maintenance",
+}
 
-K = 12          # code words in a row that have to agree
-BLOCK = 30      # and how many in one piece. A copy has long ones, the way tests are usually written has short ones
-LEAST = 60      # code words. A shorter file says too little
-SAME = .6       # how much of a file has to be in another one
-RENAMED = .8    # and how much when only the names of its variables differ: short tests are often built the same way
-MANY = 40       # what more files than this share is the way of the house, not a copy
+K = 12  # code words in a row that have to agree
+BLOCK = 30  # and how many in one piece. A copy has long ones, the way tests are usually written has short ones
+LEAST = 60  # code words. A shorter file says too little
+SAME = 0.6  # how much of a file has to be in another one
+RENAMED = 0.8  # and how much when only the names of its variables differ: short tests are often built the same way
+MANY = 40  # what more files than this share is the way of the house, not a copy
 MANY_JOBS = 400  # that may be the same, and are shown
 MANY_HELPERS = 600  # and so many functions
-FUNCTION = 45   # code words in a function that is worth naming
-SMALL = 18      # a shorter one counts too when it has the same name and is the same in at least four files
+FUNCTION = 45  # code words in a function that is worth naming
+SMALL = 18  # a shorter one counts too when it has the same name and is the same in at least four files
 
 _STRINGS = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
 _WORDS = r"[A-Za-z_$][\w$]*|\d[\w.]*|\n|[^\s\w]"
 _TOKENS = {
-    "c": re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|'''[\s\S]*?'''|\"\"\"[\s\S]*?\"\"\"|`(?:\\.|[^`\\])*`|" + _STRINGS + "|" + _WORDS),
+    "c": re.compile(
+        r"//[^\n]*|/\*[\s\S]*?\*/|'''[\s\S]*?'''|\"\"\"[\s\S]*?\"\"\"|`(?:\\.|[^`\\])*`|" + _STRINGS + "|" + _WORDS
+    ),
     "hash": re.compile(r"<#[\s\S]*?#>|#[^\n]*|'''[\s\S]*?'''|\"\"\"[\s\S]*?\"\"\"|" + _STRINGS + "|" + _WORDS),
 }
-_TOKENS["ps"] = re.compile(_TOKENS["hash"].pattern.replace(_WORDS, r"[A-Za-z]+-[A-Za-z]\w*|" + _WORDS))  # Get-Item is one word
+_TOKENS["ps"] = re.compile(
+    _TOKENS["hash"].pattern.replace(_WORDS, r"[A-Za-z]+-[A-Za-z]\w*|" + _WORDS)
+)  # Get-Item is one word
 # What a file takes in from others says nothing about copying.
 _IMPORTS = {
-    "c": re.compile(r"^[ \t]*(?:import\b[^;'\"]*(?:'[^'\n]*'|\"[^\"\n]*\")[^;\n]*;?|import [\w.*]+;?|export\b[^;'\"=(]*\bfrom\s*['\"][^'\"\n]*['\"];?|package [\w.]+;?|"
-                    r"(?:const|let|var)\s+[\w{},:\s$]+=\s*require\([^)\n]*\)[^\n;]*;?|part (?:of )?['\"][^\n]*|using [\w.]+;|#include[^\n]*|['\"]use strict['\"];?)", re.M),
-    "hash": re.compile(r"^[ \t]*(?:from\s+[\w.]+\s+import\s+(?:\([^)]*\)|[^\n]*)|import\s+[\w., \t]+(?: as \w+)?[^\n]*|source\s[^\n]*|require(?:_relative)?\s[^\n]*)", re.M),
+    "c": re.compile(
+        r"^[ \t]*(?:import\b[^;'\"]*(?:'[^'\n]*'|\"[^\"\n]*\")[^;\n]*;?|import [\w.*]+;?|export\b[^;'\"=(]*\bfrom\s*['\"][^'\"\n]*['\"];?|package [\w.]+;?|"
+        r"(?:const|let|var)\s+[\w{},:\s$]+=\s*require\([^)\n]*\)[^\n;]*;?|part (?:of )?['\"][^\n]*|using [\w.]+;|#include[^\n]*|['\"]use strict['\"];?)",
+        re.M,
+    ),
+    "hash": re.compile(
+        r"^[ \t]*(?:from\s+[\w.]+\s+import\s+(?:\([^)]*\)|[^\n]*)|import\s+[\w., \t]+(?: as \w+)?[^\n]*|source\s[^\n]*|require(?:_relative)?\s[^\n]*)",
+        re.M,
+    ),
 }
 _IMPORTS["ps"] = _IMPORTS["hash"]
-_KEEP = set("if else for while do switch case return break continue function class new try catch finally throw await async yield in of is as not and or def lambda with raise except elif pass "
-            "true false null undefined None True False this self super typeof instanceof void final const let var static fi then done esac param begin process end foreach local".split())
+_KEEP = set(
+    "if else for while do switch case return break continue function class new try catch finally throw await async yield in of is as not and or def lambda with raise except elif pass "
+    "true false null undefined None True False this self super typeof instanceof void final const let var static fi then done esac param begin process end foreach local".split()
+)
 
 
 def family(ext: str) -> str:
@@ -108,10 +218,13 @@ def tokens(text: str, ext: str) -> tuple[list[str], array]:
 
 # ---- which ones share code ----
 
+
 class Pool:
     """Things made of words, and which of them share many in a row. Give the biggest first."""
 
-    def __init__(self, k: int = K, block: int = 0, sure: Callable[[int, int, float], bool] = lambda part, whole, share: True):
+    def __init__(
+        self, k: int = K, block: int = 0, sure: Callable[[int, int, float], bool] = lambda part, whole, share: True
+    ):
         self.k, self.block, self.sure, self.known, self.items = k, block, sure, {}, []
         self.samples = array("I")
         self.shelves = [array("Q") for _ in range(8)]  # one at a time in memory as a list
@@ -159,7 +272,9 @@ class Pool:
         hit = self.inside(part, whole)
         return sum(hit) / len(hit) if hit else 0
 
-    def pairs(self, least: float, cancelled: Callable[[], bool], progress: Progress = lambda **_: None) -> dict[int, list[tuple[float, int]]]:
+    def pairs(
+        self, least: float, cancelled: Callable[[], bool], progress: Progress = lambda **_: None
+    ) -> dict[int, list[tuple[float, int]]]:
         """For each one, the smaller ones that are for a good part in it."""
         seen: Counter = Counter()
         for n, shelf in enumerate(self.shelves):
@@ -181,7 +296,7 @@ class Pool:
             self.shelves[n] = array("Q")
         near = defaultdict(list)
         for (a, b), shared in seen.items():
-            if shared >= 3 and shared >= .4 * least * self.samples[b]:
+            if shared >= 3 and shared >= 0.4 * least * self.samples[b]:
                 near[b].append((-shared, a))
         # Counting every shared run is slow, so only the likeliest ones are counted.
         ask = sorted((a, b) for b, some in near.items() for _, a in sorted(some)[:5])
@@ -195,7 +310,9 @@ class Pool:
                 out[a].append((s, b))
         return out
 
-    def sets(self, least: float, cancelled: Callable[[], bool], both: bool = False, progress: Progress = lambda **_: None) -> list[list[tuple[float, int]]]:
+    def sets(
+        self, least: float, cancelled: Callable[[], bool], both: bool = False, progress: Progress = lambda **_: None
+    ) -> list[list[tuple[float, int]]]:
         """Each set: the biggest one, and those that are for a good part in it."""
         taken, out = set(), []
         for a, mates in sorted(self.pairs(least, cancelled, progress).items()):
@@ -210,9 +327,20 @@ class Pool:
 
 # ---- functions ----
 
+
 def nameless(words: list[str], a: int = 0, b: int | None = None) -> list[str]:
     """Without the names that a person makes up for variables. What is called stays, as that is what the code does."""
-    return [w if w in _KEEP or not (w[0].isalpha() or w[0] in "_$") or words[i + 1:i + 2] == ["("] or i and words[i - 1] == "." or "-" in w else "x" for i, w in enumerate(words[a:b], a)]
+    return [
+        w
+        if w in _KEEP
+        or not (w[0].isalpha() or w[0] in "_$")
+        or words[i + 1 : i + 2] == ["("]
+        or i
+        and words[i - 1] == "."
+        or "-" in w
+        else "x"
+        for i, w in enumerate(words[a:b], a)
+    ]
 
 
 def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple[str, int, int, list[str]]]:
@@ -221,12 +349,14 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
     if ext == ".py":
         try:
             import warnings
+
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 tree = ast.parse(text)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return []
         from bisect import bisect_left, bisect_right
+
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 a, b = bisect_left(lines, node.lineno), bisect_right(lines, node.end_lineno)
@@ -267,15 +397,17 @@ def _go(words: list[str], lines: array) -> list[tuple[str, int, int, int, int]]:
     for i, w in enumerate(words):
         if w != "func":
             continue
-        name = ends.get(i + 1, len(words)) + 1 if words[i + 1:i + 2] == ["("] else i + 1
+        name = ends.get(i + 1, len(words)) + 1 if words[i + 1 : i + 2] == ["("] else i + 1
         start = name + 1
-        if words[start:start + 1] == ["["]:  # func Map[T any](…)
-            start = next((j + 1 for j in range(start, min(len(words), start + 60)) if words[j:j + 2] == ["]", "("]), start)
+        if words[start : start + 1] == ["["]:  # func Map[T any](…)
+            start = next(
+                (j + 1 for j in range(start, min(len(words), start + 60)) if words[j : j + 2] == ["]", "("]), start
+            )
         if start not in ends or words[start] != "(" or not words[name].isidentifier():
             continue
         body = ends[start] + 1
         while body < len(words) and (words[body] != "{" or words[body - 1] in ("interface", "struct")):
-            if words[body] == "func" and words[body + 1:body + 2] != ["("]:
+            if words[body] == "func" and words[body + 1 : body + 2] != ["("]:
                 body = len(words)  # the next one began, so this one has no body
                 break
             body = ends.get(body, body) + 1
@@ -284,7 +416,24 @@ def _go(words: list[str], lines: array) -> list[tuple[str, int, int, int, int]]:
     return out
 
 
-_AFTER = {"{", ":", "=", "=>", "-", "async", "sync", "throws", "where", "override", "noexcept", "error", "(", "string", "bool", "int"}
+_AFTER = {
+    "{",
+    ":",
+    "=",
+    "=>",
+    "-",
+    "async",
+    "sync",
+    "throws",
+    "where",
+    "override",
+    "noexcept",
+    "error",
+    "(",
+    "string",
+    "bool",
+    "int",
+}
 
 
 def _named(words: list[str], at: int, before: dict[int, int | None]) -> tuple[str, int] | None:
@@ -298,7 +447,7 @@ def _named(words: list[str], at: int, before: dict[int, int | None]) -> tuple[st
         if i < 0 or words[i] in ("{", "}"):
             return None
         if words[i] == ")":
-            if i < at - 1 and words[i + 1] not in _AFTER or words[i + 1:i + 3] == [":", "{"]:
+            if i < at - 1 and words[i + 1] not in _AFTER or words[i + 1 : i + 3] == [":", "{"]:
                 return None  # a call, and then something else
             break
         i -= 1
@@ -316,12 +465,19 @@ def _named(words: list[str], at: int, before: dict[int, int | None]) -> tuple[st
             if words[back] in ("const", "let", "var", "final"):
                 return (words[back + 1], start) if back < j + 1 and words[back + 1] not in "{[" else None
         return (words[j - 1], start) if j >= 1 and words[j] == ":" and words[j - 1].isidentifier() else None
-    return (name, start) if (name.replace("-", "_").isidentifier() or name[0] == "$") and name not in _KEEP | {"import", "require", "it", "test", "describe", "group"} else None
+    return (
+        (name, start)
+        if (name.replace("-", "_").isidentifier() or name[0] == "$")
+        and name not in _KEEP | {"import", "require", "it", "test", "describe", "group"}
+        else None
+    )
 
 
 # ---- what it is about ----
 
-_TITLES = re.compile(r"\b(?:it|test|describe|group|testWidgets|context|scenario|Describe|It)(?:\.\w+)*[ \t]{0,9}\(?\s{0,99}(['\"`])((?:\\.|(?!\1)[^\\\n])*)\1")
+_TITLES = re.compile(
+    r"\b(?:it|test|describe|group|testWidgets|context|scenario|Describe|It)(?:\.\w+)*[ \t]{0,9}\(?\s{0,99}(['\"`])((?:\\.|(?!\1)[^\\\n])*)\1"
+)
 _PY_TITLES = re.compile(r"^[ \t]*(?:async )?def (test_\w+)|^class (Test\w+)", re.M)
 _FROM = re.compile(r"(?:\bfrom|\bimport|\brequire\(|\bmock\(|\bimport\()\s*['\"]([^'\"\n]+)['\"]")
 _PY_FROM = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+(\([^)]{0,6000}\)|[\w, ]+)|import\s+([\w.]+))", re.M)
@@ -335,9 +491,11 @@ def _taken(names: str) -> list[str]:
 _SAID = re.compile(r"['\"`]([\w@$][\w./:@-]{5,60})['\"`]")
 _COMMENT = re.compile(r"^\s*(?://+|/?\*+|#+)\s?(.*)$", re.M)
 _SPLIT = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-_DULL = set("the a an and or of to in on is are be it its this that with for from by as at when if not no does do should will can must has have was were than then into only all any each one two "
-            "test tests spec unit use uses used using returns return given returned script scripts tool tools file files run runs index main helper helpers utils util src lib test_ e2e integration "
-            "node npx pnpm npm usage options default true false none null error errors value values name names new get set add make true com http https www const type string number".split())
+_DULL = set(
+    "the a an and or of to in on is are be it its this that with for from by as at when if not no does do should will can must has have was were than then into only all any each one two "
+    "test tests spec unit use uses used using returns return given returned script scripts tool tools file files run runs index main helper helpers utils util src lib test_ e2e integration "
+    "node npx pnpm npm usage options default true false none null error errors value values name names new get set add make true com http https www const type string number".split()
+)
 
 
 def about(path: str, text: str, ext: str, role: str) -> dict[str, float]:
@@ -356,6 +514,7 @@ def about(path: str, text: str, ext: str, role: str) -> dict[str, float]:
             w = w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w
             if len(w) > 2 and w not in _DULL and not w.isdigit():
                 out[mark + w] = max(out.get(mark + w, 0), much)
+
     stem = os.path.basename(path).split(".")[0]
     say(stem, 1.5)
     if role == "test":
@@ -380,7 +539,26 @@ def subjects(path: str, text: str, ext: str) -> set[str]:
     if ext == ".py":
         for m in _PY_FROM.finditer(text):
             out |= {f"{m[1]}.{w}" for w in _taken(m[2])} if m[1] else {m[3]}
-        return {s for s in out if s.split(".")[0] not in ("os", "sys", "re", "json", "pathlib", "pytest", "typing", "__future__", "unittest", "collections", "datetime", "subprocess", "time")}
+        return {
+            s
+            for s in out
+            if s.split(".")[0]
+            not in (
+                "os",
+                "sys",
+                "re",
+                "json",
+                "pathlib",
+                "pytest",
+                "typing",
+                "__future__",
+                "unittest",
+                "collections",
+                "datetime",
+                "subprocess",
+                "time",
+            )
+        }
     for s in _FROM.findall(text):
         if s.startswith("."):
             s = os.path.normpath(os.path.join(os.path.dirname(path), s)).replace(os.sep, "/")
@@ -388,13 +566,17 @@ def subjects(path: str, text: str, ext: str) -> set[str]:
             s = "src/" + s[2:]
         elif not s.startswith(("src/", "package:")):
             continue
-        if s.startswith(("package:flutter", "package:test", "package:mock")) or re.search(r"(^|/)(test|tests|mocks?|fixtures?|helpers?|setup|support)(/|$)", s):
+        if s.startswith(("package:flutter", "package:test", "package:mock")) or re.search(
+            r"(^|/)(test|tests|mocks?|fixtures?|helpers?|setup|support)(/|$)", s
+        ):
             continue
         out.add(re.sub(r"\.(js|ts|tsx|jsx|mjs|dart)$", "", s))
     return out
 
 
-def _alike(files: list[dict], cancelled: Callable[[], bool], least: float) -> list[tuple[float, int, int, list[str], list[int]]]:
+def _alike(
+    files: list[dict], cancelled: Callable[[], bool], least: float
+) -> list[tuple[float, int, int, list[str], list[int]]]:
     """Pairs that are about the same thing. Rare words say the most. Last: how many tests have the same name, of how many in the one with fewer."""
     seen = Counter(w for f in files for w in f["about"])
     total = len(files)
@@ -409,7 +591,7 @@ def _alike(files: list[dict], cancelled: Callable[[], bool], least: float) -> li
     sums: dict[tuple[int, int], float] = defaultdict(float)
     for some in of.values():
         for x, (i, a) in enumerate(some):
-            for j, b in some[x + 1:]:
+            for j, b in some[x + 1 :]:
                 sums[i, j] += a * b
     if cancelled():
         raise Cancelled
@@ -417,12 +599,25 @@ def _alike(files: list[dict], cancelled: Callable[[], bool], least: float) -> li
     for (i, j), s in sums.items():
         close = s / long[i] / long[j]
         if close >= least:
-            both = sorted((w for w in files[i]["about"].keys() & files[j]["about"].keys() if w in rare), key=lambda w: (-rare[w] * files[i]["about"][w], w))
-            takes, names, words = [w for w in both if w[0] == "→"], [w for w in both if w[0] == "="], [w for w in both if w[0] not in "→="]
+            both = sorted(
+                (w for w in files[i]["about"].keys() & files[j]["about"].keys() if w in rare),
+                key=lambda w: (-rare[w] * files[i]["about"][w], w),
+            )
+            takes, names, words = (
+                [w for w in both if w[0] == "→"],
+                [w for w in both if w[0] == "="],
+                [w for w in both if w[0] not in "→="],
+            )
             # Two tests of one file are normal. They have to say something of the same kind about it too.
-            if (takes and (len(names) >= 2 or len(names) + len(words) >= 4)) if files[i]["role"] == "test" else len(words) >= 3:
+            if (
+                (takes and (len(names) >= 2 or len(names) + len(words) >= 4))
+                if files[i]["role"] == "test"
+                else len(words) >= 3
+            ):
                 named = [{w for w in files[x]["about"] if w[0] == "="} for x in (i, j)]
-                out.append((close, i, j, takes[:3] + names[:5] + words[:6], [len(named[0] & named[1]), min(map(len, named))]))
+                out.append(
+                    (close, i, j, takes[:3] + names[:5] + words[:6], [len(named[0] & named[1]), min(map(len, named))])
+                )
     # No file in more than a few of them, or one family fills the page.
     out.sort(key=lambda p: (-p[0], p[1], p[2]))
     often: Counter = Counter()
@@ -437,13 +632,40 @@ def _alike(files: list[dict], cancelled: Callable[[], bool], least: float) -> li
 # ---- who uses it ----
 
 _MENTION = re.compile(r"(?:(?<![\w./])(?:\.{1,2}/){1,20})?[\w@~$][\w./@~$-]*")
-_CI = re.compile(r"^\.github/|(^|/)(\.gitlab-ci\.yml|azure-pipelines\.yml|Jenkinsfile|bitbucket-pipelines\.yml|codemagic\.yaml)$|^\.circleci/")
-_RUNS = {"package.json", "makefile", "justfile", "taskfile.yml", "pubspec.yaml", "pyproject.toml", "firebase.json", "tox.ini", "lefthook.yml", ".pre-commit-config.yaml", "procfile", "dockerfile", "melos.yaml", "turbo.json"}
+_CI = re.compile(
+    r"^\.github/|(^|/)(\.gitlab-ci\.yml|azure-pipelines\.yml|Jenkinsfile|bitbucket-pipelines\.yml|codemagic\.yaml)$|^\.circleci/"
+)
+_RUNS = {
+    "package.json",
+    "makefile",
+    "justfile",
+    "taskfile.yml",
+    "pubspec.yaml",
+    "pyproject.toml",
+    "firebase.json",
+    "tox.ini",
+    "lefthook.yml",
+    ".pre-commit-config.yaml",
+    "procfile",
+    "dockerfile",
+    "melos.yaml",
+    "turbo.json",
+}
 
 
 def _user(path: str, ext: str) -> str:
     name = path.rsplit("/", 1)[-1].lower()
-    return "ci" if _CI.search(path) else "run" if name in _RUNS or "/.husky/" in f"/{path}" else "docs" if ext in (".md", ".mdx", ".txt", ".rst", ".html") else "code" if ext in CODE else "data"
+    return (
+        "ci"
+        if _CI.search(path)
+        else "run"
+        if name in _RUNS or "/.husky/" in f"/{path}"
+        else "docs"
+        if ext in (".md", ".mdx", ".txt", ".rst", ".html")
+        else "code"
+        if ext in CODE
+        else "data"
+    )
 
 
 def _wanted(targets: list[str]) -> dict[str, list[str]]:
@@ -459,7 +681,9 @@ def _wanted(targets: list[str]) -> dict[str, list[str]]:
 def _mentions(path: str, text: str, ext: str, wanted: dict[str, list[str]]) -> set[str]:
     """Which of the wanted files does this one name? A plain word is not enough: it needs its ending, or a path."""
     out = set()
-    for m in set(_MENTION.findall(text)) | (set(_MENTION.findall(re.sub(r"\\+", "/", text))) if "\\" in text else set()):
+    for m in set(_MENTION.findall(text)) | (
+        set(_MENTION.findall(re.sub(r"\\+", "/", text))) if "\\" in text else set()
+    ):
         m = m.rstrip(".")
         last = m.rsplit("/", 1)[-1]
         if last not in wanted and ext in C_LIKE and last.endswith(".js"):
@@ -476,18 +700,45 @@ def _mentions(path: str, text: str, ext: str, wanted: dict[str, list[str]]) -> s
                     out.add(p)
                 continue
             some = [q for q in wanted[last] if whole == (q.endswith("/" + last) or q == last)]
-            if len(some) == 1 or p.split("/")[-2:-1] == [above] or os.path.normpath(os.path.join(os.path.dirname(path), m)).replace(os.sep, "/") in (p, p.rsplit(".", 1)[0]):
+            if (
+                len(some) == 1
+                or p.split("/")[-2:-1] == [above]
+                or os.path.normpath(os.path.join(os.path.dirname(path), m)).replace(os.sep, "/")
+                in (p, p.rsplit(".", 1)[0])
+            ):
                 out.add(p)
     if ext == ".py":
         for m in _PY_FROM.finditer(text):
-            for name in ([m[1].split(".")[-1], *_taken(m[2])] if m[1] else [m[3].split(".")[-1]]):
+            for name in [m[1].split(".")[-1], *_taken(m[2])] if m[1] else [m[3].split(".")[-1]]:
                 out |= {p for p in wanted.get(name, ()) if p.endswith(f"/{name}.py") or p == f"{name}.py"}
     out.discard(path)
     return out
 
 
 # So many projects have a file of this name that it says nothing about which one is meant.
-EVERYWHERE = {"index", "main", "utils", "util", "helpers", "helper", "common", "constants", "types", "config", "setup", "cli", "run", "shared", "lib", "mod", "app", "test", "conftest", "__init__", "__main__"}
+EVERYWHERE = {
+    "index",
+    "main",
+    "utils",
+    "util",
+    "helpers",
+    "helper",
+    "common",
+    "constants",
+    "types",
+    "config",
+    "setup",
+    "cli",
+    "run",
+    "shared",
+    "lib",
+    "mod",
+    "app",
+    "test",
+    "conftest",
+    "__init__",
+    "__main__",
+}
 
 
 class Others:
@@ -495,7 +746,11 @@ class Others:
 
     def __init__(self, folders: list[str], targets: list[list[str]], names: list[set[str]]):
         """Of each repository: its folder, the files that count, and the last part of the name of every file."""
-        self.folders, self.names, self.of = [f.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower() for f in folders], names, defaultdict(list)
+        self.folders, self.names, self.of = (
+            [f.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower() for f in folders],
+            names,
+            defaultdict(list),
+        )
         for at, some in enumerate(targets):
             for p in some:
                 if "." in (last := p.rsplit("/", 1)[-1]):
@@ -508,10 +763,21 @@ class Others:
             if not (some := self.of.get(last)):
                 continue
             low = [x.lower() for x in above]
-            sure = [(r, p) for r, p in some if r != at and self.folders[r] != self.folders[at] and self.folders[r] in low and (p.split("/")[-2:-1] or low[-1:]) == above[-1:]]
+            sure = [
+                (r, p)
+                for r, p in some
+                if r != at
+                and self.folders[r] != self.folders[at]
+                and self.folders[r] in low
+                and (p.split("/")[-2:-1] or low[-1:]) == above[-1:]
+            ]
             if sure:
                 out |= set(sure)
-            elif len({p for _, p in some}) == 1 and last not in self.names[at] and last.split(".")[0].lower() not in EVERYWHERE:  # one, or the same one in two folders of one project
+            elif (
+                len({p for _, p in some}) == 1
+                and last not in self.names[at]
+                and last.split(".")[0].lower() not in EVERYWHERE
+            ):  # one, or the same one in two folders of one project
                 out |= set(some)
         return out
 
@@ -549,8 +815,13 @@ def _put_together(path: str, text: str, wanted: dict[str, list[str]], known: dic
         if key not in known:
             last, near, whole = key
             pieces = last.split("\0")
-            fits = {p for w, some in wanted.items() if _fits(pieces, w) for p in some
-                    if not near or (os.path.dirname(p) == near if whole else p.split("/")[-2:-1] == [near])}
+            fits = {
+                p
+                for w, some in wanted.items()
+                if _fits(pieces, w)
+                for p in some
+                if not near or (os.path.dirname(p) == near if whole else p.split("/")[-2:-1] == [near])
+            }
             known[key] = fits if len(fits) <= MANY else set()
         out |= known[key]
     out.discard(path)
@@ -597,26 +868,43 @@ def worktrees(repo: str) -> list[dict] | None:
     for t in trees:
         c, there = t.pop("commit"), t.pop("there")
         t["last"] = max(when.get(c, 0), t.pop("touched"))
-        t["state"] = "gone" if there is False else "unknown" if there is None or c not in when else "main" if c in in_main else "shared" if c in on_server else "here"
+        t["state"] = (
+            "gone"
+            if there is False
+            else "unknown"
+            if there is None or c not in when
+            else "main"
+            if c in in_main
+            else "shared"
+            if c in on_server
+            else "here"
+        )
     order = list(STATES)
     return sorted(trees, key=lambda t: (order.index(t["state"]), t["last"], t["path"]))
 
 
 # ---- the search ----
 
+
 def role(path: str) -> str:
     parts = path.lower().split("/")
     if TEST.search(parts[-1]) or TESTS & set(parts[:-1]) or any(map(NAMED.search, path.split("/")[:-1])):
         return "test"
     some = TOOLS & set(parts[:-1])
-    if some == {"hooks"} and re.search(r"(?:^|/)use[A-Z-][^/]*$|\.[jt]sx$", path):  # hooks/useBeds.ts belongs to a page, and not to git
+    if some == {"hooks"} and re.search(
+        r"(?:^|/)use[A-Z-][^/]*$|\.[jt]sx$", path
+    ):  # hooks/useBeds.ts belongs to a page, and not to git
         return "product"
     return "tool" if some else "product"
 
 
 def aside(path: str) -> bool:
     parts = path.lower().split("/")
-    return bool(ASIDE & set(parts[:-1])) or bool(MADE.search(parts[-1])) or any(p.startswith(("generated", "vendor")) or p[0] == "." and p != ".github" for p in parts[:-1] if p)
+    return (
+        bool(ASIDE & set(parts[:-1]))
+        or bool(MADE.search(parts[-1]))
+        or any(p.startswith(("generated", "vendor")) or p[0] == "." and p != ".github" for p in parts[:-1] if p)
+    )
 
 
 def _file() -> str:
@@ -625,6 +913,7 @@ def _file() -> str:
 
 def _db():
     import sqlite3
+
     db = sqlite3.connect(_file(), timeout=30)
     db.execute("CREATE TABLE IF NOT EXISTS kept(name TEXT PRIMARY KEY, value TEXT)")
     return db
@@ -632,6 +921,7 @@ def _db():
 
 def load(name: str, default=None):
     from contextlib import closing
+
     with closing(_db()) as db:
         row = db.execute("SELECT value FROM kept WHERE name=?", (name,)).fetchone()
     return json.loads(row[0]) if row else default
@@ -639,8 +929,12 @@ def load(name: str, default=None):
 
 def save(name: str, value) -> None:
     from contextlib import closing
+
     with closing(_db()) as db, db:
-        db.execute("INSERT OR REPLACE INTO kept VALUES(?,?)", (name, json.dumps(value, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")))  # half a letter cannot be saved
+        db.execute(
+            "INSERT OR REPLACE INTO kept VALUES(?,?)",
+            (name, json.dumps(value, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")),
+        )  # half a letter cannot be saved
 
 
 def repositories(folder: str) -> list[str]:
@@ -651,14 +945,28 @@ def repositories(folder: str) -> list[str]:
         own, inner = None, []
     try:
         with os.scandir(folder) as it:
-            inner = sorted(e.path for e in it if e.is_dir(follow_symlinks=False) and not P.is_door(e) and os.path.lexists(g := os.path.join(e.path, ".git")) and not git.refused(e.path) and os.path.isdir(g))
+            inner = sorted(
+                e.path
+                for e in it
+                if e.is_dir(follow_symlinks=False)
+                and not P.is_door(e)
+                and os.path.lexists(g := os.path.join(e.path, ".git"))
+                and not git.refused(e.path)
+                and os.path.isdir(g)
+            )
     except OSError:
         pass
     # A folder can be a repository and hold others. Then each of them is one.
     return [str(p) for p in ([own] if own else []) + inner] or ([git.top(folder)] if git.top(folder) else [])
 
 
-def find(repos: list[dict], products: bool = False, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, remember: bool = True) -> dict:
+def find(
+    repos: list[dict],
+    products: bool = False,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    remember: bool = True,
+) -> dict:
     """repos: [{"path": …, "version": "HEAD"}]. products: the code of the product too, not only scripts, tools and tests. remember: it is kept as the last look, and the answer is short."""
     if not repos:
         raise ValueError("Choose at least one repository first.")
@@ -670,8 +978,18 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
         all_of.append(git.files(repo["path"], repo["version"]))
     abroad, away = None, Counter()  # how many files of other repositories name it
     if len(repos) > 1:
-        abroad = Others([r["path"] for r in repos], [[p for p, _, _ in every if os.path.splitext(p)[1].lower() in CODE and (products or role(p) != "product") and not aside(p)] for every in all_of],
-                        [{p.rsplit("/", 1)[-1] for p, _, _ in every} for every in all_of])
+        abroad = Others(
+            [r["path"] for r in repos],
+            [
+                [
+                    p
+                    for p, _, _ in every
+                    if os.path.splitext(p)[1].lower() in CODE and (products or role(p) != "product") and not aside(p)
+                ]
+                for every in all_of
+            ],
+            [{p.rsplit("/", 1)[-1] for p, _, _ in every} for every in all_of],
+        )
     for at, repo in enumerate(repos):
         progress(stage=f"Asking git about {names[at]}")
         every = all_of[at]
@@ -721,8 +1039,23 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
                 left["too short to compare"] += 1
                 continue
             last, times = past.get(path, (0, 0))
-            files.append({"repo": at, "path": path, "blob": want[i][1], "ext": ext, "role": what, "lines": text.count("\n") + 1, "code": len(set(lines)), "last": last, "times": times,
-                          "words": words, "at": lines, "about": about(path, text, ext, what), "functions": functions(text, ext, words, lines)})
+            files.append(
+                {
+                    "repo": at,
+                    "path": path,
+                    "blob": want[i][1],
+                    "ext": ext,
+                    "role": what,
+                    "lines": text.count("\n") + 1,
+                    "code": len(set(lines)),
+                    "last": last,
+                    "times": times,
+                    "words": words,
+                    "at": lines,
+                    "about": about(path, text, ext, what),
+                    "functions": functions(text, ext, words, lines),
+                }
+            )
         for f in files:
             if f["repo"] == at:
                 f["used"] = dict(used.get(f["path"], {}))
@@ -740,18 +1073,24 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
         f.pop("at")
     sets = pool.sets(SAME, cancelled, progress=lambda **kw: progress(stage="Comparing the files", **kw))
     family_of = {b: n for n, s in enumerate(sets) for _, b in s}
-    same = [{"items": [{"file": b, "in": round(s, 3), "of": round(pool.share(a, b), 3) if b != a else 1} for s, b in found]} for found in sets for a in [found[0][1]]]
+    same = [
+        {"items": [{"file": b, "in": round(s, 3), "of": round(pool.share(a, b), 3) if b != a else 1} for s, b in found]}
+        for found in sets
+        for a in [found[0][1]]
+    ]
     for s in same:
         s["again"] = sum(round(files[i["file"]]["code"] * i["in"]) for i in s["items"][1:])
     same.sort(key=lambda s: -s["again"])
 
     progress(stage="Looking for functions written twice")
     unread: list[str] = []  # what people decided to keep, but the file that says so is broken
-    helpers, every = _helpers(files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled)
+    helpers, every = _helpers(
+        files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled
+    )
     jobs = _jobs(repos, names, files, family_of, every, products, unread, progress, cancelled)
     progress(stage="Looking for tests and tools about the same thing")
     pairs = []
-    for what, least in (("test", .5), ("tool", .42)):
+    for what, least in (("test", 0.5), ("tool", 0.42)):
         some = [i for i, f in enumerate(files) if f["role"] == what]
         for close, i, j, both, named in _alike([files[i] for i in some], cancelled, least):
             a, b = some[i], some[j]
@@ -759,7 +1098,11 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
                 pairs.append({"items": [a, b], "close": round(close, 3), "both": both, "named": named})
     pairs.sort(key=lambda p: -p["close"])
 
-    used_files = sorted({i["file"] for s in same for i in s["items"]} | {p for h in (*helpers, *(jobs or ())) for p, *_ in h["places"]} | {i for p in pairs for i in p["items"]})
+    used_files = sorted(
+        {i["file"] for s in same for i in s["items"]}
+        | {p for h in (*helpers, *(jobs or ())) for p, *_ in h["places"]}
+        | {i for p in pairs for i in p["items"]}
+    )
     new = {old: k for k, old in enumerate(used_files)}
     for s in same:
         for i in s["items"]:
@@ -769,21 +1112,47 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
     for p in pairs:
         p["items"] = [new[i] for i in p["items"]]
     counts = Counter(f["role"] for f in files)
-    out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)], "products": products,
-           "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
-           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "twice": (jobs or [])[:MANY_JOBS], "alike": pairs[:400], "trees": trees, "silent": silent, "unread": unread, "states": STATES, "care": CARE,
-           "all": {"helpers": len(every), "twice": None if jobs is None else len(jobs), "alike": len(pairs)}, "again": sum(h["again"] for h in every)}
+    out = {
+        "at": time.time(),
+        "took": round(time.time() - began, 1),
+        "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)],
+        "products": products,
+        "counts": dict(counts),
+        "code": sum(f["code"] for f in files),
+        "left": dict(left),
+        "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files],
+        "same": same,
+        "helpers": helpers,
+        "twice": (jobs or [])[:MANY_JOBS],
+        "alike": pairs[:400],
+        "trees": trees,
+        "silent": silent,
+        "unread": unread,
+        "states": STATES,
+        "care": CARE,
+        "all": {"helpers": len(every), "twice": None if jobs is None else len(jobs), "alike": len(pairs)},
+        "again": sum(h["again"] for h in every),
+    }
     from . import sets as what
+
     progress(stage="Working out what to do")
     what.judge(out, cancelled)
     out["same"].sort(key=lambda s: s["do"]["after"] - s["do"]["before"])  # what saves the most comes first
     if not remember:
         return out
     save("found", out)
-    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": len(every), "twice": len(jobs or ()), "alike": len(pairs), "trees": len(trees)}
+    return {k: out[k] for k in ("took", "counts", "left")} | {
+        "same": len(same),
+        "helpers": len(every),
+        "twice": len(jobs or ()),
+        "alike": len(pairs),
+        "trees": len(trees),
+    }
 
 
-def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], list[dict]]:
+def _helpers(
+    files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]
+) -> tuple[list[dict], list[dict]]:
     """Functions that are in more than one file: the ones that matter most, and all of them.
     Copies of one whole file count as one, as that was said already."""
     all_ = [(i, *fn) for i, f in enumerate(files) for fn in f.pop("functions")]
@@ -796,7 +1165,7 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
             big.append(x)
         else:
             small[x[1], tuple(x[4])].append(x)
-    groups = [[(big[b], s) for s, b in found] for found in pool.sets(.8, cancelled, both=True, progress=progress)]
+    groups = [[(big[b], s) for s, b in found] for found in pool.sets(0.8, cancelled, both=True, progress=progress)]
     groups += [[(x, 1.0) for x in some] for some in small.values() if len(some) >= 4]
     out = []
     for g in groups:
@@ -804,12 +1173,27 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
         if len(homes) < 2 or len({x[0] for x, _ in g}) < (2 if len(g[0][0][4]) >= FUNCTION else 4):
             continue
         # The one to keep: in a file that others already take from, and that is not a test.
-        places = sorted(([x[0], x[1], x[2], x[3], round(s, 3)] for x, s in g),
-                        key=lambda p: (files[p[0]]["role"] == "test", -sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test", "away")), -p[4], files[p[0]]["path"]))
+        places = sorted(
+            ([x[0], x[1], x[2], x[3], round(s, 3)] for x, s in g),
+            key=lambda p: (
+                files[p[0]]["role"] == "test",
+                -sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test", "away")),
+                -p[4],
+                files[p[0]]["path"],
+            ),
+        )
         # Of the copies of one whole file only one counts here: the others are under “Same code”.
         long = list({family_of.get(p[0], -p[0] - 1): p[3] - p[2] + 1 for p in places}.values())
         called = Counter(p[1] for p in places)
-        out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(p[3] - p[2] + 1 for p in places) - max(long)})
+        out.append(
+            {
+                "name": called.most_common(1)[0][0],
+                "names": sorted(called, key=lambda n: (-called[n], n)),
+                "places": places,
+                "files": len({p[0] for p in places}),
+                "again": sum(p[3] - p[2] + 1 for p in places) - max(long),
+            }
+        )
     # Three lines in forty places are worth less than one long function in two.
     out.sort(key=lambda h: (-h["again"] * min(1, h["again"] / max(1, h["files"] - 1) / 12), h["name"]))
     return [h | {"places": [[*p] for p in h["places"]]} for h in out[:MANY_HELPERS]], out
@@ -823,9 +1207,20 @@ def asked(found: dict) -> bool:
     return found.get("all", {}).get("twice") is not None
 
 
-def _jobs(repos: list[dict], names: list[str], files: list[dict], family_of: dict[int, int], helpers: list[dict], products: bool, unread: list[str], progress: Progress, cancelled: Callable[[], bool]) -> list[dict] | None:
+def _jobs(
+    repos: list[dict],
+    names: list[str],
+    files: list[dict],
+    family_of: dict[int, int],
+    helpers: list[dict],
+    products: bool,
+    unread: list[str],
+    progress: Progress,
+    cancelled: Callable[[], bool],
+) -> list[dict] | None:
     """The same job in other code, or None when that cannot be asked. What is on the list of copies already is left out."""
     from . import before, keep, meaning, twice
+
     if not meaning.ready():
         return None
     looks = [before.look(r["path"], r["version"], progress, cancelled) for r in repos]
@@ -837,6 +1232,7 @@ def _jobs(repos: list[dict], names: list[str], files: list[dict], family_of: dic
     def told(x: list, y: list) -> bool:
         here, there = ({k for a, b, k in copies[p[0]] if a <= p[3] and p[2] <= b} for p in (x, y))
         return bool(here & there) or family_of.get(x[0], -x[0] - 1) == family_of.get(y[0], -y[0] - 1)
+
     stays = []
     for r, called in zip(repos, names):
         try:
@@ -846,15 +1242,34 @@ def _jobs(repos: list[dict], names: list[str], files: list[dict], family_of: dic
             unread.append(f"{called}: {e}")
     pairs = []
     for p in twice.find(looks, products, progress, cancelled):
-        some = [[at[r, e["path"]], e["name"], e["line"], e["end"], p["sure"]] for r, e in p["items"] if (r, e["path"]) in at and keep.why(stays[r], e["path"], e["name"]) is None]
+        some = [
+            [at[r, e["path"]], e["name"], e["line"], e["end"], p["sure"]]
+            for r, e in p["items"]
+            if (r, e["path"]) in at and keep.why(stays[r], e["path"], e["name"]) is None
+        ]
         if len(some) == 2 and not told(*some):
             pairs.append((p["sure"], *some))
     out = []
     for places, sure in twice.together(pairs):
-        places.sort(key=lambda p: (-sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test", "away")), files[p[0]]["path"], p[2]))
+        places.sort(
+            key=lambda p: (
+                -sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test", "away")),
+                files[p[0]]["path"],
+                p[2],
+            )
+        )
         called, long = Counter(p[1].rsplit(".", 1)[-1] for p in places), [p[3] - p[2] + 1 for p in places]
-        out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(long) - max(long), "sure": sure})
-    return sorted(out, key=lambda x: (-x["sure"] * min(x["again"], 60) ** .25, x["name"]))
+        out.append(
+            {
+                "name": called.most_common(1)[0][0],
+                "names": sorted(called, key=lambda n: (-called[n], n)),
+                "places": places,
+                "files": len({p[0] for p in places}),
+                "again": sum(long) - max(long),
+                "sure": sure,
+            }
+        )
+    return sorted(out, key=lambda x: (-x["sure"] * min(x["again"], 60) ** 0.25, x["name"]))
 
 
 def _short(paths: list[str]) -> list[str]:
@@ -869,9 +1284,11 @@ def _short(paths: list[str]) -> list[str]:
 
 # ---- side by side ----
 
+
 def sides(a: int, b: int, parts: tuple | None = None) -> dict:
     """Two files next to each other, line by line. parts: the first and last line of each, to show only one function."""
     from . import sets
+
     found = load("found")
     if not found or not (0 <= a < len(found["files"]) and 0 <= b < len(found["files"])):
         raise ValueError("That is not on the list any more. Look again first.")
@@ -879,4 +1296,10 @@ def sides(a: int, b: int, parts: tuple | None = None) -> dict:
     got, pool = sets.beside(texts[a], texts[b], ends, parts), Pool(block=BLOCK)
     for i, ext in zip((a, b), ends):
         pool.add(nameless(tokens(texts[i], ext)[0]))
-    return {"rows": got["rows"], "sides": [{"file": i, "text": got["text"][me], "more": got["more"][me], "share": round(pool.share(me, 1 - me), 3)} for me, i in enumerate((a, b))]}
+    return {
+        "rows": got["rows"],
+        "sides": [
+            {"file": i, "text": got["text"][me], "more": got["more"][me], "share": round(pool.share(me, 1 - me), 3)}
+            for me, i in enumerate((a, b))
+        ],
+    }

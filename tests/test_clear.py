@@ -32,7 +32,11 @@ def attic(drive):
 
 def test_only_rubbish_is_offered_and_nothing_goes_without_a_yes(drive):
     attic(drive).look()
-    assert offers(drive) == {"code/shop/node_modules": "rebuilt", "Downloads/setup.exe": "installer", "Downloads/film.mkv.part": "leftover"}
+    assert offers(drive) == {
+        "code/shop/node_modules": "rebuilt",
+        "Downloads/setup.exe": "installer",
+        "Downloads/film.mkv.part": "leftover",
+    }
     assert not [d for d in drive.moves().values() if d.startswith(P.CLEAR)]
     clear.choose(drive.store, ["Downloads/setup.exe"], "keep")
     plan.make(drive.store)
@@ -114,7 +118,7 @@ def test_never_both_copies(drive):
     drive.put("setup.exe", BIG, OLD)
     drive.put("Downloads/setup (1).exe", BIG, OLD)
     moves = drive.look()
-    kept, = {"setup.exe", "Downloads/setup (1).exe"} - {s for s, d in moves.items() if d.startswith(P.DUPES)}
+    (kept,) = {"setup.exe", "Downloads/setup (1).exe"} - {s for s, d in moves.items() if d.startswith(P.DUPES)}
     clear.choose(drive.store, [kept], "discard")
     plan.make(drive.store)
     assert not [d for d in drive.moves().values() if d.startswith(P.DUPES)]
@@ -166,7 +170,13 @@ def test_the_index_after_a_move_is_what_a_new_scan_would_find(drive):
     plan.make(drive.store)
 
     def index():
-        return ({tuple(r) for r in drive.store.rows("SELECT path,name,kind,size,mtime,state FROM files WHERE name NOT LIKE 'manifest%'")})
+        return {
+            tuple(r)
+            for r in drive.store.rows(
+                "SELECT path,name,kind,size,mtime,state FROM files WHERE name NOT LIKE 'manifest%'"
+            )
+        }
+
     r = mover.apply(drive.store)
     scan.follow(drive.store, r["went"], [s["path"] for s in r["skipped"]])
     followed = index()
@@ -186,11 +196,15 @@ def test_the_page_asks_and_only_a_discard_changes_the_plan(drive, page):
     ids = [i["path"] for g in page("/api/clear")[1]["groups"] for i in g["items"]]
     assert "Downloads/setup.exe" in ids
     assert page("/api/choose", {"paths": ["Downloads/setup.exe"], "choice": "keep"})[1]["stale"] is False
-    group = next(g for g in page("/api/clear")[1]["groups"] if any(i["path"] == "Downloads/setup.exe" for i in g["items"]))
+    group = next(
+        g for g in page("/api/clear")[1]["groups"] if any(i["path"] == "Downloads/setup.exe" for i in g["items"])
+    )
     was = {i["path"]: i["choice"] for i in group["items"]}
     before = page("/api/choose", {"group": group["id"], "choice": "keep"})[1]["before"]
     page("/api/choose", {"restore": before})
-    assert {i["path"]: i["choice"] for g in page("/api/clear")[1]["groups"] if g["id"] == group["id"] for i in g["items"]} == was
+    assert {
+        i["path"]: i["choice"] for g in page("/api/clear")[1]["groups"] if g["id"] == group["id"] for i in g["items"]
+    } == was
     page("/api/choose", {"paths": ["Downloads/setup.exe"], "choice": "keep"})
     assert page("/api/choose", {"paths": ["Downloads/setup.exe"], "choice": "discard"})[1]["stale"] is True
     assert page("/api/choose", {"paths": ["Downloads/granny.jpg"], "choice": "discard"})[0] == 400
@@ -238,8 +252,8 @@ def test_many_folders_side_by_side_are_one_question(drive, monkeypatch):
     for i in range(20):
         drive.put(f"Player/Store/k{i:02}/a.file", f"{i:02}" * (30 << 10), OLD)
     drive.look()
-    g, = clear.offers(drive.store)["groups"]
-    x, = g["items"]
+    (g,) = clear.offers(drive.store)["groups"]
+    (x,) = g["items"]
     assert (x["path"], x["n"], len(x["paths"]), g["n"]) == ("Player/Store", 20, 20, 1)
     clear.choose(drive.store, ["Player/Store"], "discard")
     assert clear.offers(drive.store)["discard"]["n"] == 1
@@ -309,6 +323,6 @@ def test_an_old_file_put_in_a_folder_after_the_answer_keeps_it_there(drive):
     drive.look()
     at = drive.store.get("at")
     assert mover._untouched(str(folder), at, lambda: False)
-    time.sleep(.05)
+    time.sleep(0.05)
     drive.put("Work/scratch-old/precious.doc", "the only copy", when=1_500_000_000)
     assert not mover._untouched(str(folder), at, lambda: False)

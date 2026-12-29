@@ -27,7 +27,7 @@ def scene(seed: int, side: int = 900):
         x, y, r = rnd.randrange(side), rnd.randrange(side), rnd.randrange(40, 200)
         draw.ellipse((x - r, y - r, x + r, y + r), fill=tuple(rnd.randrange(256) for _ in range(3)))
     noise = Image.frombytes("L", im.size, rnd.randbytes(im.size[0] * im.size[1])).convert("RGB")
-    return Image.blend(im, noise, .15)
+    return Image.blend(im, noise, 0.15)
 
 
 def jpeg(im, quality=90, taken=None, turn=None) -> bytes:
@@ -51,11 +51,15 @@ def test_a_smaller_a_brighter_and_a_turned_copy_are_found_and_other_photos_are_n
     drive.put("Trips/Rome/a.jpg", jpeg(im))
     drive.put("Downloads/small.jpg", jpeg(im.resize((600, 450)), 75))
     drive.put("Downloads/bright.jpg", jpeg(ImageEnhance.Brightness(im).enhance(1.1), 85))
-    drive.put("Downloads/turned.jpg", jpeg(im.rotate(90, expand=True), 85, turn=6))  # its own note says how to turn it back
+    drive.put(
+        "Downloads/turned.jpg", jpeg(im.rotate(90, expand=True), 85, turn=6)
+    )  # its own note says how to turn it back
     for i in range(2, 22):
         drive.put(f"Downloads/{i}.jpg", jpeg(scene(i)))
     sets = search(drive)
-    assert [sorted(i["path"] for i in g["items"]) for g in sets] == [["Downloads/bright.jpg", "Downloads/small.jpg", "Downloads/turned.jpg", "Trips/Rome/a.jpg"]]
+    assert [sorted(i["path"] for i in g["items"]) for g in sets] == [
+        ["Downloads/bright.jpg", "Downloads/small.jpg", "Downloads/turned.jpg", "Trips/Rome/a.jpg"]
+    ]
     assert not sets[0]["moment"] and all(i["choice"] is None for i in sets[0]["items"])
     assert not [d for d in drive.moves().values() if d.startswith((P.CLEAR, P.DUPES))]
 
@@ -72,7 +76,9 @@ def test_only_the_ones_a_person_let_go_move_and_they_come_back(drive):
         alike.choose(drive.store, both[:1], both[:1])
     alike.choose(drive.store, both, both[:1])
     plan.make(drive.store)
-    assert {k: v for k, v in drive.moves().items() if v.startswith(P.CLEAR)} == {"Downloads/small.jpg": "_SetAside/Downloads/small.jpg"}
+    assert {k: v for k, v in drive.moves().items() if v.startswith(P.CLEAR)} == {
+        "Downloads/small.jpg": "_SetAside/Downloads/small.jpg"
+    }
     alike.choose(drive.store, both, None)
     plan.make(drive.store)
     assert not [d for d in drive.moves().values() if d.startswith(P.CLEAR)]
@@ -117,6 +123,7 @@ def test_a_stopped_search_goes_on_and_a_changed_photo_is_looked_at_again(drive, 
 def test_a_file_that_only_pretends_to_be_a_photo_is_not_opened(tmp_path, monkeypatch):
     """Pillow would hand an EPS file to another program to draw it."""
     from PIL import EpsImagePlugin
+
     monkeypatch.setattr(EpsImagePlugin, "Ghostscript", lambda *a, **k: pytest.fail("another program was started"))
     fake = tmp_path / "holiday.jpg"
     scene(1).save(fake, "EPS")
@@ -158,21 +165,37 @@ def test_a_cropped_and_a_black_and_white_copy_are_found_and_a_crop_of_a_crop_is_
         drive.put(f"Downloads/{i}.jpg", jpeg(scene(i)))
     sets = search(drive)
     assert sorted(sorted(i["path"] for i in g["items"]) for g in sets) == [
-        [f"Downloads/grey {n}.jpg", f"Downloads/part {n}.jpg", f"Downloads/square {n}.jpg", f"Trips/Rome/{n}.jpg"] for n in (1, 2)]
+        [f"Downloads/grey {n}.jpg", f"Downloads/part {n}.jpg", f"Downloads/square {n}.jpg", f"Trips/Rome/{n}.jpg"]
+        for n in (1, 2)
+    ]
     assert {i["path"][10:-6] for g in sets for i in g["items"] if i["crop"]} == {"square", "part"}
 
 
 def film(seconds: float, w=1280, h=720, late=False) -> bytes:
     """The first lines of an MP4: how long it is and how big. There is no picture in it."""
     box = lambda name, body: struct.pack(">I4s", 8 + len(body), name) + body  # noqa: E731
-    head = bytes([1, 0, 0, 0]) + struct.pack(">QQIQ", 0, 0, 1000, int(seconds * 1000)) if late else bytes(4) + struct.pack(">IIII", 0, 0, 1000, int(seconds * 1000))
-    track = bytes(4) + bytes(36) + struct.pack(">9i", 65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30) + struct.pack(">II", w << 16, h << 16)
-    return box(b"ftyp", b"isom") + box(b"mdat", random.Random(seconds + w).randbytes(30000)) + box(b"moov", box(b"mvhd", head + bytes(80)) + box(b"trak", box(b"tkhd", track)))
+    head = (
+        bytes([1, 0, 0, 0]) + struct.pack(">QQIQ", 0, 0, 1000, int(seconds * 1000))
+        if late
+        else bytes(4) + struct.pack(">IIII", 0, 0, 1000, int(seconds * 1000))
+    )
+    track = (
+        bytes(4)
+        + bytes(36)
+        + struct.pack(">9i", 65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30)
+        + struct.pack(">II", w << 16, h << 16)
+    )
+    return (
+        box(b"ftyp", b"isom")
+        + box(b"mdat", random.Random(seconds + w).randbytes(30000))
+        + box(b"moov", box(b"mvhd", head + bytes(80)) + box(b"trak", box(b"tkhd", track)))
+    )
 
 
-@pytest.mark.parametrize("much", [.7, 1.3])
+@pytest.mark.parametrize("much", [0.7, 1.3])
 def test_a_much_brighter_or_darker_copy_is_found_and_another_photo_is_not(drive, much):
     from PIL import ImageEnhance
+
     drive.put("Pictures/a.jpg", jpeg(scene(1)))
     drive.put("Pictures/b.jpg", jpeg(ImageEnhance.Brightness(scene(1)).enhance(much)))
     for other in range(2, 9):
@@ -183,13 +206,20 @@ def test_a_much_brighter_or_darker_copy_is_found_and_another_photo_is_not(drive,
 
 def test_a_crop_is_found_when_the_first_of_the_set_is_a_brighter_copy(drive):
     from PIL import ImageEnhance
+
     whole = scene(1)
     w, h = whole.size
     drive.put("Pictures/a.jpg", jpeg(whole))
-    drive.put("Pictures/bright.jpg", jpeg(ImageEnhance.Brightness(whole).enhance(1.3), 97))  # the biggest file, so it comes first
+    drive.put(
+        "Pictures/bright.jpg", jpeg(ImageEnhance.Brightness(whole).enhance(1.3), 97)
+    )  # the biggest file, so it comes first
     drive.put("Pictures/cut.jpg", jpeg(whole.crop((w // 8, 0, w - w // 8, h))))
     [g] = search(drive)
-    assert g["items"][0]["path"] == "Pictures/bright.jpg" and {i["path"] for i in g["items"]} == {"Pictures/a.jpg", "Pictures/bright.jpg", "Pictures/cut.jpg"}
+    assert g["items"][0]["path"] == "Pictures/bright.jpg" and {i["path"] for i in g["items"]} == {
+        "Pictures/a.jpg",
+        "Pictures/bright.jpg",
+        "Pictures/cut.jpg",
+    }
 
 
 def test_a_black_picture_is_no_print_of_everything():
@@ -203,6 +233,7 @@ def test_films_are_compared_only_when_asked_and_only_those_of_one_length_are_ope
     def shows(path, side, asked):
         opened.append(os.path.basename(path))
         return scene(1 if "party" in path else 9, 256)
+
     if not P.WINDOWS:  # as if it were Windows, but with the paths of this system
         monkeypatch.setattr(P, "native", lambda path: os.path.abspath(str(path)))
         monkeypatch.setattr(P, "WINDOWS", True)
@@ -210,8 +241,8 @@ def test_films_are_compared_only_when_asked_and_only_those_of_one_length_are_ope
     monkeypatch.setattr(preview, "explorer", shows)
     drive.put("Downloads/party.mp4", film(61.2))
     drive.put("Downloads/party small.mp4", film(61.1, 640, 360, late=True))
-    drive.put("Downloads/other.mp4", film(61.15))     # as long, but another film
-    drive.put("Downloads/party long.mp4", film(95))   # nothing is as long as this one
+    drive.put("Downloads/other.mp4", film(61.15))  # as long, but another film
+    drive.put("Downloads/party long.mp4", film(95))  # nothing is as long as this one
     drive.put("Downloads/broken.mp4", b"\0\0\0\x18ftypisom" + b"\xff" * 40000)
     drive.look()
     assert alike.waiting(drive.store)["newFilms"] == 5
@@ -229,7 +260,9 @@ def test_real_films_say_how_long_they_are(tmp_path, name, how):
     if not shutil.which("ffmpeg"):
         pytest.skip("needs ffmpeg to make a film")
     f = tmp_path / name
-    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=2:r=10", *how, str(f)], check=True)
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=2:r=10", *how, str(f)], check=True
+    )
     w, h, ms = films.measure(str(f))
     assert (w, h) == (320, 240) and abs(ms - 2000) < 120
 

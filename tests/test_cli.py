@@ -58,6 +58,7 @@ def test_no_answer_is_a_no(drive, monkeypatch, capsys):
 
         def readline(self, *_):
             return ""
+
     monkeypatch.setattr("sys.stdin", Nobody())
     assert main(["apply", str(drive.root)]) != 0
     assert "Nobody is here" in "".join(capsys.readouterr()) and drive.files() == before
@@ -89,7 +90,10 @@ def test_a_whole_job_for_a_program(shop, capsys):
     assert ask(capsys, "show", root, "Downloads")["in_it"][0]["files"] == 5
     ask(capsys, "plan", root)
     [g] = ask(capsys, "dupes", root)["sets"]
-    assert g["set_aside"] == ["Downloads/logo (1).png"] and {g["keep"], *g["stay_too"]} == {"Work/logo.png", "Clients/logo.png"}
+    assert g["set_aside"] == ["Downloads/logo (1).png"] and {g["keep"], *g["stay_too"]} == {
+        "Work/logo.png",
+        "Clients/logo.png",
+    }
     assert ask(capsys, "place", root, "Downloads/odd.zzz", "--in", "archives") == {"files": 1}
     assert ask(capsys, "place", root)["files"] == [{"path": "Downloads/odd.zzz", "folder": "Archives"}]
     main(["plan", root])
@@ -102,7 +106,9 @@ def test_a_whole_job_for_a_program(shop, capsys):
     r = ask(capsys, "apply", root, "--plan", p["id"])
     assert r["moved"] == p["moves"] and shop.files()["Archives/odd.zzz"] == b"odd"
     assert main(["undo", root, "--json"]) == 2 and r["run"] in capsys.readouterr().err
-    assert ask(capsys, "runs", root)[0]["run"] == r["run"] and ask(capsys, "undo", root, r["run"])["moved"] == p["moves"]
+    assert (
+        ask(capsys, "runs", root)[0]["run"] == r["run"] and ask(capsys, "undo", root, r["run"])["moved"] == p["moves"]
+    )
     assert {k: v for k, v in shop.files().items() if "manifest" not in k} == before
 
 
@@ -113,11 +119,17 @@ def test_which_copy_stays(shop, capsys):
     capsys.readouterr()
     [g] = ask(capsys, "dupes", root)["sets"]
     assert g["keep"] == "Downloads/logo (1).png" and set(g["set_aside"]) == {"Work/logo.png", "Clients/logo.png"}
-    assert ask(capsys, "dupes", root, "--keep", "Work/logo.png", "--keep", str(shop.root / "Clients" / "logo.png"))["sets"][0]["set_aside"] == ["Downloads/logo (1).png"]  # a whole path will do
+    assert ask(capsys, "dupes", root, "--keep", "Work/logo.png", "--keep", str(shop.root / "Clients" / "logo.png"))[
+        "sets"
+    ][0]["set_aside"] == ["Downloads/logo (1).png"]  # a whole path will do
     was = ask(capsys, "dupes", root)
     assert ask(capsys, "dupes", root, "--keep-in", "Downloads")["sets"][0]["keep"] == "Downloads/logo (1).png"
     assert ask(capsys, "dupes", root, "--back") == was
-    assert main(["dupes", root, "--back"]) == 2 and main(["dupes", root, "--keep", "Work/none.png"]) == 2 and main(["dupes", root, "--keep-in", "Nowhere"]) == 2
+    assert (
+        main(["dupes", root, "--back"]) == 2
+        and main(["dupes", root, "--keep", "Work/none.png"]) == 2
+        and main(["dupes", root, "--keep-in", "Nowhere"]) == 2
+    )
     assert ask(capsys, "dupes", root, "--find", "nothing")["sets"] == []
 
 
@@ -175,10 +187,19 @@ def test_where_a_file_goes(shop, capsys):
     assert main(["place", root]) == 2 and "Make a plan first" in capsys.readouterr().err
     main(["plan", root])
     assert main(["place", root, "Downloads/odd.zzz"]) == 2 and "Say where it goes" in capsys.readouterr().err
-    assert main(["place", root, "Downloads/odd.zzz", "--in", "Tax and pay"]) == 0 and main(["place", root, "Downloads/odd.zzz", "--back"]) == 0  # its path ends in the year
+    assert (
+        main(["place", root, "Downloads/odd.zzz", "--in", "Tax and pay"]) == 0
+        and main(["place", root, "Downloads/odd.zzz", "--back"]) == 0
+    )  # its path ends in the year
     capsys.readouterr()
-    assert main(["place", root, "Downloads/odd.zzz", "--in", "Nowhere"]) == 2 and "It has: Documents" in capsys.readouterr().err
-    assert main(["place", root, "Downloads/gone.zzz", "--stay"]) == 2 and main(["place", root, str(shop.root.parent / "x"), "--stay"]) == 2
+    assert (
+        main(["place", root, "Downloads/odd.zzz", "--in", "Nowhere"]) == 2
+        and "It has: Documents" in capsys.readouterr().err
+    )
+    assert (
+        main(["place", root, "Downloads/gone.zzz", "--stay"]) == 2
+        and main(["place", root, str(shop.root.parent / "x"), "--stay"]) == 2
+    )
     capsys.readouterr()
     assert ask(capsys, "place", root, "Downloads", "--stay")["files"] >= 3  # all in it that would move
     main(["plan", root])
@@ -231,7 +252,7 @@ def test_the_help_knows_every_command(capsys):
             main([name, "--help"])
         assert e.value.code == 0 and f"usage: gmst {name}" in capsys.readouterr().out
     source = Path(options.__file__).read_text(encoding="utf-8")
-    assert set(re.findall(r'add_parser\("([a-z]+)"', source)) == named
+    assert set(re.findall(r'add_parser\(\s*"([a-z]+)"', source)) == named
 
 
 @pytest.mark.parametrize("name", [n for title, some in options.HELP.items() for n in some if n not in ("ui", "keep")])

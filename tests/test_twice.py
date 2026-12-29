@@ -13,14 +13,28 @@ model = pytest.mark.skipif(not meaning.ready(), reason="the language model is no
 
 def thing(path, name, parts, means=(1, 0), kind="function", role="product", line=1, long=9):
     row = np.zeros(meaning.SIZE)
-    row[:len(means)] = means
-    return {"path": path, "name": name, "kind": kind, "role": role, "line": line, "end": line + long, "words": {"parts": parts}}, row / np.linalg.norm(row)
+    row[: len(means)] = means
+    return {
+        "path": path,
+        "name": name,
+        "kind": kind,
+        "role": role,
+        "line": line,
+        "end": line + long,
+        "words": {"parts": parts},
+    }, row / np.linalg.norm(row)
 
 
 def pairs(*things, products=True):
     rows = np.array([r for _, r in things])
-    more = [thing(f"src/{w}.ts", f"{w}Thing", f"{w}Pot {w}Tin {w}Box", (0, 0, 1))[0] for w in ("red", "blue", "green", "pink", "grey", "black")]  # a word is only rare among others
-    look = {"items": [e for e, _ in things] + more, "rows": meaning.pack(meaning.small(np.vstack([rows, np.eye(len(more), meaning.SIZE, 9)])))}
+    more = [
+        thing(f"src/{w}.ts", f"{w}Thing", f"{w}Pot {w}Tin {w}Box", (0, 0, 1))[0]
+        for w in ("red", "blue", "green", "pink", "grey", "black")
+    ]  # a word is only rare among others
+    look = {
+        "items": [e for e, _ in things] + more,
+        "rows": meaning.pack(meaning.small(np.vstack([rows, np.eye(len(more), meaning.SIZE, 9)]))),
+    }
     return [tuple(e["name"] for _, e in p["items"]) for p in twice.find([look], products)]
 
 
@@ -28,40 +42,68 @@ WATER = "plants litres pump valve pressure"
 
 
 def test_the_same_job_under_another_name():
-    assert pairs(thing("a.ts", "waterPlants", WATER), thing("b.py", "water_the_plants", WATER)) == [("waterPlants", "water_the_plants")]
+    assert pairs(thing("a.ts", "waterPlants", WATER), thing("b.py", "water_the_plants", WATER)) == [
+        ("waterPlants", "water_the_plants")
+    ]
 
 
-@pytest.mark.parametrize("one, two", [
-    (thing("a.ts", "waterPlants", WATER), thing("a.ts", "waterPlantsAgain", WATER, line=40)),                          # one file: its author knew
-    (thing("a.ts", "startPlants", WATER), thing("b.ts", "stopPlants", WATER)),                                         # the other way round
-    (thing("a.ts", "plants", WATER), thing("b.ts", "registerPlants", WATER)),                                          # puts it on a list
-    (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterAllPlants", WATER + " waterPlants")),                    # hands it on
-    (thing("a.sh", "water_plants", WATER), thing("b.ps1", "Water-Plants", WATER)),                                     # one for each system
-    (thing("web/a.ts", "waterPlants", WATER + " fetch"), thing("server/b.py", "water_plants", WATER)),                 # one asks, the other answers
-    (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterPlants", "tax invoice ledger customer")),                # only the name
-    (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterPlants", WATER, (0, 1))),                                # means something else
-    (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterPlants", WATER, long=2)),                                # too short to matter
-    (thing("ui/bed.tsx", "waterPlants", WATER), thing("ui/bed.ios.tsx", "waterPlants", WATER)),
-    (thing("a.ts", "rowsToBeds", WATER), thing("b.ts", "bedsToRows", WATER)),                                          # there and back
-    (thing("rows-to-beds/a.ts", "waterPlants", WATER), thing("beds-to-rows/a.ts", "waterPlants", WATER)),
-    (thing("a.ts", "getPlants", WATER), thing("b.ts", "closePlants", WATER)),
-    (thing("a.py", "RoseBed.water_plants", WATER + " rose", kind="method"), thing("b.py", "FernBed.water_plants", WATER + " fern shade", kind="method")),  # each bed has to have it
-    (thing("db/migrations/1.py", "add_plants", WATER), thing("db/migrations/2.py", "add_plants_again", WATER)),        # it is done, and stays as it was
-    (thing("a.ts", "waterPlants", WATER), thing("b.test.ts", "waterPlants", WATER, role="test"))])
+@pytest.mark.parametrize(
+    "one, two",
+    [
+        (
+            thing("a.ts", "waterPlants", WATER),
+            thing("a.ts", "waterPlantsAgain", WATER, line=40),
+        ),  # one file: its author knew
+        (thing("a.ts", "startPlants", WATER), thing("b.ts", "stopPlants", WATER)),  # the other way round
+        (thing("a.ts", "plants", WATER), thing("b.ts", "registerPlants", WATER)),  # puts it on a list
+        (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterAllPlants", WATER + " waterPlants")),  # hands it on
+        (thing("a.sh", "water_plants", WATER), thing("b.ps1", "Water-Plants", WATER)),  # one for each system
+        (
+            thing("web/a.ts", "waterPlants", WATER + " fetch"),
+            thing("server/b.py", "water_plants", WATER),
+        ),  # one asks, the other answers
+        (
+            thing("a.ts", "waterPlants", WATER),
+            thing("b.ts", "waterPlants", "tax invoice ledger customer"),
+        ),  # only the name
+        (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterPlants", WATER, (0, 1))),  # means something else
+        (thing("a.ts", "waterPlants", WATER), thing("b.ts", "waterPlants", WATER, long=2)),  # too short to matter
+        (thing("ui/bed.tsx", "waterPlants", WATER), thing("ui/bed.ios.tsx", "waterPlants", WATER)),
+        (thing("a.ts", "rowsToBeds", WATER), thing("b.ts", "bedsToRows", WATER)),  # there and back
+        (thing("rows-to-beds/a.ts", "waterPlants", WATER), thing("beds-to-rows/a.ts", "waterPlants", WATER)),
+        (thing("a.ts", "getPlants", WATER), thing("b.ts", "closePlants", WATER)),
+        (
+            thing("a.py", "RoseBed.water_plants", WATER + " rose", kind="method"),
+            thing("b.py", "FernBed.water_plants", WATER + " fern shade", kind="method"),
+        ),  # each bed has to have it
+        (
+            thing("db/migrations/1.py", "add_plants", WATER),
+            thing("db/migrations/2.py", "add_plants_again", WATER),
+        ),  # it is done, and stays as it was
+        (thing("a.ts", "waterPlants", WATER), thing("b.test.ts", "waterPlants", WATER, role="test")),
+    ],
+)
 def test_what_is_no_second_one(one, two):
     assert not pairs(one, two)
 
 
 def test_a_part_that_each_plugin_has():
     other = ["pump valve", "ladder saw", "spade rake", "bucket hose", "fence gate"]
-    assert not pairs(*(thing(f"plugins/{i}.py", "setup_plants", f"plants litres pressure {x} {x}s") for i, x in enumerate(other)))
+    assert not pairs(
+        *(thing(f"plugins/{i}.py", "setup_plants", f"plants litres pressure {x} {x}s") for i, x in enumerate(other))
+    )
 
 
 def test_the_way_a_project_writes_its_pages_is_no_second_job():
     page = "title input result options group toolbar"
-    house = [thing(f"pages/{i}.ts", f"{w}Page", f"{page} {w}", (0, 0, 0, 1)) for i, w in enumerate("ant bee cat dog elk fox gnu hen ibis jay kea lynx mole newt owl".split())]
+    house = [
+        thing(f"pages/{i}.ts", f"{w}Page", f"{page} {w}", (0, 0, 0, 1))
+        for i, w in enumerate("ant bee cat dog elk fox gnu hen ibis jay kea lynx mole newt owl".split())
+    ]
     two = [thing("pages/a/x.ts", "Rotate", page + " list"), thing("pages/b/x.ts", "Rotate", page + " text")]
-    rest = [thing(f"other/{i}.ts", f"other{i}", f"some{i} thing{i} more{i}", (0, 0, 0, 0, 1)) for i in range(300)]  # there is more than pages
+    rest = [
+        thing(f"other/{i}.ts", f"other{i}", f"some{i} thing{i} more{i}", (0, 0, 0, 0, 1)) for i in range(300)
+    ]  # there is more than pages
     assert not pairs(*two, *house, *rest) and pairs(*two, *house[:9], *rest)
 
 
@@ -127,8 +169,19 @@ def garden(tmp_path, monkeypatch):
     path = tmp_path / "garden"
     path.mkdir()
     run(path, "init", "-q", "-b", "main")
-    rest = {f"garden/{w}.py": f"def {w}_beds({w}s):\n    out = []\n    for {w} in {w}s:\n        out.append({w}.{w}_name)\n    return out\n\n\n{w}_beds([])\n" for w in ("rose", "tulip", "fern", "moss", "oak", "pine", "beech")}
-    write(path, {"garden/report.py": SIZE + "\n\nprint(format_size(3))\n", "garden/table.py": BYTES + "\n\nprint(format_file_size(3))\n", **rest}, "x")
+    rest = {
+        f"garden/{w}.py": f"def {w}_beds({w}s):\n    out = []\n    for {w} in {w}s:\n        out.append({w}.{w}_name)\n    return out\n\n\n{w}_beds([])\n"
+        for w in ("rose", "tulip", "fern", "moss", "oak", "pine", "beech")
+    }
+    write(
+        path,
+        {
+            "garden/report.py": SIZE + "\n\nprint(format_size(3))\n",
+            "garden/table.py": BYTES + "\n\nprint(format_file_size(3))\n",
+            **rest,
+        },
+        "x",
+    )
     return path
 
 
@@ -145,13 +198,25 @@ def test_from_the_look_to_the_check(garden, tmp_path, capsys):
     one = job.pick(["twice"])
     write(garden, {"notes.md": "x\n"}, "notes")
     assert done.check(one, str(garden))["points"][0][0] is False
-    write(garden, {"garden/table.py": '"""The table of files."""\nfrom garden.report import format_size\n\n\ndef format_file_size(count):\n    return format_size(count)\n\n\nprint(format_file_size(3))\n'}, "one is enough")
+    write(
+        garden,
+        {
+            "garden/table.py": '"""The table of files."""\nfrom garden.report import format_size\n\n\ndef format_file_size(count):\n    return format_size(count)\n\n\nprint(format_file_size(3))\n'
+        },
+        "one is enough",
+    )
     assert done.check(one, str(garden))["points"][0][0] is True
 
 
 @model
 def test_what_has_to_stay_is_not_asked_again(garden):
-    write(garden, {".gmst.toml": '[[keep]]\nwhat = "garden/table.py:format_file_size"\nbecause = "Another program reads this one."\n'}, "keep")
+    write(
+        garden,
+        {
+            ".gmst.toml": '[[keep]]\nwhat = "garden/table.py:format_file_size"\nbecause = "Another program reads this one."\n'
+        },
+        "keep",
+    )
     work.find([{"path": str(garden), "version": "HEAD"}], True)
     assert work.load("found")["twice"] == []
 
@@ -186,17 +251,23 @@ def test_a_look_of_an_older_version_did_not_ask(garden, capsys):
 def places(*some, repos=("garden",)):
     """A finding, as the look keeps it: (repository, path, name) of each place, all of eight lines."""
     x = {"name": some[0][2].rpartition(".")[2], "places": [[i, name, 1, 8, 1.0] for i, (_, _, name) in enumerate(some)]}
-    return {"kind": "twice", "repos": [{"path": r, "name": r} for r in repos], "files": {str(i): {"repo": r, "path": p, "ext": ".py", "role": "product"} for i, (r, p, _) in enumerate(some)}}, x
+    return {
+        "kind": "twice",
+        "repos": [{"path": r, "name": r} for r in repos],
+        "files": {str(i): {"repo": r, "path": p, "ext": ".py", "role": "product"} for i, (r, p, _) in enumerate(some)},
+    }, x
 
 
 def state(job_, x, was, now, moved=None):
     """What the check says of it, for two versions of the same files."""
+
     class V:
         def __init__(self, files):
             self.files = files
 
         def text(self, path):
             return self.files[path]
+
     changed = sorted(p for p in {*was, *now} if was.get(p) != now.get(p))
     return done._one_is_enough(job_, x, job_["repos"][0], changed, V(was), V(now), moved or {})
 
@@ -205,7 +276,9 @@ ONE, TWO = SIZE.split("\n\n\n")[1].rstrip() + "\n", BYTES.split("\n\n\n")[1].rst
 
 
 def in_class(name, text, called="format_size"):
-    return f"class {name}:\n" + "".join(f"    {line}\n" for line in text.replace("format_file_size", called).rstrip().split("\n"))
+    return f"class {name}:\n" + "".join(
+        f"    {line}\n" for line in text.replace("format_file_size", called).rstrip().split("\n")
+    )
 
 
 def test_a_new_name_or_file_is_no_fix():
@@ -215,7 +288,10 @@ def test_a_new_name_or_file_is_no_fix():
     ok, said = state(*what, was, {"a.py": ONE, "b.py": TWO.replace("format_file_size", "words_of")})
     assert ok is False and "b.py:words_of" in said
     assert state(*what, was, {"a.py": ONE, "c.py": TWO}, {"b.py": "c.py"})[0] is False
-    assert state(*what, was, {"a.py": ONE, "c.py": "import os\n\n\n" + TWO.replace("format_file_size", "words_of")})[0] is False
+    assert (
+        state(*what, was, {"a.py": ONE, "c.py": "import os\n\n\n" + TWO.replace("format_file_size", "words_of")})[0]
+        is False
+    )
 
 
 def test_one_that_is_enough_is_a_fix_wherever_it_lives():
@@ -223,11 +299,17 @@ def test_one_that_is_enough_is_a_fix_wherever_it_lives():
     what = places((0, "a.py", "format_size"), (0, "b.py", "format_file_size"))
     assert state(*what, was, {"a.py": ONE})[0] is True
     assert state(*what, was, {"both.py": ONE.replace("format_size", "size")})[0] is True
-    assert state(*what, was, {"a.py": ONE, "b.py": "def format_file_size(count):\n    return format_size(count)\n"})[0] is True
+    assert (
+        state(*what, was, {"a.py": ONE, "b.py": "def format_file_size(count):\n    return format_size(count)\n"})[0]
+        is True
+    )
 
 
 def test_two_classes_with_the_same_method_are_two():
-    was = {"a.py": in_class("Report", ONE) + "\n\n" + in_class("Meter", ONE.replace("1024", "1000")), "b.py": in_class("Panel", TWO)}
+    was = {
+        "a.py": in_class("Report", ONE) + "\n\n" + in_class("Meter", ONE.replace("1024", "1000")),
+        "b.py": in_class("Panel", TWO),
+    }
     what = places((0, "a.py", "Meter.format_size"), (0, "b.py", "Panel.format_size"))
     assert state(*what, was, was)[0] is False
     assert state(*what, was, {"a.py": in_class("Report", ONE), "b.py": was["b.py"]})[0] is True
@@ -242,7 +324,14 @@ def test_what_is_in_another_repository_is_for_a_person_to_look_at():
 
 def test_each_finding_has_a_name_of_its_own_that_stays():
     d = {"repos": [{"path": "garden", "name": "garden"}], "files": [{"repo": 0, "path": p} for p in ("a.py", "b.py")]}
-    one, two, turned = ({"name": "format_size", "places": [[0, a, 1, 9, 1], [1, b, 1, 9, 1]]} for a, b in (("Report.format_size", "Table.format_size"), ("Meter.format_size", "Panel.format_size"), ("x", "y")))
+    one, two, turned = (
+        {"name": "format_size", "places": [[0, a, 1, 9, 1], [1, b, 1, 9, 1]]}
+        for a, b in (
+            ("Report.format_size", "Table.format_size"),
+            ("Meter.format_size", "Panel.format_size"),
+            ("x", "y"),
+        )
+    )
     turned["places"] = one["places"][::-1]
     for kind in ("twice", "helpers"):
         assert job._of(kind, d, one)[0] == job._of(kind, d, turned)[0] != job._of(kind, d, two)[0]
@@ -264,5 +353,9 @@ def test_a_crowd_that_is_much_alike_takes_no_time():
 
 
 def test_a_file_that_hands_nothing_on_is_read(garden):
-    write(garden, {"web/empty.ts": "export {};\n", "web/one.ts": "export {}\nexport function water() {\n  return 1;\n}\n"}, "x")
+    write(
+        garden,
+        {"web/empty.ts": "export {};\n", "web/one.ts": "export {}\nexport function water() {\n  return 1;\n}\n"},
+        "x",
+    )
     assert any(e["name"] == "water" for e in before.look(str(garden))["items"])

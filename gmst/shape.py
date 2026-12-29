@@ -20,15 +20,21 @@ from . import work
 JS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
 TS = {".ts", ".tsx", ".mts", ".cts"}
 CURLY = work.C_LIKE | {".ps1", ".psm1"}
-TANGLED = 25   # from so many points a function is hard to follow. See points()
-FOLLOW = 15    # and from here when it is also very long
+TANGLED = 25  # from so many points a function is hard to follow. See points()
+FOLLOW = 15  # and from here when it is also very long
 ENDLESS = 150  # lines
 
 _ID = re.compile(r"[A-Za-z_$][\w$]*")
-_NEXT = re.compile(r"(?P<gap>[ \t\r\f\v]+|\n)|(?P<note>//[^\n]*|/\*[\s\S]*?(?:\*/|\Z))|(?P<word>[A-Za-z_$][\w$]*)|(?P<number>\d[\w.]*)|(?P<quote>r?'''|r?\"\"\"|['\"`])|(?P<sign>=>|[^\w\s])")
-_NEXT_PS = re.compile(r"(?P<gap>[ \t\r\f\v]+|\n)|(?P<note><#[\s\S]*?(?:#>|\Z)|(?<!\S)#[^\n]*)|(?P<word>\$?[A-Za-z_][\w]*(?:-[A-Za-z]\w*)*)|(?P<number>\d[\w.]*)|(?P<quote>@?['\"])|(?P<sign>[^\w\s])")
+_NEXT = re.compile(
+    r"(?P<gap>[ \t\r\f\v]+|\n)|(?P<note>//[^\n]*|/\*[\s\S]*?(?:\*/|\Z))|(?P<word>[A-Za-z_$][\w$]*)|(?P<number>\d[\w.]*)|(?P<quote>r?'''|r?\"\"\"|['\"`])|(?P<sign>=>|[^\w\s])"
+)
+_NEXT_PS = re.compile(
+    r"(?P<gap>[ \t\r\f\v]+|\n)|(?P<note><#[\s\S]*?(?:#>|\Z)|(?<!\S)#[^\n]*)|(?P<word>\$?[A-Za-z_][\w]*(?:-[A-Za-z]\w*)*)|(?P<number>\d[\w.]*)|(?P<quote>@?['\"])|(?P<sign>[^\w\s])"
+)
 _RAW = re.compile(r"r(['\"])(?!\1\1)[^\n]*?\1")
-_PATTERN = re.compile(r"/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\[\n])+/[a-z]*")  # /a pattern/ of JavaScript
+_PATTERN = re.compile(
+    r"/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\[\n])+/[a-z]*"
+)  # /a pattern/ of JavaScript
 _BEFORE_PATTERN = set("(,=:[!&|?{};+") | {"return", "=>", "typeof", "case", "", "in", "of"}
 _PAIR = {")": "(", "]": "[", "}": "{"}
 
@@ -55,13 +61,18 @@ class Words:
 
     def note(self, a: int, b: int) -> str:
         """What the comments say between two places in the text."""
-        return " ".join(re.sub(r"^\W+|\W+$", "", self.text[x:y]) for x, y in self.notes[bisect_right(self.notes, (a, 0)):bisect_right(self.notes, (b, 0))])
+        return " ".join(
+            re.sub(r"^\W+|\W+$", "", self.text[x:y])
+            for x, y in self.notes[bisect_right(self.notes, (a, 0)) : bisect_right(self.notes, (b, 0))]
+        )
 
     def _read(self) -> None:
         text, words, at, i, end = self.text, self.words, self.at, 0, len(self.text)
         ps = self.ext in (".ps1", ".psm1")
         rule, holes = _NEXT_PS if ps else _NEXT, self.ext in (".dart", ".kt", ".kts") or self.ext in JS
-        open_: list[tuple[str, int]] = []  # texts with a ${ } in them that we are inside of: the quote, and how many { were open
+        open_: list[
+            tuple[str, int]
+        ] = []  # texts with a ${ } in them that we are inside of: the quote, and how many { were open
         depth = 0
         while i < end:
             m = rule.match(text, i)
@@ -90,7 +101,13 @@ class Words:
                     open_.append((t, depth))
                     depth += 1
                 continue
-            if t == "/" and self.ext in JS and (words[-1] if words else "") in _BEFORE_PATTERN and not (text[i0 + 1:i0 + 2] == ">" and words[-1:] == ["}"]) and (p := _PATTERN.match(text, i0)):
+            if (
+                t == "/"
+                and self.ext in JS
+                and (words[-1] if words else "") in _BEFORE_PATTERN
+                and not (text[i0 + 1 : i0 + 2] == ">" and words[-1:] == ["}"])
+                and (p := _PATTERN.match(text, i0))
+            ):
                 i = p.end()
                 self.says[len(words)] = ""
                 words.append('"')
@@ -181,7 +198,13 @@ def functions(w: Words) -> list[dict]:
     before = {place[i]: place.get(mate[i]) for i, x in enumerate(words) if x == ")" and i in mate}
     found = []
     for i, x in enumerate(words):
-        if x != "{" or i not in mate or i and words[i - 1] in ("=", "(", ",", ":", "?", "[", "return") and not (words[i - 1] == ":" and w.ext not in JS):
+        if (
+            x != "{"
+            or i not in mate
+            or i
+            and words[i - 1] in ("=", "(", ",", ":", "?", "[", "return")
+            and not (words[i - 1] == ":" and w.ext not in JS)
+        ):
             continue
         if (named := work._named(names, place[i], before)) and named[0] not in _BLOCKS | {"on", "super", "assert"}:
             found.append((i, mate[i], named[0], few[named[1]]))
@@ -245,13 +268,22 @@ def points(w: Words, a: int, b: int, kinds: dict[int, str], bodies: set[int]) ->
                 ends.append(mate[i])
                 deep += 1
             last = ""
-        elif x in _TURNS and words[i - 1] != "." and (words[i + 1:i + 2] in (["("], ["{"]) or w.ext in (".go", ".swift", ".rs")):
+        elif (
+            x in _TURNS
+            and words[i - 1] != "."
+            and (words[i + 1 : i + 2] in (["("], ["{"]) or w.ext in (".go", ".swift", ".rs"))
+        ):
             total += 1 if x == "elseif" or x == "if" and words[i - 1] == "else" else 1 + deep
-        elif x == "else" and words[i + 1:i + 2] != ["if"]:
+        elif x == "else" and words[i + 1 : i + 2] != ["if"]:
             total += 1
-        elif x == "?" and text[w.at[i] - 1:w.at[i]] in (" ", "\n") and text[w.at[i] + 1:w.at[i] + 2] in (" ", "\n") and words[i + 1:i + 2] not in ([":"], [")"]):
+        elif (
+            x == "?"
+            and text[w.at[i] - 1 : w.at[i]] in (" ", "\n")
+            and text[w.at[i] + 1 : w.at[i] + 2] in (" ", "\n")
+            and words[i + 1 : i + 2] not in ([":"], [")"])
+        ):
             total += 1 + deep
-        elif x in ("&", "|") and words[i + 1:i + 2] == [x] and w.at[i + 1] == w.at[i] + 1:
+        elif x in ("&", "|") and words[i + 1 : i + 2] == [x] and w.at[i + 1] == w.at[i] + 1:
             total += x != last
             last = x
             i += 1
@@ -266,8 +298,56 @@ def points(w: Words, a: int, b: int, kinds: dict[int, str], bodies: set[int]) ->
 
 # ---- errors that nobody hears of ----
 
-_LOGS = {"console", "logger", "log", "print", "debugPrint", "developer", "Logger", "logging", "warn", "printStackTrace", "println", "Write-Host", "Write-Verbose", "Write-Debug", "Write-Output", "Log"}
-_NOTHING = {"null", "undefined", "false", "true", "nil", "void", "0", "return", "continue", "break", ";", "{", "}", "[", "]", "(", ")", '"', ",", "const", "-", "1", "None", "$null", "$false", "$true", ".", "zero", "Future", "value"}
+_LOGS = {
+    "console",
+    "logger",
+    "log",
+    "print",
+    "debugPrint",
+    "developer",
+    "Logger",
+    "logging",
+    "warn",
+    "printStackTrace",
+    "println",
+    "Write-Host",
+    "Write-Verbose",
+    "Write-Debug",
+    "Write-Output",
+    "Log",
+}
+_NOTHING = {
+    "null",
+    "undefined",
+    "false",
+    "true",
+    "nil",
+    "void",
+    "0",
+    "return",
+    "continue",
+    "break",
+    ";",
+    "{",
+    "}",
+    "[",
+    "]",
+    "(",
+    ")",
+    '"',
+    ",",
+    "const",
+    "-",
+    "1",
+    "None",
+    "$null",
+    "$false",
+    "$true",
+    ".",
+    "zero",
+    "Future",
+    "value",
+}
 KINDS = ("empty", "log", "default")
 
 
@@ -283,19 +363,19 @@ def silent(w: Words) -> list[list]:
     words, mate, out, inside = w.words, w.mate, [], []
     for i, x in enumerate(words):
         name, a, tried = "", -1, range(0)
-        if x == "catch" and words[i - 1:i] != ["."]:
+        if x == "catch" and words[i - 1 : i] != ["."]:
             k = i + 1
-            if words[k:k + 1] == ["("] and k in mate:
-                inner = [y for y in words[k + 1:mate[k]] if _ID.fullmatch(y)]
+            if words[k : k + 1] == ["("] and k in mate:
+                inner = [y for y in words[k + 1 : mate[k]] if _ID.fullmatch(y)]
                 name = (inner[0] if w.ext in _NAME_FIRST else inner[-1]) if inner else ""
                 k = mate[k] + 1
             elif w.ext in (".ps1", ".psm1"):
                 name = "$_"
-                while k < i + 12 and words[k:k + 1] and words[k] not in ("{", "}"):
+                while k < i + 12 and words[k : k + 1] and words[k] not in ("{", "}"):
                     k += 1
             elif w.ext == ".swift":
                 name = "error"
-            if words[k:k + 1] == ["{"] and k in mate:
+            if words[k : k + 1] == ["{"] and k in mate:
                 a = k
                 inside.append((k, mate[k]))
             of = i - 1
@@ -306,45 +386,74 @@ def silent(w: Words) -> list[list]:
                     continue
                 of -= 1
             tried = _block(w, of)
-        elif x == "on" and w.ext == ".dart" and words[i - 1:i] == ["}"] and words[i + 1:i + 2] and words[i + 1] in _ALL and words[i + 2:i + 3] == ["{"] and i + 2 in mate:
+        elif (
+            x == "on"
+            and w.ext == ".dart"
+            and words[i - 1 : i] == ["}"]
+            and words[i + 1 : i + 2]
+            and words[i + 1] in _ALL
+            and words[i + 2 : i + 3] == ["{"]
+            and i + 2 in mate
+        ):
             a, tried = i + 2, _block(w, i - 1)
             inside.append((a, mate[a]))
-        elif x in ("catch", "catchError") and words[i + 1:i + 2] == ["("] and i + 1 in mate:  # promise.catch(() => {})
+        elif (
+            x in ("catch", "catchError") and words[i + 1 : i + 2] == ["("] and i + 1 in mate
+        ):  # promise.catch(() => {})
             k, end, first = i + 2, mate[i + 1], i
-            if words[k:k + 1] == ["("] and k in mate:
-                inner = words[k + 1:mate[k]]
-                inner = [y for y in inner[:inner.index(",") if "," in inner else None] if _ID.fullmatch(y)]
+            if words[k : k + 1] == ["("] and k in mate:
+                inner = words[k + 1 : mate[k]]
+                inner = [y for y in inner[: inner.index(",") if "," in inner else None] if _ID.fullmatch(y)]
                 name = (inner[-1] if w.ext == ".dart" else inner[0]) if inner else ""
                 k = mate[k] + 1
-            elif words[k + 1:k + 2] == ["=>"]:
+            elif words[k + 1 : k + 2] == ["=>"]:
                 name, k = words[k], k + 1
             else:
                 continue
             while first > i - 400 and first and words[first - 1] not in (";", "{", "}"):
                 first = mate[first - 1] if words[first - 1] in (")", "]") and first - 1 in mate else first - 1
             above = w.line(first) - 1
-            if any(w.on(y - 1) in (above, above + 1) for x_, y in w.notes[max(0, bisect_right(w.notes, (w.at[first], 0)) - 1):bisect_right(w.notes, (w.at[end], 0))]) or w.note(w.at[first], w.at[end]):
+            if any(
+                w.on(y - 1) in (above, above + 1)
+                for x_, y in w.notes[
+                    max(0, bisect_right(w.notes, (w.at[first], 0)) - 1) : bisect_right(w.notes, (w.at[end], 0))
+                ]
+            ) or w.note(w.at[first], w.at[end]):
                 continue
             tried = range(first, i)
-            if len([y for y in words[first:i] if y not in ("void", ".")]) == 1:  # work.catch(() => {}): the work began above, and its error is heard where somebody waits for it
+            if (
+                len([y for y in words[first:i] if y not in ("void", ".")]) == 1
+            ):  # work.catch(() => {}): the work began above, and its error is heard where somebody waits for it
                 continue
-            if words[k:k + 1] == ["=>"] and words[k + 1:k + 2] != ["{"]:
-                a, body = k, words[k + 1:end]
+            if words[k : k + 1] == ["=>"] and words[k + 1 : k + 2] != ["{"]:
+                a, body = k, words[k + 1 : end]
                 if body in (["undefined"], ["null"], ["void", "0"]):
                     body = []
             else:
-                k += words[k:k + 1] == ["=>"]
-                if words[k:k + 1] == ["{"] and k in mate:
+                k += words[k : k + 1] == ["=>"]
+                if words[k : k + 1] == ["{"] and k in mate:
                     a = k
         if a < 0 or any(p < i < q for p, q in inside[-4:]):
             continue
-        body = words[a + 1:mate[a]] if words[a] == "{" else body
+        body = words[a + 1 : mate[a]] if words[a] == "{" else body
         if words[a] == "{":
-            before = w.at[tried.stop - 1] + 1 if len(tried) and tried.stop <= i else w.at[i]  # a comment right before the end of the block counts too
-            if len(w.note(before, w.at[mate[a]] + 1).split()) >= 2 or name == "$_" and any("$_" in w.says.get(j, "") for j in range(a, mate[a])):
+            before = (
+                w.at[tried.stop - 1] + 1 if len(tried) and tried.stop <= i else w.at[i]
+            )  # a comment right before the end of the block counts too
+            if (
+                len(w.note(before, w.at[mate[a]] + 1).split()) >= 2
+                or name == "$_"
+                and any("$_" in w.says.get(j, "") for j in range(a, mate[a]))
+            ):
                 continue
         what = _hushed(body, name, w.ext == ".dart")
-        if what and (what != "default" or x == "catchError" or "await" in words[tried.start:tried.stop] or words[i - 1:i] == ["."] and words[i - 4:i - 1] != ["json", "(", ")"]):
+        if what and (
+            what != "default"
+            or x == "catchError"
+            or "await" in words[tried.start : tried.stop]
+            or words[i - 1 : i] == ["."]
+            and words[i - 4 : i - 1] != ["json", "(", ")"]
+        ):
             out.append([w.line(i), what])
     return out
 
@@ -361,33 +470,55 @@ def _block(w: Words, end: int) -> range:
 def _hushed(body: list[str], name: str, dart: bool) -> str:
     if not [x for x in body if x != ";"]:
         return "empty"
-    if name and name in body and not (dart and body[0] in ("debugPrint", "print", "developer") and body.count(";") < 2):  # those reach the screen of a developer, and never tell of what fails for a user
+    if (
+        name and name in body and not (dart and body[0] in ("debugPrint", "print", "developer") and body.count(";") < 2)
+    ):  # those reach the screen of a developer, and never tell of what fails for a user
         return ""
     if body[0] in _LOGS:
-        after = body[body.index(";") + 1:] if ";" in body else []
-        return "log" if (set(after) <= _NOTHING or after[0] in _LOGS) and len([x for x in body if _ID.fullmatch(x)]) <= 12 and not {"throw", "rethrow", "await", "if", "for", "this"} & set(body) else ""
+        after = body[body.index(";") + 1 :] if ";" in body else []
+        return (
+            "log"
+            if (set(after) <= _NOTHING or after[0] in _LOGS)
+            and len([x for x in body if _ID.fullmatch(x)]) <= 12
+            and not {"throw", "rethrow", "await", "if", "for", "this"} & set(body)
+            else ""
+        )
     return "default" if set(body) <= _NOTHING else ""
 
 
 # ---- types that are switched off ----
+
 
 def loose(w: Words) -> list[int]:
     """The lines where a type is switched off. In Dart that is a name with the type dynamic: Map<String, dynamic> and its like are the way to read JSON."""
     words, out = w.words, []
     if w.ext in TS:
         for i, x in enumerate(words):
-            if x == "any" and i and words[i - 1] in (":", "<", ",", "|", "&", "as", "=>", "=", "(") and words[i + 1:i + 2] and words[i + 1] not in (":", "(", ".", "=>", "?") \
-                    or x == "unknown" and words[i - 1:i] == ["as"] and words[i + 1:i + 2] == ["as"]:
+            if (
+                x == "any"
+                and i
+                and words[i - 1] in (":", "<", ",", "|", "&", "as", "=>", "=", "(")
+                and words[i + 1 : i + 2]
+                and words[i + 1] not in (":", "(", ".", "=>", "?")
+                or x == "unknown"
+                and words[i - 1 : i] == ["as"]
+                and words[i + 1 : i + 2] == ["as"]
+            ):
                 if x == "any" and words[i - 1] in ("(", ",", "=") and words[i + 1] in (")", ",", ";"):
                     continue  # a variable of that name
                 out.append(w.line(i))
     elif w.ext == ".dart":
-        out = [w.line(i) for i, x in enumerate(words) if x == "dynamic" and _ID.fullmatch(after := (words[i + 1:i + 2] or [""])[0]) and after != "noSuchMethod"]
+        out = [
+            w.line(i)
+            for i, x in enumerate(words)
+            if x == "dynamic" and _ID.fullmatch(after := (words[i + 1 : i + 2] or [""])[0]) and after != "noSuchMethod"
+        ]
     said = {w.on(y - 1) for x, y in w.notes if len(re.findall(r"\w+", w.text[x:y])) >= 2} if out else set()
     return [n for n in out if n not in said]  # with a comment beside it: somebody thought about it
 
 
 # ---- Python, which reads itself ----
+
 
 def tree(text: str) -> ast.Module | None:
     try:
@@ -440,24 +571,47 @@ def _python(top: ast.Module, text: str) -> tuple[list[dict], list[list], list[in
         if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
             hard.append({"name": x.name, "line": x.lineno, "end": x.end_lineno, "points": _points(x)})
             args = [*x.args.posonlyargs, *x.args.args, *x.args.kwonlyargs]
-            free += [a.lineno for a in args if a.annotation is not None and _any(a.annotation)] + ([x.lineno] if x.returns is not None and _any(x.returns) else [])
+            free += [a.lineno for a in args if a.annotation is not None and _any(a.annotation)] + (
+                [x.lineno] if x.returns is not None and _any(x.returns) else []
+            )
         elif isinstance(x, ast.AnnAssign) and _any(x.annotation):
             free.append(x.lineno)
         elif isinstance(x, ast.ExceptHandler):
-            here = lines[x.lineno - 1:x.end_lineno + 1]
+            here = lines[x.lineno - 1 : x.end_lineno + 1]
             if any(re.search(r"#\s*(?!noqa|type:|pragma|pylint|nosec)\w", line) for line in here):
                 continue
             wide = x.type is None or getattr(x.type, "id", "") in ("Exception", "BaseException")
-            if all(isinstance(s, (ast.Pass, ast.Continue, ast.Break)) or isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) for s in x.body):
+            if all(
+                isinstance(s, (ast.Pass, ast.Continue, ast.Break))
+                or isinstance(s, ast.Expr)
+                and isinstance(s.value, ast.Constant)
+                for s in x.body
+            ):
                 quiet += [[x.lineno, "empty"]] if wide else []
-            elif wide and len(x.body) == 1 and isinstance(s := x.body[0], ast.Return) and (s.value is None or isinstance(s.value, ast.Constant) or isinstance(s.value, (ast.List, ast.Dict, ast.Tuple)) and not ast.unparse(s.value).strip("[]{}()")):
+            elif (
+                wide
+                and len(x.body) == 1
+                and isinstance(s := x.body[0], ast.Return)
+                and (
+                    s.value is None
+                    or isinstance(s.value, ast.Constant)
+                    or isinstance(s.value, (ast.List, ast.Dict, ast.Tuple))
+                    and not ast.unparse(s.value).strip("[]{}()")
+                )
+            ):
                 quiet.append([x.lineno, "default"])
     return hard, quiet, free
 
 
 def _any(x: ast.AST) -> bool:
     """Is it Any itself, or a list of it? dict[str, Any] is the way to write JSON."""
-    return getattr(x, "id", "") == "Any" or getattr(x, "attr", "") == "Any" or isinstance(x, ast.Subscript) and getattr(x.value, "id", "") in ("list", "List", "Optional") and _any(x.slice)
+    return (
+        getattr(x, "id", "") == "Any"
+        or getattr(x, "attr", "") == "Any"
+        or isinstance(x, ast.Subscript)
+        and getattr(x.value, "id", "") in ("list", "List", "Optional")
+        and _any(x.slice)
+    )
 
 
 def facts(path: str, text: str, ext: str, words: Words | None = None, top: ast.Module | None = None) -> dict:
@@ -475,10 +629,12 @@ def facts(path: str, text: str, ext: str, words: Words | None = None, top: ast.M
     if work.role(path) == "test":
         hard, quiet, free = [], [], []
     if hard := [f for f in hard if f["points"] >= TANGLED or f["points"] >= FOLLOW and f["end"] - f["line"] >= ENDLESS]:
-        out["tangle"] = [[f["line"], f["name"], f["end"] - f["line"] + 1, f["points"]] for f in sorted(hard, key=lambda f: -f["points"])]
+        out["tangle"] = [
+            [f["line"], f["name"], f["end"] - f["line"] + 1, f["points"]]
+            for f in sorted(hard, key=lambda f: -f["points"])
+        ]
     if quiet:
         out["silent"] = sorted(quiet, key=lambda q: (KINDS.index(q[1]), q[0]))
     if free:
         out["loose"] = sorted(set(free))
     return out
-

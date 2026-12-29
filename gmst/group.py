@@ -20,18 +20,22 @@ from .judge import _CAMEL, _norm
 from .words import listed
 
 PILE = {"photo": 40, "video": 40, "audio": 40}  # more files than this in one folder is a pile
-PAPERS = 15        # the same for documents
+PAPERS = 15  # the same for documents
 EVENT, PARTY = 8, 4  # fewer files than this do not make a folder
-LONGEST = 10       # days. Pictures on every day for longer than that is daily life, not an event
+LONGEST = 10  # days. Pictures on every day for longer than that is daily life, not an event
 NIGHT = 18 * 3600  # seconds without a picture that end an event
 DAY = 86400
 
 # ---- when ----
 
 _DATE = re.compile(r"(?<!\d)((?:19[89]|20[0-4])\d)([-_. ]?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)")
-_WORDS = re.compile(r"(?i)(?<![a-z0-9])(?:(\d\d?)(?:st|nd|rd|th)?[ _-]+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}[ _-]+"
-                    r"(?:(\d\d?)(?:st|nd|rd|th)?,?[ _-]+)?((?:19[89]|20[0-4])\d)(?!\d)")
-_CLOCK = re.compile(r"(?i)(?: at |, ?|[-_ T])(?:(\d\d)(\d\d)(\d\d)?|(\d\d?)[-_.:h](\d\d)(?:[-_.:m](\d\d))?)(?:\s?([ap])m)?")
+_WORDS = re.compile(
+    r"(?i)(?<![a-z0-9])(?:(\d\d?)(?:st|nd|rd|th)?[ _-]+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}[ _-]+"
+    r"(?:(\d\d?)(?:st|nd|rd|th)?,?[ _-]+)?((?:19[89]|20[0-4])\d)(?!\d)"
+)
+_CLOCK = re.compile(
+    r"(?i)(?: at |, ?|[-_ T])(?:(\d\d)(\d\d)(\d\d)?|(\d\d?)[-_.:h](\d\d)(?:[-_.:m](\d\d))?)(?:\s?([ap])m)?"
+)
 _SHORT = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 
 
@@ -57,7 +61,9 @@ def named_time(name: str) -> int | None:
 
 
 # Pictures that no camera took. They come in dozens a day, and are no event.
-MADE = re.compile(r"(?i)^(chatgpt[ _-]?image|gemini[ _-]generated|dall[ ·._-]?e|midjourney|adobe[ _-]?firefly|grok[ _-]image|copilot[ _-]?(image|\d))")
+MADE = re.compile(
+    r"(?i)^(chatgpt[ _-]?image|gemini[ _-]generated|dall[ ·._-]?e|midjourney|adobe[ _-]?firefly|grok[ _-]image|copilot[ _-]?(image|\d))"
+)
 MADE_NAME = "AI pictures"
 
 
@@ -109,7 +115,8 @@ def events(taken: dict[str, int]) -> dict[str, list[str]]:
 
 _MONTHS = "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec"
 # Words that say what a file is, not whom it is from or about.
-DULL = set(f"""{_MONTHS} monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun q1 q2 q3 q4
+DULL = set(
+    f"""{_MONTHS} monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun q1 q2 q3 q4
 the a an and or of for from to in on at by with without about your our my his her their this that re fw fwd via vs no nr number ref reference
 dear hello hi mr mrs ms miss dr sir madam
 file files document documents doc docs pdf scan scans scanned image images img picture pictures photo photos pic dsc dscn pxl mvi vid video videos
@@ -126,10 +133,13 @@ proposal proposals presentation presentations deck brief briefs review reviews g
 english french german spanish dutch uk us usa eu united kingdom ltd limited inc llc plc gmbh sarl sas bv group holdings
 paperwork papers admin administration folder archive archives backup backups sorted unsorted inbox outbox sent
 app web website online digital mobile desktop computer software system user users
-whatsapp chatgpt screenshot screen shot capture gemini""".split())
-_PUBLIC = set("""gmail googlemail google outlook hotmail live msn yahoo icloud apple me aol proton protonmail gmx btinternet microsoft office
+whatsapp chatgpt screenshot screen shot capture gemini""".split()
+)
+_PUBLIC = set(
+    """gmail googlemail google outlook hotmail live msn yahoo icloud apple me aol proton protonmail gmx btinternet microsoft office
 adobe w3 schema schemas openxmlformats purl iso facebook instagram twitter x linkedin youtube tiktok whatsapp github gitlab wikipedia bit goo
-example docusign dropbox wetransfer notion slack zoom canva amazonaws cloudfront mailchimp sendgrid gov nhs org com co""".split())
+example docusign dropbox wetransfer notion slack zoom canva amazonaws cloudfront mailchimp sendgrid gov nhs org com co""".split()
+)
 _DOMAIN = re.compile(r"(?:@|https?://|www\.)((?:[a-z0-9-]+\.)+[a-z]{2,12})\b", re.I)
 _SECOND = {"co", "com", "org", "net", "ac", "gov", "ltd", "plc"}
 _CAPITAL = re.compile(r"[^\W\d_][^\W_]*(?:['’&][^\W\d_]+)*")
@@ -138,11 +148,22 @@ _REPLY = re.compile(r"^((fwd?|re|tr|gmail)[ _:-]+)+", re.I)
 
 def vocabulary(recipe: dict) -> set[str]:
     """All words the recipe goes by, one by one: “invoice” is a kind of paper, never a client."""
-    return {w for f in recipe["folders"] for s in (*(w for w, _ in listed(f)), *f["path"].split("/")) for w in _norm(s).replace("*", " ").split()}
+    return {
+        w
+        for f in recipe["folders"]
+        for s in (*(w for w, _ in listed(f)), *f["path"].split("/"))
+        for w in _norm(s).replace("*", " ").split()
+    }
 
 
 def _plain(word: str, known: set[str]) -> bool:
-    return word in DULL or word in known or (word.endswith("s") and word[:-1] in known) or len(word) < 3 or word[0].isdigit()
+    return (
+        word in DULL
+        or word in known
+        or (word.endswith("s") and word[:-1] in known)
+        or len(word) < 3
+        or word[0].isdigit()
+    )
 
 
 def _terms(name: str, text: str, known: set[str]) -> dict[str, str]:
@@ -153,10 +174,10 @@ def _terms(name: str, text: str, known: set[str]) -> dict[str, str]:
     at = None
     for m in [*_CAPITAL.finditer(stem), None]:
         good = m and m[0][0].isupper() and not _plain(_norm(m[0]).strip(), known)
-        if run and (not good or at is None or stem[at:m.start()].strip(" _-.")):
+        if run and (not good or at is None or stem[at : m.start()].strip(" _-.")):
             for n in range(1, 4):
                 for i in range(len(run) - n + 1):
-                    words = " ".join(run[i:i + n])
+                    words = " ".join(run[i : i + n])
                     out.setdefault(_norm(words), words)
             run = []
         if good:
@@ -194,17 +215,17 @@ class Names:
 
     def everywhere(self, key: str) -> bool:
         share = self.often[key] / max(20, len(self.seen))
-        return share > .4 or share > .2 and len(self.spread[key]) > 2
+        return share > 0.4 or share > 0.2 and len(self.spread[key]) > 2
 
     def parties(self, paths: list[str]) -> dict[str, list[str]]:
         """{name: files}, the biggest first. A longer name wins from a part of it."""
         left, out = set(paths), {}
         while True:
             count = Counter(k for p in left for k in self.seen.get(p, ()))
-            good = [k for k, n in count.items() if n >= PARTY and n <= .6 * len(paths) and not self.everywhere(k)]
+            good = [k for k, n in count.items() if n >= PARTY and n <= 0.6 * len(paths) and not self.everywhere(k)]
             if not good:
                 return out
-            best = max(good, key=lambda k: (count[k] * (1 + .3 * k.count(" ")), len(k), k))
+            best = max(good, key=lambda k: (count[k] * (1 + 0.3 * k.count(" ")), len(k), k))
             files = sorted(p for p in left if best in self.seen.get(p, ()))
             out[Counter(self.seen[p][best] for p in files).most_common(1)[0][0]] = files
             left -= set(files)
@@ -231,7 +252,9 @@ def series(paths: Iterable[str]) -> dict[str, list[str]]:
 
 # ---- what a person made themselves ----
 
-_OLD = re.compile(r"(?i)(^|/)[_.]?(te?mp|scratch(pad)?|cache|archived?|archives|old|back-?ups?|trash|node_modules|src|build|dist|logs?)([-_ ][^/]*)?(/|$)")
+_OLD = re.compile(
+    r"(?i)(^|/)[_.]?(te?mp|scratch(pad)?|cache|archived?|archives|old|back-?ups?|trash|node_modules|src|build|dist|logs?)([-_ ][^/]*)?(/|$)"
+)
 
 
 class Own:
@@ -240,7 +263,12 @@ class Own:
     def __init__(self, recipe: dict, known: set[str], blocked: Callable[[str], bool], refs: Callable[[str], list[str]]):
         self.known, self.blocked, self.refs = known, blocked, refs
         self.bases = {f["path"].split("/{")[0].lower() for f in recipe["folders"]}
-        self.kinds = {f["id"]: {_norm(w).strip() for w in (f["path"].split("/{")[0].rpartition("/")[2], *(w for w, _ in listed(f)))} for f in recipe["folders"]}
+        self.kinds = {
+            f["id"]: {
+                _norm(w).strip() for w in (f["path"].split("/{")[0].rpartition("/")[2], *(w for w, _ in listed(f)))
+            }
+            for f in recipe["folders"]
+        }
         self.count: dict[str, Counter] = defaultdict(Counter)
         self.sub: dict[str, set[str]] = defaultdict(set)
         self.cases: dict[str, Counter] = defaultdict(Counter)
@@ -265,14 +293,14 @@ class Own:
             n -= 1
         top = "/".join(parts[:n])
         if n < len(parts):
-            self.sub[top].add("/".join(parts[:n + 1]))
+            self.sub[top].add("/".join(parts[: n + 1]))
             self.count[top][what] += 1
         if what == "paper":
             for ref in self.refs(path.rpartition("/")[2]):
                 self.cases[ref][top] += 1
 
     def ready(self, often: Callable[[str], bool]) -> None:
-        good = {f for f, c in self.count.items() if c["paper"] >= 2 and c["other"] <= .2 * c.total()}
+        good = {f for f, c in self.count.items() if c["paper"] >= 2 and c["other"] <= 0.2 * c.total()}
         named: dict[str, list[str]] = defaultdict(list)
         self.ref_of: dict[str, list[str]] = defaultdict(list)
         self.plain: dict[str, list[str]] = defaultdict(list)
@@ -284,7 +312,13 @@ class Own:
                 key = " ".join(w for w in _norm(leaf).split() if not w.isdigit())
                 # “London” deep in a course, or “pack” in some old scratch folder, is no place for a new paper.
                 one = " " not in key
-                if len(key) >= 4 and not often(key) and not _OLD.search(f) and f.count("/") < (3 if one else 6) and not (one and leaf.islower()):
+                if (
+                    len(key) >= 4
+                    and not often(key)
+                    and not _OLD.search(f)
+                    and f.count("/") < (3 if one else 6)
+                    and not (one and leaf.islower())
+                ):
                     named[key].append(f)
             elif self.count[f]["paper"] >= 3 and all(self._dull(x) for x in f.split("/")):
                 self.plain[_norm(leaf).strip()].append(f)
@@ -308,20 +342,23 @@ class Own:
         for ref in self.refs(name):
             there = self.ref_of.get(ref, [])
             if len(there) == 1:
-                return self._within(there[0], fid), .95, f"your folder for {ref}"
+                return self._within(there[0], fid), 0.95, f"your folder for {ref}"
             count = self.cases.get(ref)
             if count and not there:
                 folder, n = count.most_common(1)[0]
-                if folder in self.good and n >= 2 and n >= .8 * count.total():
-                    return self._within(folder, fid), .9, f"its number {ref} is on other files in there"
+                if folder in self.good and n >= 2 and n >= 0.8 * count.total():
+                    return self._within(folder, fid), 0.9, f"its number {ref} is on other files in there"
         if case:  # it has a number of its own, which says more than a name
             return None
-        for hay, least, conf, where in ((f"{_norm(name)} {_norm(_CAMEL.sub(' ', name))}", 1, .85, "its name"), (_norm(text[:300]), 2, .75, "its first lines")):
+        for hay, least, conf, where in (
+            (f"{_norm(name)} {_norm(_CAMEL.sub(' ', name))}", 1, 0.85, "its name"),
+            (_norm(text[:300]), 2, 0.75, "its first lines"),
+        ):
             words, hits = hay.split(), set()
             for i, w in enumerate(words):
                 for key in self.starts.get(w, ()):
                     size = key.count(" ") + 1
-                    if size >= least and words[i:i + size] == key.split():
+                    if size >= least and words[i : i + size] == key.split():
                         hits.add(key)
             hits = {k for k in hits if not any(k != o and k in o for o in hits)}
             if len(hits) == 1:
@@ -333,20 +370,44 @@ class Own:
         if fid:
             same = [f for k, v in self.plain.items() if self._is(k, fid) for f in v]
             if len(same) == 1:
-                return same[0], .85, "you already keep these there"
+                return same[0], 0.85, "you already keep these there"
         return None
 
 
 # ---- what a group is called ----
 
-_EMPTY_NAMES = {"photos", "pictures", "images", "documents", "files", "misc", "miscellaneous", "unknown", "untitled", "group", "folder",
-                "various", "other", "none", "n a", "null", "unsure", "event", "mixed photos", "various photos"}
+_EMPTY_NAMES = {
+    "photos",
+    "pictures",
+    "images",
+    "documents",
+    "files",
+    "misc",
+    "miscellaneous",
+    "unknown",
+    "untitled",
+    "group",
+    "folder",
+    "various",
+    "other",
+    "none",
+    "n a",
+    "null",
+    "unsure",
+    "event",
+    "mixed photos",
+    "various photos",
+}
 
 
 def label(name: str) -> str:
     """One safe folder name, or an empty string. Never a path."""
     flat = re.sub(r"[\\/]+", " ", str(name))
-    flat = re.sub(r"\s+", " ", re.sub(r'[<>:"|?*\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]', "", flat)).strip(" .-–—_'“”‘’`")[:48].strip(" .")
+    flat = (
+        re.sub(r"\s+", " ", re.sub(r'[<>:"|?*\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]', "", flat))
+        .strip(" .-–—_'“”‘’`")[:48]
+        .strip(" .")
+    )
     if not re.search(r"\w", flat) or _norm(flat).strip() in _EMPTY_NAMES:
         return ""
     try:
@@ -380,13 +441,13 @@ def _versus(text: str) -> set[str]:
     for i, w in enumerate(words):
         if w in ("v", "vs", "V", "c", "v.", "vs.", "c."):
             left: list[str] = []
-            for x in reversed(words[max(0, i - 4):i]):
+            for x in reversed(words[max(0, i - 4) : i]):
                 if not (_SIDE.fullmatch(x) or x in _LINK and left):
                     break
                 left.insert(0, x)
             while left and left[0] in _LINK:
                 left.pop(0)
-            if left and (right := _side(words[i + 1:i + 5])):
+            if left and (right := _side(words[i + 1 : i + 5])):
                 found.add(f"{' '.join(left)} v {' '.join(right)}")
     return found
 
@@ -416,8 +477,10 @@ def thumb(path: str) -> str | None:
     """A small picture for a model on this computer to look at, or None. Needs Pillow."""
     import base64
     import io
+
     try:
         from .alike import open_picture
+
         im, *_ = open_picture(path, 384)
         im.thumbnail((384, 384))
         out = io.BytesIO()

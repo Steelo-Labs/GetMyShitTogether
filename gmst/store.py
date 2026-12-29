@@ -59,19 +59,21 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 
 
 # Added later. An index made before that gets the column when it is opened.
-ADDED = [("units", "newest", "INT"),
-         ("choices", "sig", "TEXT"),            # what it was like when the person said so
-         ("files", "ino", "TEXT"),              # which file on the disk it is, noted when it was read
-         ("files", "begins", "INT"),           # where on the disk it begins, when the drive's own list was read
-         ("files", "taken", "INT"),             # when a photo says it was taken, in seconds. 0: it does not say
-         ("looks", "crops", "BLOB"),            # the hashes of parts of a photo, to find a cropped copy
-         ("looks", "points", "BLOB"),           # its sharpest corners, to find any part of it
-         ("looks", "ms", "INT"),                # how long a film is. Only films have it
-         ("alike", "how", "TEXT"),              # crop: a part of the first one of its set
-         ("moves", "grp", "TEXT"),              # the group it is in: the folder that has, before anyone names it
-         ("moves", "n", "INT DEFAULT 1"),       # how many files it stands for
-         ("moves", "whole", "INT DEFAULT 0"),   # a folder, moved in one piece
-         ("moves", "lead", "TEXT")]             # the file it belongs to, such as the photo of these edits
+ADDED = [
+    ("units", "newest", "INT"),
+    ("choices", "sig", "TEXT"),  # what it was like when the person said so
+    ("files", "ino", "TEXT"),  # which file on the disk it is, noted when it was read
+    ("files", "begins", "INT"),  # where on the disk it begins, when the drive's own list was read
+    ("files", "taken", "INT"),  # when a photo says it was taken, in seconds. 0: it does not say
+    ("looks", "crops", "BLOB"),  # the hashes of parts of a photo, to find a cropped copy
+    ("looks", "points", "BLOB"),  # its sharpest corners, to find any part of it
+    ("looks", "ms", "INT"),  # how long a film is. Only films have it
+    ("alike", "how", "TEXT"),  # crop: a part of the first one of its set
+    ("moves", "grp", "TEXT"),  # the group it is in: the folder that has, before anyone names it
+    ("moves", "n", "INT DEFAULT 1"),  # how many files it stands for
+    ("moves", "whole", "INT DEFAULT 0"),  # a folder, moved in one piece
+    ("moves", "lead", "TEXT"),
+]  # the file it belongs to, such as the photo of these edits
 
 
 _opening = threading.Lock()  # making a new index is no job for two at once: SQLite does not wait its turn there
@@ -89,7 +91,10 @@ class Store:
         self.dir = workspace(root, self.disk, room)
         self.db = sqlite3.connect(self.dir / "index.sqlite", check_same_thread=False, timeout=30)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;" + SCHEMA)
+        self.db.executescript(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-100000; PRAGMA mmap_size=2000000000;"
+            + SCHEMA
+        )
         missing = [a for a in ADDED if a[1] not in self._columns(a[0])]
         if missing:
             self.db.execute("BEGIN IMMEDIATE")  # the page and a job may both be the first to open it
@@ -105,7 +110,9 @@ class Store:
     def index(self, there: bool = True) -> None:
         """A million new rows go in much faster when these are only made afterwards."""
         for c in ("size", "full", "ext"):
-            self.db.execute(f"CREATE INDEX IF NOT EXISTS files_{c} ON files({c})" if there else f"DROP INDEX IF EXISTS files_{c}")
+            self.db.execute(
+                f"CREATE INDEX IF NOT EXISTS files_{c} ON files({c})" if there else f"DROP INDEX IF EXISTS files_{c}"
+            )
 
     def get(self, key: str, default=None):
         row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

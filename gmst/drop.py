@@ -21,7 +21,7 @@ from .scan import Cancelled, Progress
 
 DOCS = {".md", ".mdx", ".txt", ".rst"}
 MOST = 2_000_000  # bytes. A bigger file is not searched, and that is said
-WORDS = 60        # a name that is in more places than this says nothing any more
+WORDS = 60  # a name that is in more places than this says nothing any more
 _REMARK = re.compile(r"^\s*(?://|/?\*|#(?!!)|<!--)")
 
 
@@ -50,7 +50,12 @@ class Version:
             if b"\0" not in raw[:4000]:
                 yield path, ext, raw.decode("utf-8", "replace").replace("\r\n", "\n")
 
-    def uses(self, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, seen: dict | None = None) -> unused.Repo:
+    def uses(
+        self,
+        progress: Progress = lambda **_: None,
+        cancelled: Callable[[], bool] = lambda: False,
+        seen: dict | None = None,
+    ) -> unused.Repo:
         """Who brings in and names what. seen: files that were read for another version, so that no file is read twice."""
         if self._uses is None:
             out, seen = unused.Repo(), {} if seen is None else seen
@@ -83,12 +88,19 @@ def _means(by: str, where: str, path: str) -> bool:
         return full in stems or re.sub(r"\.[cm]?[jt]sx?$", "", full) in stems
     if path.endswith(".dart"):
         inside = re.sub(r"^package:\w+/", "", where)
-        return path.endswith(f"/lib/{inside}") or path == f"lib/{inside}" if where.startswith("package:") else posixpath.normpath(posixpath.join(posixpath.dirname(by), where)) == path
+        return (
+            path.endswith(f"/lib/{inside}") or path == f"lib/{inside}"
+            if where.startswith("package:")
+            else posixpath.normpath(posixpath.join(posixpath.dirname(by), where)) == path
+        )
     tail = re.sub(r"\.[cm]?[jt]sx?$", "", re.sub(r"^[@~#][\w-]*/", "", where))
-    return "/" in tail and any(x == tail or x.endswith(f"/{tail}") for x in stems)  # a short name such as @/beds/old, which a setting explains
+    return "/" in tail and any(
+        x == tail or x.endswith(f"/{tail}") for x in stems
+    )  # a short name such as @/beds/old, which a setting explains
 
 
 # ---- where else it is named ----
+
 
 def named(v: Version, items: list[dict]) -> tuple[list[list[dict]], int]:
     """For each item: every place that writes its name, [{path, line, text, what}]. And how many files were too big to search.
@@ -115,9 +127,20 @@ def named(v: Version, items: list[dict]) -> tuple[list[list[dict]], int]:
         for i, x, r in some:
             for m in r.finditer(text):
                 n = text.count("\n", 0, m.start()) + 1
-                if any(a <= n <= b for a, b in goes.get(path, ())) or out[i] and (out[i][-1]["path"], out[i][-1]["line"]) == (path, n):
+                if (
+                    any(a <= n <= b for a, b in goes.get(path, ()))
+                    or out[i]
+                    and (out[i][-1]["path"], out[i][-1]["line"]) == (path, n)
+                ):
                     continue
-                out[i].append({"path": path, "line": n, "text": lines[n - 1].strip()[:160], "what": _what(v, x, path, ext, text, lines[n - 1], m)})
+                out[i].append(
+                    {
+                        "path": path,
+                        "line": n,
+                        "text": lines[n - 1].strip()[:160],
+                        "what": _what(v, x, path, ext, text, lines[n - 1], m),
+                    }
+                )
                 if len(out[i]) > 5000:
                     break
     return out, sum(size > MOST for _, size in v.files.values())
@@ -134,14 +157,24 @@ def _what(v: Version, x: dict, path: str, ext: str, text: str, line: str, m: re.
         return "setting"
     if path == x["path"]:
         return "other" if "." in x["name"] else "look"
-    if ext in shape.JS and any(a.start() <= m.start() < a.end() and _means(path, a[3], x["path"]) for a in ends._FROM.finditer(text)) or ext == ".dart" and any(a.start() <= m.start() < a.end() for a in ends._DART.finditer(text)):
+    if (
+        ext in shape.JS
+        and any(a.start() <= m.start() < a.end() and _means(path, a[3], x["path"]) for a in ends._FROM.finditer(text))
+        or ext == ".dart"
+        and any(a.start() <= m.start() < a.end() for a in ends._DART.finditer(text))
+    ):
         return "brings"
     stem = re.escape(posixpath.basename(x["path"]).rsplit(".", 1)[0])
-    near = re.search(rf"^\s*(?:from|import)\b[^\n]*\b{stem}\b", text, re.M) if ext == ".py" else re.search(rf"['\"][^'\"\n]*\b{stem}(?:\.\w+)?['\"]", text)
+    near = (
+        re.search(rf"^\s*(?:from|import)\b[^\n]*\b{stem}\b", text, re.M)
+        if ext == ".py"
+        else re.search(rf"['\"][^'\"\n]*\b{stem}(?:\.\w+)?['\"]", text)
+    )
     return "look" if near or x["kind"] == "file" else "other"
 
 
 # ---- the patch ----
+
 
 class _Out(Exception):
     """This one is not in the draft. Says why."""
@@ -169,19 +202,36 @@ def draft(v: Version, items: list[dict]) -> dict:
                     then.add(path, name if line else "")
                     uses[path] |= _take(v, now, path, line, name)
                 for path in uses:
-                    _tidy(v.text(path), now, path, uses[path], [n for p, _, n in every[i] if p == path and "." not in n])
+                    _tidy(
+                        v.text(path), now, path, uses[path], [n for p, _, n in every[i] if p == path and "." not in n]
+                    )
                 _loose(v, now, then, [(path, name if line else "") for path, line, name in every[i]])
             except _Out as e:
                 left.append((i, str(e)))
                 continue
             texts, gone = now, then
-            if any(p.kind == "value" and p.of < 0 and p.name == name and _called("\n".join(v.text(path).split("\n")[p.line - 1:p.end]), f.ext) for path, line, name in every[i] if line for f in [v.uses().files[v.uses().at[path]]] for p in f.pieces):
+            if any(
+                p.kind == "value"
+                and p.of < 0
+                and p.name == name
+                and _called("\n".join(v.text(path).split("\n")[p.line - 1 : p.end]), f.ext)
+                for path, line, name in every[i]
+                if line
+                for f in [v.uses().files[v.uses().at[path]]]
+                for p in f.pieces
+            ):
                 calls.append(i)
             done.append(i)
         todo = [i for i, _ in left]
         again = len(todo) < before
     patch = b"".join(_diff(v, p, t) for p, t in sorted(texts.items()) if t is None or t != v.text(p))
-    return {"patch": patch, "in": sorted(done), "out": left, "files": sum(t is None or t != v.text(p) for p, t in texts.items()), "calls": calls}
+    return {
+        "patch": patch,
+        "in": sorted(done),
+        "out": left,
+        "files": sum(t is None or t != v.text(p) for p, t in texts.items()),
+        "calls": calls,
+    }
 
 
 def _loose(v: Version, texts: dict[str, str | None], gone: ends.Gone, some: list[tuple[str, str]]) -> None:
@@ -248,9 +298,16 @@ def _take(v: Version, texts: dict[str, str | None], path: str, line: int, name: 
     if len(some) != 1:
         raise _Out(f"{name} is there {len(some)} times in {path}" if some else f"{name} could not be found in {path}")
     p, lines = some[0], text.split("\n")
-    if any(q is not p and q.line <= p.end and p.line <= q.end and not (q.of >= 0 and f.pieces[q.of] is p) and not (p.of >= 0 and f.pieces[p.of] is q) for q in f.pieces):
+    if any(
+        q is not p
+        and q.line <= p.end
+        and p.line <= q.end
+        and not (q.of >= 0 and f.pieces[q.of] is p)
+        and not (p.of >= 0 and f.pieces[p.of] is q)
+        for q in f.pieces
+    ):
         raise _Out(f"{name} shares a line with something else in {path}")
-    if not _alone("\n".join(lines[p.line - 1:p.end]), ext):
+    if not _alone("\n".join(lines[p.line - 1 : p.end]), ext):
         raise _Out(f"{name} shares a line with something else in {path}")
     code = fix.Code(path, text) if ext != ".dart" else None
     a = p.line - 1
@@ -273,7 +330,11 @@ def _take(v: Version, texts: dict[str, str | None], path: str, line: int, name: 
     if ext == ".py" and shape.tree(after) is None:
         raise _Out(f"{path} would not be right without {name}")
     g = unused.read(path, after, ext)
-    if _pieces(f) - _pieces(g) != Counter((q.kind, q.name, f.pieces[q.of].name if q.of >= 0 else "") for q in f.pieces if q is p or q.of >= 0 and f.pieces[q.of] is p) or _pieces(g) - _pieces(f):
+    if _pieces(f) - _pieces(g) != Counter(
+        (q.kind, q.name, f.pieces[q.of].name if q.of >= 0 else "")
+        for q in f.pieces
+        if q is p or q.of >= 0 and f.pieces[q.of] is p
+    ) or _pieces(g) - _pieces(f):
         raise _Out(f"{path} would not be right without {name}")
     texts[path] = after
     return set().union(p.names, p.parts, *(q.names | q.parts for q in f.pieces if q.of >= 0 and f.pieces[q.of] is p))
@@ -306,10 +367,19 @@ def _tidy(was: str, texts: dict[str, str | None], path: str, uses: set[str], nam
         code = fix.Code(path, text)
         some = sorted(uses & code.takes.keys())
         if code.py:
+
             def idle(x, a) -> bool:
                 here = a.asname or a.name
-                return here in some and isinstance(x, ast.ImportFrom) and x.col_offset == 0 and not any("#" in y for y in lines[x.lineno - 1:x.end_lineno]) \
-                    and not re.search(rf"\b{re.escape(here)}\b", "\n".join([*lines[:x.lineno - 1], *lines[x.end_lineno:]]))
+                return (
+                    here in some
+                    and isinstance(x, ast.ImportFrom)
+                    and x.col_offset == 0
+                    and not any("#" in y for y in lines[x.lineno - 1 : x.end_lineno])
+                    and not re.search(
+                        rf"\b{re.escape(here)}\b", "\n".join([*lines[: x.lineno - 1], *lines[x.end_lineno :]])
+                    )
+                )
+
             lines = text.split("\n")
             text = ends.python(text, idle)[0]
         text = texts[path] = (fix._py_tidy if code.py else fix._js_tidy)(text, some)
@@ -322,6 +392,7 @@ def _tidy(was: str, texts: dict[str, str | None], path: str, uses: set[str], nam
 
 class _Lines:
     """What fix._above asks of a file, for a language that fix does not read."""
+
     py = False
 
     def __init__(self, lines: list[str]):
@@ -330,11 +401,13 @@ class _Lines:
 
 def _handed(text: str, name: str) -> str:
     """Without the name in an “export { … }” of its own file."""
+
     def one(m: re.Match) -> str:
         some = ends._entries(m[2])
         dead = [x for x in some if x[0] == name]
         left = ends._left(m[2], dead) if dead and len(dead) < len(some) else None
         return "" if dead and len(dead) == len(some) else m[0] if left is None else f"{m[1]}{{{left}}}{m[3]}"
+
     return re.sub(r"^(export[ \t]+(?:type[ \t]+)?)\{([^{}]*)\}([ \t]*;?[ \t]*\n?)(?![ \t]*from)", one, text, flags=re.M)
 
 
@@ -362,7 +435,10 @@ def _mode(v: Version, path: str) -> str:
     return got.split(" ")[0] or "100644"
 
 
-_ONLY = ((re.compile(r"\b(it|test|describe|suite)((?:\.concurrent)?)\.only\b"), r"\1\2"), (re.compile(r"\bf(it|describe)(?=\s*\()"), r"\1"))
+_ONLY = (
+    (re.compile(r"\b(it|test|describe|suite)((?:\.concurrent)?)\.only\b"), r"\1\2"),
+    (re.compile(r"\bf(it|describe)(?=\s*\()"), r"\1"),
+)
 
 
 def let_run(v: Version, items: list[dict]) -> dict:
@@ -376,10 +452,24 @@ def let_run(v: Version, items: list[dict]) -> dict:
             continue
         for line, what, _ in x["at"]:
             if what == "only" and line <= len(lines):
-                lines[line - 1] = next((x[:m.start()] + m.expand(by) + x[m.end():] for x in [lines[line - 1]] for r, by in _ONLY for m in r.finditer(x) if not any(x[:m.start()].count(q) % 2 for q in "'\"`")), lines[line - 1])
+                lines[line - 1] = next(
+                    (
+                        x[: m.start()] + m.expand(by) + x[m.end() :]
+                        for x in [lines[line - 1]]
+                        for r, by in _ONLY
+                        for m in r.finditer(x)
+                        if not any(x[: m.start()].count(q) % 2 for q in "'\"`")
+                    ),
+                    lines[line - 1],
+                )
         if (after := "\n".join(lines)) != v.text(x["path"]):
             texts[x["path"]] = after
             done.append(i)
         else:
             left.append((i, "there is no “only” in it that this can take out"))
-    return {"patch": b"".join(_diff(v, p, t) for p, t in sorted(texts.items())), "in": sorted(done), "out": left, "files": len(texts)}
+    return {
+        "patch": b"".join(_diff(v, p, t) for p, t in sorted(texts.items())),
+        "in": sorted(done),
+        "out": left,
+        "files": len(texts),
+    }

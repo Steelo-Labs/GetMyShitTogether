@@ -43,19 +43,39 @@ def explorer(path: str, side: int, asked: bool):
     from PIL import Image
 
     class Head(ctypes.Structure):
-        _fields_ = [("size", w.DWORD), ("w", w.LONG), ("h", w.LONG), ("planes", w.WORD), ("bits", w.WORD), ("how", w.DWORD),
-                    ("bytes", w.DWORD), ("x", w.LONG), ("y", w.LONG), ("used", w.DWORD), ("major", w.DWORD)]
+        _fields_ = [
+            ("size", w.DWORD),
+            ("w", w.LONG),
+            ("h", w.LONG),
+            ("planes", w.WORD),
+            ("bits", w.WORD),
+            ("how", w.DWORD),
+            ("bytes", w.DWORD),
+            ("x", w.LONG),
+            ("y", w.LONG),
+            ("used", w.DWORD),
+            ("major", w.DWORD),
+        ]
+
     ole, shell, gdi, user = (ctypes.WinDLL(n) for n in ("ole32", "shell32", "gdi32", "user32"))
     ours = ole.CoInitializeEx(None, 2) in (0, 1)  # not when this thread was set up before, in another way
     item, bitmap, screen = ctypes.c_void_p(), w.HBITMAP(), None
     call = lambda n, *types: ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(  # noqa: E731
-        ctypes.cast(ctypes.cast(item, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))[n])
+        ctypes.cast(ctypes.cast(item, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))[n]
+    )
     try:
         kind = (ctypes.c_byte * 16)()
         ole.CLSIDFromString(ctypes.c_wchar_p("{bcc18b79-ba16-442f-80c4-8a59c30c463b}"), kind)
-        if shell.SHCreateItemFromParsingName(ctypes.c_wchar_p(path.removeprefix("\\\\?\\")), None, kind, ctypes.byref(item)) or not item:
+        if (
+            shell.SHCreateItemFromParsingName(
+                ctypes.c_wchar_p(path.removeprefix("\\\\?\\")), None, kind, ctypes.byref(item)
+            )
+            or not item
+        ):
             raise OSError("not known to the Explorer")
-        if call(3, w.SIZE, ctypes.c_int, ctypes.POINTER(w.HBITMAP))(item, w.SIZE(side, side), 0x8 if asked else 0x18, ctypes.byref(bitmap)):  # 8: no icon. 16: only if it is there already
+        if call(3, w.SIZE, ctypes.c_int, ctypes.POINTER(w.HBITMAP))(
+            item, w.SIZE(side, side), 0x8 if asked else 0x18, ctypes.byref(bitmap)
+        ):  # 8: no icon. 16: only if it is there already
             raise OSError("no picture")
         gdi.GetDIBits.argtypes = [w.HDC, w.HBITMAP, w.UINT, w.UINT, ctypes.c_void_p, ctypes.c_void_p, w.UINT]
         user.GetDC.restype = w.HDC

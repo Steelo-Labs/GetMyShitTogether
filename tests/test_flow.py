@@ -6,10 +6,19 @@ from gmst import flow, plan, scan
 
 
 def test_files_are_gathered_into_lanes():
-    f = flow.Flow([("Downloads/a.jpg", "_Duplicates/Downloads/a.jpg", 5, 1), ("Downloads/b.jpg", "Media/Photos/2020/b.jpg", 9, 1),
-                   ("Desktop/c.jpg", "Media/Photos/2021/c.jpg", 1, 1), ("Downloads/d.jpg", "Media/Photos/2021/d.jpg", 2, 1)])
+    f = flow.Flow(
+        [
+            ("Downloads/a.jpg", "_Duplicates/Downloads/a.jpg", 5, 1),
+            ("Downloads/b.jpg", "Media/Photos/2020/b.jpg", 9, 1),
+            ("Desktop/c.jpg", "Media/Photos/2021/c.jpg", 1, 1),
+            ("Downloads/d.jpg", "Media/Photos/2021/d.jpg", 2, 1),
+        ]
+    )
     assert [(x["from"], x["to"], x["kind"], x["n"], x["bytes"]) for x in f.lanes] == [
-        ("Downloads", "_Duplicates", "photo", 1, 5), ("Downloads", "Media/Photos", "photo", 2, 11), ("Desktop", "Media/Photos", "photo", 1, 1)]
+        ("Downloads", "_Duplicates", "photo", 1, 5),
+        ("Downloads", "Media/Photos", "photo", 2, 11),
+        ("Desktop", "Media/Photos", "photo", 1, 1),
+    ]
     f.went("Downloads/b.jpg", True)
     f.went("Downloads/d.jpg", False)
     assert f.done == [0, 1, 0] and f.stayed == [0, 1, 0]
@@ -45,6 +54,7 @@ def test_a_move_is_not_called_a_failure_when_the_check_after_it_breaks(drive, pa
 
     def broken(*_):
         raise OSError("gone")
+
     monkeypatch.setattr(scan, "follow", broken)
     done = page.yes()
     assert done["state"] == "done" and done["result"]["moved"] == 1

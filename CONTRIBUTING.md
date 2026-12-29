@@ -3,6 +3,7 @@
 ```
 pip install -e ".[dev]"
 python -m pytest
+ruff format                        # and for the page: npx prettier@3.10.3 --write "gmst/ui/*.js" "gmst/ui/*.css"
 ruff check
 python tests/make_demo.py demo      # a made-up messy drive; the folder must not exist yet
 python -m gmst ui demo

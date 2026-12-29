@@ -10,9 +10,18 @@ from gmst import paths as P
 
 @pytest.fixture
 def full(drive):
-    for path, size in {"Windows/System32/a.dat": 5000, "Users/me/Local Settings/Some/Cache/x.bin": 3000, ".tools/deep/er/still/y.bin": 700,
-                       "Work/.git/HEAD": 20, "Work/app/src/main/one.py": 400, "Work/app/node_modules/m/i.js": 900, "Work/notes.txt": 50,
-                       "Letters/2020/logo.txt": 64, "Letters/2021/logo.txt": 64, "Work/package.json": 2}.items():
+    for path, size in {
+        "Windows/System32/a.dat": 5000,
+        "Users/me/Local Settings/Some/Cache/x.bin": 3000,
+        ".tools/deep/er/still/y.bin": 700,
+        "Work/.git/HEAD": 20,
+        "Work/app/src/main/one.py": 400,
+        "Work/app/node_modules/m/i.js": 900,
+        "Work/notes.txt": 50,
+        "Letters/2020/logo.txt": 64,
+        "Letters/2021/logo.txt": 64,
+        "Work/package.json": 2,
+    }.items():
         drive.put(path, bytes(size))
     scan.scan(drive.store)
     return drive
@@ -34,15 +43,34 @@ def test_the_map_is_as_big_as_the_drive(full):
 
 
 def test_what_belongs_to_the_system_is_shown_and_never_offered(full):
-    assert of(plan.treemap(full.store)["tiles"], "system") == {"Windows/System32": 5000, "Users/me/Local Settings": 3000, ".tools/deep/er": 700}
+    assert of(plan.treemap(full.store)["tiles"], "system") == {
+        "Windows/System32": 5000,
+        "Users/me/Local Settings": 3000,
+        ".tools/deep/er": 700,
+    }
     plan.make(full.store)
-    for table_, column in (("moves", "src"), ("offers", "path"), ("files", "path"), ("units", "path"), ("spare", "path")):
-        assert not [r[0] for r in full.store.rows(f"SELECT {column} FROM {table_}") if r[0].startswith(("Windows", "Users/me/Local Settings", ".tools"))]
+    for table_, column in (
+        ("moves", "src"),
+        ("offers", "path"),
+        ("files", "path"),
+        ("units", "path"),
+        ("spare", "path"),
+    ):
+        assert not [
+            r[0]
+            for r in full.store.rows(f"SELECT {column} FROM {table_}")
+            if r[0].startswith(("Windows", "Users/me/Local Settings", ".tools"))
+        ]
     assert not any("Local Settings" in str(g) for g in clear.offers(full.store)["groups"])
 
 
 def test_the_map_looks_into_a_project_and_the_plan_does_not(full):
-    assert of(plan.treemap(full.store)["tiles"], "project") == {"Work": 52, "Work/.git": 20, "Work/app/src": 400, "Work/app/node_modules": 900}
+    assert of(plan.treemap(full.store)["tiles"], "project") == {
+        "Work": 52,
+        "Work/.git": 20,
+        "Work/app/src": 400,
+        "Work/app/node_modules": 900,
+    }
     inside = plan.treemap(full.store, at="Work")["tiles"]
     assert total(inside) == 1372 and total(plan.treemap(full.store, at="Work/app")["tiles"]) == 1300
     p = plan.peek(full.store, "Work/app", kind="project")
@@ -72,7 +100,19 @@ def test_the_drives_own_list_gives_the_same_folders(full, monkeypatch):
             path = os.path.join(here, name)
             numbers[path] = len(numbers) + 100
             st, raw = os.lstat(path), name.encode("utf-16-le")
-            rows += table.ROW.pack(numbers[path], 0 if name in dirs else st.st_size, st.st_mtime_ns // 100 + table._EPOCH, 0, 0x10 if name in dirs else 0, 0, 1, len(raw)) + raw
+            rows += (
+                table.ROW.pack(
+                    numbers[path],
+                    0 if name in dirs else st.st_size,
+                    st.st_mtime_ns // 100 + table._EPOCH,
+                    0,
+                    0x10 if name in dirs else 0,
+                    0,
+                    1,
+                    len(raw),
+                )
+                + raw
+            )
         kids[numbers[here]] = rows
     t = table.Table(str(full.root), 5, kids, scan._entries, 10)
     t.may[1] = t.may[0] = True
@@ -111,7 +151,7 @@ def test_a_giant_is_counted_with_the_time_that_the_small_ones_leave(drive, monke
     for i in range(40):
         drive.put(f".giant/{i}/x.bin", b"1")
     now = [0.0]
-    monkeypatch.setattr(scan.time, "monotonic", lambda: now.__setitem__(0, now[0] + .1) or now[0])
+    monkeypatch.setattr(scan.time, "monotonic", lambda: now.__setitem__(0, now[0] + 0.1) or now[0])
     scan.scan(drive.store)
     assert drive.store.rows("SELECT count,why FROM closed WHERE path='.giant'")[0][:] == (40, "hidden")
     assert drive.store.get("scan")["short"] == 0
@@ -121,7 +161,19 @@ def test_a_folder_that_is_closed_to_the_person_only_shows_its_size():
     def row(number, name, size=0, rights=1):
         raw = name.encode("utf-16-le")
         return table.ROW.pack(number, size, table._EPOCH, 0, 0 if size else 0x10, 0, rights, len(raw)) + raw
-    t = table.Table("X", 5, {5: row(6, "Box"), 6: row(7, "open") + row(8, "shut", rights=2), 7: row(9, "a.txt", 10), 8: row(10, "secret name", rights=2) + row(11, "b.txt", 5), 10: row(12, "c.txt", 7)}, lambda f: [])
+
+    t = table.Table(
+        "X",
+        5,
+        {
+            5: row(6, "Box"),
+            6: row(7, "open") + row(8, "shut", rights=2),
+            7: row(9, "a.txt", 10),
+            8: row(10, "secret name", rights=2) + row(11, "b.txt", 5),
+            10: row(12, "c.txt", 7),
+        },
+        lambda f: [],
+    )
     t.at[os.path.join("X", "Box")], t.may[1], t.may[2] = (6, 1), True, False
     rooms = {}
     size, n, _, again = t.weigh(os.path.join("X", "Box"), "Box", {}, lambda *a: None, rooms)
@@ -132,8 +184,20 @@ def test_a_closed_folder_in_a_part_that_can_be_made_again_keeps_its_names_too():
     def row(number, name, size=0, rights=1):
         raw = name.encode("utf-16-le")
         return table.ROW.pack(number, size, table._EPOCH, 0, 0 if size else 0x10, 0, rights, len(raw)) + raw
+
     box = os.path.join("X", "Box")
-    t = table.Table("X", 5, {6: row(7, "node_modules"), 7: row(8, "shut", rights=2) + row(12, "open"), 8: row(9, "secret name", rights=2), 9: row(10, "b.txt", 5), 12: row(13, "c.txt", 3)}, lambda f: [])
+    t = table.Table(
+        "X",
+        5,
+        {
+            6: row(7, "node_modules"),
+            7: row(8, "shut", rights=2) + row(12, "open"),
+            8: row(9, "secret name", rights=2),
+            9: row(10, "b.txt", 5),
+            12: row(13, "c.txt", 3),
+        },
+        lambda f: [],
+    )
     t.at[box], t.may[1] = (6, 1), True
     asked = []
     t._may = lambda rights, full: asked.append(full) or rights == 1
@@ -151,7 +215,9 @@ def test_windows_opens_a_film_only_after_a_click_and_never_an_odd_file(drive, mo
         drive.put(f"Trips/{name}", b"x")
     scan.scan(drive.store)
     seen = []
-    monkeypatch.setattr(preview, "explorer", lambda path, side, asked: seen.append((os.path.basename(path), asked)) or 1 / 0)
+    monkeypatch.setattr(
+        preview, "explorer", lambda path, side, asked: seen.append((os.path.basename(path), asked)) or 1 / 0
+    )
     for name, asked in (("a.mp4", False), ("a.mp4", True), ("b.eps", True), ("c.svg", True)):
         with pytest.raises(ValueError):
             preview.picture(drive.store, f"Trips/{name}", 320, asked)

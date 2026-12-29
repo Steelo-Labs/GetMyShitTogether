@@ -27,11 +27,17 @@ def _names(paths: list[str], most: int, deep: int) -> dict[str, str]:
     def at(folder: str, depth: int) -> str:
         parts = folder.split("/")
         return parts[0] if parts[0] in ASIDE else "/".join(parts[:depth])
+
     depth = next((d for d in range(deep, 4) if len({at(f, d) for f in folders}) > 1), deep)
     rows: Counter = Counter()
     for f, n in folders.items():
         rows[at(f, depth)] += n
-    kept = {r for r, _ in sorted(rows.items(), key=lambda r: (r[0] not in ASIDE, -r[1]))[:most if len(rows) <= most else most - 1]}
+    kept = {
+        r
+        for r, _ in sorted(rows.items(), key=lambda r: (r[0] not in ASIDE, -r[1]))[
+            : most if len(rows) <= most else most - 1
+        ]
+    }
     return {f: a if (a := at(f, depth)) in kept else REST for f in folders}
 
 
@@ -54,7 +60,9 @@ class Flow:
             lane["n"] += n
             lane["bytes"] += size
             if len(lane["files"]) < 6 or size > lane["files"][-1]["size"]:
-                lane["files"] = sorted([*lane["files"], {"src": src, "dst": dst, "size": size}], key=lambda f: -f["size"])[:6]
+                lane["files"] = sorted(
+                    [*lane["files"], {"src": src, "dst": dst, "size": size}], key=lambda f: -f["size"]
+                )[:6]
             self.lane_of[src] = i, n
         self.done = [0] * len(self.lanes)
         self.stayed = [0] * len(self.lanes)
@@ -79,12 +87,25 @@ def facts(store: Store, parts: tuple[str, ...]) -> dict:
             spread[r["kind"]][0].add(a)
             spread[r["kind"]][1].add(b)
     # Downloads or a Desktop that is clear again says more than an album folder that moved.
-    fell = max((f for f in now if f not in ASIDE), key=lambda f: (now[f] - then[f] >= 10 and f.lower() in ("downloads", "desktop"), now[f] - then[f]),
-               default=None)
-    jobs = {r["job"]: r for r in store.rows("SELECT job, SUM(n) n, SUM(size) bytes FROM moves GROUP BY job") if r["job"] in parts}
+    fell = max(
+        (f for f in now if f not in ASIDE),
+        key=lambda f: (now[f] - then[f] >= 10 and f.lower() in ("downloads", "desktop"), now[f] - then[f]),
+        default=None,
+    )
+    jobs = {
+        r["job"]: r
+        for r in store.rows("SELECT job, SUM(n) n, SUM(size) bytes FROM moves GROUP BY job")
+        if r["job"] in parts
+    }
     n = {j: jobs[j]["n"] if j in jobs else 0 for j in ("dupe", "review", "tidy", "clear")}
     size = {j: jobs[j]["bytes"] if j in jobs else 0 for j in ("dupe", "clear")}
-    return {"dupes": n["dupe"], "review": n["review"], "filed": n["tidy"], "clear": n["clear"],
-            "dupeBytes": size["dupe"], "clearBytes": size["clear"],
-            "emptied": {"folder": fell, "before": now[fell], "after": then[fell]} if fell is not None else None,
-            "spread": {k: [len(a), len(b)] for k, (a, b) in spread.items()}}
+    return {
+        "dupes": n["dupe"],
+        "review": n["review"],
+        "filed": n["tidy"],
+        "clear": n["clear"],
+        "dupeBytes": size["dupe"],
+        "clearBytes": size["clear"],
+        "emptied": {"folder": fell, "before": now[fell], "after": then[fell]} if fell is not None else None,
+        "spread": {k: [len(a), len(b)] for k, (a, b) in spread.items()},
+    }

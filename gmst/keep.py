@@ -29,12 +29,18 @@ def read(repo: str, version: str) -> list[dict]:
     if len(raw) > 200_000:
         raise ValueError(f"{FILE} is too big.")
     try:  # ">>" in Windows PowerShell writes UTF-16
-        got = tomllib.loads(raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").replace("\r\n", "\n"))
+        got = tomllib.loads(
+            raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").replace("\r\n", "\n")
+        )
     except (tomllib.TOMLDecodeError, UnicodeDecodeError, RecursionError) as e:
         raise ValueError(f"{FILE} cannot be read: {e}") from None
     some = got.get("keep", [])
-    if not isinstance(some, list) or not all(isinstance(x, dict) and isinstance(x.get("what"), str) and x["what"] for x in some):
-        raise ValueError(f"{FILE} cannot be understood: each entry begins with [[keep]], in double brackets, and says what = \"…\".")
+    if not isinstance(some, list) or not all(
+        isinstance(x, dict) and isinstance(x.get("what"), str) and x["what"] for x in some
+    ):
+        raise ValueError(
+            f'{FILE} cannot be understood: each entry begins with [[keep]], in double brackets, and says what = "…".'
+        )
     return [{"what": x["what"].replace("\\", "/"), "because": str(x.get("because", ""))} for x in some]
 
 

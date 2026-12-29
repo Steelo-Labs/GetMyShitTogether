@@ -15,7 +15,7 @@ from importlib.util import find_spec
 
 from . import scans
 
-LIMIT = 4000          # characters kept per file
+LIMIT = 4000  # characters kept per file
 MAX_BYTES = 80 << 20  # larger documents are judged by name
 
 _TAG = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.S | re.I)
@@ -25,7 +25,7 @@ def _decode(data: bytes) -> str:
     """UTF-8, or what Windows wrote before that: else every accent would be lost."""
     for cut in range(4):  # the read may have stopped halfway through a letter
         try:
-            return data[:len(data) - cut].decode("utf-8-sig")
+            return data[: len(data) - cut].decode("utf-8-sig")
         except UnicodeDecodeError:
             continue
     return data.decode("cp1252", "replace")
@@ -50,12 +50,19 @@ def _email(path: str) -> str:
     """Who, what about, and the words. Not the coded lines of the attachments."""
     from email import policy
     from email.parser import BytesParser
+
     with open(path, "rb") as f:
         m = BytesParser(policy=policy.default).parsebytes(f.read(2 << 20))
     body = m.get_body(("plain", "html"))
     words = body.get_content() if body else ""
-    return " ".join([str(m["subject"] or ""), *(a.get_filename() or "" for a in m.iter_attachments()),
-                     str(m["from"] or ""), unescape(_TAG.sub(" ", words))])
+    return " ".join(
+        [
+            str(m["subject"] or ""),
+            *(a.get_filename() or "" for a in m.iter_attachments()),
+            str(m["from"] or ""),
+            unescape(_TAG.sub(" ", words)),
+        ]
+    )
 
 
 def _rtf(path: str) -> str:
@@ -64,6 +71,7 @@ def _rtf(path: str) -> str:
 
 def _zipped_xml(*members: str) -> Callable[[str], str]:
     """Office files are zip files of XML. A bounded read keeps a zip bomb harmless."""
+
     def read(path: str) -> str:
         out = []
         with zipfile.ZipFile(path) as z:
@@ -72,6 +80,7 @@ def _zipped_xml(*members: str) -> Callable[[str], str]:
                 with z.open(name) as f:
                     out.append(unescape(_TAG.sub(" ", f.read(400_000).decode("utf-8", "replace"))))
         return " ".join(out)
+
     return read
 
 
@@ -84,6 +93,7 @@ def _pdf(path: str) -> str:
     import logging
 
     from pypdf import PdfReader
+
     logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     reader = PdfReader(path)
     title = str((reader.metadata or {}).get("/Title") or "")
@@ -92,7 +102,11 @@ def _pdf(path: str) -> str:
 
 READERS: dict[str, Callable[[str], str]] = {
     **{e: _plain for e in (".txt", ".md", ".csv", ".tsv", ".ics", ".vcf", ".log", ".json", ".xml", ".yaml", ".yml")},
-    ".html": _html, ".htm": _html, ".rtf": _rtf, ".eml": _email, ".pdf": _pdf,
+    ".html": _html,
+    ".htm": _html,
+    ".rtf": _rtf,
+    ".eml": _email,
+    ".pdf": _pdf,
     ".docx": _zipped_xml(r"word/document\.xml"),
     ".xlsx": _zipped_xml(r"xl/sharedStrings\.xml", r"xl/workbook\.xml"),
     ".pptx": _zipped_xml(r"ppt/slides/slide[123]\.xml"),
@@ -130,7 +144,9 @@ def text(path: str, ext: str, size: int, ocr: bool = False) -> str:
     return re.sub(r"\s+", " ", out).strip()[:LIMIT] + looked
 
 
-_NAME_DATE = re.compile(r"(?<!\d)((?:19[89]|20[0-9])\d)(?:(?=[-_. ]?(?:0[1-9]|1[0-2])[-_. ]?(?:0[1-9]|[12]\d|3[01])(?!\d))|(?!\d))")
+_NAME_DATE = re.compile(
+    r"(?<!\d)((?:19[89]|20[0-9])\d)(?:(?=[-_. ]?(?:0[1-9]|1[0-2])[-_. ]?(?:0[1-9]|[12]\d|3[01])(?!\d))|(?!\d))"
+)
 _EXIF_DATE = re.compile(rb"((?:19|20)\d\d):([01]\d):([0-3]\d) ([0-2]\d):([0-5]\d):([0-5]\d)")
 
 

@@ -47,7 +47,7 @@ def test_apply_then_undo_gives_back_the_same_drive(drive):
 def test_one_copy_always_stays_and_the_best_home_wins(drive):
     messy(drive)
     plan = drive.look()
-    group, = dupes.groups(drive.store)
+    (group,) = dupes.groups(drive.store)
     assert group["keep"] == "Media/Photos/2019/Rome 2019/holiday.jpg"
     assert plan["Desktop/holiday (1).jpg"] == "_Duplicates/Desktop/holiday (1).jpg"
     assert "Media/Photos/2019/Rome 2019/holiday.jpg" not in plan
@@ -155,6 +155,7 @@ def test_copies_in_named_folders_stay_unless_a_person_picks(drive):
 
 def test_undo_works_after_the_drive_got_another_name(drive, tmp_path):
     from gmst.store import Store
+
     drive.put("Downloads/a.mp3", "x")
     before = drive.files()
     drive.look()
@@ -163,7 +164,11 @@ def test_undo_works_after_the_drive_got_another_name(drive, tmp_path):
     store = Store(moved)
     assert [r["run"] for r in mover.runs(store)] == [run["run"]]
     assert mover.undo(store, run["run"])["moved"] == 1
-    assert {p.relative_to(moved).as_posix(): p.read_bytes() for p in moved.rglob("*") if p.is_file() and "_Moved" not in p.parts} == before
+    assert {
+        p.relative_to(moved).as_posix(): p.read_bytes()
+        for p in moved.rglob("*")
+        if p.is_file() and "_Moved" not in p.parts
+    } == before
     store.close()
 
 
@@ -198,7 +203,7 @@ def test_undo_after_power_loss_mid_run(drive):
     path = drive.store.dir / "runs" / f"{run}.jsonl"
     lines = path.read_text("utf-8").splitlines()
     last = max(i for i, line in enumerate(lines) if json.loads(line)["op"] == "move")
-    path.write_text("\n".join(lines[:last + 1]) + '\n{"op":"do', "utf-8")  # moved, but never marked done
+    path.write_text("\n".join(lines[: last + 1]) + '\n{"op":"do', "utf-8")  # moved, but never marked done
     assert mover.undo(drive.store, run)["moved"] == 3
     assert drive.files() == before
 
@@ -219,10 +224,14 @@ def test_a_junction_is_neither_followed_nor_moved_through(drive, tmp_path):
     outside.mkdir()
     (outside / "private.mp3").write_text("x")
     drive.put("Downloads/a.mp3", "x1")
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(drive.root / "link"), str(outside)], check=True, capture_output=True)
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(drive.root / "link"), str(outside)], check=True, capture_output=True
+    )
     plan = drive.look()
     assert list(plan) == ["Downloads/a.mp3"]
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(drive.root / "Media"), str(outside)], check=True, capture_output=True)
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(drive.root / "Media"), str(outside)], check=True, capture_output=True
+    )
     assert "link" in mover.apply(drive.store)["skipped"][0]["why"]
     assert [p.name for p in outside.iterdir()] == ["private.mp3"]
 
@@ -251,9 +260,20 @@ def test_long_paths_and_odd_names(drive):
 
 
 def test_projects_system_and_pinned_files_are_left_alone(drive):
-    for p in ("app/package.json", "app/logo.png", "film/cut.prproj", "film/clip.mp4", "Program Files/x/a.mp3",
-              "ProgramData/b.mp3", "$RECYCLE.BIN/c.mp3", ".hidden/d.mp3", "Desktop/Game.lnk", "Downloads/half.crdownload",
-              "Downloads/page.html", "Downloads/page_files/pic.png"):
+    for p in (
+        "app/package.json",
+        "app/logo.png",
+        "film/cut.prproj",
+        "film/clip.mp4",
+        "Program Files/x/a.mp3",
+        "ProgramData/b.mp3",
+        "$RECYCLE.BIN/c.mp3",
+        ".hidden/d.mp3",
+        "Desktop/Game.lnk",
+        "Downloads/half.crdownload",
+        "Downloads/page.html",
+        "Downloads/page_files/pic.png",
+    ):
         drive.put(p, p)
     drive.put("Downloads/stray.dll", "x")
     drive.put("Downloads/ok.mp3", "x")
@@ -271,8 +291,12 @@ def test_roots_that_must_be_refused(drive, tmp_path, monkeypatch):
     (drive.root / "repo/sub").mkdir()
     (drive.root / "Program Files/x").mkdir(parents=True)
     assert scan.check_root(str(drive.root)) == drive.root
-    for bad, why in (("", "Choose"), (tmp_path / "none", "no folder"), (drive.root / "repo", "code project"),
-                     (drive.root / "repo/sub", "code project")):
+    for bad, why in (
+        ("", "Choose"),
+        (tmp_path / "none", "no folder"),
+        (drive.root / "repo", "code project"),
+        (drive.root / "repo/sub", "code project"),
+    ):
         with pytest.raises(scan.RootRefused, match=why):
             scan.check_root(str(bad))
     if P.WINDOWS:
@@ -294,8 +318,16 @@ def test_a_root_that_is_a_project_is_refused(drive):
 
 
 def test_projects_with_a_dull_folder_name_and_programs_stay(drive):
-    for p in ("backup/package.json", "backup/img/logo.png", "2023/site.csproj", "Tools/rclone/rclone.exe",
-              "Minecraft server/server.jar", "Dropbox/Camera Uploads/p.jpg", "Cloudy/.stfolder/x", "Cloudy/b.jpg"):
+    for p in (
+        "backup/package.json",
+        "backup/img/logo.png",
+        "2023/site.csproj",
+        "Tools/rclone/rclone.exe",
+        "Minecraft server/server.jar",
+        "Dropbox/Camera Uploads/p.jpg",
+        "Cloudy/.stfolder/x",
+        "Cloudy/b.jpg",
+    ):
         drive.put(p, p)
     drive.put("2024/site.sln", "s")
     drive.put("2024/assets/hero.jpg", "h")
@@ -338,7 +370,9 @@ def test_a_rule_for_all_copies_never_lets_go_of_one_chosen_by_hand(drive):
     dupes.keep_in(drive.store, "Downloads")
     assert one("logo.png")["keep"] == "Downloads/logo.png"
     plan.make(drive.store)
-    assert not {"Clients/Acme/logo.png", "Desktop/logo.png", "Downloads/logo.png"} & {s for s, d in drive.moves().items() if d.startswith("_Dup")}
+    assert not {"Clients/Acme/logo.png", "Desktop/logo.png", "Downloads/logo.png"} & {
+        s for s, d in drive.moves().items() if d.startswith("_Dup")
+    }
     # what a rule chose is not a choice by hand: the next rule takes it over
     assert one("x.png")["keep"] == "Downloads/x.png"
     before = dupes.keep_in(drive.store, "Desktop")
@@ -369,6 +403,7 @@ def sticks(tmp_path, monkeypatch):
         os.rename(drive.root, tmp_path / now["in"][:7])
         drive.root.mkdir()
         now["in"] = "stick-b:5"
+
     yield drive, swap
     drive.store.close()
 
@@ -426,17 +461,26 @@ def test_undo_leaves_a_file_that_a_later_run_put_in_the_same_place(drive):
     assert mover.to_undo(drive.store, first) == []
     r = mover.undo(drive.store, first)
     assert r["moved"] == 0 and [s["why"] for s in r["skipped"]] == ["it is no longer where it was put"]
-    assert mover.undo(drive.store, second)["moved"] == 1 and list(drive.files()) == ["Downloads/IMG_20190504_101010.jpg"]
+    assert mover.undo(drive.store, second)["moved"] == 1 and list(drive.files()) == [
+        "Downloads/IMG_20190504_101010.jpg"
+    ]
 
 
 def test_runs_that_follow_each_other_can_all_be_undone():
     def run(*moves):
-        return [{"op": "move", "n": n, "src": a, "dst": b, **({"whole": 2} if whole else {})} for n, (a, b, whole) in enumerate(moves)]
+        return [
+            {"op": "move", "n": n, "src": a, "dst": b, **({"whole": 2} if whole else {})}
+            for n, (a, b, whole) in enumerate(moves)
+        ]
+
     first, on = run(("a/x", "b/x", 0), ("a/y", "b/y", 0)), run(("b", "c", 1))
     assert mover._in_place([first]) == {(0, 0), (0, 1)}
     assert mover._in_place([first, on]) == {(1, 0)}  # they went on in a folder
     assert mover._in_place([first, on, run(("c", "b", 1))]) == {(0, 0), (0, 1), (2, 0)}  # and came back
-    assert mover._in_place([run(("a", "b", 1), ("b2", "a", 1)), run(("b", "t", 1)), run(("a", "b", 1))]) == {(1, 0), (2, 0)}
+    assert mover._in_place([run(("a", "b", 1), ("b2", "a", 1)), run(("b", "t", 1)), run(("a", "b", 1))]) == {
+        (1, 0),
+        (2, 0),
+    }
     skipped = [*on, {"op": "skip", "n": 0}]
     assert mover._in_place([first, skipped]) >= {(0, 0), (0, 1)}
 
@@ -542,7 +586,9 @@ MORE = (*LIVE, "IMG_2.jpg", "IMG_3.jpg", "IMG_4.jpg", "IMG_5.jpg", "IMG_6.jpg") 
 
 @pytest.mark.parametrize("folder", ["Downloads", "Downloads/Rome 2019"])
 def test_all_of_a_live_photo_goes_and_comes_back(drive, folder):
-    names = [n for n in MORE if folder == "Downloads" or not n.endswith(".xmp")]  # an album with edits in it is left alone
+    names = [
+        n for n in MORE if folder == "Downloads" or not n.endswith(".xmp")
+    ]  # an album with edits in it is left alone
     for name in names:
         drive.put(f"{folder}/{name}", name)
     before = drive.files()
@@ -560,10 +606,15 @@ def test_a_film_stays_with_its_extras_when_the_photo_was_told_to_stay(drive):
     drive.look()
     where = drive.store.rows("SELECT folder FROM moves LIMIT 1")[0][0]
     with drive.store.db as db:
-        db.executemany("INSERT INTO overrides VALUES(?,?)", [("Downloads/IMG_1.jpg", "stay"), ("Downloads/IMG_1.MOV", where)])
+        db.executemany(
+            "INSERT INTO overrides VALUES(?,?)", [("Downloads/IMG_1.jpg", "stay"), ("Downloads/IMG_1.MOV", where)]
+        )
     plan.make(drive.store)
     assert {m["src"][10:]: m["lead"] and m["lead"][10:] for m in mover.planned(drive.store)} == {
-        "IMG_1.MOV": None, "IMG_1.MOV.xmp": "IMG_1.MOV", "._IMG_1.MOV": "IMG_1.MOV"}
+        "IMG_1.MOV": None,
+        "IMG_1.MOV.xmp": "IMG_1.MOV",
+        "._IMG_1.MOV": "IMG_1.MOV",
+    }
 
 
 @windows
@@ -592,6 +643,7 @@ def test_a_mac_loses_nothing_on_a_stick(tmp_path):
 
         def real():
             return sorted(v for k, v in drive.files().items() if "manifest" not in k and not k.startswith("."))
+
         before = real()
         drive.look()
         done = mover.apply(drive.store)
