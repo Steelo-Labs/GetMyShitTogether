@@ -154,6 +154,8 @@ def code() -> dict:
         add("unused", n, "thing that nobody uses", "things that nobody uses", f"{steps.many(sum(x['all'] for x in debt['unused']), 'line')} in all. Remove one, run the tests, and go on with the next.", ["debt", "unused"], "gmst job unused")
     if same and same["helpers"]:
         add("helpers", same["all"]["helpers"], "function was written again", "functions were written again", "One of each could serve all. When they are the same word for word, it can make the change on a branch.", ["code", "helpers"], "gmst job helpers")
+    if same and same.get("twice"):
+        add("twice", same["all"]["twice"], "job may be done twice", "jobs may be done twice", "In other code, by somebody who did not know of the first one. Read both, and keep the best.", ["code", "twice"], "gmst job twice")
     if n := count.get("tested"):
         add("tested", n, "thing that only tests use", "things that only tests use", "The product does not run them: something was never connected, or they can go with their tests.", ["debt", "tested"], "gmst job tested")
     if n := count.get("tangle"):

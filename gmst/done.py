@@ -191,6 +191,14 @@ def _functions(v: drop.Version, path: str) -> list[tuple[str, int, int, list[str
     return work.functions(text, _ext(path), *work.tokens(text, _ext(path)))
 
 
+def _long(v: drop.Version, path: str, name: str) -> int:
+    """How many lines this function has now. 0 when it is gone."""
+    if path not in v.files:
+        return 0
+    own = name.rpartition(".")[2]
+    return max([p.end - p.line + 1 for p in unused.read(path, v.text(path), _ext(path)).pieces if p.name == own] + [b - a + 1 for n, a, b, _ in _functions(v, path) if n == own], default=0)
+
+
 def _twice(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version, now: drop.Version) -> list:
     kind = job["kind"]
     paths = list(dict.fromkeys(f["path"] for f in (job["files"][str(i)] for i in of_files(kind, x)) if job["repos"][f["repo"]]["path"] == repo["path"]))
@@ -201,6 +209,9 @@ def _twice(job: dict, x: dict, repo: dict, changed: list[str], was: drop.Version
         a, b = (sum(debt.facts(p, v.text(p), _ext(p))["lines"] for p in paths if p in v.files) for v in (was, now))
         hoped = x["do"]["before"] - x["do"]["after"]
         return [True if a - b >= hoped / 2 else None if b < a else False, f"These {len(paths)} files had {a:,} lines of code, and have {b:,} now. The estimate was {hoped:,} fewer"]
+    if kind == "twice":  # one that only hands the work on is no second one
+        left = [p for p in x["places"] if (f := job["files"][str(p[0])]) and job["repos"][f["repo"]]["path"] == repo["path"] and _long(now, f["path"], p[1]) > (p[3] - p[2] + 1) / 2]
+        return [len(left) <= 1, f"{code(x['name'])}: done in {len(x['places'])} places before, and in {max(1, len(left))} now"]
     file, called, line, *_ = x["places"][0]
     f = job["files"][str(file)]
     r = job["repos"][f["repo"]]

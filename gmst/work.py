@@ -47,6 +47,7 @@ LEAST = 60      # code words. A shorter file says too little
 SAME = .6       # how much of a file has to be in another one
 RENAMED = .8    # and how much when only the names of its variables differ: short tests are often built the same way
 MANY = 40       # what more files than this share is the way of the house, not a copy
+MANY_JOBS = 400  # that may be the same, and are shown
 FUNCTION = 45   # code words in a function that is worth naming
 SMALL = 18      # a shorter one counts too when it has the same name and is the same in at least four files
 
@@ -745,6 +746,7 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
 
     progress(stage="Looking for functions written twice")
     helpers, every = _helpers(files, family_of, lambda **kw: progress(stage="Looking for functions written twice", **kw), cancelled)
+    jobs = _jobs(repos, files, family_of, every, products, progress, cancelled)
     progress(stage="Looking for tests and tools about the same thing")
     pairs = []
     for what, least in (("test", .5), ("tool", .42)):
@@ -755,30 +757,30 @@ def find(repos: list[dict], products: bool = False, progress: Progress = lambda 
                 pairs.append({"items": [a, b], "close": round(close, 3), "both": both, "named": named})
     pairs.sort(key=lambda p: -p["close"])
 
-    used_files = sorted({i["file"] for s in same for i in s["items"]} | {p for h in helpers for p, *_ in h["places"]} | {i for p in pairs for i in p["items"]})
+    used_files = sorted({i["file"] for s in same for i in s["items"]} | {p for h in (*helpers, *jobs) for p, *_ in h["places"]} | {i for p in pairs for i in p["items"]})
     new = {old: k for k, old in enumerate(used_files)}
     for s in same:
         for i in s["items"]:
             i["file"] = new[i["file"]]
-    for h_ in helpers:
+    for h_ in (*helpers, *jobs):
         h_["places"] = [[new[p], *rest] for p, *rest in h_["places"]]
     for p in pairs:
         p["items"] = [new[i] for i in p["items"]]
     counts = Counter(f["role"] for f in files)
     out = {"at": time.time(), "took": round(time.time() - began, 1), "repos": [r | {"name": names[i], "commit": git.commit(r["path"], r["version"])} for i, r in enumerate(repos)], "products": products,
            "counts": dict(counts), "code": sum(f["code"] for f in files), "left": dict(left),
-           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "alike": pairs[:400], "trees": trees, "silent": silent, "states": STATES, "care": CARE,
-           "all": {"helpers": every, "alike": len(pairs)}}
+           "files": [{k: v for k, v in files[i].items() if k not in ("about", "functions")} for i in used_files], "same": same, "helpers": helpers, "twice": jobs[:MANY_JOBS], "alike": pairs[:400], "trees": trees, "silent": silent, "states": STATES, "care": CARE,
+           "all": {"helpers": len(every), "twice": len(jobs), "alike": len(pairs)}}
     from . import sets as what
     progress(stage="Working out what to do")
     what.judge(out, cancelled)
     out["same"].sort(key=lambda s: s["do"]["after"] - s["do"]["before"])  # what saves the most comes first
     save("found", out)
-    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": every, "alike": len(pairs), "trees": len(trees)}
+    return {k: out[k] for k in ("took", "counts", "left")} | {"same": len(same), "helpers": len(every), "twice": len(jobs), "alike": len(pairs), "trees": len(trees)}
 
 
-def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], int]:
-    """Functions that are in more than one file: the ones that matter most, and how many there are.
+def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, cancelled: Callable[[], bool]) -> tuple[list[dict], list[dict]]:
+    """Functions that are in more than one file: the ones that matter most, and all of them.
     Copies of one whole file count as one, as that was said already."""
     all_ = [(i, *fn) for i, f in enumerate(files) for fn in f.pop("functions")]
     all_.sort(key=lambda x: (-len(x[4]), x[0], x[2]))
@@ -806,7 +808,40 @@ def _helpers(files: list[dict], family_of: dict[int, int], progress: Progress, c
         out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(p[3] - p[2] + 1 for p in places) - max(long)})
     # Three lines in forty places are worth less than one long function in two.
     out.sort(key=lambda h: (-h["again"] * min(1, h["again"] / max(1, h["files"] - 1) / 12), h["name"]))
-    return out[:600], len(out)
+    return [h | {"places": [[*p] for p in h["places"]]} for h in out[:600]], out
+
+
+def _jobs(repos: list[dict], files: list[dict], family_of: dict[int, int], helpers: list[dict], products: bool, progress: Progress, cancelled: Callable[[], bool]) -> list[dict]:
+    """The same job in other code. What is on the list of copies already is left out."""
+    from . import before, keep, meaning, twice
+    if not meaning.ready():
+        return []
+    looks = [before.look(r["path"], r["version"], progress, cancelled) for r in repos]
+    at, copies = {(f["repo"], f["path"]): i for i, f in enumerate(files)}, defaultdict(list)
+    for k, h in enumerate(helpers):
+        for i, _, a, b, _ in h["places"]:
+            copies[i].append((a, b, k))
+
+    def told(x: list, y: list) -> bool:
+        here, there = ({k for a, b, k in copies[p[0]] if a <= p[3] and p[2] <= b} for p in (x, y))
+        return bool(here & there) or family_of.get(x[0], -x[0] - 1) == family_of.get(y[0], -y[0] - 1)
+    stays = []
+    for r in repos:
+        try:
+            stays.append(keep.read(r["path"], r["version"]))
+        except ValueError:
+            stays.append([])
+    pairs = []
+    for p in twice.find(looks, products, progress, cancelled):
+        some = [[at[r, e["path"]], e["name"], e["line"], e["end"], p["sure"]] for r, e in p["items"] if (r, e["path"]) in at and keep.why(stays[r], e["path"], e["name"]) is None]
+        if len(some) == 2 and not told(*some):
+            pairs.append((p["sure"], *some))
+    out = []
+    for places, sure in twice.together(pairs):
+        places.sort(key=lambda p: (-sum(files[p[0]]["used"].get(k, 0) for k in ("code", "test", "away")), files[p[0]]["path"], p[2]))
+        called, long = Counter(p[1].rsplit(".", 1)[-1] for p in places), [p[3] - p[2] + 1 for p in places]
+        out.append({"name": called.most_common(1)[0][0], "names": sorted(called, key=lambda n: (-called[n], n)), "places": places, "files": len({p[0] for p in places}), "again": sum(long) - max(long), "sure": sure})
+    return sorted(out, key=lambda x: (-x["sure"] * min(x["again"], 60) ** .25, x["name"]))
 
 
 def _short(paths: list[str]) -> list[str]:

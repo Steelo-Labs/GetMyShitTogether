@@ -31,6 +31,7 @@ from . import (
     health,
     job,
     keep,
+    meaning,
     mess,
     mover,
     plan,
@@ -162,6 +163,11 @@ def _code(a, line) -> int:
         print(f"\n  {' / '.join(h['names'][:3])}, {len(h['places'])} times, {h['again']:,} lines too many")
         for p in h["places"][:5]:
             print(f"    {name(p[0])}:{p[2]}")
+    print(f"\nTHE SAME JOB, PERHAPS, IN OTHER CODE: {len(r.get('twice', [])):,}" + ("" if meaning.ready() else ". This needs the language model, which is a part of the downloads"))
+    for h in r.get("twice", [])[:20]:
+        print(f"\n  {' / '.join(h['names'][:3])}")
+        for p in h["places"][:5]:
+            print(f"    {name(p[0])}:{p[2]}-{p[3]}")
     print(f"\nMAY BE ABOUT THE SAME THING: {len(r['alike']):,} pairs")
     for p in r["alike"][:20]:
         print(f"\n  {name(p['items'][0])}\n  {name(p['items'][1])}\n    both: {', '.join(w.lstrip('→“=') for w in p['both'])}")

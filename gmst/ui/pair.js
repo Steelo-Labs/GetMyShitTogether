@@ -37,10 +37,9 @@ export function pairView({ h, n, soft }) {
   const many = (x) => `${n(x)} ${x === 1 ? "line" : "lines"}`;
 
   /** got: the rows and the two texts. names: what to call them. notes: a line under each name. */
-  return function draw(got, names, notes) {
+  return function draw(got, names, notes, view = "same") {
     const text = got.sides.map((s) => s.text), all = groups(got.rows, text), count = { "=": 0, "~": 0, "<": 0, ">": 0, else: 0 };
     for (const [w, l, r, to] of got.rows) if ((l ? text[0][l - 1] : text[1][r - 1]).trim()) count[to ? "else" : w]++;
-    let view = "same";
 
     const cell = (side, at, kind, parts, to) => h("div", { className: `cell ${kind}`, "data-n": at || "", "data-s": to ? "↕" : at ? SIGN[kind === "same" ? "=" : kind === "near" ? "~" : side ? ">" : "<"] : "", title: to ? `The other one has this at line ${to}` : null },
       !at ? "" : parts ? parts[0].map((w, i) => (parts[1].has(i) ? h("mark", {}, w) : w)) : text[side][at - 1] || " ");

@@ -19,7 +19,7 @@ from collections import Counter
 
 from . import added, branch, debt, drop, git, keep, sets, steps, tools, work
 
-FIT = {"unused": 10, "tested": 6, "offered": 10, "silent": 5, "tangle": 3, "loose": 5, "done": 5, "off": 10, "busy": 1, "later": 10, "hush": 5, "same": 1, "helpers": 3, "alike": 3}  # what a person can still look through in one pull request
+FIT = {"unused": 10, "tested": 6, "offered": 10, "silent": 5, "tangle": 3, "loose": 5, "done": 5, "off": 10, "busy": 1, "later": 10, "hush": 5, "same": 1, "helpers": 3, "twice": 2, "alike": 3}  # what a person can still look through in one pull request
 LINES = 800  # and no more than this to take out, unless one alone is longer
 KEPT = 300   # jobs that are remembered, so that the check knows what it was about
 _READ = "gmst read the code as it was committed, and ran nothing."
@@ -76,6 +76,13 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
                 ["Look at the differences first. Do they do the same job? Then keep one, in the first place unless another fits better, and let the others bring it in.",
                  "What differs on purpose becomes something that the caller says, or stays a function of its own.", "Take out what nobody uses any more after that."],
                 "Do not merge two that only look the same today and will change for other reasons."),
+    "twice": ("job that may be done twice, in other code", "jobs that may be done twice, in other code",
+              f"{_READ} The code differs. What they are called, what is said about them and the names they work with are much the same, in words or in meaning. That is a guess: of three, about two are right.",
+              ["Read them all. Write down what each one does with an empty, a wrong and a very long input. Do they do the same job?",
+               "If so, keep the best one, give it what only the others could do, and test that. Then point everybody to it, and take the others out.",
+               "Where two languages or two programs cannot share code, let one test with the same examples run against both.",
+               f"Not the same job? Change nothing, and add one of them to `{keep.FILE}` with the difference as the reason. Then nobody asks again."],
+              "Nothing that only one of them can do may be lost. When they give another answer for the same input, ask which one is right."),
     "alike": ("pair that may do the same job", "pairs that may do the same job",
               f"{_READ} The code of the two differs, but they speak of the same rare things or test the same file. That is a guess.",
               ["Read both. The same job? Keep the one that is used the most, give it what only the other one could, and point everybody to it.", "Not the same? Then change nothing, and say in one line what the difference is."],
@@ -101,7 +108,7 @@ def _of(kind: str, d: dict, x: dict) -> tuple[str, dict]:
         r = repos[x["repo"]]
         return name(kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in debt.IDLE else ""), r
     its = [d["files"][i] for i in of_files(kind, x)]
-    return name(kind, x["name"] if kind == "helpers" else "", *sorted({f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its})), repos[its[0]["repo"]]
+    return name(kind, x["name"] if kind in ("helpers", "twice") else "", *sorted({f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its})), repos[its[0]["repo"]]
 
 
 def mark(found: dict | None) -> dict | None:
@@ -124,7 +131,7 @@ def mark_steps(found: dict, plans: list[dict]) -> list[dict]:
 def _known() -> dict[str, dict]:
     """For each kind the look that has it."""
     d, f = mark(work.load("debt")), mark(work.load("found"))
-    return {k: d for k in debt.KINDS if d and d.get(k)} | {k: f for k in ("same", "helpers", "alike") if f and f.get(k)}
+    return {k: d for k in debt.KINDS if d and d.get(k)} | {k: f for k in ("same", "helpers", "twice", "alike") if f and f.get(k)}
 
 
 def every() -> list[dict]:
@@ -233,9 +240,9 @@ def _where(job: dict, x: dict) -> list[str]:
         return out + [f"Not a use: {code(b)}" for b in x.get("but", ())]
     if kind == "alike":
         return [" and ".join(code(_at(job, i)) for i in x["items"]), "Both have: " + ", ".join(code(w.lstrip("→“=")) for w in x["both"][:10])]
-    if kind == "helpers":
+    if kind in ("helpers", "twice"):
         return [f"{code(' / '.join(x['names'][:4]))}, {steps.many(len(x['places']), 'place')}, about {steps.many(x['again'], 'line')} fewer with one",
-                *(f"{code(f'{_at(job, p[0])}:{p[2]}-{p[3]}')} {code(p[1])}{'' if i else ', the first choice to keep'}" for i, p in enumerate(x["places"][:12])), *([f"and {len(x['places']) - 12} more places"] if len(x["places"]) > 12 else [])]
+                *(f"{code(f'{_at(job, p[0])}:{p[2]}-{p[3]}')} {code(p[1])}{', used by the most' if not i and kind == 'twice' else '' if i else ', the first choice to keep'}" for i, p in enumerate(x["places"][:12])), *([f"and {len(x['places']) - 12} more places"] if len(x["places"]) > 12 else [])]
     ours = kind in ("silent", "loose", "busy", "hush")  # all others have words of the repository in them
     return [f"{code(x['path'])}: " + _some([(f"line {n}: " if n else "") + (says if ours else code(says)) for n, says in steps.rows(kind, x)], 10, "; ")]
 
