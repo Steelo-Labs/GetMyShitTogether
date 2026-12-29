@@ -1,16 +1,17 @@
 // Your tools: every script, test, hook and command in one list that answers “do we have this already?”.
 // app.js gives it what the rest of the page uses too.
 
-export function toolsMode({ code, act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch }) {
+import { ago as since, many, n } from "./say.js";
+
+export function toolsMode({ code, act, api, area, blank, copy, h, main, query, soft, swap, toast, watch }) {
   const PAGE = 40;
   const KINDS = { "": "Everything", tool: "Tools", test: "Tests", hook: "Hooks", command: "Commands" };
   const ONE = { tool: "Tool", test: "Test", hook: "Hook", command: "Command" };
   const VIEWS = { find: "Find a tool", before: "Before you write it", everyday: "For every day", new: "What my branch adds", list: "All of them", look: "Worth a look", hooks: "Hooks" };
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const ui = { view: "find", q: "", word: "", kind: "", repo: "", ask: 0 };
   const sheet = (...content) => h("section", { className: "sheet" }, ...content);
   const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("tools"), ...more);
-  const ago = (at) => { if (!at) return ""; const d = Math.round((Date.now() / 1000 - at) / 86400); return d < 1 ? "changed today" : d < 60 ? `changed ${many(d, "day")} ago` : d < 730 ? `changed ${n(Math.round(d / 30))} months ago` : `changed ${n(Math.round(d / 365))} years ago`; };
+  const ago = (at) => at ? `changed ${since(at)}` : "";
   const look = async () => { await api("devtools", {}); await watch(); };
 
   /** Who starts it, in words a person can check. */

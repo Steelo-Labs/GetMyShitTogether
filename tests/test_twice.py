@@ -1,15 +1,14 @@
 """The same job, done twice in other code. All code here is made up."""
 
-import subprocess
 import time
 
 import pytest
+from made import run, write
 
 from gmst import before, cli, done, first, job, meaning, twice, work
 
 np = pytest.importorskip("numpy")
 model = pytest.mark.skipif(not meaning.ready(), reason="the language model is not here: python packaging/model.py")
-GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
 
 
 def thing(path, name, parts, means=(1, 0), kind="function", role="product", line=1, long=9):
@@ -120,18 +119,6 @@ def as_table(cells, wide):
         out.append("|" + str(cell).center(wide) + "|")
     return "\\n".join([*out, border])
 '''
-
-
-def run(path, *words):
-    return subprocess.run([*GIT, *words], cwd=path, check=True, capture_output=True, text=True).stdout
-
-
-def write(path, files, said):
-    for name, text in files.items():
-        (path / name).parent.mkdir(parents=True, exist_ok=True)
-        (path / name).write_bytes(text.encode())
-    run(path, "add", "-A")
-    run(path, "commit", "-qm", said)
 
 
 @pytest.fixture

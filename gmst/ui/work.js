@@ -1,18 +1,19 @@
 // Work mode: what was written more than once in a few repositories. It only looks, and keeps a list of what a person wants to look into.
 // app.js gives it what the rest of the page uses too.
 
-export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork, watch }) {
+import { many, n } from "./say.js";
+
+export function workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, pairView, query, soft, swap, toast, toWork, watch }) {
   const TABS = { same: "Same code", helpers: "Could be one helper", twice: "Same job, other code", alike: "Might do the same job", trees: "Worktrees", list: "Your list" };
   const PAGE = 30;
   const percent = (x) => `${x >= .995 ? 100 : Math.min(99, Math.round(100 * x))}%`;
   const times = (x) => (x === 1 ? "once" : x === 2 ? "twice" : `${n(x)} times`);
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const KINDS = { "": "Everything", tool: "Scripts and tools", test: "Tests" };
   const SORTS = { most: "Saves the most first", old: "Longest untouched first", name: "By name" };
   const work = { tab: "same", kind: "", seek: "", sort: "most", data: null, pairs: new Map() };
 
-  const pair = pairView({ h, n, soft });
-  const { merging, skyline } = mergeView({ act, api, h, many, n, query });
+  const pair = pairView({ h, soft });
+  const { merging, skyline } = mergeView({ act, api, h, query });
 
   const nameOf = (d, i) => { const f = d.files[i]; return (d.repos.length > 1 ? `${d.repos[f.repo].name}: ` : "") + f.path; };
   const keyOf = (d, i) => { const f = d.files[i]; return `${d.repos[f.repo].path}|${f.path}`; };

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import branch, cli, git, scan, server, tidy, work
+from gmst import branch, cli, code_cli, git, scan, server, tidy, work
 
 pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
 FILES = {
@@ -400,10 +400,10 @@ def test_the_command_line(shop, monkeypatch, capsys):
     assert cli.main(["tidy", str(shop), "--move", *move]) == 0
     assert "1: - Run `python scripts/check.py`.\n" in capsys.readouterr().out  # each on a line of its own
     assert cli.main(["tidy", str(shop), "--move", *move, "--try", "--run", "echo mine"]) == 2
-    monkeypatch.setattr(cli, "_sure", lambda *a: False)
+    monkeypatch.setattr(code_cli, "sure", lambda *a: False)
     assert cli.main(["tidy", str(shop), "--move", *move, "--try"]) == 0
     assert os.listdir(shop.parent).count("shop-tidy-1") == 0  # nobody said yes
-    monkeypatch.setattr(cli, "_sure", lambda *a: True)
+    monkeypatch.setattr(code_cli, "sure", lambda *a: True)
     capsys.readouterr()
     assert cli.main(["tidy", str(shop), "--move", *move, "--try"]) == 0
     out = capsys.readouterr().out

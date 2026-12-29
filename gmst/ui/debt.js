@@ -1,10 +1,10 @@
 // Code debt: what to do first about the code of a person, the lists that this comes from, and what other checks found. It only looks.
 // app.js gives it what the rest of the page uses too.
 
-export function debtMode({ act, api, area, blank, copy, forAgent, h, main, n, soft, swap, toast, watch }) {
+import { ago, many, n } from "./say.js";
+
+export function debtMode({ act, api, area, blank, copy, forAgent, h, main, soft, swap, toast, watch }) {
   const PAGE = 15;
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
-  const ago = (at) => { const d = Math.round((Date.now() / 1000 - at) / 86400); return d < 1 ? "today" : d < 60 ? `${many(d, "day")} ago` : d < 730 ? `${n(Math.round(d / 30))} months ago` : `${n(Math.round(d / 365))} years ago`; };
   const look = async () => { await api("debt", {}); await watch(); };
   const notes = (x, d, what) => x.at.slice(0, 4).map(what).concat(x.at.length > 4 ? h("small", { className: "muted" }, `and ${n(x.at.length - 4)} more in this file`) : []);
 

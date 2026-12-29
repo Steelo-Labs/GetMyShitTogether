@@ -1,10 +1,11 @@
 // Room on a drive: folders that developer tools can make again. The person picks, and the tool sets them aside in one piece.
 // app.js gives it what the rest of the page uses too.
 
-export function spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch }) {
+import { many, n } from "./say.js";
+
+export function spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, size, soft, swap, toast, watch }) {
   const PAGE = 40;
   const AGES = { 0: "Any age", 30: "Untouched for a month", 90: "Untouched for 3 months", 365: "Untouched for a year" };
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
   const space = { data: null, picked: new Set(), seek: "", age: 0, at: 0, after: null };
   const sheet = (...content) => h("section", { className: "sheet" }, ...content);
   const bar = (...more) => h("div", { className: "row workbar" }, swap(), area("space"), ...more);

@@ -8,6 +8,7 @@ import { firstMode } from "./first.js";
 import { healthMode } from "./health.js";
 import { mergeView } from "./merge.js";
 import { pairView } from "./pair.js";
+import { n } from "./say.js";
 import { spaceMode } from "./space.js";
 import { toolsMode } from "./tools.js";
 import { workMode } from "./work.js";
@@ -50,7 +51,6 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
-const n = (x) => Number(x || 0).toLocaleString();
 const files = (x) => `${n(x)} ${x === 1 ? "file" : "files"}`;
 function size(b) {
   if (b < 1000) return `${b} B`;
@@ -1632,14 +1632,14 @@ async function renderHistory() {
 /** What to look at in work mode. */
 const area = (now) => h("div", { className: "switch areas", role: "group", "aria-label": "What to look at" }, [["first", "Start"], ["code", "Repeated code"], ["tools", "Your tools"], ["debt", "Code debt"], ["tidy", "Tidy code"], ["space", "Free space"]].map(([id, label]) =>
   h("button", { "aria-pressed": String(id === now), onclick: act(async () => { if (id === now) return; ui.area = id; await renderWork(); main.querySelector(".areas [aria-pressed=true]")?.focus(); }) }, label)));
-const renderCode = workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, n, pairView, query, soft, swap, toast, toWork: (...to) => toWork(...to), watch });
-const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, n, size, soft, swap, toast, watch });
+const renderCode = workMode({ act, api, area, blank, copy, dialog, forAgent, h, leaf, main, mergeView, pairView, query, soft, swap, toast, toWork: (...to) => toWork(...to), watch });
+const { renderSpace, landed } = spaceMode({ act, api, area, blank, browse, copy, dialog, h, hold, main, size, soft, swap, toast, watch });
 const { renderHealth } = healthMode({ act, api, blank, h, main, openPlace, swap, watch });
-const code = codeMode({ act, api, copy, h, n, query, soft, toast, watch });
-const { renderTools } = toolsMode({ code, act, api, area, blank, copy, h, main, n, query, soft, swap, toast, watch });
-const { renderDebt } = debtMode({ act, api, area, blank, copy, forAgent, h, main, n, soft, swap, toast, watch });
-const { renderTidy } = tidyMode({ code, act, api, area, blank, copy, h, main, n, soft, swap, toast, watch });
-const { glance, renderFirst } = firstMode({ act, api, area, browse, copy, forAgent, h, main, n, openPlace, soft, swap, toast, toHealth: () => { ui.work = "pc"; return renderHealth(true); }, toWork: (...to) => toWork(...to), watch });
+const code = codeMode({ act, api, copy, h, query, soft, toast, watch });
+const { renderTools } = toolsMode({ code, act, api, area, blank, copy, h, main, query, soft, swap, toast, watch });
+const { renderDebt } = debtMode({ act, api, area, blank, copy, forAgent, h, main, soft, swap, toast, watch });
+const { renderTidy } = tidyMode({ code, act, api, area, blank, copy, h, main, soft, swap, toast, watch });
+const { glance, renderFirst } = firstMode({ act, api, area, browse, copy, forAgent, h, main, openPlace, soft, swap, toast, toHealth: () => { ui.work = "pc"; return renderHealth(true); }, toWork: (...to) => toWork(...to), watch });
 const renderWork = (part) => ({ code: renderCode, space: renderSpace, tools: renderTools, debt: renderDebt, tidy: renderTidy }[ui.area] ?? (() => renderFirst()))(part);
 /** To a place in work mode, and a part of it. */
 const toWork = async (where, part) => { ui.work = "code"; ui.area = where; await renderWork(part); scrollTo(0, 0); if (part && where === "debt") document.getElementById(`debt-${part}`)?.scrollIntoView(); };

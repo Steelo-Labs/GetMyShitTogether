@@ -54,7 +54,7 @@ def look(progress: Callable[..., None] = lambda **_: None, cancelled: Callable[[
     result = {"at": facts["at"], "found": judge(facts)}
     try:
         work.save("health", result)
-    except Exception:
+    except OSError:  # no room for it: this answer is on the screen all the same
         pass
     return result
 

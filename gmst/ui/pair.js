@@ -1,5 +1,7 @@
 // Two files next to each other, line by line. What is the same stands side by side, in one scroll, and the rest is folded away.
 
+import { many, n } from "./say.js";
+
 const SIGN = { "=": "=", "~": "≈", "<": "", ">": "" };
 const VIEWS = { same: "What matches", differ: "What differs", all: "Everything" };
 const NEAR = 3;  // lines around a difference that stay in view
@@ -33,8 +35,7 @@ function groups(rows, text) {
   return out;
 }
 
-export function pairView({ h, n, soft }) {
-  const many = (x) => `${n(x)} ${x === 1 ? "line" : "lines"}`;
+export function pairView({ h, soft }) {
 
   /** got: the rows and the two texts. names: what to call them. notes: a line under each name. */
   return function draw(got, names, notes, view = "same") {
@@ -59,10 +60,10 @@ export function pairView({ h, n, soft }) {
     const fold = (rows, fit) => {
       const says = (k) => {
         const mine = rows.filter((r) => r[k + 1]), lines = mine.filter((r) => text[k][r[k + 1] - 1].trim()), there = lines.filter((r) => r[3]);
-        if (fit) return `${many(lines.length)} the same`;
+        if (fit) return `${many(lines.length, "line")} the same`;
         if (!lines.length) return "nothing here";
-        const only = lines.length - there.length, moved = there.length > 0 && `${many(there.length)} that the other one has too, from line ${there[0][3]}`;
-        return only ? `${many(only)} only here${moved ? `, and ${moved}` : ""}` : moved;
+        const only = lines.length - there.length, moved = there.length > 0 && `${many(there.length, "line")} that the other one has too, from line ${there[0][3]}`;
+        return only ? `${many(only, "line")} only here${moved ? `, and ${moved}` : ""}` : moved;
       };
       const b = h("button", { className: `two fold${fit ? " fit" : ""}`, "aria-label": `Show what is folded away: ${says(0)} on the left, ${says(1)} on the right`, onclick: () => {
         const some = drawn({ fit, rows });
@@ -115,7 +116,7 @@ export function pairView({ h, n, soft }) {
     const el = h("div", { className: "pairs", onkeydown: (e) => { const step = { n: 1, p: -1 }[e.key.toLowerCase()]; if (step && !e.ctrlKey && !e.metaKey) { e.preventDefault(); jump(step); } } },
       h("div", { className: "row between" }, views, next),
       h("div", { className: "legend" }, key("same", "=", count["="], "the same"), key("near", "≈", count["~"], "but for a name or a value"), key("only", "", count["<"], "only on the left"), key("only", "", count[">"], "only on the right"), key("else", "↕", count.else, "in both, but in another place")),
-      h("div", { className: "two names" }, names.map((name, k) => h("div", {}, h("b", { className: "path" }, soft(name)), h("div", { className: "muted" }, notes[k], got.sides[k].more > 0 && `. The last ${many(got.sides[k].more)} are not shown`)))),
+      h("div", { className: "two names" }, names.map((name, k) => h("div", {}, h("b", { className: "path" }, soft(name)), h("div", { className: "muted" }, notes[k], got.sides[k].more > 0 && `. The last ${many(got.sides[k].more, "line")} are not shown`)))),
       h("div", { className: "field-of-lines" }, body, ruler));
     show();
     return el;

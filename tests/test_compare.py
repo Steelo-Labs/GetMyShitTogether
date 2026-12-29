@@ -1,29 +1,16 @@
 """Before and after: the same counts for two versions. All code here is made up."""
 
 import json
-import subprocess
 
 import pytest
+from made import run, write
 
 from gmst import cli, compare, meaning, work
 
-GIT = ["git", "-c", "user.name=a", "-c", "user.email=a@b.c", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
 LONG = "export function rowsOf(report) {\n  const out = [];\n  for (const line of report.split('\\n')) {\n    if (!line.trim() || line.startsWith('#')) continue;\n    const [name, count, place] = line.split(';');\n    out.push({ name: name.trim(), count: Number(count), place: place ?? 'garden' });\n  }\n  return out.sort((a, b) => a.count - b.count || a.name.localeCompare(b.name));\n}\n"
 MESSY = {"src/index.ts": "import { rowsOf } from './report';\nimport { water } from './water';\nwater(rowsOf('x'));\n", "src/report.ts": LONG + "export function old() {\n  return 1;\n}\n",
          "src/water.ts": LONG.replace("export ", "") + "export function water(beds) {\n  try {\n    beds.forEach((b) => b.pour());\n  } catch {}\n  return rowsOf(beds);\n}\n", "package.json": '{"name": "garden", "private": true}'}
 CLEAN = {"src/report.ts": LONG, "src/water.ts": "import { rowsOf } from './report';\nexport function water(beds) {\n  beds.forEach((b) => b.pour());\n  return rowsOf(beds);\n}\n"}
-
-
-def run(path, *words):
-    return subprocess.run([*GIT, *words], cwd=path, check=True, capture_output=True, text=True).stdout.strip()
-
-
-def write(path, files, said):
-    for name, text in files.items():
-        (path / name).parent.mkdir(parents=True, exist_ok=True)
-        (path / name).write_bytes(text.encode())
-    run(path, "add", "-A")
-    run(path, "commit", "-qm", said)
 
 
 @pytest.fixture

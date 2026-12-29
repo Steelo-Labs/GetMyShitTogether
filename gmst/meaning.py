@@ -47,7 +47,7 @@ def _engine():
         how.enable_cpu_mem_arena = False  # else it keeps the most it ever used
         words = {w: i for i, w in enumerate((at / "vocab.txt").read_text("utf-8").splitlines())}
         return onnxruntime.InferenceSession(str(at / "model_quantized.onnx"), how, providers=["CPUExecutionProvider"]), words
-    except Exception:
+    except Exception:  # a broken model or runtime: the words alone do the job, and the page says that the model is not there
         return None
 
 

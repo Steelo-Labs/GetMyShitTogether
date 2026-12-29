@@ -1,8 +1,9 @@
 // Tidy my code: which scripts could go into folders by what they do, and every line that would change with them. It is a plan, until you try it on a branch of its own.
 // app.js gives it what the rest of the page uses too.
 
-export function tidyMode({ code, act, api, area, blank, copy, h, main, n, soft, swap, toast, watch }) {
-  const many = (x, one, more = `${one}s`) => `${n(x)} ${x === 1 ? one : more}`;
+import { many, n } from "./say.js";
+
+export function tidyMode({ code, act, api, area, blank, copy, h, main, soft, swap, toast, watch }) {
   const folder = (p) => p.split("/").slice(0, -1).join("/"), leaf = (p) => p.split("/").pop();
   const look = async (repo, moves) => { await api("tidy", { repo, moves }); await watch(); };
   const ABOUT = "It looks for folders full of loose scripts, and proposes folders by what they do. Then it finds every line that names a script you move, and writes the new path in it.";

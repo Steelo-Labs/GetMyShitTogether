@@ -70,7 +70,7 @@ def can() -> bool:
             from webview.platforms import winforms
             return winforms.is_chromium
         return bool(webview)
-    except Exception:
+    except Exception:  # whatever is wrong with it, the browser works
         return False
 
 
