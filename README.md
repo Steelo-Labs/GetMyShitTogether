@@ -310,8 +310,8 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 
 `gmst context "let people sort bookmarks by date"`, inside a repository, says where that change goes, in one answer that is short enough to read whole:
 
-- **The likeliest six files,** each with the very lines that speak of it, the function that they are in, who uses it and which tests it has.
-- **Up to nineteen more,** each with the one line that says the most.
+- **The likeliest ten files,** each with the lines that will most likely change, the function that they are in, who uses it and which tests it has. A number such as [3] is the third file of the list.
+- **Up to fifteen more,** each with the one line that says the most.
 - **Changes like this one** that were made before, and which files they touched.
 
 It goes by what stands in the code, by what your history says about each file, and by a small language model that runs on your computer. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong.
