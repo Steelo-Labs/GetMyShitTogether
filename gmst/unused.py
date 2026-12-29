@@ -56,6 +56,8 @@ _SPOKEN = {"default", "import", "export", "from", "const", "let", "var", "functi
 _CODE_ON_PAGE = re.compile(r"<script\b[\s\S]*?(?:</script>|\Z)|<[A-Za-z@:](?:\"[^\"]*\"|'[^']*'|[^'\">])*>|\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{[^{}\n]{1,300}\}|@\w+\s?\([^\n]{0,300}")
 _MODULE = re.compile(r"(?<![\w./-])[A-Za-z_]\w{0,80}(?:\.[A-Za-z_]\w{0,80}){1,9}(?![\w/-])")  # garden.settings.dev, in a setting
 _TEST_FILES = re.compile(r"\bpython_files\b[ \t]{0,9}=[ \t]{0,9}((?:\[[^\]]{0,500}\])|[^\n]{1,300}(?:\n[ \t]+[^\n=]{1,200}){0,20})")
+_CLOUD = re.compile(r"^(?:wrangler|serverless|firebase|vercel|netlify|template|samconfig|fly|app)\.(?:toml|jsonc?|ya?ml)$")
+_STARTS = {"main", "app", "application", "lambda_handler", "run", "setup", "cli"}  # Python: what somebody asks of a file that is started too
 _CALLED = {"constructor", "toString", "toJSON", "toJson", "call", "noSuchMethod", "hashCode", "operator"}  # by the language itself
 
 
@@ -684,6 +686,7 @@ class Repo:
         self.commands: set[str] = set()  # functions of Python that a project offers as a command
         self.library: set[str] = set()   # folders of Dart packages that others can bring in
         self.shared: set[str] = set()    # folders of packages that are made for others to install
+        self.asked: set[str] = set()     # files that a package or a cloud gives to somebody else: "main" of package.json, the worker of wrangler.toml
         self.modules: set[str] = set()   # Python: garden.settings.dev, as a setting says it
         self.tests: set[str] = set()     # Python: how the names of files with tests look here
 
@@ -735,6 +738,8 @@ class Repo:
                 f.whole += f.spaces.values()
                 self.files.append(f)
         self._name(path, set(_CODE_FILE.findall(text)))
+        if _CLOUD.search(name):
+            self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in _CODE_FILE.findall(text))
         if ext not in PAGES and ext != ".json":
             self.modules.update(_MODULE.findall(text))
             for m in _TEST_FILES.finditer(text):
@@ -749,6 +754,8 @@ class Repo:
                 self.packs[m[1]] = folder
             if re.search(r'"(?:main|module|exports)"\s*:', text) and not re.search(r'"private"\s*:\s*true', text):
                 self.shared.add(folder)
+            says = re.sub(r'"scripts"\s*:\s*\{[^{}]*\}', "", text)
+            self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\s]*\.[cm]?[jt]sx?)"', says))
             self.begins.update(posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text))
             self.needs.update(re.findall(r'"([@\w./-]+)"\s*:\s*"', text))
         elif name == "build.yaml":  # Dart: which functions make code
@@ -941,9 +948,9 @@ class Repo:
         self.offered: list[dict] = []  # in a package for others: what nobody in here uses, and what the package does not name as its own offer either
         if outside:
             has = {(x["path"], n) for x in out for n in (x["name"], *(w[2] for w in x["with"] if w[0] == x["path"]))}
-            told = outside[1]
+            told, asked = outside[1], set().union(*(p.says for f in files if f.ext == ".py" for p in (f.top, *f.pieces) if p.name not in p.says))  # a whole text that is a name: somebody may load it by that
             mine = self._walk([], alone | {(i, k) for i, f in enumerate(files) for k, p in enumerate(f.pieces) if (i, k) in first - alone and told(f, p)})
-            self.offered = [x | {"by": "others"} for x in self._tell(mine, self._walk([i for i, f in enumerate(files) if f.role == "test"], mine), abroad) if x["by"] == "nobody" and (x["path"], x["name"]) not in has]
+            self.offered = [x | {"by": "others"} for x in self._tell(mine, self._walk([i for i, f in enumerate(files) if f.role == "test"], mine), abroad) if x["by"] == "nobody" and (x["path"], x["name"]) not in has and x["name"].split(".")[-1] not in asked]
         return out
 
     def spared(self) -> list[dict]:
@@ -1065,18 +1072,20 @@ class Repo:
         if f.ext == ".py":
             parts = f.path[:-3].removesuffix("/__init__").split("/")
             return bool(_FIRST.search(name)) or any(".".join(parts[k:]) in self.modules for k in range(len(parts) - 1))  # a setting names it: garden.settings.dev
-        base = _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", f.path)).rsplit(".", 1)[0]
-        return f.path in self.begins or any(re.sub(r"\.\w+$", "", _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", b))) == base for b in self.begins) \
+        return self._is_one_of(f, self.begins) \
             or bool(_FIRST.search(name)) and (len(above) == 1 and above[0] in ("src", "lib", "app") or above[-1] == "src" and "/".join(above[:-1]) in self.packs.values())
+
+    @staticmethod
+    def _is_one_of(f: File, some: set[str]) -> bool:
+        """Is it one of these files, or what one of them is built from?"""
+        base = _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", f.path)).rsplit(".", 1)[0]
+        return f.path in some or any(re.sub(r"\.\w+$", "", _BUILT.sub(r"\1", re.sub(r"(^|/)src/", r"\1", b))) == base for b in some)
 
     def _hands_out(self, f: File) -> bool:
         """A program begins with this file. Can somebody we cannot see ask it for what it hands on from other files? Not when it is only started."""
         if f.ext not in shape.JS or f.role == "test" or f.made:
             return True
-        folder = posixpath.dirname(f.path)
-        while folder and folder not in self.shared:
-            folder = posixpath.dirname(folder)
-        return folder in self.shared and self._begins(f) or bool(_BY_NAME.search(posixpath.basename(f.path))) or bool(_BY_FOLDER & set(f.path.lower().split("/")[:-1]))
+        return self._is_one_of(f, self.asked) or bool(_BY_NAME.search(posixpath.basename(f.path))) or bool(_BY_FOLDER & set(f.path.lower().split("/")[:-1]))
 
     def _found(self, f: File) -> bool:
         """No other file brings it in. Could a program find it by its name or its folder?"""
@@ -1133,15 +1142,19 @@ class Repo:
                     if sees is None or x[0] in sees:
                         reach(x)
 
-        def by_path(i: int, says: str) -> None:
+        def by_path(i: int, says: str, with_: set[str]) -> None:
             """Python: “garden.plugs.one” or “garden.web:api”. Programs are often told in a text what to load."""
             parts = re.split(r"[.:]", says)
             for n in range(len(parts), 0, -1) if len(parts) > 1 else ():
                 if to := self._module(files[i], ".".join(parts[:n])) if n > 1 or parts[0] + ".py" in self.by_name else []:
                     for j in to:
                         reach((j, -1))
-                        if n == len(parts):
-                            offer(j)
+                        if n == len(parts):  # LATER = {"mow": "garden.beds"}: a text beside it says what is asked of that file. Without one it can be all of it
+                            if some := [k for k, q in enumerate(files[j].pieces) if q.of < 0 and q.name in with_]:
+                                for k in some:
+                                    reach((j, k))
+                            elif files[i].role != "test":  # a test names it to put something else in its place
+                                offer(j)
                         for k, q in enumerate(files[j].pieces):
                             if n < len(parts) and (q.name if q.of < 0 else files[j].pieces[q.of].name) == parts[n]:  # what it loads it can call by any name
                                 reach((j, k))
@@ -1157,10 +1170,11 @@ class Repo:
                 offered.add(i)
                 f = files[i]
                 reach((i, -1))
+                started = f.ext == ".py" and f.main and f.role != "test" and not self._loaded(f)
                 for k, p in enumerate(f.pieces):
-                    if p.offered or f.alone or f.role == "test":  # whatever runs the tests finds their methods too
+                    if (p.offered or f.alone) and (not started or p.name in _ASKED or p.name in _STARTS) or f.role == "test":  # whatever runs the tests finds their methods too
                         reach((i, k))
-                for where, names in f.gives if f.ext != ".py" else ():
+                for where, names in f.gives if f.ext != ".py" else [x for x in f.gives if x[1] is None and not f.path.endswith("__init__.py")]:  # settings.py: from .local import *
                     to = self.place(i, where) if where else [i]
                     if names is None:
                         some += to if all_ else ()
@@ -1227,7 +1241,7 @@ class Repo:
                 if f.spaces or f.ext == ".py":
                     by_name(name, sees)
             for says in p.says if f.ext == ".py" else ():
-                by_path(i, says)
+                by_path(i, says, p.says)
             for name in (n for says in p.says for n in _WORD.findall(says) if n != p.name):
                 method(name)
                 by_name(name, sees)

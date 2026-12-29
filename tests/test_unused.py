@@ -418,3 +418,39 @@ def test_a_thing_on_a_page_that_closes_itself_is_no_pattern():
     ({"src/index.ts": "", "web/app/entry.server.tsx": "start();\nexport const wait = 1;\nexport default function handle() {}\n"}, set())])
 def test_what_stands_by_itself(files, left):
     assert look(START | files).keys() == left
+
+
+def test_settings_that_take_all_of_another_file():
+    assert not look({"manage.py": "import garden\n", "garden/__init__.py": "", "garden/settings.py": "try:\n    from .local import *\nexcept ImportError:\n    pass\n", "garden/local.py": "DEBUG = True\n"})
+
+
+def test_what_a_text_names_as_a_whole_is_not_offered():
+    loads = {"tools/src/garden/jobs.py": "JOBS = {'cut': 'mow'}\n\n\ndef start(name):\n    return JOBS[name]\n", "tools/src/garden/__init__.py": "from garden.beds import water\nfrom garden.jobs import start\n"}
+    r = repo(LIBRARY | loads)
+    assert not r.look() and not r.offered
+
+
+def test_a_list_of_names_and_their_files_offers_only_those_names():
+    files = {"main.py": "import garden\ngarden.start('mow')\n", "garden/__init__.py": "from importlib import import_module\nLATER = {'mow': 'garden.beds'}\n\n\ndef start(name):\n    return getattr(import_module(LATER[name]), name)()\n",
+             "garden/beds.py": "def mow():\n    pass\n\n\ndef dig():\n    pass\n"}
+    assert look(files).keys() == {"garden/beds.py:dig"}
+    assert not look(files | {"garden/__init__.py": files["garden/__init__.py"].replace("{'mow': 'garden.beds'}", "{'x': 'garden.beds'}")})
+
+
+def test_what_a_script_does_not_use_itself():
+    script = "def main():\n    pass\n\n\ndef old():\n    pass\n\n\nif __name__ == '__main__':\n    main()\n"
+    assert look({"scripts/cut.py": script, "garden/__init__.py": "", "garden/run.py": script}).keys() == {"garden/run.py:old"}
+
+
+def test_a_test_that_puts_something_in_the_place_of_a_file_does_not_use_all_of_it():
+    files = {"main.py": "import garden.beds\n", "garden/__init__.py": "", "garden/beds.py": "def dig():\n    pass\n", "tests/test_beds.py": "def test_it(monkeypatch):\n    monkeypatch.setitem(modules, 'garden.beds', None)\n"}
+    assert look(files) == {"garden/beds.py:dig": "nobody"} or look(files) == {"garden/beds.py": "nobody"}
+
+
+@pytest.mark.parametrize("files", [
+    {"package.json": '{"name": "x", "private": true, "main": "lib/entry.js", "scripts": {"x": "node src/beds.js"}}', "src/entry.ts": "export { mow } from './beds';\n"},
+    {"package.json": '{"name": "x", "private": true}', "wrangler.toml": 'main = "src/entry.ts"\n', "src/entry.ts": "export { mow } from './beds';\nexport default {};\n"}])
+def test_what_a_cloud_asks_the_first_file_for(files):
+    beds = {"src/beds.ts": "export function mow() {}\n"}
+    assert not look(files | beds)
+    assert look({"package.json": '{"name": "x", "private": true, "scripts": {"start": "node src/entry.ts"}}', "src/entry.ts": files["src/entry.ts"]} | beds)
