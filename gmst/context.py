@@ -57,6 +57,7 @@ STEP = 20  # lines of a block at most: a function, or a part of a long one
 # Which block of a file changes, learned in the same way.
 BLOCK = {"terms": 1.05, "dense": 0.75, "rare": 1.0, "name": 1.4, "long": 0.85, "takes": -1.4, "first": -0.5}
 BLOCK_MEANS = 1.4
+NEAR = 3  # lines that are read together with this one
 GAP = 2.5  # a block that is so much less likely than the best one of its file is left out
 CLOSER = 6  # blocks of a file whose meaning is looked at
 # Of the likeliest files the code is shown, with who uses it and its test: how many places in each, and how many lines for a place. Of the others one line
@@ -439,21 +440,28 @@ def _outer(lines: list[str], at: int) -> int:
     return 0
 
 
+def _telling(at: dict, a: int, b: int, much: int) -> list[int]:
+    """Of a long block the lines that say the most, not two that stand together while another part says nothing yet."""
+    worth, out = at["worth"], []
+    left = {n for n in range(a, b + 1) if worth.get(n)}
+    while left and len(out) < much:
+        n = max(left, key=lambda n: (worth[n] * (0.4 if any(abs(n - m) < NEAR for m in out) else 1), -n))
+        out.append(n)
+        left.discard(n)
+    at_best = out[0] if out else a
+    return out + [n for n in range(at_best, b + 1) if n not in out][: much - len(out)]
+
+
 def _places(at: dict, spots: int, much: int) -> list[dict]:
     """The code that will most likely change: the best blocks, and of a long one the part that says the most."""
     out: dict[int, dict] = {}
     for score, a, b, of in at["blocks"][:spots]:
         if score < at["blocks"][0][0] - GAP:
             break
-        if b - a >= much:
-            worth = lambda n: sum(at["worth"].get(m, 0) for m in range(n, n + much))  # noqa: E731
-            a = max(range(a, b - much + 2), key=lambda n: (worth(n), -n))
-            b = a + much - 1
+        some = _telling(at, a, b, much) if b - a >= much else range(a, b + 1)
         first = of["line"] if of else _outer(at["lines"], a)
         one = out.setdefault(first, {"in": of and of["name"], "line": first, "end": of and of["end"], "lines": {}})
-        one["lines"].update(
-            (n, _line(text)) for n in [first or a, *range(a, b + 1)] if (text := at["lines"][n - 1]).strip()
-        )
+        one["lines"].update((n, _line(text)) for n in [first or a, *some] if (text := at["lines"][n - 1]).strip())
     return [e | {"lines": [list(x) for x in sorted(e["lines"].items())]} for _, e in sorted(out.items())]
 
 
