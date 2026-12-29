@@ -54,7 +54,10 @@ def _mp4(f: BinaryIO, end: int) -> tuple[int, int, int]:
                 each, long = struct.unpack(">IQ" if late else ">II", b[20:32] if late else b[12:20])
                 ms = long * 1000 // each
             else:
-                turn, (tw, th) = struct.unpack(">4i", b[40 + late:56 + late]), struct.unpack(">II", b[76 + late:84 + late])
+                turn, (tw, th) = (
+                    struct.unpack(">4i", b[40 + late : 56 + late]),
+                    struct.unpack(">II", b[76 + late : 84 + late]),
+                )
                 tw, th = tw >> 16, th >> 16
                 if turn[0] == 0 and turn[1]:  # filmed upright: the picture lies on its side in the file
                     tw, th = th, tw
@@ -82,7 +85,13 @@ def _matroska(f: BinaryIO, end: int) -> tuple[int, int, int]:
         f.seek(at)
         name, size = _number(f, True)[0], _number(f, False)
         body = f.tell()
-        if name in (0x18538067, 0x1549A966, 0x1654AE6B, 0xAE, 0xE0):  # go in: segment, info, tracks, one track, its picture
+        if name in (
+            0x18538067,
+            0x1549A966,
+            0x1654AE6B,
+            0xAE,
+            0xE0,
+        ):  # go in: segment, info, tracks, one track, its picture
             at = body
             continue
         if name == 0x1F43B675 or size[1]:  # the film itself begins

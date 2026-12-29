@@ -37,8 +37,11 @@ class Shelf:
                 os.utime(p, (when, when))
 
     def files(self):
-        return {p.relative_to(self.root).as_posix(): p.read_bytes() for p in self.root.rglob("*")
-                if p.is_file() and p.relative_to(self.root).parts[0] not in (P.LOG,)}
+        return {
+            p.relative_to(self.root).as_posix(): p.read_bytes()
+            for p in self.root.rglob("*")
+            if p.is_file() and p.relative_to(self.root).parts[0] not in (P.LOG,)
+        }
 
 
 @pytest.fixture
@@ -49,7 +52,13 @@ def shelf(tmp_path, monkeypatch):
     monkeypatch.setattr(free, "base", lambda path: str(root))
     monkeypatch.setattr(running, "programs", list)
     # git tidies up in the background after a commit, and files that come and go upset calm()
-    for k, v in {"COUNT": "2", "KEY_0": "maintenance.auto", "VALUE_0": "false", "KEY_1": "gc.auto", "VALUE_1": "0"}.items():
+    for k, v in {
+        "COUNT": "2",
+        "KEY_0": "maintenance.auto",
+        "VALUE_0": "false",
+        "KEY_1": "gc.auto",
+        "VALUE_1": "0",
+    }.items():
         monkeypatch.setenv(f"GIT_CONFIG_{k}", v)
     return Shelf(root)
 
@@ -57,18 +66,37 @@ def shelf(tmp_path, monkeypatch):
 def look(shelf, *folders, **how):
     shelf.calm()
     r = free.find([str(f) for f in folders] or [str(shelf.root)], caches=how.pop("caches", False), **how)
-    return {os.path.relpath(x["path"], shelf.root).replace(os.sep, "/"): x for x in r["items"]}, \
-        {os.path.relpath(x["path"], shelf.root).replace(os.sep, "/"): x["why"] for x in r["left"]}, r
+    return (
+        {os.path.relpath(x["path"], shelf.root).replace(os.sep, "/"): x for x in r["items"]},
+        {os.path.relpath(x["path"], shelf.root).replace(os.sep, "/"): x["why"] for x in r["left"]},
+        r,
+    )
 
 
 # What a tool made, beside the file that says which tool. All of these must be found.
 MADE = {
-    "shop/package.json": ["shop/node_modules/left/index.js", "shop/.next/cache.bin", "shop/.turbo/x.bin", "shop/packages/ui/node_modules/a/a.js"],
+    "shop/package.json": [
+        "shop/node_modules/left/index.js",
+        "shop/.next/cache.bin",
+        "shop/.turbo/x.bin",
+        "shop/packages/ui/node_modules/a/a.js",
+    ],
     "shop/packages/ui/package.json": [],
-    "api/pyproject.toml": ["api/.venv/lib/a.py", "api/src/__pycache__/a.pyc", "api/.pytest_cache/v", "api/.mypy_cache/m", "api/.ruff_cache/r", "api/.tox/py/x"],
+    "api/pyproject.toml": [
+        "api/.venv/lib/a.py",
+        "api/src/__pycache__/a.pyc",
+        "api/.pytest_cache/v",
+        "api/.mypy_cache/m",
+        "api/.ruff_cache/r",
+        "api/.tox/py/x",
+    ],
     "api/.venv/pyvenv.cfg": [],
     "phone/pubspec.yaml": ["phone/build/app/out.bin", "phone/.dart_tool/d.bin"],
-    "phone/android/build.gradle.kts": ["phone/android/.gradle/8/x.bin", "phone/android/build/x.bin", "phone/android/.cxx/x.bin"],
+    "phone/android/build.gradle.kts": [
+        "phone/android/.gradle/8/x.bin",
+        "phone/android/build/x.bin",
+        "phone/android/.cxx/x.bin",
+    ],
     "phone/ios/Podfile": ["phone/ios/Pods/P/p.m"],
     "engine/Cargo.toml": ["engine/target/debug/e.bin"],
     "bank/pom.xml": ["bank/target/b.class"],
@@ -76,13 +104,25 @@ MADE = {
     "sound/CMakeLists.txt": ["sound/build/s.o", "sound/cmake-build-debug/s.o"],
 }
 # The same names, but made by a person, or with nothing that says a tool made them. None of these may be offered.
-OWN = ["notes/build/plan.txt", "house/target/list.txt", "party/venv/guests.txt", "photos/bin/2019.jpg", "old/node_modules/readme.txt", "shop/src/build/index.js", "shop/dist/app.js",
-       "api/scripts/target/t.py", "phone/lib/out/a.dart", "engine/src/obj/o.rs"]
+OWN = [
+    "notes/build/plan.txt",
+    "house/target/list.txt",
+    "party/venv/guests.txt",
+    "photos/bin/2019.jpg",
+    "old/node_modules/readme.txt",
+    "shop/src/build/index.js",
+    "shop/dist/app.js",
+    "api/scripts/target/t.py",
+    "phone/lib/out/a.dart",
+    "engine/src/obj/o.rs",
+]
 
 
 def folder_of(path):
     parts = path.split("/")
-    return "/".join(parts[:next(i for i, p in enumerate(parts) if p.lower() in free.MADE or p.startswith("cmake-build")) + 1])
+    return "/".join(
+        parts[: next(i for i, p in enumerate(parts) if p.lower() in free.MADE or p.startswith("cmake-build")) + 1]
+    )
 
 
 def test_it_finds_what_tools_made_and_nothing_a_person_made(shelf):
@@ -101,10 +141,26 @@ def test_it_finds_what_tools_made_and_nothing_a_person_made(shelf):
 
 # The same for less common tools: the file that says which one, what it made, and what else has to be there.
 RARE = [
-    ("Game/ProjectSettings/ProjectVersion.txt", ["Game/Library/a.bin", "Game/Temp/a.bin"], []), ("Game.uproject", ["Intermediate/a.bin", "DerivedDataCache/a.bin"], []), ("project.godot", [".godot/a.bin", ".import/a.bin"], []),
-    ("composer.json", ["vendor/acme/a.php"], ["vendor/autoload.php"]), ("mix.exs", ["deps/a/a.ex", "_build/dev/a.beam", ".elixir_ls/a"], []), ("Package.swift", [".build/checkouts/a/a.swift"], [".build/checkouts/a/.git/HEAD"]), ("build.zig", ["zig-out/a", ".zig-cache/a"], []),
-    ("stack.yaml", [".stack-work/a"], []), ("cabal.project", ["dist-newstyle/a"], []), ("build.sbt", ["target/a.class", ".bloop/a", ".metals/a"], []), (".terraform.lock.hcl", [".terraform/providers/a"], []), ("pixi.toml", [".pixi/envs/a"], []),
-    ("deps.edn", [".cpcache/a"], []), ("elm.json", ["elm-stuff/a"], []), ("package.json", [".output/server/a.js", "coverage/a.html", ".vite/a"], [".output/nitro.json", "coverage/lcov.info"]), ("requirements.txt", ["env/lib/a.py", "htmlcov/a.html"], ["env/pyvenv.cfg"]),
+    ("Game/ProjectSettings/ProjectVersion.txt", ["Game/Library/a.bin", "Game/Temp/a.bin"], []),
+    ("Game.uproject", ["Intermediate/a.bin", "DerivedDataCache/a.bin"], []),
+    ("project.godot", [".godot/a.bin", ".import/a.bin"], []),
+    ("composer.json", ["vendor/acme/a.php"], ["vendor/autoload.php"]),
+    ("mix.exs", ["deps/a/a.ex", "_build/dev/a.beam", ".elixir_ls/a"], []),
+    ("Package.swift", [".build/checkouts/a/a.swift"], [".build/checkouts/a/.git/HEAD"]),
+    ("build.zig", ["zig-out/a", ".zig-cache/a"], []),
+    ("stack.yaml", [".stack-work/a"], []),
+    ("cabal.project", ["dist-newstyle/a"], []),
+    ("build.sbt", ["target/a.class", ".bloop/a", ".metals/a"], []),
+    (".terraform.lock.hcl", [".terraform/providers/a"], []),
+    ("pixi.toml", [".pixi/envs/a"], []),
+    ("deps.edn", [".cpcache/a"], []),
+    ("elm.json", ["elm-stuff/a"], []),
+    (
+        "package.json",
+        [".output/server/a.js", "coverage/a.html", ".vite/a"],
+        [".output/nitro.json", "coverage/lcov.info"],
+    ),
+    ("requirements.txt", ["env/lib/a.py", "htmlcov/a.html"], ["env/pyvenv.cfg"]),
     ("pubspec.yaml", ["windows/flutter/ephemeral/a.dll"], ["windows/flutter/generated_plugins.cmake"]),
 ]
 
@@ -116,16 +172,48 @@ def test_less_common_tools_are_known_too(shelf, mark, made, more):
     for p in made:
         shelf.put("it/" + p)
     top = "it/Game/" if mark.startswith("Game/") else "it/"
-    want = {top + p.removeprefix("Game/").split("/")[0] for p in made} if "windows/" not in made[0] else {"it/windows/flutter/ephemeral"}
+    want = (
+        {top + p.removeprefix("Game/").split("/")[0] for p in made}
+        if "windows/" not in made[0]
+        else {"it/windows/flutter/ephemeral"}
+    )
     found, left, _ = look(shelf)
     assert set(found) == want and not left
 
 
-@pytest.mark.parametrize("path", ["notes/Library/book.txt", "notes/vendor/contract.txt", "notes/deps/list.txt", "notes/coverage/insurance.txt", "notes/Temp/draft.txt", "notes/env/list.txt", "go/vendor/a/a.go",
-                                  "node/src/.output/own.txt", "py/env/settings.py", "party/windows/curtains.txt", "game/Builds/game.exe", "game/Saved/Level.umap",
-                                  "py/coverage/patient.bedgraph", "shop/vendor/contracts/signed.pdf", "ant/x/target/notes.md", "nx/.nx/version-plans/a.md"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "notes/Library/book.txt",
+        "notes/vendor/contract.txt",
+        "notes/deps/list.txt",
+        "notes/coverage/insurance.txt",
+        "notes/Temp/draft.txt",
+        "notes/env/list.txt",
+        "go/vendor/a/a.go",
+        "node/src/.output/own.txt",
+        "py/env/settings.py",
+        "party/windows/curtains.txt",
+        "game/Builds/game.exe",
+        "game/Saved/Level.umap",
+        "py/coverage/patient.bedgraph",
+        "shop/vendor/contracts/signed.pdf",
+        "ant/x/target/notes.md",
+        "nx/.nx/version-plans/a.md",
+    ],
+)
 def test_those_names_say_nothing_by_themselves(shelf, path):
-    for mark in ("go/go.mod", "node/package.json", "py/pyproject.toml", "game/Game.uproject", "shop/composer.json", "ant/pom.xml", "ant/x/build.properties", "nx/nx.json", "nx/package.json"):
+    for mark in (
+        "go/go.mod",
+        "node/package.json",
+        "py/pyproject.toml",
+        "game/Game.uproject",
+        "shop/composer.json",
+        "ant/pom.xml",
+        "ant/x/build.properties",
+        "nx/nx.json",
+        "nx/package.json",
+    ):
         shelf.put(mark, "[x]")
     shelf.put(path)
     found, left, _ = look(shelf)
@@ -133,7 +221,13 @@ def test_those_names_say_nothing_by_themselves(shelf, path):
 
 
 def test_of_nx_only_the_cache_and_of_terraform_only_with_the_usual_workspace(shelf):
-    for p in ("nx/package.json", "nx/nx.json", "nx/.nx/version-plans/a.md", "one/.terraform.lock.hcl", "two/.terraform.lock.hcl"):
+    for p in (
+        "nx/package.json",
+        "nx/nx.json",
+        "nx/.nx/version-plans/a.md",
+        "one/.terraform.lock.hcl",
+        "two/.terraform.lock.hcl",
+    ):
         shelf.put(p, "[x]")
     for p in ("nx/.nx/cache/a", "one/.terraform/providers/a", "two/.terraform/providers/a"):
         shelf.put(p)
@@ -163,7 +257,12 @@ def test_a_new_kind_that_git_does_not_ignore_stays(shelf):
     shelf.put("shop/elm.json", "{}")
     shelf.put("shop/elm-stuff/a")
     shelf.put("shop/.gitignore", "other/\n")
-    git = lambda *a: subprocess.run(["git", "-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", *a], cwd=shelf.root / "shop", check=True, capture_output=True)  # noqa: E731
+    git = lambda *a: subprocess.run(  # noqa: E731
+        ["git", "-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", *a],
+        cwd=shelf.root / "shop",
+        check=True,
+        capture_output=True,
+    )
     git("init", "-q")
     git("add", "elm.json", ".gitignore")
     git("commit", "-qm", "x")
@@ -180,11 +279,17 @@ def test_it_moves_in_one_piece_and_puts_back_every_byte(shelf):
     before = shelf.files()
     r = free.set_aside([found["shop/node_modules"]["key"]])
     assert r["folders"] == 1 and not r["skipped"] and r["places"][0]["to"] == str(shelf.root / P.CLEAR)
-    assert (shelf.root / "_SetAside/shop/node_modules/a/b/c.js").is_file() and not (shelf.root / "shop/node_modules").exists()
+    assert (shelf.root / "_SetAside/shop/node_modules/a/b/c.js").is_file() and not (
+        shelf.root / "shop/node_modules"
+    ).exists()
     assert (shelf.root / "shop/src/own.js").read_text() == "mine"
     assert not free.work.load("free")["items"]
     [w] = free.waiting()
-    assert w["folders"] == 1 and w["size"] == r["places"][0]["size"] and w["from"] == [str(shelf.root / "shop" / "node_modules")]
+    assert (
+        w["folders"] == 1
+        and w["size"] == r["places"][0]["size"]
+        and w["from"] == [str(shelf.root / "shop" / "node_modules")]
+    )
     assert free.back(w["root"], w["run"]) == {"folders": 1, "skipped": []}
     assert shelf.files() == before and not free.waiting()
 
@@ -227,6 +332,7 @@ def test_a_repository_without_a_commit_has_nothing_that_git_keeps(shelf):
 
 def test_the_page_finds_moves_and_puts_back(shelf, monkeypatch):
     from gmst import server
+
     monkeypatch.setattr(free, "_caches", list)
     app = server.App()
 
@@ -237,6 +343,7 @@ def test_the_page_finds_moves_and_puts_back(shelf, monkeypatch):
             time.sleep(0.01)
         assert app.job["state"] == "done", app.job
         return app.job["result"]
+
     shelf.put("shop/package.json", "{}")
     shelf.put("shop/node_modules/a.js")
     shelf.calm()
@@ -282,7 +389,11 @@ def test_a_project_in_use_is_left_out(shelf, monkeypatch):
     # and one that starts between the look and the move stops the move
     server.append(running.Program(8, "vite", running.plain(str(shelf.root / "quiet" / "vite.js")) + "/"))
     got = free.set_aside([r["items"][0]["key"]])
-    assert got["folders"] == 0 and "vite" in got["skipped"][0]["why"] and (shelf.root / "quiet/node_modules/a.js").is_file()
+    assert (
+        got["folders"] == 0
+        and "vite" in got["skipped"][0]["why"]
+        and (shelf.root / "quiet/node_modules/a.js").is_file()
+    )
 
 
 def test_without_a_way_to_see_programs_nothing_moves(shelf, monkeypatch):
@@ -296,7 +407,26 @@ def test_without_a_way_to_see_programs_nothing_moves(shelf, monkeypatch):
     assert (shelf.root / "shop/node_modules/a.js").is_file()
 
 
-@pytest.mark.parametrize("name", [".env", ".env.local", "release.jks", "app-release.apk", "data.sqlite", "client_secret.json", "server.pem", "Setup.msi", "shop.mdf", "books.accdb", "prod.env", "a.realm", "AuthKey.p8", "installer.iss", "Shop.xcarchive/Info.plist"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        ".env",
+        ".env.local",
+        "release.jks",
+        "app-release.apk",
+        "data.sqlite",
+        "client_secret.json",
+        "server.pem",
+        "Setup.msi",
+        "shop.mdf",
+        "books.accdb",
+        "prod.env",
+        "a.realm",
+        "AuthKey.p8",
+        "installer.iss",
+        "Shop.xcarchive/Info.plist",
+    ],
+)
 def test_a_build_folder_with_what_may_be_the_only_copy_stays(shelf, name):
     shelf.put("phone/pubspec.yaml", "x")
     shelf.put("phone/build/out.bin")
@@ -305,7 +435,17 @@ def test_a_build_folder_with_what_may_be_the_only_copy_stays(shelf, name):
     assert not found and name.split("/")[0] in left["phone/build"]
 
 
-@pytest.mark.parametrize("name", ["app-debug.apk", "app-debug-androidTest.apk", "build.db", "SecretsKt.class", "credentials.dart.js.map", "../app/intermediates/assets/public.pem"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "app-debug.apk",
+        "app-debug-androidTest.apk",
+        "build.db",
+        "SecretsKt.class",
+        "credentials.dart.js.map",
+        "../app/intermediates/assets/public.pem",
+    ],
+)
 def test_what_every_build_makes_again_does_not_hold_it_back(shelf, name):
     shelf.put("phone/pubspec.yaml", "x")
     shelf.put("phone/build/out.bin")
@@ -327,7 +467,11 @@ def test_what_git_keeps_is_part_of_the_project(shelf):
     shelf.put("ios/sub/package.json", "{}")
     shelf.put("ios/sub/node_modules/a.js")
     repo = shelf.root / "ios"
-    for args in (["init", "-q"], ["add", "Podfile", "Pods", "sub/package.json"], ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "x"]):
+    for args in (
+        ["init", "-q"],
+        ["add", "Podfile", "Pods", "sub/package.json"],
+        ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "x"],
+    ):
         subprocess.run(["git", "-C", str(repo), *args], check=True)
     found, left, _ = look(shelf, repo)
     assert set(found) == {"ios/sub/node_modules"} and "git keeps it" in left["ios/Pods"]
@@ -338,7 +482,12 @@ def test_the_worktrees_of_a_repository_are_looked_at_too(shelf):
     shelf.put("main/package.json", "{}")
     repo = shelf.root / "main"
     git = ["git", "-C", str(repo), "-c", "user.name=a", "-c", "user.email=a@example.com"]
-    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", "-b", "two", str(shelf.root / "two")]):
+    for args in (
+        ["init", "-q"],
+        ["add", "."],
+        ["commit", "-qm", "x"],
+        ["worktree", "add", "-q", "-b", "two", str(shelf.root / "two")],
+    ):
         subprocess.run([*git, *args], check=True)
     shelf.put("two/node_modules/a.js")
     found, _, _ = look(shelf, repo)
@@ -349,6 +498,7 @@ def _door(at: Path, to: Path):
     at.parent.mkdir(parents=True, exist_ok=True)
     if P.WINDOWS:
         import _winapi
+
         _winapi.CreateJunction(str(to), str(at))
     else:
         at.symlink_to(to, target_is_directory=True)
@@ -392,11 +542,22 @@ def test_caches_are_in_it_too_but_never_models_or_docker(shelf, monkeypatch):
 
 
 def test_repositories_are_found_without_being_told_where(shelf, monkeypatch):
-    for p in ("code/shop/.git/HEAD", "code/deep/er/api/.git/HEAD", "code/shop/inner/.git/HEAD", ".cache/tool/.git/HEAD", "node_modules/x/.git/HEAD", "_SetAside/gone/.git/HEAD", "photos/a.jpg"):
+    for p in (
+        "code/shop/.git/HEAD",
+        "code/deep/er/api/.git/HEAD",
+        "code/shop/inner/.git/HEAD",
+        ".cache/tool/.git/HEAD",
+        "node_modules/x/.git/HEAD",
+        "_SetAside/gone/.git/HEAD",
+        "photos/a.jpg",
+    ):
         shelf.put(p, "x")
     monkeypatch.setattr(P, "drives", lambda: [str(shelf.root)])
     monkeypatch.setattr(Path, "home", lambda: shelf.root / "nobody")
-    assert [os.path.relpath(p, shelf.root).replace(os.sep, "/") for p in free.discover()] == ["code/deep/er/api", "code/shop"]
+    assert [os.path.relpath(p, shelf.root).replace(os.sep, "/") for p in free.discover()] == [
+        "code/deep/er/api",
+        "code/shop",
+    ]
 
 
 def test_it_can_be_stopped(shelf):
@@ -409,7 +570,12 @@ def test_a_running_program_is_seen_in_its_folder(tmp_path):
     pytest.importorskip("psutil")
     here = tmp_path / "Some Project"
     here.mkdir()
-    with subprocess.Popen([sys.executable, "-c", "import sys; print(1, flush=True); sys.stdin.read()"], cwd=here, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; print(1, flush=True); sys.stdin.read()"],
+        cwd=here,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as p:
         p.stdout.readline()
         now = running.programs()
         assert running.user(now, str(here)) and not running.user(now, str(tmp_path / "Some"))
@@ -438,8 +604,13 @@ def test_the_command_line_shows_moves_and_puts_back(shelf, capsys, monkeypatch):
 
 # ---- what an independent review found ----
 
+
 def _git(folder, *args):
-    subprocess.run(["git", "-C", str(folder), "-c", "user.name=a", "-c", "user.email=a@example.com", *args], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(folder), "-c", "user.name=a", "-c", "user.email=a@example.com", *args],
+        check=True,
+        capture_output=True,
+    )
 
 
 def shop(shelf, name="shop"):
@@ -475,8 +646,28 @@ def test_a_repository_in_a_made_folder_keeps_it_in_place(shelf):
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
-@pytest.mark.parametrize("rules, goes", [("", False), ("build/\n", True), ("/phone/build\n", True), ("**/build/**\n", True), ("build/\n!phone/build/\n", False), ("# build\n", False), ("other/build\n", False), ("bu*d\n", True),
-    ("build/*\n", False), ("/phone/build/*\n", True), ("/phone/build/*\n!/phone/build/own/\n", False), ("/phone/build/*\n!.gitkeep\n", False), ("a/*/build\n*/x/build\n", False), ("/*/build\n", True), ("**/phone/build\n", True), ("**/other/build\n", False), ("/phone/build/*/\n", False)])
+@pytest.mark.parametrize(
+    "rules, goes",
+    [
+        ("", False),
+        ("build/\n", True),
+        ("/phone/build\n", True),
+        ("**/build/**\n", True),
+        ("build/\n!phone/build/\n", False),
+        ("# build\n", False),
+        ("other/build\n", False),
+        ("bu*d\n", True),
+        ("build/*\n", False),
+        ("/phone/build/*\n", True),
+        ("/phone/build/*\n!/phone/build/own/\n", False),
+        ("/phone/build/*\n!.gitkeep\n", False),
+        ("a/*/build\n*/x/build\n", False),
+        ("/*/build\n", True),
+        ("**/phone/build\n", True),
+        ("**/other/build\n", False),
+        ("/phone/build/*/\n", False),
+    ],
+)
 def test_a_plain_name_that_git_does_not_ignore_may_be_own_work(shelf, rules, goes):
     shelf.put("repo/phone/pubspec.yaml", "x")
     shelf.put("repo/phone/build/a.bin")
@@ -487,7 +678,9 @@ def test_a_plain_name_that_git_does_not_ignore_may_be_own_work(shelf, rules, goe
     for p in ("HEAD", "logs/HEAD"):
         os.utime(shelf.root / "repo/.git" / p, (OLD, OLD))
     found, left, _ = look(shelf)
-    assert set(found) == ({"repo/phone/build"} if goes else set()) and (goes or "does not ignore" in left["repo/phone/build"])
+    assert set(found) == ({"repo/phone/build"} if goes else set()) and (
+        goes or "does not ignore" in left["repo/phone/build"]
+    )
 
 
 def test_a_project_that_was_not_seen_whole_stays(shelf, monkeypatch):
@@ -501,13 +694,16 @@ def test_a_project_that_was_not_seen_whole_stays(shelf, monkeypatch):
             monkeypatch.setattr(free, "FIND", -1)
             time.sleep(0.3)
         return real(folder, now)
+
     monkeypatch.setattr(free, "_list", slow)
     monkeypatch.setattr(free, "FIND", 0.15)
     found, left, r = look(shelf)
     assert told and not r["all"] and not found and "Time ran out" in left["shop/node_modules"]
 
 
-@pytest.mark.parametrize("change, why", [("shop/src/new.js", "project changed"), ("shop/node_modules/mine.txt", "Something in it changed")])
+@pytest.mark.parametrize(
+    "change, why", [("shop/src/new.js", "project changed"), ("shop/node_modules/mine.txt", "Something in it changed")]
+)
 def test_what_changed_after_the_look_stays_even_with_a_date_in_the_future(shelf, change, why):
     at = shop(shelf)
     look(shelf)
@@ -525,7 +721,9 @@ def test_the_numbers_stay_when_one_has_gone(shelf, monkeypatch):
         shelf.put(f"{name}/node_modules/b.js", bytes(300_000 * (3 - k)))
     shelf.calm()
     assert cli.main(["free", str(shelf.root)]) == 0
-    assert cli.main(["free", "--move", "1", "--folders", "1"]) == cli.main(["free", "--move", "2", "--folders", "1"]) == 0
+    assert (
+        cli.main(["free", "--move", "1", "--folders", "1"]) == cli.main(["free", "--move", "2", "--folders", "1"]) == 0
+    )
     assert (shelf.root / "c/node_modules").is_dir() and not (shelf.root / "b/node_modules").exists()
     shelf.put("b/node_modules/again.js")  # installed again, so this one cannot go back
     assert cli.main(["free", "--back"]) == 1 and not (shelf.root / "a/node_modules").exists()
@@ -557,6 +755,7 @@ def test_a_program_that_starts_during_the_last_check_is_seen(shelf, monkeypatch)
     def slow(*a):
         now.append(running.Program(1, "node", running.plain(str(shelf.root / "shop")) + "/"))
         return real(*a)
+
     monkeypatch.setattr(free, "_changed", slow)
     monkeypatch.setattr(running, "programs", lambda: list(now))
     r = free.set_aside([key])

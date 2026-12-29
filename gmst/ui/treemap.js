@@ -17,8 +17,10 @@ export function layout(items, value, box) {
     return bad;
   };
   for (let i = 0; i < sorted.length;) {
-    const side = Math.min(w, h), scale = (w * h) / left;
-    let row = [sorted[i]], sum = value(sorted[i]);
+    const side = Math.min(w, h),
+      scale = (w * h) / left;
+    let row = [sorted[i]],
+      sum = value(sorted[i]);
     i++;
     while (i < sorted.length) {
       const v = value(sorted[i]);
@@ -33,7 +35,13 @@ export function layout(items, value, box) {
       out.push(w >= h ? { item, x, y: y + along, w: thick, h: long } : { item, x: x + along, y, w: long, h: thick });
       along += long;
     }
-    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    if (w >= h) {
+      x += thick;
+      w -= thick;
+    } else {
+      y += thick;
+      h -= thick;
+    }
     left -= sum;
   }
   return out;

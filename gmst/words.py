@@ -15,7 +15,9 @@ from pathlib import Path
 
 VAGUE, PLAIN, SURE = 1, 2, 3  # how much a word says
 NOWHERE = -1  # the folder of words that speak against all folders
-_FOLD = str.maketrans({"ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "’": "'", "‘": "'"})
+_FOLD = str.maketrans(
+    {"ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "’": "'", "‘": "'"}
+)
 _UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "å": "aa", "ø": "oe"})
 _WORD = re.compile(r"\w+")
 
@@ -59,18 +61,26 @@ class Index:
     """All words of one recipe, ready to be found."""
 
     def __init__(self, folders: list[dict]):
-        self.whole: dict[str, list] = defaultdict(list)   # {word: [(folder, as written, how much)]}
+        self.whole: dict[str, list] = defaultdict(list)  # {word: [(folder, as written, how much)]}
         self.phrases: dict[str, list] = defaultdict(list)  # {first word: [(all words, folder, as written, how much)]}
         self.ends: dict[str, list] = defaultdict(list)
         self.starts: dict[str, list] = defaultdict(list)
         self.exts = [exts(f) for f in folders]
         self.worded = [bool(f["words"]) or not f["kinds"] and bool(listed(f)) for f in folders]
         shapes = _file()["shapes"]
-        self.shapes = [(i, re.compile(s.lstrip("!")), SURE if s[0] == "!" else PLAIN) for i, f in enumerate(folders) if f["words"] or f["exts"]
-                       for s in shapes.get(_file()["same"].get(f["id"], f["id"]), ())]
+        self.shapes = [
+            (i, re.compile(s.lstrip("!")), SURE if s[0] == "!" else PLAIN)
+            for i, f in enumerate(folders)
+            if f["words"] or f["exts"]
+            for s in shapes.get(_file()["same"].get(f["id"], f["id"]), ())
+        ]
         self.shapes += [(NOWHERE, re.compile(s), PLAIN) for s in shapes["none"]]
         every = [(i, w, how) for i, f in enumerate(folders) for w, how in listed(f)]
-        every += [(NOWHERE, w.lstrip("!"), SURE if w[0] == "!" else PLAIN) for words in _file()["none"].values() for w in words]
+        every += [
+            (NOWHERE, w.lstrip("!"), SURE if w[0] == "!" else PLAIN)
+            for words in _file()["none"].values()
+            for w in words
+        ]
         seen = set()
         for i, w, how in every:
             for form in {norm(w), norm(w.lower().translate(_UMLAUT))}:
@@ -92,7 +102,10 @@ class Index:
     def _of(self, word: str) -> list[tuple[int, str, int]]:
         if hit := self.whole.get(word) or (word[-1] == "s" and self.whole.get(word[:-1])):
             return hit
-        for sizes, known, cut in ((self.long[0], self.ends, lambda n: word[-n:]), (self.long[1], self.starts, lambda n: word[:n])):
+        for sizes, known, cut in (
+            (self.long[0], self.ends, lambda n: word[-n:]),
+            (self.long[1], self.starts, lambda n: word[:n]),
+        ):
             for n in sizes:
                 if len(word) >= n + 3 and (hit := known.get(cut(n))):
                     return hit
@@ -105,9 +118,13 @@ class Index:
         for at, (word, a, b) in enumerate(words):
             out += [(i, w, how, a, b) for i, w, how in self.of(word)]
             for parts, i, w, how in self.phrases.get(word, ()):
-                run = words[at:at + len(parts)]
-                if len(run) == len(parts) and all(x[0] == p for x, p in zip(run[:-1], parts)) and run[-1][0] in (parts[-1], parts[-1] + "s") \
-                        and all(y[1] - x[2] == 1 for x, y in zip(run, run[1:])):
+                run = words[at : at + len(parts)]
+                if (
+                    len(run) == len(parts)
+                    and all(x[0] == p for x, p in zip(run[:-1], parts))
+                    and run[-1][0] in (parts[-1], parts[-1] + "s")
+                    and all(y[1] - x[2] == 1 for x, y in zip(run, run[1:]))
+                ):
                     out.append((i, w, how, a, run[-1][2]))
         return out
 

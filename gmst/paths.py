@@ -23,7 +23,7 @@ REVIEW = "_Review"
 CLEAR = "_SetAside"  # only what a person said may go. They delete it, never this tool
 CLEAR_BEFORE = "_ToDelete"  # its name up to 0.5. What an older version put there stays there, and is never sorted again
 ASIDE = (DUPES, REVIEW, CLEAR, CLEAR_BEFORE)
-LOG = "_Moved"       # the lists of what went where, for people and their agents
+LOG = "_Moved"  # the lists of what went where, for people and their agents
 
 # Folders that belong to the system or to an app. Never entered.
 if not WINDOWS:
@@ -34,40 +34,150 @@ UNIX_DIRS = {"proc", "sys", "dev", "usr", "etc", "var"}
 # A folder holding one of these is a project: its files refer to each other by
 # path, so moving any of them would break it. It stays whole, where it is.
 PROJECT_FILES = {
-    ".git", ".hg", ".svn", "package.json", "pyproject.toml", "pyvenv.cfg", "requirements.txt",
-    "cargo.toml", "go.mod", "pubspec.yaml", "pom.xml", "build.gradle", "cmakelists.txt",
-    "makefile", "dockerfile", "docker-compose.yml", "composer.json", "gemfile",
-    "video_ts", "bdmv", "autorun.inf",
+    ".git",
+    ".hg",
+    ".svn",
+    "package.json",
+    "pyproject.toml",
+    "pyvenv.cfg",
+    "requirements.txt",
+    "cargo.toml",
+    "go.mod",
+    "pubspec.yaml",
+    "pom.xml",
+    "build.gradle",
+    "cmakelists.txt",
+    "makefile",
+    "dockerfile",
+    "docker-compose.yml",
+    "composer.json",
+    "gemfile",
+    "video_ts",
+    "bdmv",
+    "autorun.inf",
 }
 PROJECT_EXTS = {
-    ".sln", ".csproj", ".xcodeproj", ".xcworkspace", ".uproject", ".prproj", ".aep", ".drp",
-    ".fcpbundle", ".veg", ".kdenlive", ".blend", ".c4d", ".max", ".ma", ".mb", ".als", ".flp",
-    ".logicx", ".ptx", ".cpr", ".rpp", ".tex", ".indd", ".lrcat", ".lrlibrary",
-    ".photoslibrary", ".musiclibrary", ".tvlibrary", ".dll", ".so", ".dylib", ".app",
+    ".sln",
+    ".csproj",
+    ".xcodeproj",
+    ".xcworkspace",
+    ".uproject",
+    ".prproj",
+    ".aep",
+    ".drp",
+    ".fcpbundle",
+    ".veg",
+    ".kdenlive",
+    ".blend",
+    ".c4d",
+    ".max",
+    ".ma",
+    ".mb",
+    ".als",
+    ".flp",
+    ".logicx",
+    ".ptx",
+    ".cpr",
+    ".rpp",
+    ".tex",
+    ".indd",
+    ".lrcat",
+    ".lrlibrary",
+    ".photoslibrary",
+    ".musiclibrary",
+    ".tvlibrary",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".app",
 }
 # On a Mac these look like one file and are a folder. Some documents are, too. Never opened, wherever they lie.
 PACKAGES = {
-    ".app", ".pages", ".numbers", ".key", ".rtfd", ".band", ".logicx", ".photoslibrary", ".aplibrary", ".migratedphotolibrary",
-    ".imovielibrary", ".theater", ".fcpbundle", ".lrlibrary", ".lrdata", ".musiclibrary", ".tvlibrary", ".xcodeproj", ".xcworkspace",
-    ".xcarchive", ".playground", ".framework", ".bundle", ".plugin", ".component", ".vst", ".vst3", ".aaxplugin", ".kext", ".prefpane",
-    ".pkg", ".mpkg", ".download", ".sparsebundle", ".backupbundle", ".dvdmedia", ".scptd", ".workflow", ".graffle", ".pvm", ".utm", ".vmwarevm",
+    ".app",
+    ".pages",
+    ".numbers",
+    ".key",
+    ".rtfd",
+    ".band",
+    ".logicx",
+    ".photoslibrary",
+    ".aplibrary",
+    ".migratedphotolibrary",
+    ".imovielibrary",
+    ".theater",
+    ".fcpbundle",
+    ".lrlibrary",
+    ".lrdata",
+    ".musiclibrary",
+    ".tvlibrary",
+    ".xcodeproj",
+    ".xcworkspace",
+    ".xcarchive",
+    ".playground",
+    ".framework",
+    ".bundle",
+    ".plugin",
+    ".component",
+    ".vst",
+    ".vst3",
+    ".aaxplugin",
+    ".kext",
+    ".prefpane",
+    ".pkg",
+    ".mpkg",
+    ".download",
+    ".sparsebundle",
+    ".backupbundle",
+    ".dvdmedia",
+    ".scptd",
+    ".workflow",
+    ".graffle",
+    ".pvm",
+    ".utm",
+    ".vmwarevm",
 }
 # Single files that an app or a shortcut finds by path. They stay put.
 PINNED_EXTS = PROJECT_EXTS | {
-    ".lnk", ".url", ".webloc", ".desktop", ".pst", ".ost", ".kdbx", ".vhd", ".vhdx", ".vmdk",
-    ".vdi", ".qcow2", ".sys", ".ini", ".db", ".sqlite", ".itl", ".mdb", ".accdb", ".lock", ".tmp",
-    ".crdownload", ".part", ".download", ".partial",
+    ".lnk",
+    ".url",
+    ".webloc",
+    ".desktop",
+    ".pst",
+    ".ost",
+    ".kdbx",
+    ".vhd",
+    ".vhdx",
+    ".vmdk",
+    ".vdi",
+    ".qcow2",
+    ".sys",
+    ".ini",
+    ".db",
+    ".sqlite",
+    ".itl",
+    ".mdb",
+    ".accdb",
+    ".lock",
+    ".tmp",
+    ".crdownload",
+    ".part",
+    ".download",
+    ".partial",
 }
 
 # Programs, and often settings of some program. Only moved out of a loose place, or by hand.
 TECHNICAL = {".json", ".xml", ".yaml", ".yml", ".log", ".exe", ".msi", ".msix", ".jar", ".appimage"}
 
 # Folders named after a kind of media. All names for one kind are one place.
-_MEDIA = (r"(my )?(media|pictures?|photos?|photographs?|images?|pics|videos?|movies|films?|clips|music|songs|audio|"
-          r"sounds?|singles|media[-_ ](music|video|audio|photos?|images?)|music and audio|musique|vidéos?|bilder|fotos?|musik)")
+_MEDIA = (
+    r"(my )?(media|pictures?|photos?|photographs?|images?|pics|videos?|movies|films?|clips|music|songs|audio|"
+    r"sounds?|singles|media[-_ ](music|video|audio|photos?|images?)|music and audio|musique|vidéos?|bilder|fotos?|musik)"
+)
 # Whole devices emptied into a folder: “Phone backup”, “Old laptop”.
-_DEVICE = (r"(my |old )?(phone|iphone|android|ipad|tablet|camera|laptop|computer|pc|sd ?card|usb( stick)?)"
-           r"( (backups?|dump|photos|pictures|camera))?")
+_DEVICE = (
+    r"(my |old )?(phone|iphone|android|ipad|tablet|camera|laptop|computer|pc|sd ?card|usb( stick)?)"
+    r"( (backups?|dump|photos|pictures|camera))?"
+)
 # A list of songs, or a player's library: it finds them by path.
 PLAYLISTS = {".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".itl", ".musiclibrary"}
 
@@ -75,7 +185,9 @@ PLAYLISTS = {".m3u", ".m3u8", ".pls", ".xspf", ".wpl", ".itl", ".musiclibrary"}
 MESSY = re.compile(
     rf"^(downloads?|desktop|documents|my documents|{_MEDIA}|{_DEVICE}|temp|tmp|misc|miscellaneous|stuff|other|"
     r"unsorted|to ?sort|random|files?|data|new folder.*|untitled folder.*|folder ?\d*|dcim|camera roll|\d{3}[a-z_]{4,5}|"
-    r"scans?|screenshots?|old|backups?|copy|archives?|\d+)$", re.I)
+    r"scans?|screenshots?|old|backups?|copy|archives?|\d+)$",
+    re.I,
+)
 _SORTABLE = re.compile(rf"^({_MEDIA}|{_DEVICE}|dcim)$", re.I)
 
 
@@ -97,7 +209,7 @@ def is_loose(path: str) -> bool:
 @lru_cache(1 << 17)
 def _loose(folder: str) -> bool:
     folders = folder.split("/") if folder else []
-    return all(MESSY.match(f) for f in folders[_after_dump(folders):])
+    return all(MESSY.match(f) for f in folders[_after_dump(folders) :])
 
 
 def named_folder(path: str) -> tuple[str, bool]:
@@ -113,7 +225,9 @@ def _named(folder: str) -> tuple[str, bool]:
     i = _after_dump(folders)
     while i < len(folders) - 1 and MESSY.match(folders[i]):  # “Downloads/Images/Rome”: Rome is the album
         i += 1
-    return "/".join(folders[:i + 1]), i > 0 and (is_dump(folders[i - 1]) or any(_SORTABLE.match(f) for f in folders[:i]))
+    return "/".join(folders[: i + 1]), i > 0 and (
+        is_dump(folders[i - 1]) or any(_SORTABLE.match(f) for f in folders[:i])
+    )
 
 
 def is_media_place(folder: str) -> bool:
@@ -161,6 +275,7 @@ def holds(folders) -> Callable[[str], bool]:
     def test(path: str) -> bool:
         p = path.lower()
         return p in known or within(p.rpartition("/")[0])
+
     return test
 
 
@@ -180,13 +295,14 @@ def identity(root: Path) -> str:
 
 def _mac_disk_id(root: str) -> str:
     import ctypes
+
     libc = ctypes.CDLL(None, use_errno=True)
     # struct statfs: where the disk is mounted stands at 88. getattrlist answers only for that place.
     about = ctypes.create_string_buffer(4096)
     ask = libc.statfs if platform.machine() == "arm64" else libc["statfs$INODE64"]
     if ask(os.fsencode(root), about):
         return ""
-    top = about.raw[88:88 + 1024].split(b"\0")[0]
+    top = about.raw[88 : 88 + 1024].split(b"\0")[0]
     # struct attrlist: 5 groups, and of the volume only its UUID.
     want = (ctypes.c_uint32 * 6)(5, 0, 0x80000000 | 0x00040000, 0, 0, 0)
     told = ctypes.create_string_buffer(20)  # its length, then the UUID
@@ -206,7 +322,9 @@ def _disk_id(root: str, *_same_stick) -> str:
         for line in f:
             left, _, right = line.partition(" - ")
             at = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), left.split(" ")[4])
-            if len(at) >= most and (root + "/").startswith(at.rstrip("/") + "/"):  # of two on one place, the last one shows
+            if len(at) >= most and (root + "/").startswith(
+                at.rstrip("/") + "/"
+            ):  # of two on one place, the last one shows
                 source, most = right.split(" ")[1], len(at)
     if not source.startswith("/dev/"):
         return ""
@@ -264,7 +382,9 @@ def workspace(root: Path, me: str = "", room: str = "") -> Path:
     label = re.sub(r"[^A-Za-z0-9]+", "-", str(root)).strip("-")[:40] or "root"
     d = home() / f"{label}-{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:8]}{room and '-' + room}"
     if another(_whose(d), me):
-        d = d.with_name(f"{d.name}-{hashlib.sha256((me if WINDOWS else me.rpartition(':')[0]).encode()).hexdigest()[:8]}")
+        d = d.with_name(
+            f"{d.name}-{hashlib.sha256((me if WINDOWS else me.rpartition(':')[0]).encode()).hexdigest()[:8]}"
+        )
     (d / "runs").mkdir(parents=True, exist_ok=True)
     if me and not _whose(d):
         try:
@@ -300,19 +420,47 @@ def spins(root: Path) -> bool:
         if not WINDOWS:
             dev = os.stat(root).st_dev
             here = Path(f"/sys/dev/block/{os.major(dev)}:{os.minor(dev)}").resolve()
-            return any((d / "queue/rotational").is_file() and (d / "queue/rotational").read_text().strip() == "1" for d in (here, here.parent))
+            return any(
+                (d / "queue/rotational").is_file() and (d / "queue/rotational").read_text().strip() == "1"
+                for d in (here, here.parent)
+            )
         import ctypes
         from ctypes import wintypes
+
         k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateFileW.restype = wintypes.HANDLE
-        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-        k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
-                                      ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        k.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        k.DeviceIoControl.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+            wintypes.LPVOID,
+        ]
         k.CloseHandle.argtypes = [wintypes.HANDLE]
-        disk = k.CreateFileW("\\\\.\\" + root.drive, 0, 3, None, 3, 0, None)  # no access asked for: only a question about it
-        ask, out, got = (wintypes.DWORD * 3)(7, 0, 0), (wintypes.DWORD * 3)(), wintypes.DWORD()  # 7: does it have a seek penalty?
+        disk = k.CreateFileW(
+            "\\\\.\\" + root.drive, 0, 3, None, 3, 0, None
+        )  # no access asked for: only a question about it
+        ask, out, got = (
+            (wintypes.DWORD * 3)(7, 0, 0),
+            (wintypes.DWORD * 3)(),
+            wintypes.DWORD(),
+        )  # 7: does it have a seek penalty?
         try:
-            return bool(k.DeviceIoControl(disk, 0x2D1400, ask, 12, out, 12, ctypes.byref(got), None)) and bool(out[2] & 0xFF)
+            return bool(k.DeviceIoControl(disk, 0x2D1400, ask, 12, out, 12, ctypes.byref(got), None)) and bool(
+                out[2] & 0xFF
+            )
         finally:
             k.CloseHandle(disk)
     except (OSError, ValueError, AttributeError):
@@ -331,7 +479,9 @@ def is_link(path: str) -> bool:
 def is_away(path: str) -> bool:
     """A path on another computer. Windows signs in there by itself as soon as a program touches it."""
     p = path.replace("\\", "/")
-    if p.startswith(("//?/", "//./", "/??/")):  # past the usual names there are many ways to the network: only a drive is known to be here
+    if p.startswith(
+        ("//?/", "//./", "/??/")
+    ):  # past the usual names there are many ways to the network: only a drive is known to be here
         return not re.match(r"([a-z]:|volume\{[0-9a-f-]+\})(/|$)", p[4:], re.I)
     return p.startswith("//")
 
@@ -346,7 +496,7 @@ def leads_away(path: str, known: str = "") -> bool:
         if is_away(path) and not inside:
             return True
         here = known if inside else os.path.splitdrive(path)[0] + os.sep
-        steps = [s for s in path[len(here):].split(os.sep) if s]
+        steps = [s for s in path[len(here) :].split(os.sep) if s]
         for i, step in enumerate(steps):
             here = os.path.join(here, step)
             try:
@@ -357,7 +507,9 @@ def leads_away(path: str, known: str = "") -> bool:
                 continue  # another kind of door, such as a file in the cloud
             if is_away(to):
                 return True
-            path = os.path.abspath(os.path.join(os.path.dirname(here), to.removeprefix("\\\\?\\") if ":" in to else to, *steps[i + 1:]))
+            path = os.path.abspath(
+                os.path.join(os.path.dirname(here), to.removeprefix("\\\\?\\") if ":" in to else to, *steps[i + 1 :])
+            )
             break
         else:
             return False
@@ -376,7 +528,12 @@ def is_cloud_only(st: os.stat_result) -> bool:
 def is_system(name: str, beside: Callable[[], set[str]], path: str) -> bool:
     """Is this folder the system's? beside: the names of all folders next to it. The disk of an old computer has “usr” and “etc” side by side."""
     low = name.lower()
-    return low in SYSTEM_DIRS or not WINDOWS and low in UNIX_DIRS and (is_posix_system(Path(path)) or {"usr", "etc"} <= beside())
+    return (
+        low in SYSTEM_DIRS
+        or not WINDOWS
+        and low in UNIX_DIRS
+        and (is_posix_system(Path(path)) or {"usr", "etc"} <= beside())
+    )
 
 
 def is_hidden(name: str, st: os.stat_result) -> bool:
@@ -386,8 +543,7 @@ def is_hidden(name: str, st: os.stat_result) -> bool:
 @lru_cache
 def synced_dirs() -> tuple[str, ...]:
     """Folders a cloud client watches. A move in there is a move in the cloud too."""
-    found = [os.environ[k] for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
-             if os.environ.get(k)]
+    found = [os.environ[k] for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial") if os.environ.get(k)]
     found += [str(Path.home() / n) for n in ("Dropbox", "Google Drive", "iCloudDrive")]
     if sys.platform == "darwin":  # “Desktop & Documents Folders” in iCloud: the folders look like any other
         found += [str(p) for n in ("Desktop", "Documents") if _in_icloud(p := Path.home() / n)]
@@ -398,10 +554,14 @@ def _in_icloud(folder: Path) -> bool:
     if (Path.home() / "Library/Mobile Documents/com~apple~CloudDocs" / folder.name).exists():
         return True
     import ctypes
+
     ask = ctypes.CDLL(None).getxattr
     ask.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
     ask.restype = ctypes.c_ssize_t
-    return any(ask(os.fsencode(folder), mark, None, 0, 0, 0) >= 0 for mark in (b"com.apple.icloud.desktop", b"com.apple.file-provider-domain-id"))
+    return any(
+        ask(os.fsencode(folder), mark, None, 0, 0, 0) >= 0
+        for mark in (b"com.apple.icloud.desktop", b"com.apple.file-provider-domain-id")
+    )
 
 
 def drives() -> list[str]:
@@ -409,7 +569,12 @@ def drives() -> list[str]:
     if WINDOWS:
         return [f"{c}:\\" for c in string.ascii_uppercase if os.path.exists(f"{c}:\\")]
     found = ["/"]
-    for shelf in ("/Volumes", "/media", "/run/media", "/mnt"):  # plugged in: right there, or one deeper under the person's name
+    for shelf in (
+        "/Volumes",
+        "/media",
+        "/run/media",
+        "/mnt",
+    ):  # plugged in: right there, or one deeper under the person's name
         for p in sorted([*Path(shelf).glob("*"), *Path(shelf).glob("*/*")]) if os.path.isdir(shelf) else ():
             try:
                 if not p.is_symlink() and os.path.ismount(p) and os.access(p, os.W_OK):
@@ -419,14 +584,16 @@ def drives() -> list[str]:
     return found
 
 
-_SYNC_NAME = re.compile(rf"{re.escape(os.sep)}(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)(\b|temp|cache)", re.I)
+_SYNC_NAME = re.compile(
+    rf"{re.escape(os.sep)}(onedrive|dropbox|nextcloud|owncloud|google ?drive|my drive|icloud ?drive|pclouddrive|mega(sync)?|proton ?drive)(\b|temp|cache)",
+    re.I,
+)
 SYNC_MARKS = {".dropbox", ".dropbox.cache", ".nextcloudsync.log", ".owncloudsync.log", ".stfolder", ".sync"}
 
 
 def is_synced(path: str) -> bool:
     p = os.path.normcase(path)
-    return any(p == s or p.startswith(s + os.sep) for s in synced_dirs()) or \
-        bool(_SYNC_NAME.search(path))
+    return any(p == s or p.startswith(s + os.sep) for s in synced_dirs()) or bool(_SYNC_NAME.search(path))
 
 
 def is_posix_system(root: Path) -> bool:

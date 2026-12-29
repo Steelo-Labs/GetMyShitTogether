@@ -18,7 +18,12 @@ def _pc(a, line) -> int:
     if a.json:
         as_data(got)
         return 0
-    for level, title in (("act", "DO THIS NOW"), ("look", "WORTH A LOOK"), ("good", "FINE"), ("unknown", "COULD NOT BE TOLD")):
+    for level, title in (
+        ("act", "DO THIS NOW"),
+        ("look", "WORTH A LOOK"),
+        ("good", "FINE"),
+        ("unknown", "COULD NOT BE TOLD"),
+    ):
         some = [x for x in got["found"] if x["level"] == level]
         if some:
             print(f"\n{title}")
@@ -38,7 +43,11 @@ def _found(rows: list[dict], as_json: bool) -> int:
         gone = "" if r.get("exists", True) else "   (not there any more)"
         n = f"{r['files']:,} files, " if (r.get("files") or 1) > 1 else ""
         print(f"{r['path']}{gone}")
-        about = n + (f"last changed {r['changed'][:10]}" if r.get("changed") else "") + (f", was {r['was']}" if r.get("was") else "")
+        about = (
+            n
+            + (f"last changed {r['changed'][:10]}" if r.get("changed") else "")
+            + (f", was {r['was']}" if r.get("was") else "")
+        )
         print(f"    {about.strip(' ,')}")
     if not rows and not as_json:
         print("Nothing found. It may be on a drive that was not scanned.")
@@ -56,14 +65,23 @@ def _mess(r: dict, as_json: bool, line) -> int:
             print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}")
             if x["folders"]:
                 print(f"      {x['folders']:,} folders in there whose name begins with “garbage-”. Leave the others.")
-            for note in (x["about"], x["when"], x["moved"] and f"Your settings point to {x['moved']} now.", x["command"] and f"To clear it: {x['command']}"):
+            for note in (
+                x["about"],
+                x["when"],
+                x["moved"] and f"Your settings point to {x['moved']} now.",
+                x["command"] and f"To clear it: {x['command']}",
+            ):
                 if note:
                     print(f"      {note}")
     if r["left"]:
         print("\nLeft out:")
         for x in r["left"]:
             print(f"  {'' if x['whole'] else 'at least '}{size(x['size'])}  {x['name']}  {x['path']}\n      {x['why']}")
-    print(f"\n{size(r['bytes'])} of known developer leftovers. Nothing was changed: clearing them is up to you." if r["n"] else "\nNothing to suggest.")
+    print(
+        f"\n{size(r['bytes'])} of known developer leftovers. Nothing was changed: clearing them is up to you."
+        if r["n"]
+        else "\nNothing to suggest."
+    )
     return 0
 
 
@@ -76,7 +94,11 @@ def _free(a, line) -> int:
             one = free.back(w["root"], w["run"], line)
             r = {"folders": r["folders"] + one["folders"], "skipped": r["skipped"] + one["skipped"]}
         line.end()
-        print(f"Put back {r['folders']:,} {'folder' if r['folders'] == 1 else 'folders'}." if there else "Nothing to put back.")
+        print(
+            f"Put back {r['folders']:,} {'folder' if r['folders'] == 1 else 'folders'}."
+            if there
+            else "Nothing to put back."
+        )
         for s in r["skipped"]:
             print(f"  left alone: {s['path']} ({s['why']})")
         if r["skipped"] and a.back != "all":
@@ -86,7 +108,11 @@ def _free(a, line) -> int:
         found = work.load("free") or {"items": []}
         by = {x["no"]: x for x in found["items"]}
         try:
-            picked = found["items"] if a.picked == ["all"] else [by[int(k)] for part in a.picked for k in part.split(",") if k]
+            picked = (
+                found["items"]
+                if a.picked == ["all"]
+                else [by[int(k)] for part in a.picked for k in part.split(",") if k]
+            )
         except (ValueError, KeyError):
             print("There is no such number on the list. Look again with: gmst free", file=sys.stderr)
             return 2
@@ -109,7 +135,9 @@ def _free(a, line) -> int:
         r = free.set_aside([x["key"] for x in picked], line)
         line.end()
         for p in r["places"]:
-            print(f"Moved {p['folders']:,} {'folder' if p['folders'] == 1 else 'folders'} to {p['to']}. That frees no space yet: at least {size(p['frees'])} comes back when you empty it.")
+            print(
+                f"Moved {p['folders']:,} {'folder' if p['folders'] == 1 else 'folders'} to {p['to']}. That frees no space yet: at least {size(p['frees'])} comes back when you empty it."
+            )
         for s in r["skipped"]:
             print(f"  left alone: {s['path']} ({s['why']})")
         if r["folders"]:
@@ -125,19 +153,26 @@ def _free(a, line) -> int:
     for g in sums["groups"]:
         some = [x for x in found["items"] if x["group"] == g["id"]]
         print(f"\n{g['title']}: {size(g['frees'])}\n{g['about']}")
-        for x in some[:a.most]:
-            print(f"  {x['no']:>4}  {size(x['frees']):>9}  {x['path']}" + (f"  (not touched for {x['days']:,} days)" if x["days"] else ""))
+        for x in some[: a.most]:
+            print(
+                f"  {x['no']:>4}  {size(x['frees']):>9}  {x['path']}"
+                + (f"  (not touched for {x['days']:,} days)" if x["days"] else "")
+            )
         if len(some) > a.most:
             print(f"        and {len(some) - a.most:,} more. --most {len(some)} shows them all.")
     if found["left"]:
         print(f"\nLeft out: {len(found['left']):,}")
-        for x in found["left"][:a.most]:
+        for x in found["left"][: a.most]:
             print(f"        {size(x['size']):>9}  {x['path']}\n                   {x['why']}")
     if found["small"][0]:
         print(f"\n{found['small'][0]:,} smaller ones, {size(found['small'][1])} together, are not on the list.")
     if not found["all"]:
         print("\nIt ran out of time before it had seen every folder. Give it fewer folders to see the rest.")
-    print(f"\n{size(sums['frees'])} in {len(found['items']):,} folders. Nothing was changed.\nTo set some aside: gmst free --move 1,2 (or: --move all). You can put them back." if found["items"] else "\nNothing to suggest.")
+    print(
+        f"\n{size(sums['frees'])} in {len(found['items']):,} folders. Nothing was changed.\nTo set some aside: gmst free --move 1,2 (or: --move all). You can put them back."
+        if found["items"]
+        else "\nNothing to suggest."
+    )
     return 0
 
 
@@ -149,8 +184,13 @@ def _show(a, store: Store, line) -> int:
     d = byhand.show(store, a.folder, a.after)
     if a.json:
         return as_data(d)
-    print(clean(f"{d['folder'] or store.root}{', after the plan' if a.after else ''}: {d['files']:,} files, {size(d['bytes'])}") + "\n")
-    for r in d["in_it"][:a.most]:
+    print(
+        clean(
+            f"{d['folder'] or store.root}{', after the plan' if a.after else ''}: {d['files']:,} files, {size(d['bytes'])}"
+        )
+        + "\n"
+    )
+    for r in d["in_it"][: a.most]:
         print(clean(f"  {size(r['bytes']):>8}  {r['files']:>9,}  {r['name']}  (mostly {r['most']})"))
     if len(d["in_it"]) > a.most:
         print(f"  … and {len(d['in_it']) - a.most:,} more. --most {len(d['in_it'])} shows them all.")
@@ -160,7 +200,10 @@ def _show(a, store: Store, line) -> int:
 def _dupes(a, store: Store, line) -> int:
     if a.back:
         if left := byhand.keep_in_back(store):
-            print(f"{left:,} {'set stays' if left == 1 else 'sets stay'} as now, because you chose something for {'it' if left == 1 else 'them'} since.", file=sys.stderr)
+            print(
+                f"{left:,} {'set stays' if left == 1 else 'sets stay'} as now, because you chose something for {'it' if left == 1 else 'them'} since.",
+                file=sys.stderr,
+            )
     if a.keep:
         byhand.keep(store, a.keep)
     if a.keep_in:
@@ -173,7 +216,7 @@ def _dupes(a, store: Store, line) -> int:
     if a.back or a.keep or a.keep_in:
         print(f"{d['copies_set_aside']:,} copies would go to _Duplicates, {size(d['bytes_set_aside'])}. {_again(a)}")
         return 0
-    for g in d["sets"][:a.most]:
+    for g in d["sets"][: a.most]:
         print("\n" + clean(f"{size(g['size'])}  stays: {g['keep']}"))
         for p in g["stay_too"]:
             print(clean(f"        stays too: {p}"))
@@ -181,7 +224,9 @@ def _dupes(a, store: Store, line) -> int:
             print(clean(f"        set aside: {p}"))
     if len(d["sets"]) > a.most:
         print(f"\n… and {len(d['sets']) - a.most:,} more sets. --most {len(d['sets'])} shows them all.")
-    print(f"\n{len(d['sets']):,} sets{' with that in a path' if a.find else ''}. {d['copies_set_aside']:,} copies would go to _Duplicates, {size(d['bytes_set_aside'])}.")
+    print(
+        f"\n{len(d['sets']):,} sets{' with that in a path' if a.find else ''}. {d['copies_set_aside']:,} copies would go to _Duplicates, {size(d['bytes_set_aside'])}."
+    )
     if d["sets"]:
         print("To keep another copy: --keep FILE. To keep what is in one folder, everywhere: --keep-in FOLDER")
         if d["folders"]:
@@ -194,7 +239,9 @@ def _place(a, store: Store, line) -> int:
         byhand.unlearn(store, a.unlearn)
     if a.file:
         if bool(a.to) + a.stay + a.back != 1:
-            raise ValueError("Say where it goes: --in FOLDER, --stay to leave it where it is, or --back to let the plan decide.")
+            raise ValueError(
+                "Say where it goes: --in FOLDER, --stay to leave it where it is, or --back to let the plan decide."
+            )
         n = byhand.place(store, a.file, a.to or (byhand.STAY if a.stay else None))
         if a.json:
             return as_data({"files": n})
@@ -232,7 +279,12 @@ def _folders(a, store: Store, line) -> int:
             print(clean(f"{g['n']:>12,}      {g['name']}  [{g['key']}]"))
     if empty := [f["path"] for f in d["folders"] if not f["files"]]:
         print("\n" + clean(f"Nothing goes here yet: {', '.join(empty)}"))
-    print("\n" + clean(f"These are of the recipe {d['recipe']}. Others: {', '.join(r['id'] for r in d['recipes'])}. To use one: gmst plan {tools.quoted(a.path)} --recipe NAME"))
+    print(
+        "\n"
+        + clean(
+            f"These are of the recipe {d['recipe']}. Others: {', '.join(r['id'] for r in d['recipes'])}. To use one: gmst plan {tools.quoted(a.path)} --recipe NAME"
+        )
+    )
     if a.name or a.flat or a.back:
         print(_again(a))
     return 0
@@ -281,14 +333,33 @@ def _plan(a, store: Store, line) -> int:
     if a.recipe:
         store.set("recipe", recipe.load(a.recipe))
     opts = plan.settings(store)
-    opts |= {k: v for k, v in (("scans", a.scans), ("model_url", a.model_url), ("model", a.model),
-                               ("scope", "loose" if a.loose_only else None)) if v is not None}
+    opts |= {
+        k: v
+        for k, v in (
+            ("scans", a.scans),
+            ("model_url", a.model_url),
+            ("model", a.model),
+            ("scope", "loose" if a.loose_only else None),
+        )
+        if v is not None
+    }
     store.set("settings", opts)
     r = plan.make(store, line)
     line.end()
     p = plan.summary(store)
     if a.json:
-        return as_data(p | ({"every_move": [dict(m) for m in store.rows("SELECT src,dst,job,conf,why,size,n FROM moves ORDER BY dst")]} if a.full else {}))
+        return as_data(
+            p
+            | (
+                {
+                    "every_move": [
+                        dict(m) for m in store.rows("SELECT src,dst,job,conf,why,size,n FROM moves ORDER BY dst")
+                    ]
+                }
+                if a.full
+                else {}
+            )
+        )
     print(f"{p['moves']:,} of {p['files']:,} files would move.\n")
     for f in p["folders"]:
         if f["n"]:
@@ -327,7 +398,9 @@ def _apply(a, store: Store, line) -> int:
         raise ValueError("That is the id of another plan. Run gmst plan and read it first.")
     if a.json and not a.plan:
         raise ValueError("--json needs the plan that you read: --plan ID, as gmst plan printed it.")
-    if not a.plan and not sure(f"Move {n:,} files in {store.root}?", n, f"To say yes without a terminal, add: --plan {store.get('plan')['id']}"):
+    if not a.plan and not sure(
+        f"Move {n:,} files in {store.root}?", n, f"To say yes without a terminal, add: --plan {store.get('plan')['id']}"
+    ):
         return 0
     r = mover.apply(store, line, parts=parts)
     line.end()
@@ -350,8 +423,11 @@ def _leave(a, store: Store, line) -> int:
         store.set("stale", True)
     if a.json:
         return as_data({"left_alone": plan.alone(store)})
-    print("\n".join(["Left alone:", *(f"  {'all of this folder' if f == '.' else f}" for f in plan.alone(store))]) if plan.alone(store)
-          else "No folder is on the list.")
+    print(
+        "\n".join(["Left alone:", *(f"  {'all of this folder' if f == '.' else f}" for f in plan.alone(store))])
+        if plan.alone(store)
+        else "No folder is on the list."
+    )
     return 0
 
 
@@ -366,8 +442,11 @@ def _clear(a, store: Store, line) -> int:
         print(f"\n{g['title']}: {g['n']:,}, {size(g['bytes'])}\n{g['about']}")
         for x in g["items"]:
             print(f"  {size(x['size']):>8}  {(x['choice'] or '?'):<8} {x['path']}  ({x['why']})")
-    print(f"\nSet aside so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _SetAside when you run gmst plan and gmst apply."
-          if o["groups"] else "Nothing to suggest. Make a plan first with gmst plan.")
+    print(
+        f"\nSet aside so far: {o['discard']['n']:,}, {size(o['discard']['bytes'])}. They go to _SetAside when you run gmst plan and gmst apply."
+        if o["groups"]
+        else "Nothing to suggest. Make a plan first with gmst plan."
+    )
     return 0
 
 
@@ -394,13 +473,17 @@ def _alike(a, store: Store, line) -> int:
         gone = [i for g in sets for i in g["items"] if i["choice"] == "discard"]
         print(f"{len(gone):,} photos would go to _SetAside, {size(sum(i['size'] for i in gone))}. {_again(a)}")
         return 0
-    for g in sets[:a.most]:
-        print(f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} {'films' if g['film'] else 'photos'}")
+    for g in sets[: a.most]:
+        print(
+            f"\n{'One moment' if g['moment'] else 'Look the same'}, {len(g['items'])} {'films' if g['film'] else 'photos'}"
+        )
         for i in g["items"]:
             print(f"  {i['w']:>5} × {i['h']:<5} {size(i['size']):>8}  {i['path']}")
     if len(sets) > a.most:
         print(f"\n… and {len(sets) - a.most:,} more sets. --most {len(sets)} shows them all.")
-    print(f"\n{r['photos']:,} photos, {len(sets):,} sets that look the same. Nothing moves until you choose: --keep FILE, or look at them: gmst ui {tools.quoted(a.path)}")
+    print(
+        f"\n{r['photos']:,} photos, {len(sets):,} sets that look the same. Nothing moves until you choose: --keep FILE, or look at them: gmst ui {tools.quoted(a.path)}"
+    )
     return 0
 
 
@@ -408,8 +491,10 @@ def _runs(a, store: Store, line) -> int:
     if a.json:
         return as_data(mover.runs(store))
     for r in mover.runs(store):
-        print(f"{r['run']}  moved {r['moved']:,}  can be put back: {r['undoable']:,}"
-              + ("" if r["finished"] else "  (was interrupted)"))
+        print(
+            f"{r['run']}  moved {r['moved']:,}  can be put back: {r['undoable']:,}"
+            + ("" if r["finished"] else "  (was interrupted)")
+        )
     return 0
 
 
@@ -420,7 +505,13 @@ def _undo(a, store: Store, line) -> int:
     n = sum(f[3] for f in mover.to_undo(store, run))
     if a.json and not a.run and not a.journal:
         raise ValueError(f"--json needs the run, so that nothing goes back by accident. The last one: {run}")
-    if not a.run and not a.journal and not sure(f"Put {n:,} files of the run {run} back?", n, f"To say yes without a terminal, name the run: {run}"):
+    if (
+        not a.run
+        and not a.journal
+        and not sure(
+            f"Put {n:,} files of the run {run} back?", n, f"To say yes without a terminal, name the run: {run}"
+        )
+    ):
         return 0
     r = mover.undo(store, run, line)
     line.end()
@@ -434,9 +525,27 @@ def _undo(a, store: Store, line) -> int:
 
 
 # Those that look at one drive or folder, and those that need no such place.
-COMMANDS = {"scan": _scan, "plan": _plan, "apply": _apply, "runs": _runs, "undo": _undo, "show": _show, "dupes": _dupes, "place": _place,
-            "folders": _folders, "settings": _settings, "leave": _leave, "clear": _clear, "alike": _alike}
-ANYWHERE = {"where": lambda a, line: _found(where.find(" ".join(a.what)), a.json),
-            "recent": lambda a, line: _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json),
-            "mess": lambda a, line: _mess(mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line),  # it only weighs known places, so it may look where nothing is ever sorted
-            "free": _free, "pc": _pc}
+COMMANDS = {
+    "scan": _scan,
+    "plan": _plan,
+    "apply": _apply,
+    "runs": _runs,
+    "undo": _undo,
+    "show": _show,
+    "dupes": _dupes,
+    "place": _place,
+    "folders": _folders,
+    "settings": _settings,
+    "leave": _leave,
+    "clear": _clear,
+    "alike": _alike,
+}
+ANYWHERE = {
+    "where": lambda a, line: _found(where.find(" ".join(a.what)), a.json),
+    "recent": lambda a, line: _found(where.recent(scanner.check_root(a.path) if a.path else None), a.json),
+    "mess": lambda a, line: _mess(
+        mess.weigh(scanner.real(a.path) if a.path else None, line), a.json, line
+    ),  # it only weighs known places, so it may look where nothing is ever sorted
+    "free": _free,
+    "pc": _pc,
+}

@@ -22,22 +22,48 @@ def sketch(rows, sizes, seed=None):
             cell = s.sums.setdefault((a, b), [0, 0])
             cell[0] += c
             cell[1] += 1
-        if random.Random(a).random() < .3:
+        if random.Random(a).random() < 0.3:
             s.blocks()
     return {(*b["now"][:2], b["kind"]): (b["bytes"], b["n"]) for b in s.blocks()}, s
 
 
 @pytest.mark.parametrize("seed", [None, 1, 2, 3])
 def test_the_early_map_is_right_in_whatever_order_the_drive_lists_things(seed):
-    rows = [(20, 5, "Photos"), (21, 20, "Rome"), (22, 21, "Day 1"), (30, 5, "Windows"), (31, 30, "fonts"), (40, 5, ".secret")]
-    got, s = sketch(rows, [(22, "photo", 100), (21, "photo", 10), (20, "video", 5), (31, "other", 999), (40, "other", 999), (5, "document", 1)], seed)
-    assert got == {("Photos", "Rome", "photo"): (110, 2), ("Photos", "", "video"): (5, 1), ("", "", "document"): (1, 1),
-                   ("Windows", "fonts", "system"): (999, 1), (".secret", "", "system"): (999, 1)}
+    rows = [
+        (20, 5, "Photos"),
+        (21, 20, "Rome"),
+        (22, 21, "Day 1"),
+        (30, 5, "Windows"),
+        (31, 30, "fonts"),
+        (40, 5, ".secret"),
+    ]
+    got, s = sketch(
+        rows,
+        [
+            (22, "photo", 100),
+            (21, "photo", 10),
+            (20, "video", 5),
+            (31, "other", 999),
+            (40, "other", 999),
+            (5, "document", 1),
+        ],
+        seed,
+    )
+    assert got == {
+        ("Photos", "Rome", "photo"): (110, 2),
+        ("Photos", "", "video"): (5, 1),
+        ("", "", "document"): (1, 1),
+        ("Windows", "fonts", "system"): (999, 1),
+        (".secret", "", "system"): (999, 1),
+    }
     assert (s.files, s.bytes) == (6, 2114)
 
 
 def test_a_project_is_seen_as_one_on_the_early_map():
-    got, _ = sketch([(20, 5, "Code"), (21, 20, "site"), (22, 21, ".git"), (23, 21, "src"), (24, 21, "node_modules")], [(23, "other", 7), (22, "other", 2), (24, "other", 3)])
+    got, _ = sketch(
+        [(20, 5, "Code"), (21, 20, "site"), (22, 21, ".git"), (23, 21, "src"), (24, 21, "node_modules")],
+        [(23, "other", 7), (22, "other", 2), (24, "other", 3)],
+    )
     assert got == {("Code", "site", "project"): (12, 3)}
 
 
@@ -80,6 +106,7 @@ def test_the_count_is_exact_once_everything_was_gone_through(drive, monkeypatch)
     class Listed:
         files, list = 3, staticmethod(lambda folder, next_up=(): scan._entries(folder))
         weigh = staticmethod(lambda folder, rel, rebuilt, tick, rooms: (9, 8, 1, []))
+
     monkeypatch.setattr(scan.table, "can", lambda root: True)
     monkeypatch.setattr(scan.table, "read", lambda *a: Listed)
     job = {}
@@ -98,11 +125,12 @@ def test_a_first_plan_is_there_before_the_copies_are_looked_for(drive, monkeypat
         seen.update(app.job)
         seen["stale"] = store.get("stale")
         real(store, progress, stop)
+
     monkeypatch.setattr(server.dupes, "find", find)
     app.post_scan({})
     until = time.time() + 20
     while app.job["state"] == "running" and time.time() < until:
-        time.sleep(.02)
+        time.sleep(0.02)
     assert app.job["state"] == "done"
     assert seen["step"] == 2 and seen["draft"]["moves"] == 2 and seen["draft"]["places"][0]["one"]["dst"]
     assert seen["stale"], "a first plan may not be carried out as it is"
@@ -110,6 +138,7 @@ def test_a_first_plan_is_there_before_the_copies_are_looked_for(drive, monkeypat
 
 
 # ---- the window ----
+
 
 def test_the_page_in_the_window_needs_and_may_reach_nothing_else():
     page = window.page()
@@ -142,7 +171,7 @@ def test_closing_during_a_move_finishes_the_file_first():
     app, w = server.App(), Fake()
     app.job = {"state": "running", "name": "apply"}
     assert window._hurry(app, w) is False and window._hurry(app, w) is False
-    assert app.stop.is_set() and not w.gone.wait(.3)
+    assert app.stop.is_set() and not w.gone.wait(0.3)
     app.job["state"] = "done"
     assert w.gone.wait(3) and len(w.said) == 1
 
@@ -155,5 +184,6 @@ def test_closing_during_a_scan_just_closes():
 
 def test_the_window_is_not_offered_without_its_parts(monkeypatch):
     import sys
+
     monkeypatch.setitem(sys.modules, "webview", None)
     assert window.can() is False

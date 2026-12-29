@@ -25,16 +25,24 @@ from collections.abc import Callable
 from . import git, keep, names, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-LEAST = 3      # lines. A shorter one costs more to bring in than it saves
-MOST = 20      # fixes in one go: what a person can still look through
+LEAST = 3  # lines. A shorter one costs more to bring in than it saves
+MOST = 20  # fixes in one go: what a person can still look through
 HELPS = {"helpers", "helper", "support", "utils", "test-utils", "test_utils", "_helpers", "shared", "common"}
-_IMPORT = re.compile(r"import\b[ \t]*+([^'\";()=]*)(?<![\w$])from\s*+(['\"])([^'\"\n]+)\2[ \t]*+(;?)[ \t]*+(?=//|$)", re.M)
+_IMPORT = re.compile(
+    r"import\b[ \t]*+([^'\";()=]*)(?<![\w$])from\s*+(['\"])([^'\"\n]+)\2[ \t]*+(;?)[ \t]*+(?=//|$)", re.M
+)
 _LOADS = re.compile(r"import[ \t]*+(['\"])[^'\"\n]+\1[ \t]*+;?[ \t]*+(?=//|$)", re.M)
 _MOCKED = re.compile(r"\b(?:vi|jest)\s*\.\s*(?:mock|doMock|hoisted|unstable_mockModule|setMock)\s*(?:<[^()\n]*>)?\s*\(")
-_OWN_PLACE = re.compile(r"__dirname|__filename|__file__|__name__|__doc__|__package__|__spec__|__loader__|__path__|__builtins__|\bimport\.meta\b|\brequire\s*\(|\bimport\s*\(|\bglobals\(\)|\blocals\(\)|\b(?:sys\._getframe|inspect)\b|['\"`]\.\.?/|\barguments\b|\bthis\b")
+_OWN_PLACE = re.compile(
+    r"__dirname|__filename|__file__|__name__|__doc__|__package__|__spec__|__loader__|__path__|__builtins__|\bimport\.meta\b|\brequire\s*\(|\bimport\s*\(|\bglobals\(\)|\blocals\(\)|\b(?:sys\._getframe|inspect)\b|['\"`]\.\.?/|\barguments\b|\bthis\b"
+)
 _DRAWN = re.compile(r"</|/>")
-_ALL_COUNT = unused._BY_FOLDER | {"__tests__"}  # folders where a framework or a test runner takes every file for something of its own
-_TITLED = re.compile(r"\b(?:it|test|describe|suite)\s*(?:\.\w+)*\(\s*['\"`]|^[ \t]*(?:async )?def test_|^class Test", re.M)
+_ALL_COUNT = unused._BY_FOLDER | {
+    "__tests__"
+}  # folders where a framework or a test runner takes every file for something of its own
+_TITLED = re.compile(
+    r"\b(?:it|test|describe|suite)\s*(?:\.\w+)*\(\s*['\"`]|^[ \t]*(?:async )?def test_|^class Test", re.M
+)
 _PY_NOTE = re.compile(r"^\s*#(?!!)")
 _JS_NOTE = re.compile(r"^\s*(?://|/\*|\*)")
 _FOR_A_TOOL = re.compile(r"eslint|@ts-|prettier|@vitest|@jest|noqa|type:\s*ignore|biome|oxlint|istanbul|c8 ", re.I)
@@ -53,7 +61,9 @@ class Code:
         self.py = self.ext == ".py"
         w = None if self.py else shape.Words(text, self.ext)
         self.file = unused.read(path, text, self.ext, words=w)
-        self.brings, _, self.odd = ([], 0, _star(text)) if self.py else _imports(text, w)  # odd: why nobody can be sure of the names in it
+        self.brings, _, self.odd = (
+            ([], 0, _star(text)) if self.py else _imports(text, w)
+        )  # odd: why nobody can be sure of the names in it
         self.takes = _py_takes(text) if self.py else _js_takes(self.brings)
         self.titled = bool(_TITLED.search(text))
         self.own: dict[str, int] = defaultdict(int)
@@ -67,7 +77,11 @@ class Code:
         if self._names is None:
             if self.py:
                 try:
-                    self._names = {s.get_name() for s in symtable.symtable(self.text, "x", "exec").get_symbols() if s.is_assigned() or s.is_imported() and s.get_name() not in self.takes}
+                    self._names = {
+                        s.get_name()
+                        for s in symtable.symtable(self.text, "x", "exec").get_symbols()
+                        if s.is_assigned() or s.is_imported() and s.get_name() not in self.takes
+                    }
                 except (SyntaxError, ValueError):
                     self._names = set()
             else:
@@ -76,14 +90,16 @@ class Code:
 
     def gives(self, name: str) -> bool:
         """Can others bring it in already?"""
-        return any(p.offered for p in self.file.pieces if p.name == name and p.of < 0) or any(name in some.values() for where, some in self.file.gives if not where and some)
+        return any(p.offered for p in self.file.pieces if p.name == name and p.of < 0) or any(
+            name in some.values() for where, some in self.file.gives if not where and some
+        )
 
     def functions(self):
         """(name, piece, its text without “export”) of each that begins and ends with its own lines."""
         for p in self.file.pieces:
             if p.kind != "function" or p.of >= 0 or p.end - p.line + 1 < LEAST or self.own.get(p.name) != 1:
                 continue
-            some = self.lines[p.line - 1:p.end]
+            some = self.lines[p.line - 1 : p.end]
             head = r"@|(?:async )?def " if self.py else r"(?:export )?(?:(?:async )?function\b|const )"
             if re.match(head, some[0]) and (self.py or re.fullmatch(r"\}\)?;?", some[-1])):
                 yield p.name, p, re.sub(r"^export ", "", "\n".join(some))
@@ -94,11 +110,15 @@ def _imports(text: str, w: shape.Words | None = None) -> tuple[list[re.Match], i
     w = w or shape.Words(text, ".ts")
     out, end, odd = [], -1, "begins with a mark that nobody sees" if text.startswith("\ufeff") else ""
     for i, x in enumerate(w.words):
-        if x != "import" or w.words[i - 1:i] == ["."] or w.words[i + 1:i + 2] in (["("], ["."], [":"], [","], ["="], ["}"], [")"]):
+        if (
+            x != "import"
+            or w.words[i - 1 : i] == ["."]
+            or w.words[i + 1 : i + 2] in (["("], ["."], [":"], [","], ["="], ["}"], [")"])
+        ):
             continue
         at = w.at[i]
         m = _IMPORT.match(text, at)
-        if (m or (loads := _LOADS.match(text, at))) and text[at - 1:at] in ("", "\n"):
+        if (m or (loads := _LOADS.match(text, at))) and text[at - 1 : at] in ("", "\n"):
             out += [m] if m else []
             end = text.find("\n", (m or loads).end())
             end = len(text) if end < 0 else end
@@ -119,7 +139,7 @@ def _js_takes(some: list[re.Match]) -> dict[str, tuple[str, str, bool]]:
         for x in braces[1].split(",") if braces else ():
             if got := re.fullmatch(r"\s*(type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*", x):
                 out[got[3] or got[2]] = (where, got[2], only or bool(got[1]))
-        rest = said[:braces.start()] if braces else said
+        rest = said[: braces.start()] if braces else said
         if got := re.search(r"\*\s*as\s+([\w$]+)", rest):
             out[got[1]] = (where, "*", only)
         if got := re.match(r"([A-Za-z_$][\w$]*)", rest):
@@ -140,12 +160,28 @@ def _py_takes(text: str) -> dict[str, tuple[str, str, bool]]:
 
 
 def _star(text: str) -> str:
-    return "brings in all the names of another file, with a *" if any(isinstance(x, ast.ImportFrom) and x.names[0].name == "*" for x in ast.walk(shape.tree(text) or ast.Module([], []))) else ""
+    return (
+        "brings in all the names of another file, with a *"
+        if any(
+            isinstance(x, ast.ImportFrom) and x.names[0].name == "*"
+            for x in ast.walk(shape.tree(text) or ast.Module([], []))
+        )
+        else ""
+    )
 
 
 def _plain(x: ast.AST | None) -> bool:
     """A value that nobody can change, or one that has a name of its own."""
-    return x is None or isinstance(x, (ast.Constant, ast.Name)) or isinstance(x, ast.Attribute) and _plain(x.value) or isinstance(x, ast.UnaryOp) and _plain(x.operand) or isinstance(x, ast.Tuple) and all(map(_plain, x.elts))
+    return (
+        x is None
+        or isinstance(x, (ast.Constant, ast.Name))
+        or isinstance(x, ast.Attribute)
+        and _plain(x.value)
+        or isinstance(x, ast.UnaryOp)
+        and _plain(x.operand)
+        or isinstance(x, ast.Tuple)
+        and all(map(_plain, x.elts))
+    )
 
 
 def _outside(c: Code, name: str, raw: str) -> set[str]:
@@ -162,7 +198,10 @@ def _outside(c: Code, name: str, raw: str) -> set[str]:
         table = symtable.symtable(raw, "x", "exec")
     except (SyntaxError, ValueError):
         raise Leave("cannot be read by itself") from None
-    out, todo = {s.get_name() for s in table.get_symbols()}, table.get_children()  # at the top: the types of its parameters, and what they are when nobody says
+    out, todo = (
+        {s.get_name() for s in table.get_symbols()},
+        table.get_children(),
+    )  # at the top: the types of its parameters, and what they are when nobody says
     while todo:
         t = todo.pop()
         todo += t.get_children()
@@ -177,11 +216,19 @@ class Repo:
 
     def __init__(self, repo: str, at: str, product: bool, progress: Progress, cancelled: Callable[[], bool]):
         every = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in git.files(repo, at)]
-        want = [(p, b, e) for p, b, e, size in every if size < work.MOST and e in unused.READS - {".dart"} | {".json", ".toml"} and not work.aside(p) and not tools._aside(p) and p != keep.FILE]
+        want = [
+            (p, b, e)
+            for p, b, e, size in every
+            if size < work.MOST
+            and e in unused.READS - {".dart"} | {".json", ".toml"}
+            and not work.aside(p)
+            and not tools._aside(p)
+            and p != keep.FILE
+        ]
         self.product, self.there = product, {p for p, *_ in every}
         self.known, self.at = unused.Repo(), {}
         self.code: dict[str, Code] = {}
-        self.ends: dict[str, bool] = {}    # does it end its lines the way of Windows?
+        self.ends: dict[str, bool] = {}  # does it end its lines the way of Windows?
         self.modern: dict[str, bool] = {}  # folders with a package.json: does it say that all in it are modules?
         for i, ((path, _, ext), raw) in enumerate(zip(want, git.read(repo, [w[1] for w in want]))):
             if i % 200 == 0:
@@ -231,14 +278,26 @@ class Repo:
     def pack(self, path: str) -> str:
         """The nearest folder above it that is a project of its own."""
         d = posixpath.dirname(path)
-        while d and not any(posixpath.join(d, n) in self.there for n in ("package.json", "tsconfig.json", "pyproject.toml", "setup.py")):
+        while d and not any(
+            posixpath.join(d, n) in self.there for n in ("package.json", "tsconfig.json", "pyproject.toml", "setup.py")
+        ):
             d = posixpath.dirname(d)
         return d
 
 
 # ---- the plan ----
 
-def plan(repo: str, at: str, drop: set[str] | frozenset = frozenset(), most: int = MOST, product: bool = False, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, only: set[str] | None = None) -> dict:
+
+def plan(
+    repo: str,
+    at: str,
+    drop: set[str] | frozenset = frozenset(),
+    most: int = MOST,
+    product: bool = False,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    only: set[str] | None = None,
+) -> dict:
     """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan."""
     here, stays = Repo(repo, at, product, progress, cancelled), keep.read(repo, at)
     fixes: list[dict] = []
@@ -249,9 +308,15 @@ def plan(repo: str, at: str, drop: set[str] | frozenset = frozenset(), most: int
         some, edges = _round(here, stays, drop, only)
         if not some or len(fixes) >= most:
             return {"fixes": fixes, "edges": edges, "more": len(some)}
-        touched: set[str] = set()  # one that needs a file of this round waits for the next, as that file is another one then
+        touched: set[str] = (
+            set()
+        )  # one that needs a file of this round waits for the next, as that file is another one then
         for f in some:
-            its = {f["keep"], *f["copies"], *([posixpath.basename(f["keep"])] if f["new"] else [])}  # and two new files of one round never have the same name
+            its = {
+                f["keep"],
+                *f["copies"],
+                *([posixpath.basename(f["keep"])] if f["new"] else []),
+            }  # and two new files of one round never have the same name
             if len(fixes) < most and not touched & its:
                 touched |= its
                 fixes.append(_apply(here, f))
@@ -260,7 +325,9 @@ def plan(repo: str, at: str, drop: set[str] | frozenset = frozenset(), most: int
 ORDER = {"test": 0, "tool": 1, "product": 2}
 
 
-def _round(here: Repo, stays: list[dict], drop: set[str] | frozenset, only: set[str] | None) -> tuple[list[dict], list[dict]]:
+def _round(
+    here: Repo, stays: list[dict], drop: set[str] | frozenset, only: set[str] | None
+) -> tuple[list[dict], list[dict]]:
     """What can be merged now, the test helpers first, and what cannot."""
     groups: dict[tuple, list[tuple[Code, unused.Piece]]] = defaultdict(list)
     for path, c in here.code.items():
@@ -278,8 +345,15 @@ def _round(here: Repo, stays: list[dict], drop: set[str] | frozenset, only: set[
         for x in copies:
             by[here.pack(x[0].path)].append(x)
         about = {"name": name, "role": role, "lines": raw.count("\n") + 1}
-        for some in (x for x in by.values() if len(x) > 1 and about["lines"] * (len(x) - 1) >= len(x) + 2):  # each file gets a line that brings it in, so a very short one saves nothing
-            of = about | {"id": hashlib.sha1("\0".join([name, raw, *sorted(c.path for c, _ in some)]).encode("utf-8", "replace")).hexdigest()[:10], "at": sorted([c.path, p.line] for c, p in some)}
+        for some in (
+            x for x in by.values() if len(x) > 1 and about["lines"] * (len(x) - 1) >= len(x) + 2
+        ):  # each file gets a line that brings it in, so a very short one saves nothing
+            of = about | {
+                "id": hashlib.sha1(
+                    "\0".join([name, raw, *sorted(c.path for c, _ in some)]).encode("utf-8", "replace")
+                ).hexdigest()[:10],
+                "at": sorted([c.path, p.line] for c, p in some),
+            }
             try:
                 if of["id"] in drop:
                     raise Leave("was tried, and the tests did not pass with it")
@@ -289,7 +363,14 @@ def _round(here: Repo, stays: list[dict], drop: set[str] | frozenset, only: set[
             except Leave as e:
                 edges.append(of | {"why": str(e)})
         if len(by) > 1:
-            edges.append(about | {"id": "", "at": sorted([c.path, p.line] for c, p in copies), "why": "is in more than one package of this repository, so it needs a package that they share"})
+            edges.append(
+                about
+                | {
+                    "id": "",
+                    "at": sorted([c.path, p.line] for c, p in copies),
+                    "why": "is in more than one package of this repository, so it needs a package that they share",
+                }
+            )
     fixes.sort(key=lambda f: (ORDER[f["role"]], -f["lines"] * len(f["copies"]), f["name"], f["keep"], f["id"]))
     edges.sort(key=lambda e: (ORDER[e["role"]], -e["lines"] * (len(e["at"]) - 1), e["name"], e["at"]))
     return fixes, edges
@@ -302,7 +383,11 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
         raise Leave(f"goes by its own place, or by who calls it: {m[0].strip()}")
     if not py and _MOCKED.search(raw):
         raise Leave("sets up a mock, which works for the file that it is in")
-    if py and (top := shape.tree(raw)) and not all(map(_plain, [*top.body[0].args.defaults, *top.body[0].args.kw_defaults])):
+    if (
+        py
+        and (top := shape.tree(raw))
+        and not all(map(_plain, [*top.body[0].args.defaults, *top.body[0].args.kw_defaults]))
+    ):
         raise Leave("makes something once, when its file is loaded, and keeps it")
     keeps = re.compile(rf"(?<![\w$.]){re.escape(name)}\s*(?:\[|\.\s*(?!(?:call|apply|bind|name|length)\b)\w)")
     needs = None
@@ -329,7 +414,10 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
                 where, there, _ = c.takes[n]
                 if not py and any(n in _js_takes([m]) and _noted(c.text, m) for m in c.brings):
                     raise Leave(f"uses {n}, and a comment for a tool stands where that is brought in")
-                mine[n] = (tuple(here.places(c.path, where)) or (_spot(c, where) if where.startswith(".") else where), there)
+                mine[n] = (
+                    tuple(here.places(c.path, where)) or (_spot(c, where) if where.startswith(".") else where),
+                    there,
+                )
             elif not (hasattr(builtins, n) if py else n in names.EVERYWHERE):
                 raise Leave(f"uses {n}, and it cannot tell where that comes from")
         if needs is not None and mine != needs:
@@ -339,8 +427,16 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
     paths = {c.path for c, _ in copies}
 
     def able(c: Code) -> bool:
-        return not (c.titled or c.file.main or c.file.side or c.path.endswith("__init__.py")) and not here.reach([c.path]) & (paths - {c.path}) and (not py or all(_module(here, x, c.path) for x in paths - {c.path}))
-    good = sorted(((c, p) for c, p in copies if (c.gives(name) or HELPS & set(c.path.split("/")[:-1])) and able(c)), key=lambda x: (not x[0].gives(name), not HELPS & set(x[0].path.split("/")[:-1]), len(x[0].path), x[0].path))
+        return (
+            not (c.titled or c.file.main or c.file.side or c.path.endswith("__init__.py"))
+            and not here.reach([c.path]) & (paths - {c.path})
+            and (not py or all(_module(here, x, c.path) for x in paths - {c.path}))
+        )
+
+    good = sorted(
+        ((c, p) for c, p in copies if (c.gives(name) or HELPS & set(c.path.split("/")[:-1])) and able(c)),
+        key=lambda x: (not x[0].gives(name), not HELPS & set(x[0].path.split("/")[:-1]), len(x[0].path), x[0].path),
+    )
     f = f | {"needs": needs}
     if good:
         to = good[0][0].path
@@ -352,7 +448,11 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
         raise Leave("needs something that itself needs one of these files, so they would go round in a circle")
     if py and not all(_module(here, x, to) for x in paths):
         raise Leave("is in different folders, and only you know how one finds the other")
-    if py and any(where.startswith(".") for where, _, _ in (copies[0][0].takes[n] for n in needs)) and len({posixpath.dirname(p) for p in [*paths, to]}) > 1:
+    if (
+        py
+        and any(where.startswith(".") for where, _, _ in (copies[0][0].takes[n] for n in needs))
+        and len({posixpath.dirname(p) for p in [*paths, to]}) > 1
+    ):
         raise Leave("brings in something by its place next to it")
     return f | {"keep": to, "new": True, "copies": sorted(paths)}
 
@@ -367,7 +467,7 @@ def _spans(text: str) -> list[str]:
         return []
     w = shape.Words(text, ".ts")
     where = {at: i for i, at in enumerate(w.at)}
-    return [text[s:w.at[w.mate[where[s]]]] if s in where and where[s] in w.mate else text[s:] for s in starts]
+    return [text[s : w.at[w.mate[where[s]]]] if s in where and where[s] in w.mate else text[s:] for s in starts]
 
 
 def _in_a_mock(c: Code, name: str) -> bool:
@@ -382,7 +482,10 @@ def _in_a_mock(c: Code, name: str) -> bool:
 
 
 def _mocks(here: Repo, c: Code, path: str) -> bool:
-    return not c.py and any((m := re.match(r"\(\s*(?:import\(\s*)?['\"`]([^'\"`]+)", s)) and path in here.places(c.path, m[1]) for s in _spans(c.text))
+    return not c.py and any(
+        (m := re.match(r"\(\s*(?:import\(\s*)?['\"`]([^'\"`]+)", s)) and path in here.places(c.path, m[1])
+        for s in _spans(c.text)
+    )
 
 
 def _new_place(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> str:
@@ -400,27 +503,55 @@ def _new_place(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> 
         raise Leave("is in files of more than one kind: " + ", ".join(sorted(ends)))
     if py:
         name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", f["name"]).lower().strip("_")
-        name = f"{name}_helper".strip("_") if name in sys.stdlib_module_names or name.startswith("test") or not _can_be(name) else name
-        taken = {posixpath.splitext(posixpath.basename(p))[0].lower() for p in here.there | here.code.keys() if p.endswith(".py")} | {x.lower() for p in here.there for x in p.split("/")[:-1]} | {w.strip(".").split(".")[0].lower() for c in here.code.values() if c.py for w in c.file.takes}  # one name for two things, and Python takes the first that it finds
+        name = (
+            f"{name}_helper".strip("_")
+            if name in sys.stdlib_module_names or name.startswith("test") or not _can_be(name)
+            else name
+        )
+        taken = (
+            {
+                posixpath.splitext(posixpath.basename(p))[0].lower()
+                for p in here.there | here.code.keys()
+                if p.endswith(".py")
+            }
+            | {x.lower() for p in here.there for x in p.split("/")[:-1]}
+            | {w.strip(".").split(".")[0].lower() for c in here.code.values() if c.py for w in c.file.takes}
+        )  # one name for two things, and Python takes the first that it finds
     else:
         name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", "-", f["name"]).lower().strip("-$") or "helper"
         taken = set()
     above = folder.lower().split("/")
     last = max((i for i, x in enumerate(above) if x in ("test", "tests", "spec", "e2e")), default=-1)
-    if some := {"__tests__", "routes", "pages"} & set(above) or _ALL_COUNT & set(above[last + 1:]):
-        raise Leave(f"has no helper file to go to, and in {min(some)} every file counts as {'a test' if '__tests__' in some else 'a page' if some & {'routes', 'pages'} else 'something of its own'}")
+    if some := {"__tests__", "routes", "pages"} & set(above) or _ALL_COUNT & set(above[last + 1 :]):
+        raise Leave(
+            f"has no helper file to go to, and in {min(some)} every file counts as {'a test' if '__tests__' in some else 'a page' if some & {'routes', 'pages'} else 'something of its own'}"
+        )
     if not py:
-        inner = sorted({p[len(folder) + 1:].split("/")[0] for p in here.code if p.startswith(folder + "/") and "/" in p[len(folder) + 1:]} & HELPS)
-        folder = folder if posixpath.basename(folder) in HELPS else posixpath.join(folder, inner[0] if inner else "helpers")
+        inner = sorted(
+            {
+                p[len(folder) + 1 :].split("/")[0]
+                for p in here.code
+                if p.startswith(folder + "/") and "/" in p[len(folder) + 1 :]
+            }
+            & HELPS
+        )
+        folder = (
+            folder if posixpath.basename(folder) in HELPS else posixpath.join(folder, inner[0] if inner else "helpers")
+        )
     stems = {posixpath.splitext(p)[0].lower() for p in here.there | here.code.keys()}
     for n in range(1, 50):
         stem = posixpath.join(folder, name + ("" if n == 1 else f"_{n}" if py else f"-{n}"))
-        if stem.lower() not in stems and posixpath.basename(stem) not in taken and not any(p.startswith(stem + "/") for p in here.there):
+        if (
+            stem.lower() not in stems
+            and posixpath.basename(stem) not in taken
+            and not any(p.startswith(stem + "/") for p in here.there)
+        ):
             return stem + ext
     raise Leave("has no free name to go to")
 
 
 # ---- how one file brings in another ----
+
 
 def _can_be(name: str) -> bool:
     return name.isidentifier() and not keyword.iskeyword(name)
@@ -435,7 +566,12 @@ def _module(here: Repo, path: str, to: str) -> str:
     near = {p: c for p, c in here.code.items() if c.py and posixpath.dirname(p) == folder and (c.file.main or not main)}
     if folder == posixpath.dirname(to):
         dot = "." * (posixpath.join(folder, "__init__.py") in here.there)
-        if main and not any(where.startswith(".") == bool(dot) and any(posixpath.dirname(x) == folder for x in here.places(p, where)) for p, c in near.items() for where, _, _ in c.takes.values() if dot or "." not in where):
+        if main and not any(
+            where.startswith(".") == bool(dot) and any(posixpath.dirname(x) == folder for x in here.places(p, where))
+            for p, c in near.items()
+            for where, _, _ in c.takes.values()
+            if dot or "." not in where
+        ):
             return ""
         if dot or not any(p != to and posixpath.basename(p) == posixpath.basename(to) for p in here.there):
             return dot + name
@@ -457,22 +593,34 @@ def _spec(here: Repo, c: Code, to: str) -> str:
             for where, _, _ in x.takes.values():
                 if where.startswith("."):
                     end = posixpath.splitext(where)[1]
-                    if end in unused.READS or _spot(x, where) not in here.there:  # ./beds.json says nothing about ./beds
+                    if (
+                        end in unused.READS or _spot(x, where) not in here.there
+                    ):  # ./beds.json says nothing about ./beds
                         return "ts" if end in shape.TS else "js" if end in shape.JS else ""
         return None
+
     how = style([c])
     if how is None:
-        how = style([x for p, x in sorted(here.code.items()) if posixpath.dirname(p) == posixpath.dirname(c.path) and not x.py])
+        how = style(
+            [x for p, x in sorted(here.code.items()) if posixpath.dirname(p) == posixpath.dirname(c.path) and not x.py]
+        )
     if how is None:
         d = posixpath.dirname(c.path)
         while d and d not in here.modern:
             d = posixpath.dirname(d)
         how = "js" if here.modern.get(d) else ""
     how = how or "js" * (c.ext in (".mts", ".mjs"))  # Node asks for it there
-    return stem + ("" if not how else ext if how == "ts" else {".ts": ".js", ".tsx": ".js", ".mts": ".mjs", ".cts": ".cjs"}.get(ext, ext))
+    return stem + (
+        ""
+        if not how
+        else ext
+        if how == "ts"
+        else {".ts": ".js", ".tsx": ".js", ".mts": ".mjs", ".cts": ".cjs"}.get(ext, ext)
+    )
 
 
 # ---- the change itself ----
+
 
 def _apply(here: Repo, f: dict) -> dict:
     """Makes the fix in here.code, and says what it changed."""
@@ -484,7 +632,7 @@ def _apply(here: Repo, f: dict) -> dict:
         c = here.code[to]
         p = next(p for p in c.file.pieces if p.name == name and p.of < 0)
         if not c.py and not c.gives(name):
-            texts[to] = "\n".join([*c.lines[:p.line - 1], "export " + c.lines[p.line - 1], *c.lines[p.line:]])
+            texts[to] = "\n".join([*c.lines[: p.line - 1], "export " + c.lines[p.line - 1], *c.lines[p.line :]])
     for path in f["copies"]:
         texts[path] = _brought(here, here.code[path], f, to)
     if f["new"]:
@@ -495,7 +643,12 @@ def _apply(here: Repo, f: dict) -> dict:
 
     def out(path: str) -> str:
         return here.code[path].text.replace("\n", "\r\n") if here.ends[path] else here.code[path].text
-    return {k: f[k] for k in ("id", "name", "role", "lines", "keep", "new", "at")} | {"saves": f["lines"] * (len(f["at"]) - 1), "texts": {p: out(p) for p in texts}, "added": {to: out(to)} if f["new"] else {}}
+
+    return {k: f[k] for k in ("id", "name", "role", "lines", "keep", "new", "at")} | {
+        "saves": f["lines"] * (len(f["at"]) - 1),
+        "texts": {p: out(p) for p in texts},
+        "added": {to: out(to)} if f["new"] else {},
+    }
 
 
 def _above(c: Code, line: int) -> list[str]:
@@ -503,9 +656,16 @@ def _above(c: Code, line: int) -> list[str]:
     note, at = _PY_NOTE if c.py else _JS_NOTE, line - 1
     while at > 0 and note.match(c.lines[at - 1]):
         at -= 1
-    some = c.lines[at:line - 1]
-    half = not c.py and "\n".join(some).count("/*") != "\n".join(some).count("*/") or some[:1] and some[0].lstrip().startswith("*")
-    return [] if at == 0 or half or any(map(_FOR_A_TOOL.search, some)) else some  # at the very top of a file it speaks of the file
+    some = c.lines[at : line - 1]
+    half = (
+        not c.py
+        and "\n".join(some).count("/*") != "\n".join(some).count("*/")
+        or some[:1]
+        and some[0].lstrip().startswith("*")
+    )
+    return (
+        [] if at == 0 or half or any(map(_FOR_A_TOOL.search, some)) else some
+    )  # at the very top of a file it speaks of the file
 
 
 def _style(c: Code) -> tuple[str, str]:
@@ -530,11 +690,17 @@ def _whole(f: dict, first: Code, to: str, note: list[str]) -> str:
             where = posixpath.relpath(_spot(first, where), posixpath.dirname(to))
             where = where if where.startswith(".") else "./" + where
         if there in ("*", "default"):
-            out.append(f"import {'type ' if only else ''}{'* as ' if there == '*' else ''}{n} from {quote}{where}{quote}{end}")
+            out.append(
+                f"import {'type ' if only else ''}{'* as ' if there == '*' else ''}{n} from {quote}{where}{quote}{end}"
+            )
         else:
             heads[where, only].append(there if there == n else f"{there} as {n}")
     for (where, only), some in sorted(heads.items()):
-        out.append(f"from {where} import {', '.join(some)}" if first.py else f"import {'type ' if only else ''}{{ {', '.join(some)} }} from {quote}{where}{quote}{end}")
+        out.append(
+            f"from {where} import {', '.join(some)}"
+            if first.py
+            else f"import {'type ' if only else ''}{{ {', '.join(some)} }} from {quote}{where}{quote}{end}"
+        )
     gap = [""] * (1 + first.py) if out else []
     return "\n".join([*out, *gap, *note, ("" if first.py else "export ") + f["raw"], ""])
 
@@ -554,24 +720,35 @@ def _brought(here: Repo, c: Code, f: dict, to: str) -> str:
     if c.py:
         line, at, body = f"from {_module(here, c.path, to)} import {name}", 0, shape.tree(c.text).body
         for x in body:
-            if x.end_lineno < p.line and (isinstance(x, (ast.Import, ast.ImportFrom)) or x is body[0] and isinstance(x, ast.Expr) and isinstance(x.value, ast.Constant)):
+            if x.end_lineno < p.line and (
+                isinstance(x, (ast.Import, ast.ImportFrom))
+                or x is body[0]
+                and isinstance(x, ast.Expr)
+                and isinstance(x.value, ast.Constant)
+            ):
                 at = x.end_lineno
         text = "\n".join([*lines[:at], line, *lines[at:]])
-        return text if work.role(c.path) == "product" else _py_tidy(text, f["needs"])  # in a product somebody may bring in a name from here
+        return (
+            text if work.role(c.path) == "product" else _py_tidy(text, f["needs"])
+        )  # in a product somebody may bring in a name from here
     text = _js_tidy("\n".join(lines), f["needs"])
     quote, end = _style(c)
     spec = _spec(here, c, to)
-    if m := next((m for m in _imports(text)[0] if m[3] == spec and re.fullmatch(r"\{[^{}\n]*\}", m[1].strip())), None):  # it brings in something from there already
+    if m := next(
+        (m for m in _imports(text)[0] if m[3] == spec and re.fullmatch(r"\{[^{}\n]*\}", m[1].strip())), None
+    ):  # it brings in something from there already
         inside = m[1].strip()[1:-1].strip().rstrip(",")
-        text = f"{text[:m.start()]}import {{ {inside}, {name} }} from {m[2]}{spec}{m[2]}{m[4]}{text[m.end():]}"
+        text = f"{text[: m.start()]}import {{ {inside}, {name} }} from {m[2]}{spec}{m[2]}{m[4]}{text[m.end() :]}"
     else:
         at = _imports(text)[1]
         line = f"import {{ {name} }} from {quote}{spec}{quote}{end}"
         if at >= 0:
             text = f"{text[:at]}\n{line}{text[at:]}"
         else:
-            head = re.match(r"(?:#![^\n]*\n)?(?:[ \t]*(?://[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|['\"]use \w+['\"];?)[ \t]*\n)*\n?", text)
-            text = f"{text[:head.end()]}{line}\n\n{text[head.end():]}"
+            head = re.match(
+                r"(?:#![^\n]*\n)?(?:[ \t]*(?://[^\n]*|/\*(?:[^*]|\*(?!/))*\*/|['\"]use \w+['\"];?)[ \t]*\n)*\n?", text
+            )
+            text = f"{text[: head.end()]}{line}\n\n{text[head.end() :]}"
     if p.offered:  # somebody may bring it in from here
         at = _imports(text)[1]
         text = f"{text[:at]}\n\nexport {{ {name} }}{end}{text[at:]}"
@@ -580,8 +757,10 @@ def _brought(here: Repo, c: Code, f: dict, to: str) -> str:
 
 def _noted(text: str, m: re.Match) -> bool:
     """Is there a comment for a tool, above this import or behind it?"""
-    above = text[:m.start()].rstrip("\n").rpartition("\n")[2]
-    return bool(_JS_NOTE.match(above) and _FOR_A_TOOL.search(above) or _FOR_A_TOOL.search(text[m.end():].partition("\n")[0]))
+    above = text[: m.start()].rstrip("\n").rpartition("\n")[2]
+    return bool(
+        _JS_NOTE.match(above) and _FOR_A_TOOL.search(above) or _FOR_A_TOOL.search(text[m.end() :].partition("\n")[0])
+    )
 
 
 def _js_tidy(text: str, some_names) -> str:
@@ -595,19 +774,23 @@ def _js_tidy(text: str, some_names) -> str:
             braces = re.search(r"\{([^{}]*)\}", m[1])
             some = [x for x in braces[1].split(",") if x.strip()] if braces else []
             left = [x for x in some if x.split()[-1] != n]
-            if re.search(rf"(?<![\w$]){re.escape(n)}(?![\w$])", text[:m.start()] + text[m.end():]) or "//" in m[1] or "/*" in m[1]:
+            if (
+                re.search(rf"(?<![\w$]){re.escape(n)}(?![\w$])", text[: m.start()] + text[m.end() :])
+                or "//" in m[1]
+                or "/*" in m[1]
+            ):
                 break
-            before = m[1][:braces.start()].strip().rstrip(",").strip() if braces else ""
+            before = m[1][: braces.start()].strip().rstrip(",").strip() if braces else ""
             if left and len(left) < len(some):
                 inside = "{" + ",".join(left).rstrip() + (",\n}" if "\n" in braces[1] else " }")
-                new = f"import {m[1][:braces.start()]}{inside} from {m[2]}{m[3]}{m[2]}{m[4]}"
+                new = f"import {m[1][: braces.start()]}{inside} from {m[2]}{m[3]}{m[2]}{m[4]}"
             elif len(left) < len(some) and before not in ("", "type"):
                 new = f"import {before} from {m[2]}{m[3]}{m[2]}{m[4]}"
             elif len(left) < len(some) or not some and "," not in m[1]:
                 new = ""
             else:
                 break
-            text = text[:m.start()] + new + text[m.end() + (not new and text[m.end():m.end() + 1] == "\n"):]
+            text = text[: m.start()] + new + text[m.end() + (not new and text[m.end() : m.end() + 1] == "\n") :]
             break
     return text
 
@@ -616,30 +799,60 @@ def _py_tidy(text: str, some_names) -> str:
     for n in some_names:
         tree = shape.tree(text)
         for x in tree.body if tree else ():
-            if not isinstance(x, (ast.Import, ast.ImportFrom)) or not any((a.asname or a.name.split(".")[0]) == n for a in x.names):
+            if not isinstance(x, (ast.Import, ast.ImportFrom)) or not any(
+                (a.asname or a.name.split(".")[0]) == n for a in x.names
+            ):
                 continue
             lines = text.split("\n")
-            line, rest = lines[x.lineno - 1], "\n".join([*lines[:x.lineno - 1], *lines[x.end_lineno:]])
+            line, rest = lines[x.lineno - 1], "\n".join([*lines[: x.lineno - 1], *lines[x.end_lineno :]])
             if x.end_lineno > x.lineno or re.search(rf"\b{re.escape(n)}\b", rest) or "#" in line or ";" in line:
                 break
-            left = [a.name + (f" as {a.asname}" if a.asname else "") for a in x.names if (a.asname or a.name.split(".")[0]) != n]
+            left = [
+                a.name + (f" as {a.asname}" if a.asname else "")
+                for a in x.names
+                if (a.asname or a.name.split(".")[0]) != n
+            ]
             head = "import " if isinstance(x, ast.Import) else f"from {'.' * x.level}{x.module or ''} import "
-            text = "\n".join([*lines[:x.lineno - 1], *([head + ", ".join(left)] if left else []), *lines[x.end_lineno:]])
+            text = "\n".join(
+                [*lines[: x.lineno - 1], *([head + ", ".join(left)] if left else []), *lines[x.end_lineno :]]
+            )
             break
     return text
 
 
 # ---- what is kept of it ----
 
-def look(repo: str, version: str = "HEAD", most: int = MOST, product: bool = False, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+
+def look(
+    repo: str,
+    version: str = "HEAD",
+    most: int = MOST,
+    product: bool = False,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
     """Makes the plan and keeps it. Its id is what a person or an agent says yes to."""
     at = (git.ask(repo, "rev-parse", "--verify", "-q", git._named(version) + "^{commit}") or "").strip()
     if not at:
         raise ValueError(f"{repo} cannot be read with git at {version}.")
     began = time.time()
     got = plan(repo, at, most=most, product=product, progress=progress, cancelled=cancelled)
-    out = {"at": time.time(), "took": round(time.time() - began, 1), "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "version": version, "commit": at, "most": most, "product": product,
-           "id": hashlib.sha1("\0".join([at, *(f["id"] for f in got["fixes"])]).encode()).hexdigest()[:8],
-           "fixes": [{k: v for k, v in f.items() if k not in ("texts", "added")} | {"files": sorted({*f["texts"], *f["added"]})} for f in got["fixes"]], "edges": got["edges"], "more": got["more"]}
+    out = {
+        "at": time.time(),
+        "took": round(time.time() - began, 1),
+        "repo": repo,
+        "name": os.path.basename(repo.rstrip("/\\")),
+        "version": version,
+        "commit": at,
+        "most": most,
+        "product": product,
+        "id": hashlib.sha1("\0".join([at, *(f["id"] for f in got["fixes"])]).encode()).hexdigest()[:8],
+        "fixes": [
+            {k: v for k, v in f.items() if k not in ("texts", "added")} | {"files": sorted({*f["texts"], *f["added"]})}
+            for f in got["fixes"]
+        ],
+        "edges": got["edges"],
+        "more": got["more"],
+    }
     work.save("fix", out)
     return out

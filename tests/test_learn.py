@@ -56,7 +56,9 @@ def test_the_same_sender_with_another_kind_of_paper_is_not_the_same(drive):
     before = drive.look()
     choose(drive, "Downloads/Norvane invoice 1.txt", "home")
     plan.make(drive.store)
-    assert {p: d for p, d in drive.moves().items() if "invoice" not in p} == {p: d for p, d in before.items() if "invoice" not in p}
+    assert {p: d for p, d in drive.moves().items() if "invoice" not in p} == {
+        p: d for p, d in before.items() if "invoice" not in p
+    }
 
 
 def test_a_name_that_says_nothing_teaches_nothing(drive):
@@ -81,7 +83,7 @@ def test_a_name_in_common_takes_two_and_is_marked_as_not_certain(drive):
     choose(drive, f"Downloads/{names[1]}.pdf", "home")
     plan.make(drive.store)
     assert drive.moves()[f"Downloads/{names[2]}.pdf"].startswith("Documents/Personal/Home")
-    assert why(drive, f"Downloads/{names[2]}.pdf")["conf"] < .8
+    assert why(drive, f"Downloads/{names[2]}.pdf")["conf"] < 0.8
     choose(drive, f"Downloads/{names[1]}.pdf", "legal")  # now they disagree
     plan.make(drive.store)
     assert drive.moves()[f"Downloads/{names[2]}.pdf"].startswith("_Review")
@@ -97,7 +99,9 @@ def test_taking_a_choice_back_takes_the_lesson_back(drive):
     with drive.store.db as db:
         db.execute("DELETE FROM overrides")
     plan.make(drive.store)
-    assert drive.moves()["Downloads/Korvane Bescheid 2.pdf"].startswith("_Review") and not drive.store.rows("SELECT * FROM lessons")
+    assert drive.moves()["Downloads/Korvane Bescheid 2.pdf"].startswith("_Review") and not drive.store.rows(
+        "SELECT * FROM lessons"
+    )
 
 
 @pytest.mark.parametrize("name", ["Korvane 2.json", "Korvane 2.xyz", "Korvane 2.exe"])
@@ -122,9 +126,11 @@ def test_a_folder_with_a_name_is_not_moved_by_a_lesson(drive):
 
 # ---- between drives ----
 
+
 @pytest.fixture
 def two(drive, tmp_path):
     from conftest import Drive
+
     other = Drive(tmp_path / "other")
     yield drive, other
     other.store.close()
@@ -163,7 +169,9 @@ def test_what_was_chosen_here_comes_first(two):
     assert b.moves()[NEW].startswith("Documents/Legal")
     assert a.root and not b.store.rows("SELECT 1 FROM lessons WHERE folder='health'")
     plan.make(a.store)  # and neither wipes what the other learned
-    assert {x["folder"] for x in learn.elsewhere(a.store)} == {"legal"} and {x["folder"] for x in learn.elsewhere(b.store)} == {"health"}
+    assert {x["folder"] for x in learn.elsewhere(a.store)} == {"legal"} and {
+        x["folder"] for x in learn.elsewhere(b.store)
+    } == {"health"}
 
 
 def test_taken_back_on_one_drive_is_forgotten_on_all_at_once(two):
@@ -179,12 +187,14 @@ def test_forgotten_from_another_drive_stays_forgotten_after_the_next_plan_there(
     teach(a)
     b.put(NEW)
     b.look()
-    lesson, = learn.elsewhere(b.store)
+    (lesson,) = learn.elsewhere(b.store)
     learn.forget(lesson["root"], lesson["path"])
     plan.make(a.store)
     plan.make(b.store)
     assert b.moves()[NEW].startswith("_Review") and not learn.elsewhere(b.store)
-    assert a.moves()["Downloads/Korvane Bescheid 1.pdf"].startswith("Documents/Personal/Health")  # the choice itself stands
+    assert a.moves()["Downloads/Korvane Bescheid 1.pdf"].startswith(
+        "Documents/Personal/Health"
+    )  # the choice itself stands
 
 
 def test_one_file_seen_from_two_roots_is_one_lesson(two):
@@ -192,6 +202,7 @@ def test_one_file_seen_from_two_roots_is_one_lesson(two):
     from conftest import Drive
 
     from gmst.store import Store
+
     a.put("Downloads/Brelthorn Übergabe.pdf", "Brelthorn Übergabe")
     a.look()
     choose(a, "Downloads/Brelthorn Übergabe.pdf", "home")

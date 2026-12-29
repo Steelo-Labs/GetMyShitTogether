@@ -18,8 +18,20 @@ def paper(number: str, total: str, side: int = 1000):
     """An invoice of one shop: all the same but its number and its total."""
     im = Image.new("RGB", (side, side * 4 // 3), "white")
     draw, font = ImageDraw.Draw(im), ImageFont.load_default(26)
-    lines = ["Lantern Hardware Ltd", "12 Quay Street, Porthaven", "Invoice " + number, "", "Paint, white, 5 litres      24.00", "Brushes, set of three        9.50",
-             "Masking tape                 3.20", "Sandpaper, fine              4.10", "", "Total " + total, "Thank you for your custom", "Please pay within thirty days"]
+    lines = [
+        "Lantern Hardware Ltd",
+        "12 Quay Street, Porthaven",
+        "Invoice " + number,
+        "",
+        "Paint, white, 5 litres      24.00",
+        "Brushes, set of three        9.50",
+        "Masking tape                 3.20",
+        "Sandpaper, fine              4.10",
+        "",
+        "Total " + total,
+        "Thank you for your custom",
+        "Please pay within thirty days",
+    ]
     draw.rectangle((620, 0, side, 320), "navy")  # their sign
     for n, line in enumerate(lines):
         draw.text((80, 80 + n * 90), line, "black", font)
@@ -42,7 +54,7 @@ def test_any_part_of_a_photo_is_found_whatever_its_shape(drive, seed):
         im = scene(seed * 10 + n)
         drive.put(f"Trips/{n}.jpg", jpeg(im))
         w, h = im.size
-        a, b = rnd.uniform(.5, .85), rnd.uniform(.5, .85)
+        a, b = rnd.uniform(0.5, 0.85), rnd.uniform(0.5, 0.85)
         x, y = rnd.uniform(0, 1 - a) * w, rnd.uniform(0, 1 - b) * h
         part = im.crop((int(x), int(y), int(x + a * w), int(y + b * h)))
         drive.put(f"Downloads/part{n}.jpg", jpeg(ImageEnhance.Brightness(part).enhance(1.1) if n % 2 else part, 80))
@@ -53,10 +65,12 @@ def test_any_part_of_a_photo_is_found_whatever_its_shape(drive, seed):
 @needs
 def test_a_part_of_the_next_shot_is_not_the_same_photo(drive):
     """Two shots of one moment share nearly all of what is in them. Only the ball moved."""
+
     def shot(x):
         im = scene(3)
         ImageDraw.Draw(im).ellipse((x, 250, x + 130, 380), "white", "black", 6)
         return im
+
     drive.put("Trips/first.jpg", jpeg(shot(300)))
     drive.put("Downloads/part.jpg", jpeg(shot(520).crop((150, 80, 850, 600)), 85))
     assert sets(drive) == []
@@ -68,15 +82,15 @@ def test_a_part_of_the_next_shot_is_not_the_same_photo(drive):
 def test_a_copy_that_was_made_far_too_bright_is_found_whichever_is_the_better_one():
     """Real skies turn white. Here the bright half of the photo does."""
     ramp = Image.linear_gradient("L").rotate(90).resize((900, 675)).convert("RGB")
-    im = Image.blend(scene(5), ramp, .5).convert("L").convert("RGB")
+    im = Image.blend(scene(5), ramp, 0.5).convert("L").convert("RGB")
     bright = ImageEnhance.Brightness(im).enhance(1.8)
-    assert lies(bright, im) > .97 and lies(im, bright) > .97
+    assert lies(bright, im) > 0.97 and lies(im, bright) > 0.97
 
 
 @needs
 def test_a_copy_that_is_far_too_dark_is_the_whole_photo_and_not_a_part(drive):
     drive.put("Trips/a.jpg", jpeg(scene(4)))
-    drive.put("Downloads/dark.jpg", jpeg(ImageEnhance.Brightness(scene(4)).enhance(.25), 80))
+    drive.put("Downloads/dark.jpg", jpeg(ImageEnhance.Brightness(scene(4)).enhance(0.25), 80))
     assert sets(drive) == [["a.jpg", "dark.jpg"]]
     assert not any(i["crop"] for i in alike.groups(drive.store)[0]["items"])
 
@@ -88,11 +102,17 @@ def test_two_papers_of_one_shop_are_not_the_same_once_they_are_read(drive):
     drive.put("Downloads/b small.jpg", jpeg(paper("4938-26", "73.15").resize((700, 933)), 80))
     drive.look()
     words = "Lantern Hardware Ltd Invoice {} Paint white 5 litres 24.00 Brushes 9.50 Total {}"
-    for name, text in (("a", words.format("4411-07", "40.80")), ("b", words.format("4938-26", "73.15")), ("b small", words.format("4938-26", "78.15"))):
+    for name, text in (
+        ("a", words.format("4411-07", "40.80")),
+        ("b", words.format("4938-26", "73.15")),
+        ("b small", words.format("4938-26", "78.15")),
+    ):
         with drive.store.db:  # the last one was misread in one place
             drive.store.db.execute("UPDATE files SET text=? WHERE path=?", (text, f"Downloads/{name}.jpg"))
     alike.find(drive.store)
-    assert [sorted(i["path"] for i in g["items"]) for g in alike.groups(drive.store)] == [["Downloads/b small.jpg", "Downloads/b.jpg"]]
+    assert [sorted(i["path"] for i in g["items"]) for g in alike.groups(drive.store)] == [
+        ["Downloads/b small.jpg", "Downloads/b.jpg"]
+    ]
 
 
 def test_without_opencv_it_works_as_before_and_with_it_every_photo_is_looked_at_again(drive, monkeypatch):
@@ -125,6 +145,7 @@ def test_with_very_many_photos_each_one_keeps_fewer_corners():
 def test_a_photo_is_never_laid_on_a_single_point_of_another_one():
     """In screens of text many corners look like the same few of another one. Squeezed into a point, everything fits."""
     import numpy as np
+
     grey, corners = points.seen(scene(5, 500))
     point = (np.random.RandomState(1).rand(*corners[0].shape) / 100 + 200).astype("f4")
     assert points.lies_in((grey, corners), (points.seen(scene(6, 500))[0], (point, corners[1]))) is None
@@ -139,6 +160,7 @@ def test_a_dark_figure_that_moved_before_a_plain_sky_makes_another_photo(drive):
             draw.line((0, y, 900, y), (150 + y // 8, 180 + y // 8, 215 + y // 10))
         draw.ellipse((x, 90, x + 90, 230), (12, 12, 14))
         return im
+
     drive.put("Trips/first.jpg", jpeg(shot(180)))
     drive.put("Trips/second.jpg", jpeg(shot(600), 85))
     drive.put("Trips/none.jpg", jpeg(shot(2000), 85))
@@ -148,18 +170,20 @@ def test_a_dark_figure_that_moved_before_a_plain_sky_makes_another_photo(drive):
 @needs
 def test_what_was_laid_over_and_is_different_is_not_asked_about_in_another_way(monkeypatch):
     monkeypatch.setattr(alike, "is_part", lambda *_: True)
-    assert alike._covers("a", "b", lambda path: points.seen(scene(1 if path == "a" else 2, 500)), True) == .5  # nothing to go by
+    assert (
+        alike._covers("a", "b", lambda path: points.seen(scene(1 if path == "a" else 2, 500)), True) == 0.5
+    )  # nothing to go by
     assert alike._covers("a", "b", lambda path: points.seen(scene(1 if path == "a" else 2, 500)), False) == 0
     monkeypatch.setattr(points, "lies_in", lambda *_: 0)
     assert alike._covers("a", "b", lambda path: None, True) == 0
 
 
 @needs
-@pytest.mark.parametrize("side", [1, .7])
+@pytest.mark.parametrize("side", [1, 0.7])
 def test_a_darker_copy_of_a_part_is_a_part_too(drive, side):
     im = scene(8)
     part = im.crop((100, 60, 760, 560))
-    dark = ImageEnhance.Brightness(part).enhance(.4)
+    dark = ImageEnhance.Brightness(part).enhance(0.4)
     drive.put("Trips/a.jpg", jpeg(im))
     drive.put("Downloads/part.jpg", jpeg(part, 92))
     drive.put("Downloads/dark.jpg", jpeg(dark.resize((int(660 * side), int(500 * side))), 92))
@@ -170,9 +194,11 @@ def test_a_darker_copy_of_a_part_is_a_part_too(drive, side):
 @needs
 def test_what_fits_only_a_part_is_a_part_too(drive, monkeypatch):
     """The whole one may be too different by now to see that it holds this one."""
-    share = {("a", "part"): .5, ("a", "dark"): 0, ("part", "dark"): 1}
+    share = {("a", "part"): 0.5, ("a", "dark"): 0, ("part", "dark"): 1}
     monkeypatch.setattr(alike, "same", lambda *_: False)
-    monkeypatch.setattr(alike, "_covers", lambda whole, part, *_: share[tuple(os.path.basename(p)[:-4] for p in (whole, part))])
+    monkeypatch.setattr(
+        alike, "_covers", lambda whole, part, *_: share[tuple(os.path.basename(p)[:-4] for p in (whole, part))]
+    )
     monkeypatch.setattr(alike, "_shared", lambda *_: [(20, 0, 2), (9, 0, 1)])
     for name, side in (("dark", 660), ("part", 640), ("a", 900)):
         drive.put(f"Trips/{name}.jpg", jpeg(scene(8, side)))
@@ -183,6 +209,7 @@ def test_what_fits_only_a_part_is_a_part_too(drive, monkeypatch):
 def test_an_opencv_that_does_not_start_leaves_the_search_as_it_was(drive, monkeypatch):
     def broken():
         raise ImportError("a library is missing")
+
     drive.put("Trips/a.jpg", jpeg(scene(1)))
     drive.put("Downloads/small.jpg", jpeg(scene(1).resize((600, 450)), 80))
     monkeypatch.setattr(points, "_cv", broken)

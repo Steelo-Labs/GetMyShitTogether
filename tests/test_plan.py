@@ -42,12 +42,27 @@ def test_two_folders_with_one_name_are_not_mixed(drive):
 
 
 def test_every_name_for_one_kind_of_media_is_one_place(drive):
-    for n, p in enumerate(("Pictures/a.jpg", "Photos/2020/b.jpg", "My Pictures/Rome 2019/c.jpg", "Phone backup/DCIM/d.jpg",
-                           "Images/e.jpg", "Music/Radiohead/OK Computer/1.mp3", "Audio/f.mp3", "Music and audio/g.mp3",
-                           "Videos/h.mp4", "Movies/i.mkv")):
+    for n, p in enumerate(
+        (
+            "Pictures/a.jpg",
+            "Photos/2020/b.jpg",
+            "My Pictures/Rome 2019/c.jpg",
+            "Phone backup/DCIM/d.jpg",
+            "Images/e.jpg",
+            "Music/Radiohead/OK Computer/1.mp3",
+            "Audio/f.mp3",
+            "Music and audio/g.mp3",
+            "Videos/h.mp4",
+            "Movies/i.mkv",
+        )
+    ):
         drive.put(p, f"{n}")
     p = drive.look()
-    assert len(p) == 10 and {"/".join(d.split("/")[:2]) for d in p.values()} == {"Media/Photos", "Media/Videos", "Media/Audio"}
+    assert len(p) == 10 and {"/".join(d.split("/")[:2]) for d in p.values()} == {
+        "Media/Photos",
+        "Media/Videos",
+        "Media/Audio",
+    }
     assert p["My Pictures/Rome 2019/c.jpg"] == "Media/Photos/2019/Rome 2019/c.jpg"
     assert p["Music/Radiohead/OK Computer/1.mp3"] == "Media/Audio/Radiohead/OK Computer/1.mp3"
 
@@ -60,8 +75,10 @@ def test_a_folder_of_media_at_the_top_joins_the_rest(drive):
     drive.put("Kitchen/plan.pdf", "5")  # more than media: a person's own order
     drive.put("Kitchen/wall.jpg", "6")
     p = drive.look()
-    assert p == {**{f"Rome 2019/{n}": f"Media/Photos/2019/Rome 2019/{n}" for n in ("a.jpg", "b.jpg", "c.mp4")},
-                 "Final masters/Vinyl/a.wav": "Media/Audio/Final masters/Vinyl/a.wav"}
+    assert p == {
+        **{f"Rome 2019/{n}": f"Media/Photos/2019/Rome 2019/{n}" for n in ("a.jpg", "b.jpg", "c.mp4")},
+        "Final masters/Vinyl/a.wav": "Media/Audio/Final masters/Vinyl/a.wav",
+    }
 
 
 def test_a_folder_named_after_a_type_is_not_an_album(drive):
@@ -69,9 +86,12 @@ def test_a_folder_named_after_a_type_is_not_an_album(drive):
     drive.put("Downloads/Images/Other/2021/b.jpg", "2")
     drive.put("Downloads/Archives/c.zip", "3")
     drive.put("Downloads/Media-Music/Nas/d.mp3", "4")
-    assert drive.look() == {"Downloads/Images/Rome/a.jpg": "Media/Photos/2020/Rome/a.jpg",
-                            "Downloads/Images/Other/2021/b.jpg": "Media/Photos/2021/b.jpg",
-                            "Downloads/Archives/c.zip": "Archives/c.zip", "Downloads/Media-Music/Nas/d.mp3": "Media/Audio/Nas/d.mp3"}
+    assert drive.look() == {
+        "Downloads/Images/Rome/a.jpg": "Media/Photos/2020/Rome/a.jpg",
+        "Downloads/Images/Other/2021/b.jpg": "Media/Photos/2021/b.jpg",
+        "Downloads/Archives/c.zip": "Archives/c.zip",
+        "Downloads/Media-Music/Nas/d.mp3": "Media/Audio/Nas/d.mp3",
+    }
 
 
 def test_a_copy_of_someones_computer_stays(drive):
@@ -90,23 +110,39 @@ def test_what_a_player_or_an_app_finds_by_path_stays(drive):
 
 
 def test_the_longest_words_win(drive):
-    names = {"FIRST WITNESS STATEMENT OF A SMITH.pdf": "Legal", "personal statement.docx": "Work/CV and applications",
-             "2026-06-13_Statement.pdf": "Finance/Statements/2026", "BankStatement_1.zip": "Finance/Statements/2020",
-             "Échographie.eml": "Personal/Health"}
+    names = {
+        "FIRST WITNESS STATEMENT OF A SMITH.pdf": "Legal",
+        "personal statement.docx": "Work/CV and applications",
+        "2026-06-13_Statement.pdf": "Finance/Statements/2026",
+        "BankStatement_1.zip": "Finance/Statements/2020",
+        "Échographie.eml": "Personal/Health",
+    }
     for n in names:
         drive.put(f"Downloads/{n}", n)
     assert drive.look() == {f"Downloads/{n}": f"Documents/{d}/{n}" for n, d in names.items()}
 
 
 def test_a_word_in_passing_does_not_decide(drive):
-    drive.put("Downloads/market notes.txt", "Growth in music. " * 30 + "Your passport to new markets, with a visa card.")
-    drive.put("Downloads/mail.eml", "Subject: Hello\nContent-Type: text/plain\nContent-Transfer-Encoding: base64\nX-Id: cv resume cv\n\naGk=\n")
+    drive.put(
+        "Downloads/market notes.txt", "Growth in music. " * 30 + "Your passport to new markets, with a visa card."
+    )
+    drive.put(
+        "Downloads/mail.eml",
+        "Subject: Hello\nContent-Type: text/plain\nContent-Transfer-Encoding: base64\nX-Id: cv resume cv\n\naGk=\n",
+    )
     assert all(d.startswith("_Review/") for d in drive.look().values())
 
 
 def test_one_case_is_one_folder(drive):
-    for n in ("Claim QX7731904 - defendant's application.eml", "Judgment for claimant QX7731904.pdf", "bundle QX7731904.zip", "Fw_ QX7731904.eml",
-              "scan 20260112.pdf", "scan 20260112 b.pdf", "scan 20260112 c.pdf"):
+    for n in (
+        "Claim QX7731904 - defendant's application.eml",
+        "Judgment for claimant QX7731904.pdf",
+        "bundle QX7731904.zip",
+        "Fw_ QX7731904.eml",
+        "scan 20260112.pdf",
+        "scan 20260112 b.pdf",
+        "scan 20260112 c.pdf",
+    ):
         drive.put(f"Downloads/{n}", n)
     p = drive.look()
     assert sum(d.startswith("Documents/Legal/QX7731904/") for d in p.values()) == 4
@@ -128,6 +164,7 @@ def test_a_named_folder_beats_a_guess(drive):
 
 def test_a_second_run_has_nothing_to_do(drive):
     from gmst import mover
+
     drive.put("Downloads/a.jpg", "1")
     drive.put("Downloads/b.mp3", "2")
     drive.put("Desktop/odd.txt", "3")
@@ -147,12 +184,26 @@ def test_companions_travel_together(drive):
 
 
 def test_more_companions(drive):
-    for p in ("Heat.mkv", "Heat.en.srt", "site.rar", "site.r00", "site.r01", "IMG_1.CR2", "IMG_1.CR2.xmp", "._IMG_1.CR2",
-              "IMG_2.jpg", "IMG_2.jpg.json"):
+    for p in (
+        "Heat.mkv",
+        "Heat.en.srt",
+        "site.rar",
+        "site.r00",
+        "site.r01",
+        "IMG_1.CR2",
+        "IMG_1.CR2.xmp",
+        "._IMG_1.CR2",
+        "IMG_2.jpg",
+        "IMG_2.jpg.json",
+    ):
         drive.put(f"Downloads/{p}", p)
     p = {k[10:]: v for k, v in drive.look().items()}
     assert len(p) == 10 and all(v.endswith("/" + k) for k, v in p.items())
-    assert p["Heat.en.srt"].startswith("Media/Videos/") and p["site.r01"].startswith("Archives/") and p["._IMG_1.CR2"].startswith("Media/Photos/")
+    assert (
+        p["Heat.en.srt"].startswith("Media/Videos/")
+        and p["site.r01"].startswith("Archives/")
+        and p["._IMG_1.CR2"].startswith("Media/Photos/")
+    )
 
 
 def test_a_copy_with_edits_beside_it_is_not_an_extra_copy(drive):
@@ -175,7 +226,7 @@ def test_a_named_folder_moves_whole_or_stays(drive):
     drive.put("Downloads/Locked/a.jpg", "a")
     drive.put("Downloads/Locked/b.lnk", "b")  # must stay, so the folder does too
     p = drive.look()
-    assert len(p) == 10 and all(d == "Media/Audio" + s[len("Downloads"):] for s, d in p.items())
+    assert len(p) == 10 and all(d == "Media/Audio" + s[len("Downloads") :] for s, d in p.items())
     assert drive.look(scope="loose") == {}
 
 
@@ -190,7 +241,9 @@ def test_choices_are_obeyed(drive):
     drive.put("Downloads/b.txt", "2")
     drive.put("Rome/c.jpg", "3")
     with drive.store.db:
-        drive.store.db.executemany("INSERT INTO overrides VALUES(?,?)", [("Downloads/a.mp3", "stay"), ("Downloads/b.txt", "health")])
+        drive.store.db.executemany(
+            "INSERT INTO overrides VALUES(?,?)", [("Downloads/a.mp3", "stay"), ("Downloads/b.txt", "health")]
+        )
     p = drive.look(scope="loose", review=False)
     assert p == {"Downloads/b.txt": "Documents/Personal/Health/b.txt"}
 
@@ -210,6 +263,7 @@ def test_the_drive_that_runs_the_computer_is_never_planned(drive, monkeypatch):
 
 def test_readers(tmp_path):
     from pypdf import PdfWriter
+
     docx = tmp_path / "a.docx"
     with zipfile.ZipFile(docx, "w") as z:
         z.writestr("word/document.xml", "<w:p><w:t>Tenancy</w:t> &amp; <w:t>agreement</w:t></w:p>")
@@ -224,14 +278,26 @@ def test_readers(tmp_path):
     assert extract.text(str(broken), ".pdf", 9) == ""
 
 
-@pytest.mark.parametrize("name,year", [("IMG_20190704_1", 2019), ("2021 report", 2021), ("20230401", 2023),
-                                       ("1080p", None), ("12019", None), ("2099 plan", None), ("id 20231399", None)])
+@pytest.mark.parametrize(
+    "name,year",
+    [
+        ("IMG_20190704_1", 2019),
+        ("2021 report", 2021),
+        ("20230401", 2023),
+        ("1080p", None),
+        ("12019", None),
+        ("2099 plan", None),
+        ("id 20231399", None),
+    ],
+)
 def test_year_from_a_name(name, year):
     assert extract.name_year(name) == year
 
 
-@pytest.mark.parametrize("typed,clean", [("../../Windows/x", "Windows/x"), ("a\\b", "a/b"), ("C:/x", "C/x"),
-                                         ("CON/a.", "_CON/a"), ("  A : B ", "A  B")])
+@pytest.mark.parametrize(
+    "typed,clean",
+    [("../../Windows/x", "Windows/x"), ("a\\b", "a/b"), ("C:/x", "C/x"), ("CON/a.", "_CON/a"), ("  A : B ", "A  B")],
+)
 def test_folder_names_are_made_safe(typed, clean):
     if clean.lower().startswith("windows"):
         with pytest.raises(ValueError):
@@ -262,7 +328,9 @@ def test_the_year_goes_only_where_a_recipe_says_so():
     assert folders[0]["path"] == "YEARBOOK/{year}"
 
 
-@pytest.mark.parametrize("url", ["http://example.com", "http://192.168.1.4:8080", "https://127.0.0.1", "http://127.0.0.1.evil.com"])
+@pytest.mark.parametrize(
+    "url", ["http://example.com", "http://192.168.1.4:8080", "https://127.0.0.1", "http://127.0.0.1.evil.com"]
+)
 def test_a_model_elsewhere_is_refused(url):
     with pytest.raises(judge.ModelError):
         judge.check_local(url)
@@ -271,6 +339,7 @@ def test_a_model_elsewhere_is_refused(url):
 @pytest.fixture
 def model():
     """A stand-in for a local model server. Set .answer to a function of the files asked about."""
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -300,6 +369,7 @@ def model():
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
     srv = HTTPServer(("127.0.0.1", 0), H)
     srv.asked, srv.models = [], []
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -322,9 +392,14 @@ def test_the_model_places_what_the_rules_cannot(drive, model):
     assert len(model.asked) == 1  # remembered
 
 
-@pytest.mark.parametrize("reply", [
-    '{"files":[{"n":0,"folder":"../../Windows","sure":"certain"}]}', '{"files":[{"n":7,"folder":"health","sure":"certain"}]}',
-    '{"files":[{"n":0,"folder":"health","sure":"guess"}]}'])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        '{"files":[{"n":0,"folder":"../../Windows","sure":"certain"}]}',
+        '{"files":[{"n":7,"folder":"health","sure":"certain"}]}',
+        '{"files":[{"n":0,"folder":"health","sure":"guess"}]}',
+    ],
+)
 def test_an_odd_answer_only_means_unsure(drive, model, reply):
     drive.put("Desktop/note.txt", "x")
     model.answer = lambda files: (200, reply)
@@ -351,19 +426,28 @@ def test_a_decision_model_answers_with_probabilities(drive, model):
     drive.put("Desktop/sure.txt", "x")
     drive.put("Desktop/torn.txt", "y")
     drive.put("Desktop/a.png", "z")
-    model.decide = lambda b: decision(health=.9, unsure=.1) if "sure" in b["state"]["file"] else decision(health=.5, unsure=.2)
+    model.decide = lambda b: (
+        decision(health=0.9, unsure=0.1) if "sure" in b["state"]["file"] else decision(health=0.5, unsure=0.2)
+    )
     p = ask(drive, model)
-    assert p["Desktop/sure.txt"].startswith("Documents/Personal/Health/") and p["Desktop/torn.txt"].startswith("_Review/")
+    assert p["Desktop/sure.txt"].startswith("Documents/Personal/Health/") and p["Desktop/torn.txt"].startswith(
+        "_Review/"
+    )
     assert len(model.asked) == 2 and "health" in model.asked[0]["questions"]["folder"]["criteria"]
 
 
 def test_a_model_that_sees_gets_the_picture_but_not_camera_photos(drive, model):
-    model.models = [{"id": "m", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["decisions"]}}]
+    model.models = [
+        {"id": "m", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["decisions"]}}
+    ]
     drive.put("Desktop/a.png", b"a receipt")
     drive.put("Desktop/b.jpg", b"\xff\xd8 2019:07:04 10:11:12 camera")
-    model.decide = lambda b: decision(invoices=.95, unsure=.05)
+    model.decide = lambda b: decision(invoices=0.95, unsure=0.05)
     p = ask(drive, model)
-    assert p["Desktop/a.png"] == "Documents/Finance/Invoices/2020/a.png" and p["Desktop/b.jpg"] == "Media/Photos/2019/b.jpg"
+    assert (
+        p["Desktop/a.png"] == "Documents/Finance/Invoices/2020/a.png"
+        and p["Desktop/b.jpg"] == "Media/Photos/2019/b.jpg"
+    )
     assert [b["files"][0][:22] for b in model.asked] == ["data:image/png;base64,"]
 
 
@@ -375,14 +459,25 @@ def test_cloud_models_behind_a_local_server_are_hidden(model):
 
 
 def test_a_stop_never_loses_the_second_opinion(drive, monkeypatch):
-    monkeypatch.setattr(judge, "by_meaning", lambda texts, *_: [judge.Verdict("health", 0.7, "it reads like other papers there")] * len(texts))
+    monkeypatch.setattr(
+        judge,
+        "by_meaning",
+        lambda texts, *_: [judge.Verdict("health", 0.7, "it reads like other papers there")] * len(texts),
+    )
     for i in range(6):
-        drive.put(f"Downloads/scan_{i:04}.txt", f"Shake it well and give the child one spoon, no more than {i} times in a day.")
+        drive.put(
+            f"Downloads/scan_{i:04}.txt",
+            f"Shake it well and give the child one spoon, no more than {i} times in a day.",
+        )
     scan.scan(drive.store)
     for stop in ("Reading files", "Comparing with other papers"):
         at = []
         with pytest.raises(plan.Cancelled):
-            plan.make(drive.store, lambda **now: at.append(now["stage"]), lambda: at.count(stop) > 3 or stop != "Reading files" and "Reading files" in at)
+            plan.make(
+                drive.store,
+                lambda **now: at.append(now["stage"]),
+                lambda: at.count(stop) > 3 or stop != "Reading files" and "Reading files" in at,
+            )
     plan.make(drive.store)
     assert len(drive.moves()) == 6 and all("Health" in to for to in drive.moves().values())
 
@@ -404,7 +499,9 @@ def test_a_huge_project_does_not_hold_up_the_scan(drive, monkeypatch):
     drive.put("code/app/.git/HEAD", b"1" * 50)
     monkeypatch.setattr(scan, "ALL", 0)
     drive.look()
-    assert [tuple(r) for r in drive.store.rows("SELECT path,why,count FROM units")] == [("code/app", "git repository, bigger than shown", 0)]
+    assert [tuple(r) for r in drive.store.rows("SELECT path,why,count FROM units")] == [
+        ("code/app", "git repository, bigger than shown", 0)
+    ]
 
 
 def test_a_cancelled_scan_leaves_the_old_index(drive):

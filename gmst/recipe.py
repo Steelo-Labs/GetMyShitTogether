@@ -28,15 +28,22 @@ def validate(raw: dict) -> dict:
         if clean.split("/")[0].lower() in (DUPES.lower(), REVIEW.lower()) or clean.startswith("{year}"):
             raise ValueError(f"“{clean}” cannot be the start of a folder. Choose another name.")
         ids.add(fid)
-        folders.append({"id": fid, "path": clean, "about": str(f.get("about", ""))[:300],
-                        "kinds": _strings(f.get("kinds")), "exts": _strings(f.get("exts")),
-                        "words": _strings(f.get("words")), "off": bool(f.get("off"))})
+        folders.append(
+            {
+                "id": fid,
+                "path": clean,
+                "about": str(f.get("about", ""))[:300],
+                "kinds": _strings(f.get("kinds")),
+                "exts": _strings(f.get("exts")),
+                "words": _strings(f.get("words")),
+                "off": bool(f.get("off")),
+            }
+        )
     if not folders:
         raise ValueError("A recipe needs at least one folder.")
     if len(folders) > MAX_FOLDERS:
         raise ValueError(f"A recipe can hold {MAX_FOLDERS} folders at most.")
-    return {"name": str(raw.get("name", "Recipe"))[:60], "about": str(raw.get("about", ""))[:300],
-            "folders": folders}
+    return {"name": str(raw.get("name", "Recipe"))[:60], "about": str(raw.get("about", ""))[:300], "folders": folders}
 
 
 def load(name_or_path: str = "everyday") -> dict:

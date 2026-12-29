@@ -57,7 +57,11 @@ def test_it_stops_when_it_takes_too_long(computer):
 
 
 def test_a_glance_says_what_stands_out(computer, monkeypatch):
-    use = {"E:\\": Usage(1000 * 2**30, 960 * 2**30, 40 * 2**30), "F:\\": Usage(8000 * 2**30, 7400 * 2**30, 600 * 2**30), "G:\\": Usage(1000 * 2**30, 500 * 2**30, 500 * 2**30)}
+    use = {
+        "E:\\": Usage(1000 * 2**30, 960 * 2**30, 40 * 2**30),
+        "F:\\": Usage(8000 * 2**30, 7400 * 2**30, 600 * 2**30),
+        "G:\\": Usage(1000 * 2**30, 500 * 2**30, 500 * 2**30),
+    }
     monkeypatch.setattr(first.P, "drives", lambda: list(use))
     monkeypatch.setattr(first.shutil, "disk_usage", use.get)
     (computer / "Downloads").mkdir()
@@ -67,8 +71,15 @@ def test_a_glance_says_what_stands_out(computer, monkeypatch):
     (computer / "Desktop" / "one.txt").write_bytes(b"x")
     repo(computer / "shop")
     found = first.glance()
-    assert [(x["number"], x["go"]["to"]) for x in found] == [("1", "code"), ("96%", "place"), (str(first.MESSY), "place"), ("?", "pc")]
-    assert found[1]["go"]["path"] == "E:\\" and "40 GB left" in found[1]["says"]  # F: has room enough, whatever its share
+    assert [(x["number"], x["go"]["to"]) for x in found] == [
+        ("1", "code"),
+        ("96%", "place"),
+        (str(first.MESSY), "place"),
+        ("?", "pc"),
+    ]
+    assert (
+        found[1]["go"]["path"] == "E:\\" and "40 GB left" in found[1]["says"]
+    )  # F: has room enough, whatever its share
 
 
 def test_a_calm_computer_is_not_made_to_look_bad(computer):
@@ -84,9 +95,15 @@ def test_what_needs_somebody_now_comes_first(computer):
 
 
 def messy(computer):
-    return repo(computer / "shop", {"scripts/one.py": SAME + "\n\nprint(total([]), names([]))\n", "scripts/two.py": SAME + "\n\nprint(names([]), total([]))\n",
-                                    "web/cart.test.js": "test.only('adds', () => { expect(1).toBe(1); });\ntest('takes', () => { expect(2).toBe(2); });\n",
-                                    "web/cart.js": "export function read(a) {\n  try {\n    return JSON.parse(a);\n  } catch (e) {}\n}\n"})
+    return repo(
+        computer / "shop",
+        {
+            "scripts/one.py": SAME + "\n\nprint(total([]), names([]))\n",
+            "scripts/two.py": SAME + "\n\nprint(names([]), total([]))\n",
+            "web/cart.test.js": "test.only('adds', () => { expect(1).toBe(1); });\ntest('takes', () => { expect(2).toBe(2); });\n",
+            "web/cart.js": "export function read(a) {\n  try {\n    return JSON.parse(a);\n  } catch (e) {}\n}\n",
+        },
+    )
 
 
 def test_one_look_fills_every_area_and_says_what_is_first(computer):
@@ -139,18 +156,27 @@ def test_only_the_repository_that_was_ticked_is_added(computer):
 
 
 def test_two_looks_at_other_code_are_not_mixed(computer):
-    a, b = repo(computer / "a", {"one.py": SAME, "two.py": SAME}), repo(computer / "b", {"main.py": "print(1)\n", "src/x.py": "def rust():\n    return 1\n"})
+    a, b = (
+        repo(computer / "a", {"one.py": SAME, "two.py": SAME}),
+        repo(computer / "b", {"main.py": "print(1)\n", "src/x.py": "def rust():\n    return 1\n"}),
+    )
     from gmst import tools
+
     work.find([{"path": str(a), "version": "HEAD"}])
     assert [r["name"] for r in first.code()["repos"]] == ["a"]
     tools.look([{"path": str(b), "version": "HEAD"}])
     d = first.code()
-    assert [r["name"] for r in d["repos"]] == ["b"] and d["missing"] == ["same"] and "same" not in {c["kind"] for c in d["cards"]}
+    assert (
+        [r["name"] for r in d["repos"]] == ["b"]
+        and d["missing"] == ["same"]
+        and "same" not in {c["kind"] for c in d["cards"]}
+    )
 
 
 def test_one_version_under_two_names_is_the_same_code(computer):
     a = repo(computer / "a", {"one.py": SAME, "two.py": SAME})
     from gmst import tools
+
     subprocess.run(["git", "branch", "-M", "main"], cwd=a, check=True)
     work.find([{"path": str(a), "version": "main"}])
     tools.look([{"path": str(a), "version": "refs/heads/main"}])

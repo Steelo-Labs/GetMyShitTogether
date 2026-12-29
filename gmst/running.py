@@ -10,7 +10,26 @@ from functools import lru_cache
 from . import paths as P
 
 # A window that only stands in a folder does not use what is in it.
-IDLE = {"bash", "zsh", "sh", "fish", "dash", "tmux", "screen", "cmd", "powershell", "pwsh", "conhost", "windowsterminal", "openconsole", "explorer", "finder", "terminal", "iterm2", "login"}
+IDLE = {
+    "bash",
+    "zsh",
+    "sh",
+    "fish",
+    "dash",
+    "tmux",
+    "screen",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "conhost",
+    "windowsterminal",
+    "openconsole",
+    "explorer",
+    "finder",
+    "terminal",
+    "iterm2",
+    "login",
+}
 
 
 @dataclass(frozen=True)
@@ -43,7 +62,11 @@ def programs() -> list[Program] | None:
         if p.pid in mine or name.lower().lstrip("-") in IDLE:
             continue
         # A line break between them: a path must not begin in one and end in the next.
-        out.append(Program(p.pid, name, "\n".join(plain(x) + "/" for x in (i["cwd"] or "", i["exe"] or "", *(i["cmdline"] or ())))))
+        out.append(
+            Program(
+                p.pid, name, "\n".join(plain(x) + "/" for x in (i["cwd"] or "", i["exe"] or "", *(i["cmdline"] or ())))
+            )
+        )
     return out
 
 

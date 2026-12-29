@@ -13,7 +13,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-with socket.socket() as s:  # a free one, and a word that only this app knows: one that was left running can never answer for it
+with (
+    socket.socket() as s
+):  # a free one, and a word that only this app knows: one that was left running can never answer for it
     s.bind(("127.0.0.1", 0))
     PORT = s.getsockname()[1]
 TOKEN = secrets.token_urlsafe()
@@ -29,17 +31,28 @@ FILES = {
 for path, text in FILES.items():
     (shop / path).parent.mkdir(parents=True, exist_ok=True)
     (shop / path).write_bytes(text.encode())
-for words in (["init", "-q"], ["add", "."], ["-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "A shop"]):
+for words in (
+    ["init", "-q"],
+    ["add", "."],
+    ["-c", "user.name=a", "-c", "user.email=a@example.org", "commit", "-qm", "A shop"],
+):
     subprocess.run(["git", *words], cwd=shop, check=True)
 
 
 def state() -> list[str]:
     """What the person has: the commit, the branch, and what is not committed."""
-    return [subprocess.run(["git", *words], cwd=shop, check=True, capture_output=True, text=True).stdout for words in (["rev-parse", "HEAD"], ["branch", "--show-current"], ["status", "--porcelain", "--ignored"])]
+    return [
+        subprocess.run(["git", *words], cwd=shop, check=True, capture_output=True, text=True).stdout
+        for words in (["rev-parse", "HEAD"], ["branch", "--show-current"], ["status", "--porcelain", "--ignored"])
+    ]
 
 
 def call(name: str, body: dict | None = None) -> dict:
-    ask = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{name}", json.dumps(body).encode() if body is not None else None, {"X-GMST-Token": TOKEN})
+    ask = urllib.request.Request(
+        f"http://127.0.0.1:{PORT}/api/{name}",
+        json.dumps(body).encode() if body is not None else None,
+        {"X-GMST-Token": TOKEN},
+    )
     with urllib.request.urlopen(ask, timeout=60) as answer:
         return json.loads(answer.read())
 
@@ -55,7 +68,10 @@ def job(name: str, body: dict) -> dict:
 
 
 before = state()
-run = subprocess.Popen([*app, "ui", "--no-browser", "--port", str(PORT)], env=os.environ | {"GMST_TOKEN": TOKEN, "GMST_HOME": str(base / "home")})
+run = subprocess.Popen(
+    [*app, "ui", "--no-browser", "--port", str(PORT)],
+    env=os.environ | {"GMST_TOKEN": TOKEN, "GMST_HOME": str(base / "home")},
+)
 try:
     for _ in range(120):
         try:

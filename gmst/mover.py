@@ -47,7 +47,9 @@ def _rename(src: str, dst: str) -> None:
     if code:
         err = ctypes.get_errno()
         if err in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL):  # such as an exFAT stick on a Mac
-            raise Refused("this drive has no way to move a file that is sure never to overwrite another, so nothing moves on it")
+            raise Refused(
+                "this drive has no way to move a file that is sure never to overwrite another, so nothing moves on it"
+            )
         raise OSError(err, os.strerror(err), dst)
 
 
@@ -178,7 +180,9 @@ def planned(store: Store, parts=PARTS) -> list:
 
 def _untouched(folder: str, since: int, cancelled: Callable[[], bool], shown: int | None = None) -> bool:
     """Did nothing in this folder change after that moment? shown: how many files the person was told are in it."""
-    if not os.path.isdir(folder) or P.is_link(folder) or os.lstat(folder).st_mtime_ns > since:  # its own date: something came in or went out
+    if (
+        not os.path.isdir(folder) or P.is_link(folder) or os.lstat(folder).st_mtime_ns > since
+    ):  # its own date: something came in or went out
         return False
     todo, files = [folder], 0
     with ThreadPoolExecutor(16) as pool:
@@ -219,7 +223,9 @@ def _ready(store: Store, m, cancelled: Callable[[], bool] = lambda: False) -> tu
     root = store.root
     src, dst = _full(root, m["src"]), _full(root, m["dst"])
     _check_parents(root, m["src"])
-    if not (_untouched(src, m["mtime"], cancelled, _count(store, m)) if m["whole"] else _same(src, m["size"], m["mtime"])):
+    if not (
+        _untouched(src, m["mtime"], cancelled, _count(store, m)) if m["whole"] else _same(src, m["size"], m["mtime"])
+    ):
         raise Refused("it changed since the scan")
     if m["job"] == "dupe":
         if not _kept(store, m) or not _identical(src, _full(root, m["keeper"])):
@@ -259,8 +265,9 @@ class _Together:
             self.stay.add(m["src"])
 
 
-def rehearse(store: Store, progress: Progress = lambda **_: None,
-             cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
+def rehearse(
+    store: Store, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, parts=PARTS
+) -> dict:
     """The whole plan with every check, but without a single move, folder or list."""
     store.check()
     ready = 0
@@ -281,8 +288,9 @@ def rehearse(store: Store, progress: Progress = lambda **_: None,
     return {"ready": ready, "skipped": skipped}
 
 
-def apply(store: Store, progress: Progress = lambda **_: None,
-          cancelled: Callable[[], bool] = lambda: False, parts=PARTS) -> dict:
+def apply(
+    store: Store, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, parts=PARTS
+) -> dict:
     """Carry out the approved plan, or the parts of it that were approved."""
     root = store.root
     store.check()
@@ -306,8 +314,15 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 together.check(store, m)
                 src, dst = _ready(store, m, cancelled)
                 _check_parents(root, m["dst"], create=True)
-                journal.write(op="move", n=i, src=m["src"], dst=m["dst"], size=m["size"], mtime=m["mtime"],
-                              **({"whole": m["n"]} if m["whole"] else {}))
+                journal.write(
+                    op="move",
+                    n=i,
+                    src=m["src"],
+                    dst=m["dst"],
+                    size=m["size"],
+                    mtime=m["mtime"],
+                    **({"whole": m["n"]} if m["whole"] else {}),
+                )
                 _rename(src, dst)
                 journal.done(i)
             except (OSError, Refused) as e:
@@ -320,17 +335,35 @@ def apply(store: Store, progress: Progress = lambda **_: None,
                 moved += m["n"]
                 moved_bytes += m["size"]
                 went.append(m)
-            progress(stage="Moving files", done=i + 1, total=len(moves), at=m["src"], to=m["dst"], ok=ok, skipped=len(skipped))
+            progress(
+                stage="Moving files",
+                done=i + 1,
+                total=len(moves),
+                at=m["src"],
+                to=m["dst"],
+                ok=ok,
+                skipped=len(skipped),
+            )
         now_at = {m["src"]: m["dst"] for m in went}
-        manifest = [[m["dst"], m["src"], now_at.get(m["keeper"], m["keeper"]), m["size"]] for m in went if m["job"] == "dupe"]
+        manifest = [
+            [m["dst"], m["src"], now_at.get(m["keeper"], m["keeper"]), m["size"]] for m in went if m["job"] == "dupe"
+        ]
         if manifest:
             _write_manifest(root, run, manifest)
         journal.write(op="end", moved=moved, bytes=moved_bytes, skipped=len(skipped), stopped=stopped)
     finally:
         journal.close()
     _write_log(root, run, [(m["src"], m["dst"], m["n"], bool(m["whole"]), m["why"]) for m in went])
-    return {"run": run, "moved": moved, "bytes": moved_bytes, "skipped": skipped, "stopped": stopped,
-            "journal": str(path), "empty": _emptied(root, now_at), "went": [(m["src"], m["dst"], bool(m["whole"])) for m in went]}
+    return {
+        "run": run,
+        "moved": moved,
+        "bytes": moved_bytes,
+        "skipped": skipped,
+        "stopped": stopped,
+        "journal": str(path),
+        "empty": _emptied(root, now_at),
+        "went": [(m["src"], m["dst"], bool(m["whole"])) for m in went],
+    }
 
 
 def _emptied(root: Path, moved: dict[str, str]) -> list[str]:
@@ -380,8 +413,14 @@ def _pending(root: Path, log: list[dict]) -> list[dict]:
     for r in reversed(log):
         if r["op"] == "move":
             # A rename on a network drive can report a failure and yet have worked.
-            if r["n"] in skipped and (os.path.lexists(_full(root, r["src"])) or not (
-                    os.path.isdir(_full(root, r["dst"])) if r.get("whole") else _same(_full(root, r["dst"]), r["size"], r["mtime"]))):
+            if r["n"] in skipped and (
+                os.path.lexists(_full(root, r["src"]))
+                or not (
+                    os.path.isdir(_full(root, r["dst"]))
+                    if r.get("whole")
+                    else _same(_full(root, r["dst"]), r["size"], r["mtime"])
+                )
+            ):
                 continue
             if os.path.lexists(_full(root, r["src"])) and not os.path.lexists(_full(root, r["dst"])):
                 continue
@@ -424,10 +463,12 @@ def _in_place(logs: list[list[dict]]) -> set[tuple[int, int]]:
             while above and above not in folders:
                 above = above.rpartition("/")[0]
             if above and above != path:  # it went along in a folder
-                went[folders[above] + path[len(above):]] = at.pop(path)
+                went[folders[above] + path[len(above) :]] = at.pop(path)
         at |= went
         for r in moves:
-            if r["n"] in skipped:  # a network drive can report a failure and yet have done it: _pending looks at the file
+            if (
+                r["n"] in skipped
+            ):  # a network drive can report a failure and yet have done it: _pending looks at the file
                 at.setdefault(_low(r["dst"]), []).append((i, r["n"]))
                 continue
             at[_low(r["dst"])] = [*at.pop(_low(r["src"]), []), (i, r["n"])]  # what lay there before is gone
@@ -445,23 +486,40 @@ def runs(store: Store) -> list[dict]:
             continue
         end = next((r for r in log if r["op"] == "end"), None)
         done = {r["n"] for r in log if r["op"] == "done"}
-        out.append({"run": path.stem, "at": log[0]["at"], "finished": bool(end),
-                    "moved": sum(r.get("whole", 1) for r in log if r["op"] == "move" and r["n"] in done),
-                    "bytes": sum(r["size"] for r in log if r["op"] == "move" and r["n"] in done),
-                    "skipped": sum(r["op"] == "skip" for r in log),
-                    "undoable": sum(r.get("whole", 1) for r in _pending(store.root, log) if (i, r["n"]) in there)})
+        out.append(
+            {
+                "run": path.stem,
+                "at": log[0]["at"],
+                "finished": bool(end),
+                "moved": sum(r.get("whole", 1) for r in log if r["op"] == "move" and r["n"] in done),
+                "bytes": sum(r["size"] for r in log if r["op"] == "move" and r["n"] in done),
+                "skipped": sum(r["op"] == "skip" for r in log),
+                "undoable": sum(r.get("whole", 1) for r in _pending(store.root, log) if (i, r["n"]) in there),
+            }
+        )
     return out
 
 
 def _find(store: Store, run: str | Path) -> tuple[Path, list[dict]]:
     """The journal of a run, and its moves that an undo looks at. “other”: a later run put another file in that place, or took this one on."""
     paths = _journals(store)
-    path = run if isinstance(run, Path) else next((p for p in reversed(paths) if p.stem == run and not run.endswith("-undo")), None)
+    path = (
+        run
+        if isinstance(run, Path)
+        else next((p for p in reversed(paths) if p.stem == run and not run.endswith("-undo")), None)
+    )
     if not path or not path.is_file():
         raise Refused("there is no such run")
     log = read_journal(path)
     began = log[0].get("at") or 0 if log else 0
-    logs = [log, *(x for p in paths if p.resolve() != path.resolve() and (x := read_journal(p)) and (x[0].get("at") or 0) >= began)]
+    logs = [
+        log,
+        *(
+            x
+            for p in paths
+            if p.resolve() != path.resolve() and (x := read_journal(p)) and (x[0].get("at") or 0) >= began
+        ),
+    ]
     there = _in_place(logs)
     return path, [r | {"other": (0, r["n"]) not in there} for r in _pending(store.root, log)]
 
@@ -471,15 +529,18 @@ def to_undo(store: Store, run: str | Path) -> list[tuple[str, str, int, int]]:
     return [(r["dst"], r["src"], r["size"], r.get("whole", 1)) for r in _find(store, run)[1] if not r["other"]]
 
 
-def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
-         cancelled: Callable[[], bool] = lambda: False) -> dict:
+def undo(
+    store: Store, run: str | Path, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False
+) -> dict:
     """Put every file of a run back, last move first. Safe to repeat.
 
     run: a name from runs(), or the Path of a journal from another computer.
     """
     store.check()
     path, todo = _find(store, run)
-    todo = sorted(todo, key=lambda r: r["src"].rpartition("/")[2].startswith("._"))  # after the file it is beside, as in ORDER
+    todo = sorted(
+        todo, key=lambda r: r["src"].rpartition("/")[2].startswith("._")
+    )  # after the file it is beside, as in ORDER
     root = store.root
     undo_run, undo_path = _new_run(store, "-undo")
     journal = Journal(undo_path)
@@ -502,8 +563,15 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
                 if P.is_link(now):
                     raise Refused("a link now has its name")
                 _check_parents(root, r["src"], create=True)
-                journal.write(op="move", n=i, src=r["dst"], dst=r["src"], size=r["size"], mtime=r["mtime"],
-                              **({"whole": r["whole"]} if "whole" in r else {}))
+                journal.write(
+                    op="move",
+                    n=i,
+                    src=r["dst"],
+                    dst=r["src"],
+                    size=r["size"],
+                    mtime=r["mtime"],
+                    **({"whole": r["whole"]} if "whole" in r else {}),
+                )
                 _rename(now, was)
                 journal.done(i)
                 back += r.get("whole", 1)
@@ -513,9 +581,23 @@ def undo(store: Store, run: str | Path, progress: Progress = lambda **_: None,
                 why = _reason(e)
                 journal.write(op="skip", n=i, src=r["dst"], why=why)
                 skipped.append({"path": r["dst"], "why": why})
-            progress(stage="Putting files back", done=i + 1, total=len(todo), at=r["dst"], to=r["src"], ok=ok, skipped=len(skipped))
+            progress(
+                stage="Putting files back",
+                done=i + 1,
+                total=len(todo),
+                at=r["dst"],
+                to=r["src"],
+                ok=ok,
+                skipped=len(skipped),
+            )
         journal.write(op="end", moved=back, skipped=len(skipped), stopped=stopped)
     finally:
         journal.close()
     _write_log(root, undo_run, went, undoes=path.stem)
-    return {"run": path.stem, "moved": back, "skipped": skipped, "stopped": stopped, "went": [(a, b, w) for a, b, _, w, _ in went]}
+    return {
+        "run": path.stem,
+        "moved": back,
+        "skipped": skipped,
+        "stopped": stopped,
+        "went": [(a, b, w) for a, b, _, w, _ in went],
+    }

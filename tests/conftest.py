@@ -14,7 +14,9 @@ def own_home(tmp_path, monkeypatch):
     for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
         monkeypatch.delenv(k, raising=False)
     P.synced_dirs.cache_clear()
-    monkeypatch.setattr(mess, "world", lambda: ({}, tmp_path / "nobody", "win32"))  # never the real caches of whoever runs this
+    monkeypatch.setattr(
+        mess, "world", lambda: ({}, tmp_path / "nobody", "win32")
+    )  # never the real caches of whoever runs this
     # On Windows pytest works inside AppData, which the tool rightly refuses.
     monkeypatch.setattr(P, "SYSTEM_DIRS", P.SYSTEM_DIRS - {"appdata"})
     # On a Mac it works inside /private, which belongs to the system as well.
@@ -41,8 +43,11 @@ class Drive:
 
     def files(self) -> dict[str, bytes]:
         """All but the lists that the tool writes about its own moves."""
-        return {k: p.read_bytes() for p in self.root.rglob("*")
-                if p.is_file() and not (k := p.relative_to(self.root).as_posix()).startswith(P.LOG + "/")}
+        return {
+            k: p.read_bytes()
+            for p in self.root.rglob("*")
+            if p.is_file() and not (k := p.relative_to(self.root).as_posix()).startswith(P.LOG + "/")
+        }
 
     def look(self, **settings) -> dict[str, str]:
         """Scan and plan. Returns {from: to}."""

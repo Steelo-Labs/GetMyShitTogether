@@ -31,29 +31,56 @@ _ID, _NEW, _WORDS = r"[0-9a-f]{40,64}", r"gmst-tidy-[0-9]{1,4}", r"[^-\0][^\0]*"
 # All that git may be told to do here, each with the only words that may follow. hash-object, mktree and commit-tree add
 # objects that nothing names yet. update-ref with only zeros at the end refuses when there is such a branch already.
 # config only lists. switch is only used in the new folder, and refuses when a changed file would be lost.
-STEPS = [("config", "--list", "--includes", "--show-scope", "-z"),
-         ("hash-object", "-w", "--stdin"),
-         ("mktree", "-z", "--batch"),
-         ("commit-tree", "-p", _ID, "-m", _WORDS, _ID),
-         ("update-ref", f"refs/heads/{_NEW}", _ID, "0{40,64}"),
-         ("worktree", "add", "--detach", _WORDS, _ID),
-         ("switch", "--no-guess", _NEW),
-         ("switch", "--detach", _ID)]
+STEPS = [
+    ("config", "--list", "--includes", "--show-scope", "-z"),
+    ("hash-object", "-w", "--stdin"),
+    ("mktree", "-z", "--batch"),
+    ("commit-tree", "-p", _ID, "-m", _WORDS, _ID),
+    ("update-ref", f"refs/heads/{_NEW}", _ID, "0{40,64}"),
+    ("worktree", "add", "--detach", _WORDS, _ID),
+    ("switch", "--no-guess", _NEW),
+    ("switch", "--detach", _ID),
+]
 # The second would make git write a line into the settings of the person's own repository.
 STILL = ["-c", "submodule.recurse=false", "-c", "worktree.useRelativePaths=false"]
-LFS = {"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}
+LFS = {
+    "git-lfs clean -- %f",
+    "git-lfs smudge -- %f",
+    "git-lfs smudge --skip -- %f",
+    "git-lfs filter-process",
+    "git-lfs filter-process --skip",
+}
 # What LFS notes in a repository by itself. Its other settings can name programs, so they count as one.
-LFS_NOTES = re.compile(r"lfs\.(repositoryformatversion|url|pushurl|locksverify|fetchinclude|fetchexclude|.*\.(access|locksverify))", re.S)
+LFS_NOTES = re.compile(
+    r"lfs\.(repositoryformatversion|url|pushurl|locksverify|fetchinclude|fetchexclude|.*\.(access|locksverify))", re.S
+)
 LONGEST = 30 * 60  # seconds for one command
-WIDE = 12          # folders of one repository with commands of their own
+WIDE = 12  # folders of one repository with commands of their own
 CHECKS = re.compile(r"(tests?|check|lint|typecheck|type-check|types|tsc|build|validate|verify|unit)([:._-][\w:.-]*)?")
-NOT_CHECKS = re.compile(r"(^|[:._-])(watch|update|deploy|release|publish|prod|production|live|fix|write|open|ui|debug|dev|serve|start|clean|reset|seed|push)([:._-]|$)")
+NOT_CHECKS = re.compile(
+    r"(^|[:._-])(watch|update|deploy|release|publish|prod|production|live|fix|write|open|ui|debug|dev|serve|start|clean|reset|seed|push)([:._-]|$)"
+)
 ASIDE = re.compile(r"(^|/)(node_modules|vendor|third_party|fixtures?|examples?|templates?|testdata|\.[^/]+)(/|$)")
-TOPS = {"package.json", "pyproject.toml", "setup.py", "requirements.txt", "pytest.ini", "tox.ini", "go.mod", "Cargo.toml", "pubspec.yaml", "Makefile", "makefile",
-        "composer.json", "deno.json", "deno.jsonc"}
+TOPS = {
+    "package.json",
+    "pyproject.toml",
+    "setup.py",
+    "requirements.txt",
+    "pytest.ini",
+    "tox.ini",
+    "go.mod",
+    "Cargo.toml",
+    "pubspec.yaml",
+    "Makefile",
+    "makefile",
+    "composer.json",
+    "deno.json",
+    "deno.jsonc",
+}
 
 
 # ---- what git is told ----
+
 
 def _write(repo: str, *step: str, given: bytes = b"", env: dict | None = None) -> str | None:
     if not any(len(step) == len(known) and all(map(re.fullmatch, known, step)) for known in STEPS):
@@ -62,11 +89,25 @@ def _write(repo: str, *step: str, given: bytes = b"", env: dict | None = None) -
         raise ValueError("This needs git, and it was not found on this computer.")
     if why := git.refused(repo):
         raise ValueError(why)
-    around = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {
-        "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1", "LC_ALL": "C", "GIT_ALLOW_PROTOCOL": "none",
-        "GIT_LFS_SKIP_SMUDGE": "1"} | (env or {})  # LFS would fetch what is not here, with the programs and places that the repository names
-    with subprocess.Popen([exe, *git.CALM, *STILL, "-C", repo, *step], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, env=around, creationflags=0x08000000 if P.WINDOWS else 0) as p:
+    around = (
+        {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        | {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_NO_LAZY_FETCH": "1",
+            "LC_ALL": "C",
+            "GIT_ALLOW_PROTOCOL": "none",
+            "GIT_LFS_SKIP_SMUDGE": "1",
+        }
+        | (env or {})
+    )  # LFS would fetch what is not here, with the programs and places that the repository names
+    with subprocess.Popen(
+        [exe, *git.CALM, *STILL, "-C", repo, *step],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=around,
+        creationflags=0x08000000 if P.WINDOWS else 0,
+    ) as p:
         out, _ = p.communicate(given)
     return out.decode("utf-8", "replace") if p.returncode == 0 else None
 
@@ -80,13 +121,19 @@ def _must(got: str | None, what: str) -> str:
 def _starts(repo: str) -> str:
     """What the settings of this repository itself could start when files are written, if anything. A repository may come from anywhere, and nobody picked that.
     Git reads them, as only git knows how. What a person set for all of their repositories is their own choice, and Git LFS does one known thing."""
-    said = _must(_write(repo, "config", "--list", "--includes", "--show-scope", "-z"), "read the settings of this repository").split("\0")
+    said = _must(
+        _write(repo, "config", "--list", "--includes", "--show-scope", "-z"), "read the settings of this repository"
+    ).split("\0")
     for scope, line in zip(said[::2], said[1::2]):
         key, _, value = line.partition("\n")
         what = key.lower()
-        if scope in ("local", "worktree") and (what.startswith(("hook.", "include.", "includeif."))
-                                               or re.fullmatch(r"filter\..*\.(clean|smudge|process)", what, re.S) and value not in LFS
-                                               or what.startswith("lfs.") and not LFS_NOTES.fullmatch(what)):
+        if scope in ("local", "worktree") and (
+            what.startswith(("hook.", "include.", "includeif."))
+            or re.fullmatch(r"filter\..*\.(clean|smudge|process)", what, re.S)
+            and value not in LFS
+            or what.startswith("lfs.")
+            and not LFS_NOTES.fullmatch(what)
+        ):
             return "".join(c if c.isprintable() else "\ufffd" for c in f"{key} = {value}")[:120]
     return ""
 
@@ -103,8 +150,11 @@ def _state(repo: str) -> dict[str, object]:
             except OSError:
                 pass
     refs = (git.ask(repo, "for-each-ref", "--format=%(refname) %(objectname)") or "").splitlines()
-    return {"settings": [v for (_, name), v in notes.items() if name != "HEAD"], "branches, tags or stash": [r for r in refs if not re.match(rf"refs/heads/{_NEW} ", r)],
-            "checked out version": [v for (_, name), v in notes.items() if name == "HEAD"]}
+    return {
+        "settings": [v for (_, name), v in notes.items() if name != "HEAD"],
+        "branches, tags or stash": [r for r in refs if not re.match(rf"refs/heads/{_NEW} ", r)],
+        "checked out version": [v for (_, name), v in notes.items() if name == "HEAD"],
+    }
 
 
 def _entries(repo: str, at: str) -> dict[bytes, tuple[bytes, bytes, bytes]]:
@@ -118,8 +168,10 @@ def _entries(repo: str, at: str) -> dict[bytes, tuple[bytes, bytes, bytes]]:
 
 def _tree(repo: str, entries: dict[bytes, tuple[bytes, bytes, bytes]]) -> str:
     """The id of a tree with these files, from the deepest folders up. No index is used, neither theirs nor another."""
+
     def deep(folder: bytes) -> int:
         return folder.count(b"/") + 1 if folder else 0
+
     inside: dict[bytes, list[bytes]] = defaultdict(list)
     known = {b""}
     for path, (mode, kind, blob) in entries.items():
@@ -131,7 +183,16 @@ def _tree(repo: str, entries: dict[bytes, tuple[bytes, bytes, bytes]]) -> str:
     made = ""
     for level in sorted(set(map(deep, known)), reverse=True):
         some = sorted(d for d in known if deep(d) == level)
-        got = _must(_write(repo, "mktree", "-z", "--batch", given=b"".join(b"".join(e + b"\0" for e in inside[d]) + b"\0" for d in some)), "write the new version").split()
+        got = _must(
+            _write(
+                repo,
+                "mktree",
+                "-z",
+                "--batch",
+                given=b"".join(b"".join(e + b"\0" for e in inside[d]) + b"\0" for d in some),
+            ),
+            "write the new version",
+        ).split()
         if len(got) != len(some):
             raise ValueError("Git could not write the new version. Your own folder and branch are as they were.")
         for d, made in zip(some, got):
@@ -141,27 +202,45 @@ def _tree(repo: str, entries: dict[bytes, tuple[bytes, bytes, bytes]]) -> str:
     return made
 
 
-def make(repo: str, at: str, moves: dict[str, str], texts: dict[str, str], said: str, added: dict[str, str] | None = None) -> str:
+def make(
+    repo: str, at: str, moves: dict[str, str], texts: dict[str, str], said: str, added: dict[str, str] | None = None
+) -> str:
     """A commit on top of this one, with the files moved, these texts by their old path, and these files added. No branch names it yet."""
     entries = _entries(repo, at)
     if _tree(repo, entries) != (git.ask(repo, "rev-parse", "--verify", "-q", at + "^{tree}") or "").strip():
         raise ValueError("This repository cannot be written the way it was read, so nothing was made.")
     for path, text in texts.items():
         mode, kind, _ = entries[path.encode()]
-        entries[path.encode()] = (mode, kind, _must(_write(repo, "hash-object", "-w", "--stdin", given=text.encode()), "keep a changed file").encode())
+        entries[path.encode()] = (
+            mode,
+            kind,
+            _must(_write(repo, "hash-object", "-w", "--stdin", given=text.encode()), "keep a changed file").encode(),
+        )
     new = {p.encode(): to.encode() for p, to in moves.items()}
     out = {new.get(path, path): e for path, e in entries.items()}
     if len(out) != len(entries) or not new.keys() <= entries.keys():
         raise ValueError("Two files would land on the same place, so nothing was made.")
-    there = {p.lower() for path in out for p in (path, *(path[:i] for i, c in enumerate(path) if c == 47))}  # files and folders. Windows and Mac take a.ts and A.ts for one
+    there = {
+        p.lower() for path in out for p in (path, *(path[:i] for i, c in enumerate(path) if c == 47))
+    }  # files and folders. Windows and Mac take a.ts and A.ts for one
     for path, text in (added or {}).items():
         up = [path.encode()[:i] for i, c in enumerate(path.encode()) if c == 47]
         if path.encode().lower() in there or any(d in out for d in up):
             raise ValueError(f"{path} is there already, so nothing was made.")
-        out[path.encode()] = (b"100644", b"blob", _must(_write(repo, "hash-object", "-w", "--stdin", given=text.encode()), "keep a new file").encode())
+        out[path.encode()] = (
+            b"100644",
+            b"blob",
+            _must(_write(repo, "hash-object", "-w", "--stdin", given=text.encode()), "keep a new file").encode(),
+        )
     words = ("-p", at, "-m", said, _tree(repo, out))
-    nobody = {f"GIT_{who}_{what}": v for who in ("AUTHOR", "COMMITTER") for what, v in (("NAME", "GetMyShitTogether"), ("EMAIL", "gmst@localhost"))}
-    return _must(_write(repo, "commit-tree", *words) or _write(repo, "commit-tree", *words, env=nobody), "make the commit")  # who never told git a name gets this one
+    nobody = {
+        f"GIT_{who}_{what}": v
+        for who in ("AUTHOR", "COMMITTER")
+        for what, v in (("NAME", "GetMyShitTogether"), ("EMAIL", "gmst@localhost"))
+    }
+    return _must(
+        _write(repo, "commit-tree", *words) or _write(repo, "commit-tree", *words, env=nobody), "make the commit"
+    )  # who never told git a name gets this one
 
 
 def shows(folder: str) -> str:
@@ -174,30 +253,64 @@ def _place(repo: str) -> tuple[str, str]:
     up, name = os.path.split(os.path.abspath(repo).rstrip("/\\"))
     if not name:
         raise ValueError("The project is a whole drive, so there is no place beside it.")
-    taken = {b.lower() for b in (git.ask(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").split()}
-    listed = {os.path.normcase(os.path.abspath(w["path"])) for w in git.worktrees(repo) or []}  # git keeps the name of one that was moved or taken away
+    taken = {
+        b.lower() for b in (git.ask(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").split()
+    }
+    listed = {
+        os.path.normcase(os.path.abspath(w["path"])) for w in git.worktrees(repo) or []
+    }  # git keeps the name of one that was moved or taken away
     for n in range(1, 10_000):
-        if (branch := f"gmst-tidy-{n}") not in taken and not os.path.lexists(folder := os.path.join(up, f"{name}-tidy-{n}")) and os.path.normcase(folder) not in listed:
+        if (
+            (branch := f"gmst-tidy-{n}") not in taken
+            and not os.path.lexists(folder := os.path.join(up, f"{name}-tidy-{n}"))
+            and os.path.normcase(folder) not in listed
+        ):
             return folder, branch
     raise ValueError("There are too many tries beside this project already.")
 
 
 # ---- which commands the project has ----
 
+
 def offers(repo: str, at: str) -> list[dict]:
     """The tests and checks that this commit has: id, say (the command as a person writes it), folder, on (picked at first), and first: what sets up the folder."""
     ids = {path: blob for path, blob, size in git.files(repo, at) if size < 2_000_000}
     folder_of, name_of = posixpath.dirname, posixpath.basename
-    want = [p for p in ids if (name_of(p) in TOPS or re.fullmatch(r"requirements[\w.-]*\.txt", name_of(p)) or p.endswith(".sln"))
-            and p.count("/") <= 2 and not ASIDE.search(folder_of(p)) and re.fullmatch(r"[\w@.+/-]*", p)]
+    want = [
+        p
+        for p in ids
+        if (name_of(p) in TOPS or re.fullmatch(r"requirements[\w.-]*\.txt", name_of(p)) or p.endswith(".sln"))
+        and p.count("/") <= 2
+        and not ASIDE.search(folder_of(p))
+        and re.fullmatch(r"[\w@.+/-]*", p)
+    ]
     dirs = sorted({folder_of(p) for p in want} | {""}, key=lambda d: (d.count("/") if d else -1, d))[:WIDE]
     want = [p for p in want if folder_of(p) in dirs]
     text = {p: raw.decode("utf-8", "replace") for p, raw in zip(want, git.read(repo, [ids[p] for p in want]))}
     out: list[dict] = []
 
-    def add(folder: str, command: list[str], setup: list[list[str]] = (), where: str | None = None, on: bool = True) -> None:
-        first = {"steps": list(setup), "folder": folder if where is None else where, "say": " && ".join(map(" ".join, setup))} if setup else None
-        out.append({"id": f"{folder}: {' '.join(command)}", "say": " ".join(command), "folder": folder, "command": command, "on": on, "first": first})
+    def add(
+        folder: str, command: list[str], setup: list[list[str]] = (), where: str | None = None, on: bool = True
+    ) -> None:
+        first = (
+            {
+                "steps": list(setup),
+                "folder": folder if where is None else where,
+                "say": " && ".join(map(" ".join, setup)),
+            }
+            if setup
+            else None
+        )
+        out.append(
+            {
+                "id": f"{folder}: {' '.join(command)}",
+                "say": " ".join(command),
+                "folder": folder,
+                "command": command,
+                "on": on,
+                "first": first,
+            }
+        )
 
     def has(folder: str, *names: str) -> bool:
         return any(posixpath.join(folder, n) in ids for n in names)
@@ -208,16 +321,33 @@ def offers(repo: str, at: str) -> list[dict]:
         except ValueError:
             return {}
         return got if isinstance(got, dict) else {}
-    tested = [folder_of(p) for p in ids if re.fullmatch(r"(test_.*|.*_test)\.py", name_of(p)) and not ASIDE.search(folder_of(p))]
-    python = {d for d in dirs if d and has(d, "pyproject.toml", "setup.py", "requirements.txt", "pytest.ini", "tox.ini") and any((t + "/").startswith(d + "/") for t in tested)}
+
+    tested = [
+        folder_of(p)
+        for p in ids
+        if re.fullmatch(r"(test_.*|.*_test)\.py", name_of(p)) and not ASIDE.search(folder_of(p))
+    ]
+    python = {
+        d
+        for d in dirs
+        if d
+        and has(d, "pyproject.toml", "setup.py", "requirements.txt", "pytest.ini", "tox.ini")
+        and any((t + "/").startswith(d + "/") for t in tested)
+    }
     if any(not any((t + "/").startswith(d + "/") for d in python) for t in tested):
         python.add("")
     for d in dirs:
+
         def read(name: str, d: str = d) -> str:
             return text.get(posixpath.join(d, name), "")
+
         package = table(read("package.json"))
         scripts = package.get("scripts") if isinstance(package.get("scripts"), dict) else {}
-        checks = [k for k, v in scripts.items() if CHECKS.fullmatch(k) and not NOT_CHECKS.search(k) and "no test specified" not in str(v)]
+        checks = [
+            k
+            for k, v in scripts.items()
+            if CHECKS.fullmatch(k) and not NOT_CHECKS.search(k) and "no test specified" not in str(v)
+        ]
         if checks:
             program, setup, where = _manager(d, has, package)
             for k in sorted(checks, key=lambda k: (k not in ("test", "tests"), "type" not in k, k))[:12]:
@@ -228,7 +358,14 @@ def offers(repo: str, at: str) -> list[dict]:
             elif has(d, "poetry.lock"):
                 add(d, ["poetry", "run", "pytest"], [["poetry", "install"]])
             else:
-                add(d, ["python", "-m", "pytest"], [["python", "-m", "venv", ".venv"], ["python", "-m", "pip", "install", "--quiet", *_needs(d, ids, read), "pytest"]])
+                add(
+                    d,
+                    ["python", "-m", "pytest"],
+                    [
+                        ["python", "-m", "venv", ".venv"],
+                        ["python", "-m", "pip", "install", "--quiet", *_needs(d, ids, read), "pytest"],
+                    ],
+                )
         if has(d, "go.mod"):
             add(d, ["go", "test", "./..."])
         if has(d, "Cargo.toml") and not any(o["command"][0] == "cargo" for o in out):
@@ -243,7 +380,9 @@ def offers(repo: str, at: str) -> list[dict]:
         composer = table(read("composer.json")).get("scripts")
         if isinstance(composer, dict) and "test" in composer:
             add(d, ["composer", "run-script", "test"], [["composer", "install", "--no-interaction"]])
-        for k in dict.fromkeys(re.findall(r"^(test|tests|check|lint)[ \t]*:(?!=)", read("Makefile") or read("makefile"), re.M)):
+        for k in dict.fromkeys(
+            re.findall(r"^(test|tests|check|lint)[ \t]*:(?!=)", read("Makefile") or read("makefile"), re.M)
+        ):
             add(d, ["make", k], on=k in ("test", "tests") and not any(o["folder"] == d and o["on"] for o in out))
     if any(o["on"] and not o["folder"] for o in out):  # what the top folder tests is the first choice
         for o in out:
@@ -268,7 +407,13 @@ def _manager(folder: str, has: Callable, package: dict) -> tuple[str, list[list[
         up = posixpath.dirname(up)
     named = str(package.get("packageManager", "")).split("@")[0]
     program = named if named in ("pnpm", "yarn", "bun") else "npm"
-    return program, [[program, "install"]] if any(package.get(k) for k in ("dependencies", "devDependencies", "workspaces")) else [], folder
+    return (
+        program,
+        [[program, "install"]]
+        if any(package.get(k) for k in ("dependencies", "devDependencies", "workspaces"))
+        else [],
+        folder,
+    )
 
 
 def _needs(folder: str, ids: dict, read: Callable) -> list[str]:
@@ -276,7 +421,9 @@ def _needs(folder: str, ids: dict, read: Callable) -> list[str]:
     out = []
     for p in sorted(ids):
         name = posixpath.basename(p)
-        if posixpath.dirname(p) == folder and re.fullmatch(r"requirements([-_.](dev|tests?|testing|ci))?\.txt|(dev|test)[-_]requirements\.txt", name):
+        if posixpath.dirname(p) == folder and re.fullmatch(
+            r"requirements([-_.](dev|tests?|testing|ci))?\.txt|(dev|test)[-_]requirements\.txt", name
+        ):
             out += ["-r", name]
     try:
         project = tomllib.loads(read("pyproject.toml"))
@@ -302,28 +449,43 @@ def _end_all() -> None:
 
 def _path() -> list[str]:
     inside = os.path.normcase(getattr(sys, "_MEIPASS", ""))  # the folder that the download unpacks itself in
-    return [d for d in (d.strip('"') for d in os.environ.get("PATH", "").split(os.pathsep)) if os.path.isabs(d) and not (inside and os.path.normcase(d).startswith(inside))]
+    return [
+        d
+        for d in (d.strip('"') for d in os.environ.get("PATH", "").split(os.pathsep))
+        if os.path.isabs(d) and not (inside and os.path.normcase(d).startswith(inside))
+    ]
 
 
 def _program(name: str, folder: str) -> str | None:
     """From the places where programs are installed. Never from the folder we happen to be in. The one exception is the Python that was just set up."""
     names = [name]
     if name == "python":
-        if os.path.isfile(own := os.path.join(folder, ".venv", *(("Scripts", "python.exe") if P.WINDOWS else ("bin", "python")))):
+        if os.path.isfile(
+            own := os.path.join(folder, ".venv", *(("Scripts", "python.exe") if P.WINDOWS else ("bin", "python")))
+        ):
             return own
         names = ["python", "py"] if P.WINDOWS else ["python3", "python"]
     here = os.path.realpath(os.getcwd())
     for one in names:
         for d in _path():
             for ext in (".exe", ".cmd", ".bat") if P.WINDOWS else ("",):
-                if os.path.realpath(d) != here and os.path.isfile(p := os.path.join(d, one + ext)) and os.access(p, os.X_OK):
+                if (
+                    os.path.realpath(d) != here
+                    and os.path.isfile(p := os.path.join(d, one + ext))
+                    and os.access(p, os.X_OK)
+                ):
                     return p
     return None
 
 
 def _around() -> dict[str, str]:
     """HUSKY and CI: what sets up git hooks leaves that out then. It would write into the settings that the new folder shares with the person's own. And Poetry would install into the Python environment that is switched on."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GMST_", "_PYI_")) and k not in ("VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV")} | {"CI": "true", "PATH": os.pathsep.join(_path()), "HUSKY": "0", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("GIT_", "GMST_", "_PYI_"))
+        and k not in ("VIRTUAL_ENV", "CONDA_PREFIX", "CONDA_DEFAULT_ENV")
+    } | {"CI": "true", "PATH": os.pathsep.join(_path()), "HUSKY": "0", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"}
     for k in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):  # the download has set these for itself, and kept what was there
         if getattr(sys, "frozen", False) and env.pop(k, None) and (was := os.environ.get(k + "_ORIG")):
             env[k] = was
@@ -334,7 +496,16 @@ def _go(command: list[str], folder: str) -> tuple[subprocess.Popen, Callable[[],
     """Starts a command, and gives what ends it with everything that it started. On Linux and Mac that is all but what put itself in a session of its own."""
     if not P.WINDOWS:
         import signal
-        p = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=_around(), start_new_session=True)
+
+        p = subprocess.Popen(
+            command,
+            cwd=folder,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=_around(),
+            start_new_session=True,
+        )
 
         def stop() -> None:
             _running.discard(stop)
@@ -342,17 +513,26 @@ def _go(command: list[str], folder: str) -> tuple[subprocess.Popen, Callable[[],
                 os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass  # all of it has ended
+
         _running.add(stop)
         return p, stop
     import ctypes
+
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateJobObjectW.restype = ctypes.c_void_p
     job = ctypes.c_void_p(k.CreateJobObjectW(None, None))
     limits = (ctypes.c_uint64 * 18)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION. The third holds the flags
     limits[2] = 0x2000  # all of it ends when the job is closed, and it is closed when we end
     k.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
-    p = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=_around(),
-                         creationflags=0x08000000 | 0x4)  # no window, and asleep until it is in the job
+    p = subprocess.Popen(
+        command,
+        cwd=folder,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=_around(),
+        creationflags=0x08000000 | 0x4,
+    )  # no window, and asleep until it is in the job
     handle = ctypes.c_void_p(int(p._handle))
     k.AssignProcessToJobObject(job, handle)
     ctypes.WinDLL("ntdll").NtResumeProcess(handle)
@@ -364,11 +544,14 @@ def _go(command: list[str], folder: str) -> tuple[subprocess.Popen, Callable[[],
             k.CloseHandle(job)
             if p.poll() is None:
                 p.kill()
+
     _running.add(end)
     return p, end
 
 
-def _run(command: list[str], folder: str, cancelled: Callable[[], bool] = lambda: False, longest: float | None = None) -> tuple[str, str]:
+def _run(
+    command: list[str], folder: str, cancelled: Callable[[], bool] = lambda: False, longest: float | None = None
+) -> tuple[str, str]:
     """(passed, failed, slow or missing, the last of what it said). What it said is not written down anywhere."""
     if not os.path.isdir(folder):
         return "missing", "The folder is not there."
@@ -384,6 +567,7 @@ def _run(command: list[str], folder: str, cancelled: Callable[[], bool] = lambda
         while chunk := p.stdout.read1(65536):
             last.extend(chunk)
             del last[:-8000]
+
     ear = threading.Thread(target=listen, daemon=True)
     ear.start()
     until, state = time.monotonic() + (longest or LONGEST), "slow"
@@ -400,18 +584,30 @@ def _run(command: list[str], folder: str, cancelled: Callable[[], bool] = lambda
         end()
         p.wait()
         ear.join(5)
-    text = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07", "", bytes(last).decode("utf-8", "replace")).replace("\r\n", "\n")
-    return state, "\n".join("".join(c if c.isprintable() or c == "\t" else "\ufffd" for c in line)[:400] for line in text.strip().split("\n")[-40:])
+    text = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07", "", bytes(last).decode("utf-8", "replace")).replace(
+        "\r\n", "\n"
+    )
+    return state, "\n".join(
+        "".join(c if c.isprintable() or c == "\t" else "\ufffd" for c in line)[:400]
+        for line in text.strip().split("\n")[-40:]
+    )
 
 
 # ---- the try ----
+
 
 def _left(folder: str, moves: dict[str, str], known: set[str]) -> str:
     """Something that a build made of a script at its old place, such as dist/scripts/a.js. A test may have used that one, so its answer says less."""
     old = {(posixpath.basename(posixpath.dirname(p)), posixpath.basename(p).split(".")[0]) for p in moves if "/" in p}
     seen = 0
     for at, dirs, names in os.walk(folder):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "venv", "__pycache__", "coverage") and not P.is_link(os.path.join(at, d))]
+        dirs[:] = [
+            d
+            for d in dirs
+            if not d.startswith(".")
+            and d not in ("node_modules", "venv", "__pycache__", "coverage")
+            and not P.is_link(os.path.join(at, d))
+        ]
         seen += len(names)
         if seen > 200_000:
             break
@@ -431,7 +627,15 @@ def _say(f: dict) -> str:
     return f"Bring in {f['name']} from one place\n\nIt was in {len(f['at'])} files, word for word. Now it is in {f['keep']}, and they bring it in from there.\n\nMade by GetMyShitTogether."
 
 
-def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False, fixes: bool = False) -> dict:
+def attempt(
+    repos: list[dict],
+    repo: str,
+    picked: list[str],
+    setup: bool = True,
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    fixes: bool = False,
+) -> dict:
     """Makes the branch for the plan that was kept, and runs the picked commands before and after. What came of it is kept for the page.
 
     fixes: the plan is one of fix.py. Then each fix is a commit, and one that the tests do not pass with is left out."""
@@ -445,7 +649,9 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     if len(tests) != len(set(picked)):
         raise ValueError("That is not one of the commands of this repository.")
     if what := _starts(repo):
-        raise ValueError(f"The settings of this repository (.git/config) can start something by themselves: {what}. Nobody picked that, so no branch was made.")
+        raise ValueError(
+            f"The settings of this repository (.git/config) can start something by themselves: {what}. Nobody picked that, so no branch was made."
+        )
     moves: dict[str, str] = {}
     chain: list[tuple[dict, str]] = []  # each fix, and the commit with it and all before it
 
@@ -456,6 +662,7 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
             if cancelled():
                 raise Cancelled
             chain.append((f, make(repo, chain[-1][1] if chain else at, {}, f["texts"], _say(f), f["added"])))
+
     if fixes:
         got = fix.plan(repo, at, most=plan["most"], product=plan["product"], progress=progress, cancelled=cancelled)
         if [f["id"] for f in got["fixes"]] != [f["id"] for f in plan["fixes"]]:
@@ -469,7 +676,13 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
             raise ValueError("The plan would be another one now. Look again first.")
         progress(stage="Making the branch")
         many = f"{len(moves):,} script{'s' * (len(moves) != 1)}"
-        new = make(repo, at, moves, got["texts"], f"Move {many} into folders\n\nMade by GetMyShitTogether, with the lines that name them. Only paths changed.")
+        new = make(
+            repo,
+            at,
+            moves,
+            got["texts"],
+            f"Move {many} into folders\n\nMade by GetMyShitTogether, with the lines that name them. Only paths changed.",
+        )
     if cancelled():
         raise Cancelled
     folder, branch = _place(repo)
@@ -477,10 +690,27 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
 
     firsts = {(f["folder"], f["say"]): f for o in tests if setup and (f := o["first"])}
     todo = [f["steps"] for f in firsts.values()] + [[o["command"]] for o in tests]
-    steps = [{"say": x["say"], "folder": x["folder"], "setup": "steps" in x, "before": "", "after": ""} for x in [*firsts.values(), *tests]]
+    steps = [
+        {"say": x["say"], "folder": x["folder"], "setup": "steps" in x, "before": "", "after": ""}
+        for x in [*firsts.values(), *tests]
+    ]
     said: list[str] = [""] * len(steps)
-    out = {"at": time.time(), "plan": plan["at"], "repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "commit": at, "new": new, "branch": "", "folder": folder, "show": shows(folder), "moves": len(moves),
-           "verdict": "stopped", "why": "It was stopped before the end.", "steps": steps, "changed": []} | ({"fixes": [], "out": [], "show": shows(folder) and f'git -C "{folder}" diff {at[:12]} HEAD'} if fixes else {})
+    out = {
+        "at": time.time(),
+        "plan": plan["at"],
+        "repo": repo,
+        "name": os.path.basename(repo.rstrip("/\\")),
+        "commit": at,
+        "new": new,
+        "branch": "",
+        "folder": folder,
+        "show": shows(folder),
+        "moves": len(moves),
+        "verdict": "stopped",
+        "why": "It was stopped before the end.",
+        "steps": steps,
+        "changed": [],
+    } | ({"fixes": [], "out": [], "show": shows(folder) and f'git -C "{folder}" diff {at[:12]} HEAD'} if fixes else {})
     was, kept = _state(repo), "fixed" if fixes else "tried"
     work.save(kept, out)  # if we are ended half way, the page still knows about the folder
 
@@ -499,7 +729,11 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     def all_of(when: str) -> bool:
         """Whether the set-up worked. Without it no test can say anything."""
         for i, step in enumerate(steps):
-            progress(stage=f"{'With' if when == 'after' else 'Before'} the change: {step['say']}", done=i + len(steps) * (when == "after"), total=2 * len(steps))
+            progress(
+                stage=f"{'With' if when == 'after' else 'Before'} the change: {step['say']}",
+                done=i + len(steps) * (when == "after"),
+                total=2 * len(steps),
+            )
             step[when], words = one(i)
             said[i] = said[i] or words
             if step["setup"] and step[when] != "passed":
@@ -561,13 +795,17 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
                 low, high = (low, middle) if now else (middle, high)
             gone.add(chain[high - 1][0]["id"])
             left_out.append(why.get(chain[high - 1][1], ""))
-            out["out"].append({k: chain[high - 1][0][k] for k in ("id", "name", "keep", "at")} | {"why": f"“{steps[bad[0]]['say']}” did not pass with it"})
+            out["out"].append(
+                {k: chain[high - 1][0][k] for k in ("id", "name", "keep", "at")}
+                | {"why": f"“{steps[bad[0]]['say']}” did not pass with it"}
+            )
             left = {f["id"] for f, _ in (chain[:low] if len(gone) >= TRIES else chain)} - gone
             commits(fix.plan(repo, at, gone, plan["most"], plan["product"], progress, cancelled, left)["fixes"])
             new = chain[-1][1] if chain else at  # right away: when it ends early, the branch has what the list says
         for i in sure if chain else ():
             steps[i]["after"] = steps[i]["after"] or "passed"
         return ""
+
     ready = all_of("before")
     if fixes:
         doubt = narrow() if ready else ""
@@ -578,19 +816,39 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
     out["branch"] = branch
     work.save(kept, out)
     if _write(folder, "switch", "--no-guess", branch) is None:
-        return end("unsure", "The set-up or the tests changed files that the branch changes too. So the folder still has the version from before, and the branch was not tested.")
+        return end(
+            "unsure",
+            "The set-up or the tests changed files that the branch changes too. So the folder still has the version from before, and the branch was not tested.",
+        )
     if not ready:
-        return end("unsure", "The project could not be set up in a new folder, so no test can say anything. The change has nothing to do with that.")
+        return end(
+            "unsure",
+            "The project could not be set up in a new folder, so no test can say anything. The change has nothing to do with that.",
+        )
     if not tests:
         return end("untested", "No test ran.")
     if fixes:
         if doubt:
             return end("unsure", doubt)
         if bad := next((s for s in steps if s["before"] != "passed"), None):
-            return end("unsure", f"“{bad['say']}” did not pass before the fixes either, so it cannot tell whether they are right.")
+            return end(
+                "unsure",
+                f"“{bad['say']}” did not pass before the fixes either, so it cannot tell whether they are right.",
+            )
         if any(s["after"] != "passed" for s in steps if not s["setup"]):
-            return end("unsure", "Something did not give the same answer each time it ran, also without the fixes. So it cannot tell.")
-        return end("ready", "What passed before the fixes also passes with them." + (f" {len(out['out']):,} did not, and {'is' if len(out['out']) == 1 else 'are'} left out." if out["out"] else ""))
+            return end(
+                "unsure",
+                "Something did not give the same answer each time it ran, also without the fixes. So it cannot tell.",
+            )
+        return end(
+            "ready",
+            "What passed before the fixes also passes with them."
+            + (
+                f" {len(out['out']):,} did not, and {'is' if len(out['out']) == 1 else 'are'} left out."
+                if out["out"]
+                else ""
+            ),
+        )
     all_of("after")
     for i, step in enumerate(steps):
         if step["before"] == "passed" and step["after"] in ("failed", "slow"):
@@ -598,19 +856,38 @@ def attempt(repos: list[dict], repo: str, picked: list[str], setup: bool = True,
             if one(i)[0] == "passed":
                 step["after"] = "shaky"
                 continue
-            progress(stage=f"Once more without the change: {step['say']}")  # it may only work the first time in a folder
+            progress(
+                stage=f"Once more without the change: {step['say']}"
+            )  # it may only work the first time in a folder
             if _write(folder, "switch", "--detach", at) is None:
-                return end("unsure", f"“{step['say']}” did not pass with the change. But it changed files, so it could not run once more without it.")
+                return end(
+                    "unsure",
+                    f"“{step['say']}” did not pass with the change. But it changed files, so it could not run once more without it.",
+                )
             if one(i)[0] != "passed":
                 step["after"] = "shaky"
             if _write(folder, "switch", "--no-guess", branch) is None:
-                return end("unsure", "The tests changed files that the branch changes too. So the folder has the version from before.")
-    if broke := next((s for s in steps if s["before"] == "passed" and s["after"] in ("failed", "slow", "missing")), None):
+                return end(
+                    "unsure",
+                    "The tests changed files that the branch changes too. So the folder has the version from before.",
+                )
+    if broke := next(
+        (s for s in steps if s["before"] == "passed" and s["after"] in ("failed", "slow", "missing")), None
+    ):
         return end("broke", f"“{broke['say']}” passed before the change, and not with it.")
     if bad := next((s for s in steps if s["before"] != "passed"), None):
-        return end("unsure", f"“{bad['say']}” did not pass before the change either, so it cannot tell whether the change is right.")
+        return end(
+            "unsure",
+            f"“{bad['say']}” did not pass before the change either, so it cannot tell whether the change is right.",
+        )
     if any(s["after"] != "passed" for s in steps):
-        return end("unsure", "Something did not give the same answer each time it ran, also without the change. So it cannot tell.")
+        return end(
+            "unsure",
+            "Something did not give the same answer each time it ran, also without the change. So it cannot tell.",
+        )
     if built := _left(folder, moves, {p for p, _, _ in git.files(repo, new)}):
-        return end("unsure", f"All passed, but {built} was built from a script at its old place, and a test may have used that one.")
+        return end(
+            "unsure",
+            f"All passed, but {built} was built from a script at its old place, and a test may have used that one.",
+        )
     return end("ready", "What passed before the change also passes with it.")

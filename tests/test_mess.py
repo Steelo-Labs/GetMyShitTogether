@@ -19,7 +19,10 @@ UUID = "0ab0b71a-540f-4bc3-9c5d-af7587aacb66"
 @pytest.fixture
 def pc(drive, monkeypatch):
     """A Windows computer with its user folder on the made-up drive. pc.env holds its settings."""
-    drive.env = {"LOCALAPPDATA": str(drive.root / "me/AppData/Local"), "APPDATA": str(drive.root / "me/AppData/Roaming")}
+    drive.env = {
+        "LOCALAPPDATA": str(drive.root / "me/AppData/Local"),
+        "APPDATA": str(drive.root / "me/AppData/Roaming"),
+    }
     monkeypatch.setattr(mess, "world", lambda: (drive.env, drive.root / "me", "win32"))
 
     def put(path, when=OLD, data=BIG):
@@ -29,6 +32,7 @@ def pc(drive, monkeypatch):
                 break
             os.utime(d, (when, when))
         return p
+
     drive.old = put
     return drive
 
@@ -50,7 +54,11 @@ def test_it_finds_what_a_person_would_clear_by_hand(pc):
     before = pc.files()
     found, left, r = look(pc)
     assert set(found) == {"Code", "gradle-tool", "electron", "pytest"} and not left
-    assert found["pytest"]["folders"] == 1 and found["pytest"]["n"] == 1 and found["pytest"]["path"].endswith("pytest-of-me")
+    assert (
+        found["pytest"]["folders"] == 1
+        and found["pytest"]["n"] == 1
+        and found["pytest"]["path"].endswith("pytest-of-me")
+    )
     assert [g["id"] for g in r["groups"]] == ["done", "again"]
     assert r["bytes"] == sum(x["size"] for x in found.values()) >= 4 * len(BIG)
     assert pc.files() == before
@@ -65,8 +73,9 @@ def test_caches_of_go_and_of_editors_are_found_but_never_the_local_history(pc):
     pc.old("me/AppData/Local/Google/AndroidStudio2025.1/index/a.dat")
     pc.old("me/AppData/Local/Google/Chrome/caches/a.dat")
     r = look(pc)[2]
-    assert {x["path"].replace("\\", "/").split("/Local/")[-1].split("/me/")[-1] for g in r["groups"] for x in g["items"]} == {
-        "go-build", "go/pkg/mod", "JetBrains/PyCharm2025.1/index", "Google/AndroidStudio2025.1/index"}
+    assert {
+        x["path"].replace("\\", "/").split("/Local/")[-1].split("/me/")[-1] for g in r["groups"] for x in g["items"]
+    } == {"go-build", "go/pkg/mod", "JetBrains/PyCharm2025.1/index", "Google/AndroidStudio2025.1/index"}
 
 
 def test_a_cache_in_use_is_left_out_with_the_reason(pc):
@@ -81,8 +90,19 @@ def test_a_cache_in_use_is_left_out_with_the_reason(pc):
 
 def test_a_command_never_cleans_another_folder_than_the_one_shown(pc):
     """The caches moved to another folder, and the old ones stayed behind."""
-    pc.env |= {"npm_config_cache": str(pc.root / "new/npm"), "PUB_CACHE": str(pc.root / "new/pub"), "PLAYWRIGHT_BROWSERS_PATH": str(pc.root / "new/pw")}
-    for p in ("me/AppData/Local/npm-cache/_cacache/a", "new/npm/_cacache/a", "me/AppData/Local/Pub/Cache/a", "new/pub/a", "me/AppData/Local/ms-playwright/a", "new/pw/a"):
+    pc.env |= {
+        "npm_config_cache": str(pc.root / "new/npm"),
+        "PUB_CACHE": str(pc.root / "new/pub"),
+        "PLAYWRIGHT_BROWSERS_PATH": str(pc.root / "new/pw"),
+    }
+    for p in (
+        "me/AppData/Local/npm-cache/_cacache/a",
+        "new/npm/_cacache/a",
+        "me/AppData/Local/Pub/Cache/a",
+        "new/pub/a",
+        "me/AppData/Local/ms-playwright/a",
+        "new/pw/a",
+    ):
         pc.old(p)
     every = [x for g in mess.look(pc.store)["groups"] for x in g["items"]]
     assert len(every) == 6
@@ -98,7 +118,7 @@ def test_a_command_never_cleans_another_folder_than_the_one_shown(pc):
 def test_no_command_for_a_path_that_a_shell_could_read_differently():
     p = mess.Place("a", "a", "again", Path("x"), "", command='clean "{path}"')
     assert mess._command(p, "/home/zoë/my cache (1)") == 'clean "/home/zoë/my cache (1)"'
-    for bad in ('/a/$HOME', '/a/`x`', '/a/"; x "', "/a/%PATH%", "/a\nb", "/a/$(x)"):
+    for bad in ("/a/$HOME", "/a/`x`", '/a/"; x "', "/a/%PATH%", "/a\nb", "/a/$(x)"):
         assert mess._command(p, bad) == ""
 
 
@@ -157,13 +177,18 @@ def test_the_page_and_the_command_line(pc, page, capsys):
 def test_the_list_itself(system, tmp_path):
     every = mess.places({}, tmp_path, system)
     assert len(every) > 15
-    assert {p.group for p in every} - {"done"} == {"again", "fetch", "leave"}  # “done” depends on what lies in the folder for temporary files
+    assert {p.group for p in every} - {"done"} == {
+        "again",
+        "fetch",
+        "leave",
+    }  # “done” depends on what lies in the folder for temporary files
     for p in every:
         assert p.path.is_absolute() and p.about.endswith(".") and not (p.group == "leave" and p.command)
         assert p.path != tmp_path / ".gradle" and p.path != tmp_path / ".cargo"  # settings and keys lie in there
 
 
 # ---- dates in the future, under Clear out ----
+
 
 def offered(drive):
     return {i["path"]: g["id"] for g in clear.offers(drive.store)["groups"] for i in g["items"]}
@@ -238,13 +263,22 @@ def test_a_cache_that_a_settings_file_moved_is_found(pc):
     new = (pc.root / "new").as_posix()
     pc.old("me/.npmrc", data=f"//registry.example.com/:_authToken=secret-word\ncache={new}/npm ; mine\n".encode())
     pc.old("me/AppData/Local/pnpm/config/config.yaml", data=f"storeDir: '{new}/pnpm'\n".encode())
-    pc.old("me/AppData/Roaming/pip/pip.ini", data=b"[global]\ncache-dir = //server/share/pip\n")  # on another computer: never followed
+    pc.old(
+        "me/AppData/Roaming/pip/pip.ini", data=b"[global]\ncache-dir = //server/share/pip\n"
+    )  # on another computer: never followed
     pc.old("me/AppData/Roaming/uv/uv.toml", data=f'cache-dir = "{new}/first"\ncache-dir = "{new}/uv"\n'.encode())
     for p in ("new/npm/_cacache/a", "me/AppData/Local/npm-cache/_cacache/a", "new/pnpm/a", "new/uv/a", "new/first/a"):
         pc.old(p)
     r = mess.look(pc.store)
-    every = {(x["id"], os.path.relpath(x["path"], pc.root).replace(os.sep, "/")): x for g in r["groups"] for x in g["items"]}
-    assert set(every) == {("npm", "new/npm/_cacache"), ("npm", "me/AppData/Local/npm-cache/_cacache"), ("pnpm", "new/pnpm"), ("uv", "new/uv")}
+    every = {
+        (x["id"], os.path.relpath(x["path"], pc.root).replace(os.sep, "/")): x for g in r["groups"] for x in g["items"]
+    }
+    assert set(every) == {
+        ("npm", "new/npm/_cacache"),
+        ("npm", "me/AppData/Local/npm-cache/_cacache"),
+        ("pnpm", "new/pnpm"),
+        ("uv", "new/uv"),
+    }
     assert every["npm", "me/AppData/Local/npm-cache/_cacache"]["moved"] and "secret-word" not in str(r)
 
 

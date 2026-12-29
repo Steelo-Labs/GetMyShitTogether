@@ -56,7 +56,7 @@ def _from(here: str, there: str) -> str | None:
     if not b or a == b.lower() or a.startswith(b.lower() + "/"):
         return "."
     if not a or b.lower().startswith(a + "/"):
-        return b[len(a):].lstrip("/")
+        return b[len(a) :].lstrip("/")
     return None
 
 
@@ -107,11 +107,12 @@ def leave_alone(store: Store, path: str, on: bool = True) -> None:
 
 # ---- songs in a playlist, photos in a Lightroom catalogue ----
 
+
 def _place(folder: str) -> str:
     """The place with media that holds this folder, “Music/iTunes” → “Music”; else everything."""
     parts = folder.split("/")
     first = next((i for i, f in enumerate(parts) if P.is_media_place(f)), None)
-    return "/".join(parts[:first + 1]) if first is not None else "."
+    return "/".join(parts[: first + 1]) if first is not None else "."
 
 
 def _songs(root: Path, playlist: str) -> set[str]:
@@ -131,7 +132,9 @@ def _songs(root: Path, playlist: str) -> set[str]:
     except UnicodeDecodeError:
         text = data.decode("cp1252", "replace")
     found, lost, away, bare = set(), False, False, True
-    far: dict[str, bool] = {}  # folder → is it on another computer? A list may name any place, and to ask there is to sign in there
+    far: dict[
+        str, bool
+    ] = {}  # folder → is it on another computer? A list may name any place, and to ask there is to sign in there
     for line in map(str.strip, text.splitlines()):
         if playlist.lower().endswith(".pls"):
             line = line.partition("=")[2] if line.lower().startswith("file") else ""
@@ -190,8 +193,15 @@ def held(store: Store) -> Callable[[str, str], bool]:
         for folder in lists:
             if folder and (rel := _from(str(store.root), folder)):
                 photos.add(rel)
-            elif not folder or P.leads_away(folder, str(store.root)) or not os.path.isdir(folder):  # unreadable, or from when the drive had another letter
+            elif (
+                not folder or P.leads_away(folder, str(store.root)) or not os.path.isdir(folder)
+            ):  # unreadable, or from when the drive had another letter
                 photos.add(_place(place))
     in_songs, in_photos = P.holds(songs), P.holds(photos)
     lists = tuple(P.PLAYLISTS)
-    return lambda path, kind: (kind == "audio" or path.lower().endswith(lists)) and in_songs(path) or kind in ("photo", "video") and in_photos(path)
+    return lambda path, kind: (
+        (kind == "audio" or path.lower().endswith(lists))
+        and in_songs(path)
+        or kind in ("photo", "video")
+        and in_photos(path)
+    )

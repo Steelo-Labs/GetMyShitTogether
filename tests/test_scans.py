@@ -37,6 +37,7 @@ def landscape(seed=1):
 def no_internet(monkeypatch):
     def refuse(*a):
         raise AssertionError("it wanted to go online")
+
     monkeypatch.setattr(socket.socket, "connect", refuse)
 
 
@@ -50,9 +51,16 @@ def clear_paper():
 TURNED = Image.Exif()
 TURNED[0x0112] = 6
 PAPERS = {
-    "photo.jpg": lambda: data(page(INVOICE), quality=60), "scan.png": lambda: data(page(INVOICE).convert("L"), "PNG"), "clear.png": lambda: data(clear_paper(), "PNG"), "scan.pdf": lambda: data(page(INVOICE), "PDF"),
-    "sideways.jpg": lambda: data(page(INVOICE).rotate(90, expand=True), exif=TURNED), "upside.jpg": lambda: data(page(INVOICE).rotate(180)), "fax.tif": lambda: data(page(INVOICE).convert("1"), "TIFF"),
-    "receipt.jpg": lambda: data(page(INVOICE * 4, (760, 2400))), "large.jpg": lambda: data(page(INVOICE).resize((3600, 4800)))}
+    "photo.jpg": lambda: data(page(INVOICE), quality=60),
+    "scan.png": lambda: data(page(INVOICE).convert("L"), "PNG"),
+    "clear.png": lambda: data(clear_paper(), "PNG"),
+    "scan.pdf": lambda: data(page(INVOICE), "PDF"),
+    "sideways.jpg": lambda: data(page(INVOICE).rotate(90, expand=True), exif=TURNED),
+    "upside.jpg": lambda: data(page(INVOICE).rotate(180)),
+    "fax.tif": lambda: data(page(INVOICE).convert("1"), "TIFF"),
+    "receipt.jpg": lambda: data(page(INVOICE * 4, (760, 2400))),
+    "large.jpg": lambda: data(page(INVOICE).resize((3600, 4800))),
+}
 
 
 @pytest.mark.parametrize("name", PAPERS)
@@ -63,7 +71,13 @@ def test_it_reads_a_paper_however_it_was_saved(tmp_path, name):
 
 
 def test_a_photo_a_sign_and_a_broken_file_have_nothing_to_read(tmp_path):
-    for name, d in (("hill.jpg", data(landscape())), ("sign.jpg", data(page(["Harbour Street"]))), ("broken.jpg", data(page(INVOICE))[:900]), ("tiny.png", data(Image.new("RGB", (9, 9)), "PNG")), ("no.pdf", b"%PDF-1.4 no")):
+    for name, d in (
+        ("hill.jpg", data(landscape())),
+        ("sign.jpg", data(page(["Harbour Street"]))),
+        ("broken.jpg", data(page(INVOICE))[:900]),
+        ("tiny.png", data(Image.new("RGB", (9, 9)), "PNG")),
+        ("no.pdf", b"%PDF-1.4 no"),
+    ):
         (tmp_path / name).write_bytes(d)
         assert extract.text(str(tmp_path / name), "." + name.split(".")[1], 5000, True) == scans.LOOKED, name
 
@@ -75,19 +89,36 @@ def test_a_paper_goes_where_its_words_say_and_a_photo_stays_a_photo(drive):
     drive.put("Downloads/IMG_4004.jpg", data(page(["Invoice"])))  # one word on a picture is not a paper
     before = drive.files()
     p = drive.look()
-    assert p["Downloads/IMG_4001.jpg"].startswith("Documents/Finance/Invoices/") and p["Downloads/Scan0002.pdf"].startswith("Documents/Finance/Invoices/")
-    assert p["Downloads/IMG_4003.jpg"].startswith("Media/Photos/") and not p.get("Downloads/IMG_4004.jpg", "").startswith("Documents")
+    assert p["Downloads/IMG_4001.jpg"].startswith("Documents/Finance/Invoices/") and p[
+        "Downloads/Scan0002.pdf"
+    ].startswith("Documents/Finance/Invoices/")
+    assert p["Downloads/IMG_4003.jpg"].startswith("Media/Photos/") and not p.get(
+        "Downloads/IMG_4004.jpg", ""
+    ).startswith("Documents")
     assert drive.files() == before
 
 
-TILL = ("UNICORN FOODS LTD", "12 March 2018  18:22", "1 Meat and rice   7.90", "2 Tea with milk   4.40", "Total   12.30", "Cash   20.00", "Change   7.70", "Please come again")
+TILL = (
+    "UNICORN FOODS LTD",
+    "12 March 2018  18:22",
+    "1 Meat and rice   7.90",
+    "2 Tea with milk   4.40",
+    "Total   12.30",
+    "Cash   20.00",
+    "Change   7.70",
+    "Please come again",
+)
 
 
 def test_a_receipt_from_a_till_never_says_that_it_is_one(drive):
     drive.put("Downloads/IMG_4001.jpg", data(page(TILL)))
     assert drive.look()["Downloads/IMG_4001.jpg"].startswith("Documents/Finance/Invoices/")
-    for other in ("Room 1 is 3.20 by 4.10 and room 2 is 2.80 by 3.00, 21.52 in total", "the total tax on cash", "Lunch menu Soup 6.50 Fish and chips 14.90 Apple pie 5.20 Prices include VAT Cash only please",
-                  "Watchlist ACME 101.25 Change 1.40 Globex 88.10 Change 2.30 Total value of my list is up"):
+    for other in (
+        "Room 1 is 3.20 by 4.10 and room 2 is 2.80 by 3.00, 21.52 in total",
+        "the total tax on cash",
+        "Lunch menu Soup 6.50 Fish and chips 14.90 Apple pie 5.20 Prices include VAT Cash only please",
+        "Watchlist ACME 101.25 Change 1.40 Globex 88.10 Change 2.30 Total value of my list is up",
+    ):
         assert not scans.is_receipt(other), other
 
 
@@ -122,6 +153,7 @@ def test_skipping_gives_a_whole_plan_with_what_was_read(drive, monkeypatch):
             scans.ENOUGH.set()
         seen.append(path)
         return " ".join(INVOICE)
+
     seen = []
     monkeypatch.setattr(scans, "read", read)
     monkeypatch.setattr(scans, "AT_ONCE", 1)
@@ -141,6 +173,7 @@ def test_a_first_plan_before_and_a_change_after_a_skip_lose_nothing(drive, monke
         if len(seen) >= 6:
             scans.ENOUGH.set()
         return " ".join(INVOICE)
+
     seen = []
     monkeypatch.setattr(scans, "read", read)
     monkeypatch.setattr(scans, "AT_ONCE", 1)
@@ -169,6 +202,7 @@ def test_a_scan_with_a_title_is_read_after_the_first_plan(drive):
 def test_a_file_in_use_is_read_the_next_time(drive, monkeypatch):
     def used(path, ext):
         raise PermissionError("in use")
+
     monkeypatch.setattr(scans, "read", used)
     many(drive, 3)
     plan.make(drive.store)
@@ -180,6 +214,7 @@ def test_a_file_in_use_is_read_the_next_time(drive, monkeypatch):
 def test_it_says_so_when_the_reader_does_not_start(drive, monkeypatch):
     def broken():
         raise OSError("no such library")
+
     monkeypatch.setattr(scans, "_start", broken)
     monkeypatch.setattr(scans, "_OWN", type("New", (), {})())
     drive.put("Downloads/IMG_4001.jpg", data(page(INVOICE)))
@@ -192,7 +227,12 @@ def test_it_says_so_when_the_reader_does_not_start(drive, monkeypatch):
 
 def test_it_tells_nobody_how_it_is_used():
     code = "import os, sys; from gmst import scans; assert 'onnxruntime' not in sys.modules; scans._start(); assert os.environ['ORT_DISABLE_TELEMETRY'] == '1'"
-    subprocess.run([sys.executable, "-c", code], check=True, timeout=100, env=os.environ | {"ORT_DISABLE_TELEMETRY": "0", "PYTHONPATH": str(Path(scans.__file__).parents[1])})
+    subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        timeout=100,
+        env=os.environ | {"ORT_DISABLE_TELEMETRY": "0", "PYTHONPATH": str(Path(scans.__file__).parents[1])},
+    )
 
 
 def test_a_model_that_sees_is_asked_about_pictures_and_the_photos_of_a_camera_are_read(drive, monkeypatch):
@@ -202,6 +242,7 @@ def test_a_model_that_sees_is_asked_about_pictures_and_the_photos_of_a_camera_ar
         def judge(self, files, recipe):
             asked.extend(f["path"] for f in files)
             return [None for _ in files]
+
     asked, seen = [], []
     monkeypatch.setattr(judge, "connect", lambda url, name: Model())
     monkeypatch.setattr(scans, "read", lambda path, ext: seen.append(Path(path).name) or "")
@@ -239,5 +280,10 @@ def test_a_library_of_photos_does_not_take_all_day(tmp_path):
 def test_the_command_line_can_leave_it_out(drive, monkeypatch, capsys):
     drive.put("Downloads/IMG_4001.jpg", data(page(INVOICE)))
     scan.scan(drive.store)
-    assert cli.main(["plan", str(drive.root), "--no-scans", "--full"]) in (0, None) and "Invoices" not in capsys.readouterr().out
-    assert cli.main(["plan", str(drive.root), "--scans", "--full"]) in (0, None) and "Invoices" in capsys.readouterr().out
+    assert (
+        cli.main(["plan", str(drive.root), "--no-scans", "--full"]) in (0, None)
+        and "Invoices" not in capsys.readouterr().out
+    )
+    assert (
+        cli.main(["plan", str(drive.root), "--scans", "--full"]) in (0, None) and "Invoices" in capsys.readouterr().out
+    )

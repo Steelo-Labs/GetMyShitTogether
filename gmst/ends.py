@@ -11,7 +11,9 @@ import re
 
 from . import shape, unused
 
-_FROM = re.compile(r"^(?:import|export)\b[ \t]*([^'\";()=]*?)[ \t]*\bfrom[ \t]*(['\"])([^'\"\n]+)\2[ \t]*;?[ \t]*\n?", re.M)
+_FROM = re.compile(
+    r"^(?:import|export)\b[ \t]*([^'\";()=]*?)[ \t]*\bfrom[ \t]*(['\"])([^'\"\n]+)\2[ \t]*;?[ \t]*\n?", re.M
+)
 _DART = re.compile(r"^(?:import|export|part)[ \t]+(['\"])([^'\"\n]+)\1[^;\n]*;[ \t]*\n?", re.M)
 _REMARKS = re.compile(r"/\*[\s\S]*?\*/|//[^\n]*")
 _FOR_A_TOOL = re.compile(r"(?:eslint|biome|prettier|@ts-|istanbul|c8|webpack)[\w-]*")
@@ -41,7 +43,9 @@ class Gone:
             return
         of, _, own = name.rpartition(".")
         pieces = self.uses.files[i].pieces
-        self.things |= {(i, k) for k, p in enumerate(pieces) if p.name == own and (pieces[p.of].name if p.of >= 0 else "") == of}
+        self.things |= {
+            (i, k) for k, p in enumerate(pieces) if p.name == own and (pieces[p.of].name if p.of >= 0 else "") == of
+        }
 
     # ---- what an import means ----
 
@@ -52,7 +56,12 @@ class Gone:
 
     def _one(self, f: unused.File, where: str, there: str) -> bool:
         some = self._found(f, where, there)
-        return bool(some) and some <= self.things or f.ext == ".py" and self._all(f, where + ("" if where.endswith(".") else ".") + there)
+        return (
+            bool(some)
+            and some <= self.things
+            or f.ext == ".py"
+            and self._all(f, where + ("" if where.endswith(".") else ".") + there)
+        )
 
     def _found(self, f: unused.File, where: str, there: str) -> set[tuple[int, int]]:
         to = self.uses.means(f, where) if where else [i] if (i := self.uses.at.get(f.path)) is not None else []
@@ -60,9 +69,14 @@ class Gone:
 
     def still(self, f: unused.File) -> list[tuple[str, str]]:
         """What this file still brings in or hands on of it: (from where, the name there). No name: the whole file."""
-        asks = [*((where, there) for some in f.picks.values() for there, where in some), *((where, "default") for where in f.firsts.values()),
-                *((where, there) for where, names in f.gives if f.ext != ".py" for there in names or ())]
-        return [(where, "") for where in {*f.takes, *f.later, *f.whole} if set(self.uses.means(f, where)) & self.files] + [x for x in dict.fromkeys(asks) if self._found(f, *x) & self.things]
+        asks = [
+            *((where, there) for some in f.picks.values() for there, where in some),
+            *((where, "default") for where in f.firsts.values()),
+            *((where, there) for where, names in f.gives if f.ext != ".py" for there in names or ()),
+        ]
+        return [
+            (where, "") for where in {*f.takes, *f.later, *f.whole} if set(self.uses.means(f, where)) & self.files
+        ] + [x for x in dict.fromkeys(asks) if self._found(f, *x) & self.things]
 
     def holders(self, path: str, name: str) -> set[int]:
         """The files that bring it in or hand it on. Tests are left to whoever does the work."""
@@ -70,7 +84,9 @@ class Gone:
         if not name:
             return self.uses.holders().get((i, -1), set())
         pieces = self.uses.files[i].pieces
-        return set().union(*(self.uses.holders().get((i, k), set()) for k, p in enumerate(pieces) if p.of < 0 and p.name == name))
+        return set().union(
+            *(self.uses.holders().get((i, k), set()) for k, p in enumerate(pieces) if p.of < 0 and p.name == name)
+        )
 
     # ---- without them ----
 
@@ -109,22 +125,23 @@ def _reach(some: set[int], following) -> set[int]:
 
 # ---- JavaScript and TypeScript ----
 
+
 def _script(gone: Gone, f: unused.File, text: str) -> tuple[str, set[str]]:
     w = shape.Words(text, f.ext)
     begins = {w.at[i] for i, x in enumerate(w.words) if x in ("import", "export")}
     names: set[str] = set()
     for m in reversed([m for m in _FROM.finditer(text) if m.start() in begins]):
         said, where, brings = m[1], m[3], m[0].startswith("import")
-        above = text[:m.start()].rstrip("\n").rpartition("\n")[2]
+        above = text[: m.start()].rstrip("\n").rpartition("\n")[2]
         if above.lstrip().startswith(("//", "/*")) and _FOR_A_TOOL.search(above):
             continue
         braces = re.search(r"\{([^{}]*)\}", said)
-        rest = _REMARKS.sub("", said[:braces.start()] if braces else said).strip().rstrip(",").strip()
+        rest = _REMARKS.sub("", said[: braces.start()] if braces else said).strip().rstrip(",").strip()
         rest = re.sub(r"^type(?=\s+[\w$*]|$)", "", rest).strip()
         inside = _entries(braces[1]) if braces else []
         if gone._all(f, where):
             names |= {here for _, here in inside} | set(re.findall(r"[\w$]+", rest)[-1:]) if brings else set()
-            text = text[:m.start()] + text[m.end():]
+            text = text[: m.start()] + text[m.end() :]
             continue
         dead = [(there, here) for there, here in inside if gone._one(f, where, there)]
         first = brings and re.fullmatch(r"[\w$]+", rest) and gone._one(f, where, "default")
@@ -144,7 +161,7 @@ def _script(gone: Gone, f: unused.File, text: str) -> tuple[str, set[str]]:
                 new = re.sub(rf"^(import\s+(?:type\s+)?){re.escape(rest)}\s*,\s*", r"\1", new)
         if brings:
             names |= {here for _, here in dead} | ({rest} if first else set())
-        text = text[:m.start()] + new + text[m.end():]
+        text = text[: m.start()] + new + text[m.end() :]
     return text, names
 
 
@@ -164,11 +181,18 @@ def _left(inside: str, dead: list[tuple[str, str]]) -> str | None:
         left = [x for x in some if _entries(x)[0] not in dead]
         return ",".join(left).rstrip() + (",\n" if "\n" in inside else " ")
     lines = inside.split("\n")  # with comments in it: only when each has a line of its own
-    own = [n for n, x in enumerate(lines) if re.fullmatch(r"\s*(?:type\s+)?[\w$]+(?:\s+as\s+[\w$]+)?\s*,?\s*(?://.*)?", x) and _entries(x) and _entries(x)[0] in dead]
+    own = [
+        n
+        for n, x in enumerate(lines)
+        if re.fullmatch(r"\s*(?:type\s+)?[\w$]+(?:\s+as\s+[\w$]+)?\s*,?\s*(?://.*)?", x)
+        and _entries(x)
+        and _entries(x)[0] in dead
+    ]
     return "\n".join(x for n, x in enumerate(lines) if n not in own) if len(own) == len(dead) else None
 
 
 # ---- Dart ----
+
 
 def _dart(gone: Gone, f: unused.File, text: str) -> tuple[str, set[str]]:
     return _DART.sub(lambda m: "" if gone._all(f, m[2]) else m[0], text), set()
@@ -176,9 +200,17 @@ def _dart(gone: Gone, f: unused.File, text: str) -> tuple[str, set[str]]:
 
 # ---- Python ----
 
+
 def _python(gone: Gone, f: unused.File, text: str) -> tuple[str, set[str]]:
     def dead(x: ast.Import | ast.ImportFrom, a: ast.alias) -> bool:
-        return gone._all(f, a.name) if isinstance(x, ast.Import) else a.name != "*" and gone._one(f, "." * x.level + (x.module or ""), a.name) or gone._all(f, "." * x.level + (x.module or ""))
+        return (
+            gone._all(f, a.name)
+            if isinstance(x, ast.Import)
+            else a.name != "*"
+            and gone._one(f, "." * x.level + (x.module or ""), a.name)
+            or gone._all(f, "." * x.level + (x.module or ""))
+        )
+
     return python(text, dead)
 
 
@@ -189,11 +221,11 @@ def python(text: str, dead) -> tuple[str, set[str]]:
     for x in sorted(some, key=lambda x: -x.lineno):
         gone = [a for a in x.names if dead(x, a)]
         lines = text.split("\n")
-        here, behind = lines[x.lineno - 1:x.end_lineno], ""
+        here, behind = lines[x.lineno - 1 : x.end_lineno], ""
         if not gone:
             continue
         left = [a.name + (f" as {a.asname}" if a.asname else "") for a in x.names if a not in gone]
-        inset = here[0][:x.col_offset]
+        inset = here[0][: x.col_offset]
         if inset.strip() or not re.fullmatch(r"\s*(#.*)?", _after(here[-1], x.end_col_offset)):
             continue  # another statement stands on the same line
         behind = _after(here[-1], x.end_col_offset).strip()
@@ -201,9 +233,20 @@ def python(text: str, dead) -> tuple[str, set[str]]:
         if not left:
             new = []
         elif len(here) == 1:
-            new = [inset + head + ("(" if "(" in here[0] else "") + ", ".join(left) + (")" if "(" in here[0] else "") + (f"  {behind}" if behind else "")]
+            new = [
+                inset
+                + head
+                + ("(" if "(" in here[0] else "")
+                + ", ".join(left)
+                + (")" if "(" in here[0] else "")
+                + (f"  {behind}" if behind else "")
+            ]
         else:
-            own = {a.lineno for a in gone if re.fullmatch(rf"\s*{re.escape(a.name)}(?:\s+as\s+\w+)?\s*,?\s*(?:#.*)?", lines[a.lineno - 1])}
+            own = {
+                a.lineno
+                for a in gone
+                if re.fullmatch(rf"\s*{re.escape(a.name)}(?:\s+as\s+\w+)?\s*,?\s*(?:#.*)?", lines[a.lineno - 1])
+            }
             if len(own) == len(gone):
                 new = [y for n, y in enumerate(here, x.lineno) if n not in own]
             elif any("#" in y for y in here):
@@ -211,7 +254,7 @@ def python(text: str, dead) -> tuple[str, set[str]]:
             else:
                 new = [f"{inset}{head}(", *(f"{inset}    {y}," for y in left), f"{inset})"]
         names |= {a.asname or a.name.split(".")[0] for a in gone}
-        text = "\n".join([*lines[:x.lineno - 1], *new, *lines[x.end_lineno:]])
+        text = "\n".join([*lines[: x.lineno - 1], *new, *lines[x.end_lineno :]])
     return text, names
 
 

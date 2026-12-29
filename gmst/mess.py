@@ -29,7 +29,11 @@ ALL = 240.0  # seconds for all places together
 # By how a thing comes back, the safest first: (id, title, what to know).
 GROUPS = [
     ("done", "Finished with", "The programs were done with these. Nothing needs them back."),
-    ("again", "Comes back by itself", "Downloads that a program kept. It fetches them again when it needs them, so the next time is slower and needs the internet."),
+    (
+        "again",
+        "Comes back by itself",
+        "Downloads that a program kept. It fetches them again when it needs them, so the next time is slower and needs the internet.",
+    ),
     ("fetch", "Comes back when you ask for it", "Something will not work until you install these again."),
 ]
 
@@ -37,6 +41,7 @@ GROUPS = [
 @dataclass(frozen=True)
 class Place:
     """A known place. A command is only ever shown for the very folder it cleans."""
+
     id: str
     name: str
     group: str  # one of GROUPS, or "leave"
@@ -57,7 +62,11 @@ def world() -> tuple[Mapping[str, str], Path, str]:
 def _inside(folder: Path, start: str) -> list[Path]:
     try:
         with os.scandir(folder) as it:
-            return sorted(Path(e.path) for e in it if e.name.startswith(start) and not P.is_door(e) and e.is_dir(follow_symlinks=False))
+            return sorted(
+                Path(e.path)
+                for e in it
+                if e.name.startswith(start) and not P.is_door(e) and e.is_dir(follow_symlinks=False)
+            )
     except OSError:
         return []
 
@@ -65,7 +74,13 @@ def _inside(folder: Path, start: str) -> list[Path]:
 def temps(env: Mapping[str, str], home: Path, system: str) -> list[Path]:
     """Where test tools leave their folders. It can hold many thousands of things, so nobody lists it without need."""
     usual = str(Path(env.get("LOCALAPPDATA") or home / "AppData/Local") / "Temp") if system == "win32" else "/tmp"
-    return list({os.path.normcase(t): Path(t) for t in (env.get("TEMP"), env.get("TMP"), env.get("TMPDIR"), usual) if t and os.path.isabs(t)}.values())
+    return list(
+        {
+            os.path.normcase(t): Path(t)
+            for t in (env.get("TEMP"), env.get("TMP"), env.get("TMPDIR"), usual)
+            if t and os.path.isabs(t)
+        }.values()
+    )
 
 
 def thrown(temp: Path) -> list[Place]:
@@ -75,7 +90,17 @@ def thrown(temp: Path) -> list[Place]:
             tests = sorted(e.path for e in it if e.name.startswith("pytest-of-") and e.is_dir())
     except OSError:
         return []
-    return [Place("pytest", "Old test folders", "done", Path(p), "pytest was done with these. It named them “garbage” itself, and could not remove them.", pick=r"garbage-[0-9a-f-]{36}") for p in tests]
+    return [
+        Place(
+            "pytest",
+            "Old test folders",
+            "done",
+            Path(p),
+            "pytest was done with these. It named them “garbage” itself, and could not remove them.",
+            pick=r"garbage-[0-9a-f-]{36}",
+        )
+        for p in tests
+    ]
 
 
 def _said(files: list[Path], keys: str, env: Mapping[str, str], home: Path) -> str:
@@ -88,7 +113,13 @@ def _said(files: list[Path], keys: str, env: Mapping[str, str], home: Path) -> s
                 every = text.read(200_000)
         except (OSError, ValueError):
             continue
-        for m in reversed(list(re.finditer(rf"^[ \t]*[\"']?(?:{keys})[\"']?(?:[ \t]*[=:][ \t]*|[ \t]+)(\S[^\r\n]{{0,1000}})$", every, re.M))):  # the last one counts
+        for m in reversed(
+            list(
+                re.finditer(
+                    rf"^[ \t]*[\"']?(?:{keys})[\"']?(?:[ \t]*[=:][ \t]*|[ \t]+)(\S[^\r\n]{{0,1000}})$", every, re.M
+                )
+            )
+        ):  # the last one counts
             path = re.split(r"\s[#;]", m[1], maxsplit=1)[0].strip().strip("\"'")
             if "\\\\" in path and m[1].lstrip()[0] == '"':
                 path = path.replace("\\\\", "\\")
@@ -105,68 +136,301 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
     local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
     roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
     cache = local if win else home / "Library/Caches" if mac else Path(env.get("XDG_CACHE_HOME") or home / ".cache")
-    config = roaming if win else home / "Library/Application Support" if mac else Path(env.get("XDG_CONFIG_HOME") or home / ".config")
-    pnpm = Path(env.get("PNPM_CONFIG_HOME") or (Path(env["XDG_CONFIG_HOME"]) / "pnpm" if env.get("XDG_CONFIG_HOME") else local / "pnpm/config" if win else home / ("Library/Preferences/pnpm" if mac else ".config/pnpm")))
+    config = (
+        roaming
+        if win
+        else home / "Library/Application Support"
+        if mac
+        else Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    )
+    pnpm = Path(
+        env.get("PNPM_CONFIG_HOME")
+        or (
+            Path(env["XDG_CONFIG_HOME"]) / "pnpm"
+            if env.get("XDG_CONFIG_HOME")
+            else local / "pnpm/config"
+            if win
+            else home / ("Library/Preferences/pnpm" if mac else ".config/pnpm")
+        )
+    )
     npmrc, shared = home / ".npmrc", Path(env.get("XDG_CONFIG_HOME") or (roaming if win else home / ".config"))
     # Where each program is told where to keep things, for when no setting of the computer says so: its files, and the word for it in there.
     settings: dict[str, tuple[list[Path], str]] = {
         "npm": ([npmrc, *([roaming / "npm/etc/npmrc"] if win else [])], "cache"),
         "pnpm": ([pnpm / "config.yaml", pnpm / "rc", npmrc], "storeDir|store-dir"),
         "yarn": ([home / ".yarnrc.yml", home / ".yarnrc"], "cacheFolder|cache-folder"),
-        "pip": ([home / "pip/pip.ini", roaming / "pip/pip.ini"] if win else [home / ".pip/pip.conf", shared / "pip/pip.conf"], "cache-dir"),
+        "pip": (
+            [home / "pip/pip.ini", roaming / "pip/pip.ini"]
+            if win
+            else [home / ".pip/pip.conf", shared / "pip/pip.conf"],
+            "cache-dir",
+        ),
         "uv": ([shared / "uv/uv.toml"], "cache-dir"),
     }
     data = local if win else home / "Library" if mac else Path(env.get("XDG_DATA_HOME") or home / ".local/share")
     out: list[Place] = []
 
-    def add(id: str, name: str, group: str, usual: Path, about: str, *, var: str = "", tail: str = "", command: str = "", only_in_use: bool = False, **more):
+    def add(
+        id: str,
+        name: str,
+        group: str,
+        usual: Path,
+        about: str,
+        *,
+        var: str = "",
+        tail: str = "",
+        command: str = "",
+        only_in_use: bool = False,
+        **more,
+    ):
         """usual: where it is when nobody changed that. var: the setting that puts it elsewhere. Both are looked at: after a move the old one stays behind.
         only_in_use: the command has no way to name a folder, so it is only right for the place in use."""
-        told = env.get(var) or (env.get(var.upper()) if var else None) or (_said(*settings[id], env, home) if id in settings else None)
+        told = (
+            env.get(var)
+            or (env.get(var.upper()) if var else None)
+            or (_said(*settings[id], env, home) if id in settings else None)
+        )
         now = Path(told) if told and os.path.isabs(told) else None
         spots = {os.path.normcase(usual): (usual, now)}
         if now:
             spots[os.path.normcase(now)] = (now, None)
         for spot, elsewhere in spots.values():
-            out.append(Place(id, name, group, spot / tail if tail else spot, about, "" if only_in_use and elsewhere else command, moved=str(elsewhere or ""), **more))
+            out.append(
+                Place(
+                    id,
+                    name,
+                    group,
+                    spot / tail if tail else spot,
+                    about,
+                    "" if only_in_use and elsewhere else command,
+                    moved=str(elsewhere or ""),
+                    **more,
+                )
+            )
 
     if win:
-        add("dumps", "Crash reports", "done", local / "CrashDumps", "What Windows noted when a program crashed. Only of use to someone who is looking into that crash.")
+        add(
+            "dumps",
+            "Crash reports",
+            "done",
+            local / "CrashDumps",
+            "What Windows noted when a program crashed. Only of use to someone who is looking into that crash.",
+        )
 
-    for id, name in (("Code", "VS Code"), ("Code - Insiders", "VS Code Insiders"), ("Cursor", "Cursor"), ("VSCodium", "VSCodium"), ("Windsurf", "Windsurf")):
-        add(id, f"{name}: installers of extensions", "again", config / id / "CachedExtensionVSIXs", f"The extensions stay installed. Close {name} first.", calm=1)
-    add("gradle-tool", "Gradle: old build tools", "again", home / ".gradle", "Versions of Gradle itself, for Android and Java projects.", var="GRADLE_USER_HOME", tail="wrapper/dists")
-    add("gradle", "Gradle: downloads for projects", "again", home / ".gradle", "Libraries for Android and Java projects. Stop any build first.", var="GRADLE_USER_HOME", tail="caches")
-    add("npm", "npm: downloaded packages", "again", local / "npm-cache" if win else home / ".npm", "Your projects keep the packages they have.",
-        var="npm_config_cache", tail="_cacache", command='npm cache clean --force --cache "{path}"', up=True)
+    for id, name in (
+        ("Code", "VS Code"),
+        ("Code - Insiders", "VS Code Insiders"),
+        ("Cursor", "Cursor"),
+        ("VSCodium", "VSCodium"),
+        ("Windsurf", "Windsurf"),
+    ):
+        add(
+            id,
+            f"{name}: installers of extensions",
+            "again",
+            config / id / "CachedExtensionVSIXs",
+            f"The extensions stay installed. Close {name} first.",
+            calm=1,
+        )
+    add(
+        "gradle-tool",
+        "Gradle: old build tools",
+        "again",
+        home / ".gradle",
+        "Versions of Gradle itself, for Android and Java projects.",
+        var="GRADLE_USER_HOME",
+        tail="wrapper/dists",
+    )
+    add(
+        "gradle",
+        "Gradle: downloads for projects",
+        "again",
+        home / ".gradle",
+        "Libraries for Android and Java projects. Stop any build first.",
+        var="GRADLE_USER_HOME",
+        tail="caches",
+    )
+    add(
+        "npm",
+        "npm: downloaded packages",
+        "again",
+        local / "npm-cache" if win else home / ".npm",
+        "Your projects keep the packages they have.",
+        var="npm_config_cache",
+        tail="_cacache",
+        command='npm cache clean --force --cache "{path}"',
+        up=True,
+    )
+
     def store(spot: Path, **more):
-        add("pnpm", "pnpm: packages for all projects", "again", spot, "Projects share these files with it, so clearing it can free far less than this. The command takes out only what no project uses.",
-            command='pnpm store prune --store-dir "{path}"', **more)
+        add(
+            "pnpm",
+            "pnpm: packages for all projects",
+            "again",
+            spot,
+            "Projects share these files with it, so clearing it can free far less than this. The command takes out only what no project uses.",
+            command='pnpm store prune --store-dir "{path}"',
+            **more,
+        )
+
     store(Path(env["PNPM_HOME"]) / "store" if env.get("PNPM_HOME") else data / "pnpm/store", var="npm_config_store_dir")
-    add("yarn", "Yarn: downloaded packages", "again", local / "Yarn/Cache" if win else cache / ("Yarn" if mac else "yarn"), "Your projects keep the packages they have.", var="YARN_CACHE_FOLDER")
-    add("bun", "Bun: downloaded packages", "again", home / ".bun/install/cache", "Your projects keep the packages they have.", var="BUN_INSTALL_CACHE_DIR")
-    add("pip", "pip: downloaded packages", "again", local / "pip/Cache" if win else cache / "pip", "What is installed stays installed.", var="PIP_CACHE_DIR", command='pip cache purge --cache-dir "{path}"')
-    add("uv", "uv: downloaded packages", "again", local / "uv/cache" if win else home / ".cache/uv", "What is installed stays installed. Files that a project shares with it free no space.",
-        var="UV_CACHE_DIR", command='uv cache clean --cache-dir "{path}"')
-    add("pub", "Dart and Flutter: downloaded packages", "fetch", local / "Pub/Cache" if win else home / ".pub-cache", "Run “flutter pub get” in each project afterwards. Tools you added with “pub global” have to be added again.",
-        var="PUB_CACHE", command="dart pub cache clean", only_in_use=True)
-    add("nuget", "NuGet: downloaded packages", "again", home / ".nuget/packages", "The next build fetches what it needs.", var="NUGET_PACKAGES")
-    add("cargo", "Rust: downloaded packages", "again", home / ".cargo", "The next build fetches what it needs.", var="CARGO_HOME", tail="registry")
-    add("go", "Go: what it built", "again", cache / "go-build", "The next build makes it again, and takes longer.", var="GOCACHE", command="go clean -cache", only_in_use=True)
-    add("go-mod", "Go: downloaded modules", "again", Path(env.get("GOPATH") or home / "go") / "pkg/mod", "The next build fetches what it needs.", var="GOMODCACHE", command="go clean -modcache", only_in_use=True)
+    add(
+        "yarn",
+        "Yarn: downloaded packages",
+        "again",
+        local / "Yarn/Cache" if win else cache / ("Yarn" if mac else "yarn"),
+        "Your projects keep the packages they have.",
+        var="YARN_CACHE_FOLDER",
+    )
+    add(
+        "bun",
+        "Bun: downloaded packages",
+        "again",
+        home / ".bun/install/cache",
+        "Your projects keep the packages they have.",
+        var="BUN_INSTALL_CACHE_DIR",
+    )
+    add(
+        "pip",
+        "pip: downloaded packages",
+        "again",
+        local / "pip/Cache" if win else cache / "pip",
+        "What is installed stays installed.",
+        var="PIP_CACHE_DIR",
+        command='pip cache purge --cache-dir "{path}"',
+    )
+    add(
+        "uv",
+        "uv: downloaded packages",
+        "again",
+        local / "uv/cache" if win else home / ".cache/uv",
+        "What is installed stays installed. Files that a project shares with it free no space.",
+        var="UV_CACHE_DIR",
+        command='uv cache clean --cache-dir "{path}"',
+    )
+    add(
+        "pub",
+        "Dart and Flutter: downloaded packages",
+        "fetch",
+        local / "Pub/Cache" if win else home / ".pub-cache",
+        "Run “flutter pub get” in each project afterwards. Tools you added with “pub global” have to be added again.",
+        var="PUB_CACHE",
+        command="dart pub cache clean",
+        only_in_use=True,
+    )
+    add(
+        "nuget",
+        "NuGet: downloaded packages",
+        "again",
+        home / ".nuget/packages",
+        "The next build fetches what it needs.",
+        var="NUGET_PACKAGES",
+    )
+    add(
+        "cargo",
+        "Rust: downloaded packages",
+        "again",
+        home / ".cargo",
+        "The next build fetches what it needs.",
+        var="CARGO_HOME",
+        tail="registry",
+    )
+    add(
+        "go",
+        "Go: what it built",
+        "again",
+        cache / "go-build",
+        "The next build makes it again, and takes longer.",
+        var="GOCACHE",
+        command="go clean -cache",
+        only_in_use=True,
+    )
+    add(
+        "go-mod",
+        "Go: downloaded modules",
+        "again",
+        Path(env.get("GOPATH") or home / "go") / "pkg/mod",
+        "The next build fetches what it needs.",
+        var="GOMODCACHE",
+        command="go clean -modcache",
+        only_in_use=True,
+    )
     for maker, which in (("JetBrains", ""), ("Google", "AndroidStudio")):
-        for spot in _inside(cache / maker, which):  # only the index: “caches” beside it goes with the local history of a person's own files, which cannot do without it
-            add("jetbrains", f"{spot.name}: what it noted about your code", "again", spot / "index", "It makes this again the next time you open a project, and that takes a while. Close it first.")
-    add("electron", "Electron: downloads", "again", cache / "electron" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="electron_config_cache")
-    add("electron-builder", "Electron Builder: downloads", "again", cache / "electron-builder" / ("Cache" if win else ""), "For building desktop apps. Apps you use are not in here.", var="ELECTRON_BUILDER_CACHE")
-    add("node-gyp", "node-gyp: files to build with", "again", cache / "node-gyp" / ("Cache" if win else ""), "The next build fetches what it needs.")
+        for spot in _inside(
+            cache / maker, which
+        ):  # only the index: “caches” beside it goes with the local history of a person's own files, which cannot do without it
+            add(
+                "jetbrains",
+                f"{spot.name}: what it noted about your code",
+                "again",
+                spot / "index",
+                "It makes this again the next time you open a project, and that takes a while. Close it first.",
+            )
+    add(
+        "electron",
+        "Electron: downloads",
+        "again",
+        cache / "electron" / ("Cache" if win else ""),
+        "For building desktop apps. Apps you use are not in here.",
+        var="electron_config_cache",
+    )
+    add(
+        "electron-builder",
+        "Electron Builder: downloads",
+        "again",
+        cache / "electron-builder" / ("Cache" if win else ""),
+        "For building desktop apps. Apps you use are not in here.",
+        var="ELECTRON_BUILDER_CACHE",
+    )
+    add(
+        "node-gyp",
+        "node-gyp: files to build with",
+        "again",
+        cache / "node-gyp" / ("Cache" if win else ""),
+        "The next build fetches what it needs.",
+    )
     if mac:
-        add("xcode", "Xcode: what it built", "again", home / "Library/Developer/Xcode/DerivedData", "The next build makes it again, and takes longer. Close Xcode first.")
-        add("brew", "Homebrew: downloads", "again", cache / "Homebrew", "What is installed stays installed.", var="HOMEBREW_CACHE")
-    add("playwright", "Playwright: browsers for tests", "fetch", cache / "ms-playwright", "Run “npx playwright install” before the next test.",
-        var="PLAYWRIGHT_BROWSERS_PATH", command="npx playwright uninstall --all", only_in_use=True)
-    add("puppeteer", "Puppeteer: browsers for tests", "fetch", home / ".cache/puppeteer", "Run “npx puppeteer browsers install” before the next test.", var="PUPPETEER_CACHE_DIR")
-    add("cypress", "Cypress: the test program", "fetch", local / "Cypress/Cache" if win else cache / "Cypress", "Run “npx cypress install” before the next test.", var="CYPRESS_CACHE_FOLDER")
+        add(
+            "xcode",
+            "Xcode: what it built",
+            "again",
+            home / "Library/Developer/Xcode/DerivedData",
+            "The next build makes it again, and takes longer. Close Xcode first.",
+        )
+        add(
+            "brew",
+            "Homebrew: downloads",
+            "again",
+            cache / "Homebrew",
+            "What is installed stays installed.",
+            var="HOMEBREW_CACHE",
+        )
+    add(
+        "playwright",
+        "Playwright: browsers for tests",
+        "fetch",
+        cache / "ms-playwright",
+        "Run “npx playwright install” before the next test.",
+        var="PLAYWRIGHT_BROWSERS_PATH",
+        command="npx playwright uninstall --all",
+        only_in_use=True,
+    )
+    add(
+        "puppeteer",
+        "Puppeteer: browsers for tests",
+        "fetch",
+        home / ".cache/puppeteer",
+        "Run “npx puppeteer browsers install” before the next test.",
+        var="PUPPETEER_CACHE_DIR",
+    )
+    add(
+        "cypress",
+        "Cypress: the test program",
+        "fetch",
+        local / "Cypress/Cache" if win else cache / "Cypress",
+        "Run “npx cypress install” before the next test.",
+        var="CYPRESS_CACHE_FOLDER",
+    )
 
     # pnpm makes one more on every drive with projects on it. Only drives that something above is on are looked at.
     for drive in sorted({p.path.anchor for p in out if win and p.path.drive}):
@@ -174,14 +438,60 @@ def places(env: Mapping[str, str], home: Path, system: str) -> list[Place]:
 
     keep = "leave"
     if win:
-        add("docker", "Docker", keep, local / "Docker/wsl", "Its disk can hold databases and other work that is nowhere else.")
+        add(
+            "docker",
+            "Docker",
+            keep,
+            local / "Docker/wsl",
+            "Its disk can hold databases and other work that is nowhere else.",
+        )
     elif mac:
-        add("docker", "Docker", keep, home / "Library/Containers/com.docker.docker/Data", "Its disk can hold databases and other work that is nowhere else.")
-    add("avd", "Android emulators", keep, home / ".android/avd", "A pretend phone keeps its apps and data in here.", var="ANDROID_AVD_HOME")
-    add("vbox", "Virtual machines", keep, home / "VirtualBox VMs", "A whole computer lies in each, with the work done on it.")
-    add("hf", "Hugging Face models", keep, home / ".cache/huggingface", "Models take long to fetch again, and some are withdrawn.", var="HF_HOME", tail="hub")
-    add("ollama", "Ollama models", keep, home / ".ollama/models", "Models take long to fetch again, and some are your own.", var="OLLAMA_MODELS")
-    add("lmstudio", "LM Studio models", keep, home / ".lmstudio/models", "Models take long to fetch again, and some are withdrawn.")
+        add(
+            "docker",
+            "Docker",
+            keep,
+            home / "Library/Containers/com.docker.docker/Data",
+            "Its disk can hold databases and other work that is nowhere else.",
+        )
+    add(
+        "avd",
+        "Android emulators",
+        keep,
+        home / ".android/avd",
+        "A pretend phone keeps its apps and data in here.",
+        var="ANDROID_AVD_HOME",
+    )
+    add(
+        "vbox",
+        "Virtual machines",
+        keep,
+        home / "VirtualBox VMs",
+        "A whole computer lies in each, with the work done on it.",
+    )
+    add(
+        "hf",
+        "Hugging Face models",
+        keep,
+        home / ".cache/huggingface",
+        "Models take long to fetch again, and some are withdrawn.",
+        var="HF_HOME",
+        tail="hub",
+    )
+    add(
+        "ollama",
+        "Ollama models",
+        keep,
+        home / ".ollama/models",
+        "Models take long to fetch again, and some are your own.",
+        var="OLLAMA_MODELS",
+    )
+    add(
+        "lmstudio",
+        "LM Studio models",
+        keep,
+        home / ".lmstudio/models",
+        "Models take long to fetch again, and some are withdrawn.",
+    )
     return out
 
 
@@ -206,6 +516,7 @@ def _here(root: Path | None) -> Iterator[tuple[Place, str]]:
             real = os.path.normcase(os.path.realpath(t)).rstrip("\\/") + os.sep
             if real.startswith(base) or base.startswith(real):  # the opened folder can also lie in there
                 yield from thrown(t)
+
     for p in every():
         real = inside(p.path)
         if real and os.path.normcase(real) + os.sep != base and os.path.normcase(real) not in seen:
@@ -273,7 +584,9 @@ def look(store: Store, progress: Progress = lambda **_: None, cancelled: Callabl
     return out
 
 
-def weigh(root: Path | None, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+def weigh(
+    root: Path | None, progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False
+) -> dict:
     """Weigh every known place in this folder, or all of them on this computer. Reads names, sizes and dates, and changes nothing."""
     now, until = time.time_ns(), time.monotonic() + ALL
     parts: list[tuple[int, str]] = []
@@ -283,15 +596,23 @@ def weigh(root: Path | None, progress: Progress = lambda **_: None, cancelled: C
         if p.pick:
             try:
                 with os.scandir(real) as it:
-                    names[i] = sorted(e.name for e in it if re.fullmatch(p.pick, e.name) and not P.is_door(e) and e.is_dir(follow_symlinks=False))
+                    names[i] = sorted(
+                        e.name
+                        for e in it
+                        if re.fullmatch(p.pick, e.name) and not P.is_door(e) and e.is_dir(follow_symlinks=False)
+                    )
             except OSError:
                 names[i] = []
         parts += [(i, os.path.join(real, name)) for name in names[i]] if p.pick else [(i, real)]
     sums = [[0, 0, 0, True] for _ in found]
     files = 0
-    parts.sort(key=lambda part: bool(found[part[0]][0].pick))  # finished test folders can hold millions of files, so they go last
+    parts.sort(
+        key=lambda part: bool(found[part[0]][0].pick)
+    )  # finished test folders can hold millions of files, so they go last
     with ThreadPoolExecutor(8) as pool:
-        for k, ((i, _), (size, n, newest, whole)) in enumerate(zip(parts, pool.map(lambda part: _weigh(part[1], now, until, cancelled), parts))):
+        for k, ((i, _), (size, n, newest, whole)) in enumerate(
+            zip(parts, pool.map(lambda part: _weigh(part[1], now, until, cancelled), parts))
+        ):
             s = sums[i]
             s[0], s[1], s[2], s[3] = s[0] + size, s[1] + n, max(s[2], newest), s[3] and whole
             files += n
@@ -305,7 +626,17 @@ def weigh(root: Path | None, progress: Progress = lambda **_: None, cancelled: C
         size, n, newest, whole = sums[i]
         if size < WORTH:
             continue
-        item = {"id": p.id, "name": p.name, "path": real, "size": size, "n": n, "whole": whole, "about": p.about, "moved": p.moved, "folders": len(names.get(i, ()))}
+        item = {
+            "id": p.id,
+            "name": p.name,
+            "path": real,
+            "size": size,
+            "n": n,
+            "whole": whole,
+            "about": p.about,
+            "moved": p.moved,
+            "folders": len(names.get(i, ())),
+        }
         why = ""
         if p.group == "leave":
             why = p.about
@@ -321,10 +652,23 @@ def weigh(root: Path | None, progress: Progress = lambda **_: None, cancelled: C
         if why:
             left.append(item | {"why": why})
             continue
-        when = f"Last changed {(d := dt.datetime.fromtimestamp(newest / 1e9)).day} {d:%B %Y}" if newest and not p.pick else ""
+        when = (
+            f"Last changed {(d := dt.datetime.fromtimestamp(newest / 1e9)).day} {d:%B %Y}"
+            if newest and not p.pick
+            else ""
+        )
         groups[p.group].append(item | {"when": when, "command": _command(p, real)})
     for items in (*groups.values(), left):
         items.sort(key=lambda x: (-x["size"], x["path"]))
-    out = {"at": now // 10**9, "groups": [{"id": g, "title": t, "about": a, "bytes": sum(x["size"] for x in groups[g]), "items": groups[g]} for g, t, a in GROUPS if groups[g]],
-           "left": left, "bytes": sum(x["size"] for g in groups.values() for x in g), "n": sum(map(len, groups.values()))}
+    out = {
+        "at": now // 10**9,
+        "groups": [
+            {"id": g, "title": t, "about": a, "bytes": sum(x["size"] for x in groups[g]), "items": groups[g]}
+            for g, t, a in GROUPS
+            if groups[g]
+        ],
+        "left": left,
+        "bytes": sum(x["size"] for g in groups.values() for x in g),
+        "n": sum(map(len, groups.values())),
+    }
     return out

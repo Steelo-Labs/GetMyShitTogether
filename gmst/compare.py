@@ -14,26 +14,59 @@ from . import added, debt, done, drop, git, unused, work
 from .scan import Progress
 
 ROWS = {  # what is counted, in words, and when more of it is no worse
-    "files": "files of code", "lines": "lines of code", "tests": "of them in tests", "read": "to read all of it, in tokens", "open": "to read one function, in tokens: its whole file",
-    "unused": "lines that nobody uses", "copied": "lines that are there more than once", "twice": "jobs that may be done twice, in other code",
-    "silent": "errors that nobody hears of", "tangle": "functions that are hard to follow", "off": "tests that are switched off", "hush": "times a check was told to be quiet"}
+    "files": "files of code",
+    "lines": "lines of code",
+    "tests": "of them in tests",
+    "read": "to read all of it, in tokens",
+    "open": "to read one function, in tokens: its whole file",
+    "unused": "lines that nobody uses",
+    "copied": "lines that are there more than once",
+    "twice": "jobs that may be done twice, in other code",
+    "silent": "errors that nobody hears of",
+    "tangle": "functions that are hard to follow",
+    "off": "tests that are switched off",
+    "hush": "times a check was told to be quiet",
+}
 _SAYS_NOTHING = ("files", "tests")
 _PER_TOKEN = 4  # letters. Every model counts in its own way, so this is near, and the same for both
 
 
 def _counts(v: drop.Version, seen: dict, progress: Progress, cancelled: Callable[[], bool]) -> dict:
-    texts = {p: t for p, _, t in v.every(lambda p, e: e in work.CODE and not work.aside(p)) if not work.SAYS_MADE.search(t[:600])}
+    texts = {
+        p: t
+        for p, _, t in v.every(lambda p, e: e in work.CODE and not work.aside(p))
+        if not work.SAYS_MADE.search(t[:600])
+    }
     facts = {p: debt.facts(p, t, done._ext(p)) for p, t in texts.items()}
     uses = v.uses(progress, cancelled, seen)
     idle = uses.look()
-    long = sorted(len(texts[f.path]) // _PER_TOKEN for f in uses.files if f.path in texts and f.role != "test" for p in f.pieces if p.kind in ("function", "method"))
+    long = sorted(
+        len(texts[f.path]) // _PER_TOKEN
+        for f in uses.files
+        if f.path in texts and f.role != "test"
+        for p in f.pieces
+        if p.kind in ("function", "method")
+    )
     found = work.find([{"path": v.repo, "version": v.commit}], True, progress, cancelled, remember=False)
-    return {"files": len(texts), "lines": sum(x["lines"] for x in facts.values()), "tests": sum(x["lines"] for p, x in facts.items() if work.role(p) == "test"), "read": sum(map(len, texts.values())) // _PER_TOKEN,
-            "open": long[len(long) // 2] if long else 0, "unused": sum(x["all"] for x in idle), "copied": sum(max(0, s["do"]["before"] - s["do"]["after"]) for s in found["same"]) + found["again"],
-            "twice": found["all"]["twice"]} | {k: sum(done._count(x, k) for x in facts.values()) for k in ("silent", "tangle", "off", "hush")}
+    return {
+        "files": len(texts),
+        "lines": sum(x["lines"] for x in facts.values()),
+        "tests": sum(x["lines"] for p, x in facts.items() if work.role(p) == "test"),
+        "read": sum(map(len, texts.values())) // _PER_TOKEN,
+        "open": long[len(long) // 2] if long else 0,
+        "unused": sum(x["all"] for x in idle),
+        "copied": sum(max(0, s["do"]["before"] - s["do"]["after"]) for s in found["same"]) + found["again"],
+        "twice": found["all"]["twice"],
+    } | {k: sum(done._count(x, k) for x in facts.values()) for k in ("silent", "tangle", "off", "hush")}
 
 
-def look(repo: str, before: str = "", after: str = "HEAD", progress: Progress = lambda **_: None, cancelled: Callable[[], bool] = lambda: False) -> dict:
+def look(
+    repo: str,
+    before: str = "",
+    after: str = "HEAD",
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
     """{"before": {…}, "after": {…}}. Without before: where this version left the main line."""
     began = time.time()
     if not git.commit(repo, after):
@@ -51,11 +84,26 @@ def look(repo: str, before: str = "", after: str = "HEAD", progress: Progress = 
         if not ids[-1]:
             raise ValueError(f"There is no version {said} in {repo}.")
     if ids[0] == ids[1]:
-        raise ValueError("These two are the same version. Say an older one with --from VERSION, such as a tag or the commit before the clean-up."
-                         + (" Only the last part of the history is here, so an older one may have to be fetched first." if git.shallow(repo) else ""))
+        raise ValueError(
+            "These two are the same version. Say an older one with --from VERSION, such as a tag or the commit before the clean-up."
+            + (
+                " Only the last part of the history is here, so an older one may have to be fetched first."
+                if git.shallow(repo)
+                else ""
+            )
+        )
     seen: dict = {}
     was, now = (_counts(drop.Version(repo, x), seen, progress, cancelled) for x in ids)
-    return {"repo": repo, "name": os.path.basename(repo.rstrip("/\\")), "from": ids[0], "to": ids[1], "before": was, "after": now, "reads": sorted(unused.READS), "took": round(time.time() - began, 1)}
+    return {
+        "repo": repo,
+        "name": os.path.basename(repo.rstrip("/\\")),
+        "from": ids[0],
+        "to": ids[1],
+        "before": was,
+        "after": now,
+        "reads": sorted(unused.READS),
+        "took": round(time.time() - began, 1),
+    }
 
 
 def _change(was: int, now: int) -> str:
@@ -69,16 +117,27 @@ def _change(was: int, now: int) -> str:
 
 def rows(got: dict) -> list[tuple[str, str, str, str]]:
     """(what, before, after, how it changed)"""
-    return [(says, f"{was:,}", f"{now:,}", _change(was, now)) for k, says in ROWS.items() if (was := got["before"][k]) is not None and (now := got["after"][k]) is not None]
+    return [
+        (says, f"{was:,}", f"{now:,}", _change(was, now))
+        for k, says in ROWS.items()
+        if (was := got["before"][k]) is not None and (now := got["after"][k]) is not None
+    ]
 
 
 def verdict(got: dict) -> str:
     """One line: what became better, and what became worse."""
-    moved = {k: got["after"][k] - got["before"][k] for k in ROWS if k not in _SAYS_NOTHING and got["before"][k] is not None and got["after"][k] is not None}
+    moved = {
+        k: got["after"][k] - got["before"][k]
+        for k in ROWS
+        if k not in _SAYS_NOTHING and got["before"][k] is not None and got["after"][k] is not None
+    }
     better, worse = ([ROWS[k] for k, d in moved.items() if d * way > 0] for way in (-1, 1))
     if not better and not worse:
         return "Nothing that is counted here changed."
-    return " ".join([f"Better in {len(better)} of {len(moved)}."] + ([f"Worse: {'; '.join(worse)}."] if worse else ["Worse in none."]))
+    return " ".join(
+        [f"Better in {len(better)} of {len(moved)}."]
+        + ([f"Worse: {'; '.join(worse)}."] if worse else ["Worse in none."])
+    )
 
 
 def text(got: dict, md: bool = False) -> str:
@@ -91,4 +150,15 @@ def text(got: dict, md: bool = False) -> str:
         table = [f"  {r[0]:<{wide[0]}}  {r[1]:>{wide[1]}}  {r[2]:>{wide[2]}}  {r[3]:>{wide[3]}}".rstrip() for r in some]
     name = done.code(got["name"]) if md else got["name"]  # the name of a folder can hold what a page takes for a link
     more = [work.NOT_ASKED] if None in (got["before"]["twice"], got["after"]["twice"]) else []
-    return "\n".join([f"{name}, before and after", "", *table, "", verdict(got), *more, "It counts what was committed, and runs nothing: the tests of the project have to say that it still works.", ""])
+    return "\n".join(
+        [
+            f"{name}, before and after",
+            "",
+            *table,
+            "",
+            verdict(got),
+            *more,
+            "It counts what was committed, and runs nothing: the tests of the project have to say that it still works.",
+            "",
+        ]
+    )
