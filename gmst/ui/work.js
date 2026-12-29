@@ -632,7 +632,7 @@ export function workMode({
     same: "",
     helpers: "Functions that were written again in another file. One of them could serve all.",
     twice:
-      "Not a line has to be the same: it goes by what they are called, what is said about them, and the names they work with. About two of three are right, so read both.",
+      "Not a line has to be the same: it goes by what they are called, what is said about them, and the names they work with. Some of them are not the same job after all, so read both.",
     alike:
       "Their code differs, but they test the same file or use the same unusual words. That is a guess, so look before you decide.",
     trees:

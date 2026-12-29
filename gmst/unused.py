@@ -29,6 +29,11 @@ READS = shape.JS | {".dart", ".py"}
 PAGES = {".vue", ".svelte", ".astro", ".html", ".htm", ".mdx"}  # code in a page: every word in it counts as used
 SETTINGS = {".json", ".yml", ".yaml", ".toml", ".xml", ".cfg", ".ini", ".gradle", ".plist", ""}
 _WORD = re.compile(r"[A-Za-z_$][\w$]*")
+# Python inside of a shell script or a workflow.
+_INSIDE = re.compile(r"\bfrom\s{1,9}[\w.]{1,200}\s{1,9}import\s{1,9}\(?([\w ,]{1,2000})")
+_INSIDE_WHOLE = re.compile(
+    r"(?:^|[;'\"])\s{0,20}import\s{1,9}(?:[\w.]{1,200}\s{1,9}as\s{1,9})?(\w{1,80})\s{0,9}(?=[;\n])", re.M
+)
 _ALONE = re.compile(r"[A-Za-z_$][\w$]{0,80}(?:(?<=\w\w\w)|(?=[.:]))(?:[.:#/][A-Za-z_$][\w$]{1,80}){0,14}")
 _CODE_FILE = re.compile(r"[\w@./\\-]{2,300}\.(?:[cm]?[jt]sx?|py|dart)\b")
 # Files that a program finds by their name or their folder.
@@ -1118,7 +1123,24 @@ def _python(f: File, top: ast.Module) -> None:
                 into.says.add(one)
             elif isinstance(y, (ast.Import, ast.ImportFrom)):
                 brings(y)
+            elif isinstance(y, ast.Assign):
+                holds(y)
             todo += ast.iter_child_nodes(y)
+
+    def holds(y: ast.Assign) -> None:
+        """beds = pytest.importorskip("garden.beds"): that name stands for the file."""
+        call = y.value
+        if (
+            isinstance(call, ast.Call)
+            and getattr(call.func, "attr", getattr(call.func, "id", "")) in ("importorskip", "import_module")
+            and call.args
+            and isinstance(call.args[0], ast.Constant)
+            and _ALONE.fullmatch(where := str(call.args[0].value))
+        ):
+            f.takes.append(where)
+            for t in y.targets:
+                if isinstance(t, ast.Name):
+                    f.spaces.setdefault(t.id, where)
 
     def brings(y: ast.Import | ast.ImportFrom) -> None:
         if isinstance(y, ast.Import):
@@ -1192,6 +1214,8 @@ def _python(f: File, top: ast.Module) -> None:
                     f.top.names.add(t.id)
             for y in filter(None, (x.value, getattr(x, "annotation", None))):
                 uses(y, p)
+            if isinstance(x, ast.Assign):
+                holds(x)
         elif isinstance(x, (ast.Import, ast.ImportFrom)):
             brings(x)
         else:
@@ -1369,6 +1393,13 @@ class Repo:
         self.strange = self.strange or bool(_SAYS_ELSE.search(name))
         if _CLOUD.search(name):
             self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in _CODE_FILE.findall(text))
+        if ext not in PAGES and "import" in text and "python" in text.lower():  # python -c "from garden import mow"
+            for m in _INSIDE.finditer(text):
+                self.commands.update(_WORD.findall(m[1]))
+            for m in _INSIDE_WHOLE.finditer(text):
+                self.commands.update(re.findall(rf"(?<![\w.]){m[1]}\.(\w+)", text))
+            if "runpy" in text:
+                self.commands.update(re.findall(r"\[['\"](\w{3,80})['\"]\]\(", text))
         if ext not in PAGES and ext != ".json":
             self.modules.update(_MODULE.findall(text))
             self.packed.update(
@@ -1649,6 +1680,7 @@ class Repo:
             for j in self.place(i, where)
             if j != i
         }
+        self.taken = taken
         first = self._walk(
             [
                 i
@@ -1858,6 +1890,7 @@ class Repo:
         self.meant: dict[tuple[bool, str, str], list[int]] = {}
         self.modules_of: dict[int, dict[str, set[int]]] = {}
         self.as_value: set[int] = set()
+        self.by_path: set[int] = set()
         self.mentions: dict[str, set[tuple[int, int]]] = defaultdict(set)
         self.owns: dict[int, dict[str, list[tuple[int, int]]]] = {}
         self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
@@ -2204,6 +2237,8 @@ class Repo:
             for name in (n for says in p.says for n in _WORD.findall(says) if n != p.name):
                 method(name)
                 by_name(name, sees)
+                if f.exact and name in p.says and len(name) > 9 and "_" in name:  # hardly by chance the same
+                    by_name(name, {j for j, _ in self.top_of.get(name, ()) if files[j].exact})
         return live
 
     def _is_quiet(self, i: int, begins: bool) -> bool:
@@ -2216,8 +2251,9 @@ class Repo:
         parts = f.path[:-3].removesuffix("/__init__").split("/")
         if any(".".join(parts[k:]) in self.modules for k in range(len(parts))):
             return False
-        if not (by := self._loaded(f)):
-            return f.path.endswith("/__init__.py")
+        if not (by := self._loaded(f)):  # in the folder on top a file is a program, or beside one that brings it in
+            stem = posixpath.basename(f.path)[:-3]  # garden-beds.py is loaded by its path
+            return stem == "__init__" or not f.main and ("/" not in f.path and i in self.taken or "-" in stem)
         by = self.at[by]
         return not any("" in g.any and (j == by or by in self.sees[j]) for j, g in enumerate(self.files) if g.any)
 
@@ -2283,6 +2319,22 @@ class Repo:
             self.as_value = {
                 x for j, g in enumerate(self.files) if g.exact for some in self._as_module(j).values() for x in some
             }
+            self.by_path = (
+                {  # garden-beds.py: no import can say that, so it is loaded by its path
+                    j
+                    for j, g in enumerate(self.files)
+                    if g.exact and not posixpath.basename(g.path)[:-3].isidentifier()
+                }
+                | {
+                    j
+                    for g in self.files
+                    if g.exact and any(x.startswith(("importlib", "runpy")) for x in g.takes)
+                    for p in (g.top, *g.pieces)
+                    for says in p.says
+                    if says.endswith(".py")
+                    for j in self.by_name.get(posixpath.basename(says), ())
+                }
+            )
         for chain in p.chains:
             before, _, name = chain.rpartition(".")
             first, _, rest = before.partition(".")
@@ -2291,7 +2343,7 @@ class Repo:
             known = first in f.picks or any(x == first or x.startswith(first + ".") for x in f.spaces)
             if not known:
                 if not any(f.pieces[k].kind in ("class", "function") for _, k in own.get(first, ())) or rest:
-                    by_name(name, sees & self.as_value)
+                    by_name(name, sees & self.as_value | self.by_path)
                 continue
             for held, files in whole.items():
                 if before == held:

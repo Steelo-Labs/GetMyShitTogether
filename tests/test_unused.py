@@ -646,6 +646,61 @@ def test_a_file_that_is_loaded_by_name_and_brought_in_by_another_too():
     assert not look(files)
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        "python -c 'import os; from garden.shed import mow; mow(os.environ[\"A\"])'\n",
+        "python3 - <<'END'\nimport garden.shed as shed\nshed.mow(1)\nEND\n",
+        'python -c \'import runpy; g = runpy.run_path("garden/shed.py"); g["mow"](2)\'\n',
+    ],
+)
+def test_python_inside_of_a_shell_script_uses_things_too(script):
+    files = {
+        "main.py": "from garden.shed import dig\ndig()\n",
+        "garden/__init__.py": "",
+        "garden/shed.py": "def dig():\n    pass\n\n\ndef mow(x):\n    pass\n\n\ndef old():\n    pass\n",
+    }
+    assert {"garden/shed.py:mow", "garden/shed.py:old"} <= look(files).keys()
+    assert "garden/shed.py:mow" not in look(files | {"go.sh": script})
+
+
+def test_a_file_that_no_import_can_name_is_loaded_by_its_path():
+    files = {
+        "main.py": "from garden.load import load\nload('beds-one.py').mow()\n",
+        "garden/__init__.py": "",
+        "garden/load.py": "import importlib.util\n\n\ndef load(x):\n    return importlib.util.spec_from_file_location('x', x).loader.load_module()\n",
+        "garden/beds-one.py": "def mow():\n    pass\n\n\ndef old():\n    pass\n",
+    }
+    assert "garden/beds-one.py:mow" not in look(files) and "garden/beds-one.py:old" in look(files)
+
+
+def test_a_file_that_is_loaded_by_its_path_with_a_plain_name():
+    files = {
+        "main.py": "import importlib.util\n\nspec = importlib.util.spec_from_file_location('beds', 'other/beds.py')\nm = importlib.util.module_from_spec(spec)\nm.mow()\n",
+        "other/beds.py": "def mow():\n    pass\n",
+        "other/use.py": "from beds import dig\n",
+    }
+    assert "other/beds.py:mow" not in look(files)
+
+
+def test_a_test_that_asks_for_a_file_only_when_it_is_there():
+    files = {
+        "main.py": "from garden.beds import mow\nmow()\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": "def mow():\n    pass\n\n\ndef reset():\n    pass\n",
+        "tests/test_beds.py": "import pytest\n\nb = pytest.importorskip('garden.beds')\n\n\ndef test_it():\n    b.reset()\n",
+    }
+    assert look(files) == {"garden/beds.py:reset": "tests"}
+
+
+def test_a_loose_file_in_the_folder_on_top_that_another_brings_in():
+    files = {
+        "app.py": "from shed import mow\nmow()\n",
+        "shed.py": "SIZE = 3\n\n\ndef mow():\n    pass\n\n\ndef old():\n    pass\n",
+    }
+    assert look(files).keys() == {"shed.py:old"}
+
+
 def test_what_a_package_holds_itself_can_be_unused():
     files = {
         "main.py": "import garden\ngarden.mow()\n",
