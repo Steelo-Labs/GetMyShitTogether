@@ -178,7 +178,7 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
     "twice": (
         "job that may be done twice, in other code",
         "jobs that may be done twice, in other code",
-        f"{_READ} The code differs. What they are called, what is said about them and the names they work with are much the same, in words or in meaning. That is a guess: of three, about two are right.",
+        f"{_READ} The code differs. What they are called, what is said about them and the names they work with are much the same, in words or in meaning. That is a guess, and some of them are not the same job after all.",
         [
             "Read them all. Write down what each one does with an empty, a wrong and a very long input. Do they do the same job?",
             "If so, keep the best one, give it what only the others could do, and test that. Then point everybody to it, and take the others out.",
