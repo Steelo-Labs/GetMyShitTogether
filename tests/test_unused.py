@@ -1598,7 +1598,7 @@ def test_a_class_can_be_found_by_what_it_is_made_from(base, dead):
 )
 def test_the_same_name_from_another_file_is_no_use_of_this_one(use, dead):
     files = {
-        "app.py": BEDS + "\n\nif __name__ == '__main__':\n    print(1)\n",
+        "app.py": BEDS + "\n\ndef go():\n    pass\n\n\ngo()\n",
         "garden/__init__.py": "",
         "garden/beds.py": BEDS,
         "main.py": use,

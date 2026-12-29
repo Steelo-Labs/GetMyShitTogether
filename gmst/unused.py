@@ -423,6 +423,7 @@ class File:
         "others",
         "starts",
         "bare",
+        "named",
     )
 
     def __init__(self, path: str, ext: str, made: bool):
@@ -458,6 +459,9 @@ class File:
             str, list[str]
         ] = {}  # Python: what else a name in spaces can stand for, as in try: … except ImportError: …
         self.starts: list[str] = []  # JavaScript: what it asks of Python that it starts itself
+        self.named: list[
+            str
+        ] = []  # Python: the files that it names to somebody else: app.config.from_object("garden.defaults")
         self.bare: list[
             tuple[str, str]
         ] = []  # Python: what it brought in and hands on as it is, and to what: getattr(steps, name). "": to nothing that is called
@@ -1174,7 +1178,9 @@ _PLAIN = set(
 _FAILS = re.compile(r"(?:Error|Exception|Warning)$")
 _TABLES = {"Model", "Base", "DeclarativeBase", "SQLModel", "Document", "EmbeddedDocument"}
 _LOOKS_IN = {"getattr", "vars", "dir", "getmembers"}
-_LEAVES = set("print reload isinstance issubclass type id repr str bool len callable patch object".split())
+_LEAVES = set(
+    "print reload isinstance issubclass type id repr str bool len callable patch object getLogger get_logger importorskip import_module get startswith endswith".split()
+)
 
 
 def _python(f: File, top: ast.Module) -> None:
@@ -1245,6 +1251,8 @@ def _python(f: File, top: ast.Module) -> None:
                 and _ALONE.fullmatch(one := y.value.rpartition("=")[2].strip())
             ):  # “garden = garden.run:main” offers a command
                 into.says.add(one)
+                if one == y.value and ":" not in one and to.get(id(y), "print").rpartition(".")[2] not in _LEAVES:
+                    f.named.append(one)
             elif isinstance(y, ast.Constant) and isinstance(y.value, str) and id(y) not in page:
                 into.tells.update(_NAME.findall(y.value))
                 if _TYPE.fullmatch(y.value):
@@ -1585,6 +1593,7 @@ class Repo:
             f.gives += g.gives
             f.any += g.any
             f.bare += g.bare
+            f.named += g.named
             f.spaces |= g.spaces
             f.swaps |= g.swaps
             for name, some in g.picks.items():
@@ -2569,7 +2578,7 @@ class Repo:
             texts = set(self.texts)
             for j, g in enumerate(self.files):
                 if g.ext == ".py" and g.role != "test":
-                    texts.update(x for p in (g.top, *g.pieces) for x in p.says if ":" not in x)
+                    texts.update(g.named)
                     all_of = {where for where, names in g.gives if names is None}
                     self.brought.update(t for where in set(g.takes) - all_of for t in self.place(j, where) if t != j)
                     self.away.update(t for where in all_of for t in self.place(j, where))
