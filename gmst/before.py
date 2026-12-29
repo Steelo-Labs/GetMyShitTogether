@@ -463,10 +463,10 @@ def _asked(question: str) -> list[str]:
     return [w for w in ways(question) if tools.terms(w)][:8] or [question]
 
 
-def rank(found: dict, question: str) -> list[dict]:
+def rank(found: dict, question: str, index: tools.Index | None = None) -> list[dict]:
     """What comes nearest to any of its wordings."""
     best: dict[int, dict] = {}
-    index = tools.Index(found["items"])
+    index = index or tools.Index(found["items"])
     for way in _asked(question):
         for at, e in enumerate(
             sorted(_rank(found, way, index), key=lambda e: (-e["fit"], not e["open"], e["path"], e["line"]))

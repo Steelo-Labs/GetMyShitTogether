@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from gmst import branch, git
+from gmst import branch, git, tried
 
 SOURCE = Path(__file__).parent.parent / "gmst"
 DELETES = {
@@ -67,6 +67,7 @@ ALLOWED = {
     ("paths.py", "mkdir"),  # the tool's own folder
     ("table.py", "ShellExecuteExW"),  # starts the helper that reads the list of a drive
     ("git.py", "Popen"),  # asks git a question, see the tests at the end
+    ("tried.py", "Popen"),  # tries functions that can only work something out, see the tests at the end
     ("branch.py", "Popen"),
 }  # writes a new branch in a new folder, and runs the project's own tests there, see the tests at the end
 OPENS = {
@@ -74,7 +75,7 @@ OPENS = {
     ("extract.py", "z"),
     ("server.py", "webbrowser"),
 }  # a picture, a page in a zip file, the browser: all take something else than a mode
-STARTS = {"git.py", "branch.py"}  # the two files that may bring in subprocess
+STARTS = {"git.py", "branch.py", "tried.py"}  # the three files that may bring in subprocess
 
 
 def offences(code: str, file: str) -> list[str]:
@@ -188,6 +189,31 @@ def test_git_is_only_asked_questions():
 def test_git_refuses_everything_else(ask, tmp_path):
     with pytest.raises(ValueError):
         git.ask(str(tmp_path), ask)
+
+
+def test_only_python_and_node_are_started_to_try_a_function():
+    """tried.py starts a program in one place, with its rights off and none of your environment, and asks Node how old it is. test_tried.py has what may run in it."""
+    source = (SOURCE / "tried.py").read_text("utf-8")
+    tree = ast.parse(source)
+    calls = {
+        f.name: ast.unparse(n)
+        for f in tree.body
+        if isinstance(f, ast.FunctionDef)
+        for n in ast.walk(f)
+        if isinstance(n, ast.Call) and ast.unparse(n.func).startswith("subprocess.")
+    }
+    assert set(calls) == {"_run", "node"} and source.count("subprocess.Popen(") == source.count("subprocess.run(") == 1
+    assert "[*command, str(start)]" in calls["_run"] and "[at, '--version']" in calls["node"]
+    assert all("env=_env()" in c for c in calls.values())
+    given = [
+        ast.unparse(n.value)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "command"
+    ]
+    assert given == ["[at, *_SHUT, '-e', _JS] if js else _python()"]
+    assert {"--permission", "--disallow-code-generation-from-strings"} <= set(tried._SHUT)
+    assert not [x for x in tried._SHUT if x.startswith("--allow")]  # nothing is given back
+    assert not {"PATH", "HOME", "USERPROFILE"} & set(tried._env())
 
 
 def test_a_branch_is_all_that_git_may_write():

@@ -28,6 +28,7 @@ from . import (
     steps,
     tidy,
     tools,
+    tried,
     untangle,
     work,
 )
@@ -851,6 +852,47 @@ def _one(folder: str) -> str | None:
     return None
 
 
+def _try(a, line) -> int:
+    """Which functions give the same for the same?"""
+    if not (own := _one(a.repo)):
+        return 2
+    got = tried.find(own, (repo.main_line(own) if a.shared else "") or "HEAD", line)
+    line.end()
+    if a.json:
+        as_data(got)
+        return 0
+    print(
+        f"Tried {got['tried']:,} functions that only work something out, each with the same input. "
+        "Nothing else was run."
+    )
+    if not got["node"]:
+        print("JavaScript and TypeScript were left out: that needs Node 23.5 or later.")
+    show = lambda v: clean(json.dumps(v, ensure_ascii=False))[:90]  # noqa: E731
+    parts = (
+        ("GROWN APART: nearly the same, so one of them may be wrong", [x for x in got["sets"] if x["same"] < x["of"]]),
+        ("THE SAME ANSWERS, so perhaps one is enough", [x for x in got["sets"] if x["same"] == x["of"]]),
+    )
+    for title, some in parts:
+        if some:
+            print(f"\n{title}: {len(some):,}")
+        for x in some[: a.most]:
+            print(f"\n  the same for {x['same']:,} of {x['of']:,} inputs")
+            for e in x["items"]:
+                print(clean(f"    {e['path']}:{e['line']}-{e['end']}  {e['name']}, used by {e['n']:,}"))
+            for o in x["other"][:2]:
+                one, two = ("an error" if o.get("fails") == k else show(o[k]) for k in ("one", "two"))
+                print(f"    not for {', '.join(map(show, o['in']))}: {one} and {two}")
+        if len(some) > a.most:
+            print(f"\n  … and {len(some) - a.most:,} more: --most {len(some)}")
+    if got["sets"]:
+        print(
+            "\nA list and a tuple count as the same here, and so do null and undefined. Read both before you let one go."
+        )
+    else:
+        print("\nNo two of them give the same.")
+    return 0
+
+
 def _context(a, line) -> int:
     """Where does this change go? The files, the best first, and why."""
     if not (own := _one(a.repo)):
@@ -862,21 +904,51 @@ def _context(a, line) -> int:
     if a.json:
         as_data(got)
         return 0
+    return _where(got)
+
+
+def _where(got: dict) -> int:
     if not got["files"]:
         print(context.NOTHING)
         return 1
-    print(f"THIS CHANGE MOST LIKELY TOUCHES, the best first, out of {got['of']:,} files.\n{context.GOES_ON}")
+    print(f"WHERE THIS CHANGE GOES, the likeliest file first, out of {got['of']:,}.\n{context.GOES_ON}")
+    number = {f["path"]: n for n, f in enumerate(got["files"], 1)}
+
+    def short(some: list[str], most: int) -> str:
+        """Those in the list by their number, as their path stands there, and of the others the name alone."""
+        some = sorted(some, key=lambda p: number.get(p, 99))
+        out = ", ".join(f"[{number[p]}]" if p in number else p.rsplit("/", 1)[-1] for p in some[:most])
+        return out + (f" and {len(some) - most:,} more" if len(some) > most else "")
+
+    rest = False
     for n, f in enumerate(got["files"], 1):
-        print("\n" + clean(f"{n:>3}. {f['path']}" + ("  (test)" if f["role"] == "test" else "")))
-        for e in f["makes"]:
-            print(clean(f"       {e['line']}-{e['end']}  {e['name']}" + (f": {e['does'][:110]}" if e["does"] else "")))
-        if f["words"]:
-            print(clean(f"       speaks of: {', '.join(f['words'])}"))
-        for c in f["changes"]:
-            print(clean(f"       changed before for: {c['said']} ({c['commit']})"))
+        test = "  (test)" if f["role"] == "test" else ""
+        if "code" not in f:
+            why = f"{f['best'][0]}: {f['best'][1].strip()[:80]}" if f["best"] else ""
+            why = why or next((f"changed before for: {c['said'][:90]}" for c in f["changes"]), "")
+            print(("" if rest else "\n") + clean(f"{n:>3}. {f['path']}{test}  {why}"))
+            rest = True
+            continue
+        print("\n" + clean(f"{n:>3}. {f['path']}{test}"))
+        for e in f["code"]:
+            deep = min((len(x) - len(x.lstrip()) for _, x in e["lines"]), default=0)
+            for at, line in e["lines"]:
+                till = f"-{e['end']}" if e["in"] and at == e["line"] else ""  # how far the function goes
+                print(clean(f"   {at}{till}: {line[deep:]}"))
+        if more := [
+            f"{e['name']} ({e['line']}-{e['end']})" for e in f["makes"] if e["name"] not in {c["in"] for c in f["code"]}
+        ]:
+            print(clean(f"   also here: {', '.join(more)}"))
+        if f["users"]:
+            print(clean(f"   used by: {short(f['users'], 5)}"))
+        if f["tests"]:
+            print(clean(f"   its tests: {short(f['tests'], 3)}"))
         if f["along"]:
-            print(clean(f"       often changes along with: {', '.join(f['along'])}"))
-    print("\nTo see what a change did: git show ID")
+            print(clean(f"   often changes along with: {short(f['along'], 3)}"))
+    if got["like"]:
+        print("\nCHANGES LIKE THIS ONE, made before (git show ID)")
+        for c in got["like"]:
+            print(clean(f"   {c['commit']} {c['said']}: {short(c['files'], 5)}"))
     if got["shallow"] or not got["past"]:
         print("The history is not all here, and that is half of what it goes by: git fetch --unshallow")
     if got["unread"]:
@@ -1054,6 +1126,7 @@ COMMANDS = {
     "commands": _front,
     "tools": _tools,
     "context": _context,
+    "try": _try,
     "before": _before,
     "new": _new,
     "compare": _compare,
