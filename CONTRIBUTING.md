@@ -24,8 +24,13 @@ People run this on drives with no backup. A change must never make it possible t
 
 | File | Job |
 |---|---|
+| `cli.py` | Begins a command: opens the index, or steps into the repository |
+| `options.py` | What gmst understands on the command line: each command, its options and the help |
+| `files_cli.py`, `code_cli.py` | What each command does: those about files and this computer, and those about code |
+| `say.py` | How a command says things: sizes, a line of progress, “are you sure”, `--json` |
 | `paths.py` | What must be left alone, and which places count as loose |
 | `scan.py` | Lists the files |
+| `table.py` | The quick way to list a Windows drive |
 | `dupes.py` | Finds duplicates: size, then the beginning, then the content. The mover compares byte for byte |
 | `clear.py` | Asks about things that could go. Moves none without a “discard” |
 | `alike.py`, `films.py` | Finds photos and films that look the same |
@@ -38,6 +43,8 @@ People run this on drives with no backup. A change must never make it possible t
 | `first.py` | Where to begin: a first glance at the computer, and what to do first about your code |
 | `sets.py` | What a set of copies could become: the kind of set, the steps and the lines that go |
 | `job.py` | One job for an agent: what, where, how it was found, what to do and when it is done |
+| `twice.py` | The same job, done twice in other code |
+| `compare.py` | Is it cleaner now? The same counts for two versions of a repository |
 | `drop.py` | The draft of a removal: takes a thing out of its file with the imports that go with it, as a patch. Says why when it cannot |
 | `ends.py` | The loose ends of a removal: which lines in other files bring it in, and what is no longer loaded without them |
 | `done.py` | Is a job done? Reads the branch, and counts what was won |
@@ -61,13 +68,21 @@ People run this on drives with no backup. A change must never make it possible t
 | `words.py`, `words.toml` | The words for things in eleven languages |
 | `where.py` | The lists in `_Moved`, and the search for a file by its old place |
 | `extract.py` | Gets the first words out of a file |
+| `scans.py` | Reads scans and photos of papers |
+| `store.py` | The index: one file for each folder that was scanned, with the files, the choices and the plan |
 | `judge.py` | Picks a folder: rules first, then a local model |
 | `learn.py` | What a file placed by hand says about others like it |
 | `hold.py` | Folders left alone by request, songs in playlists, photos in a Lightroom catalogue |
 | `plan.py` | Turns those choices into a list of moves. Writes to the index only |
+| `recipe.py` | Reads the recipes |
+| `group.py` | Folders within folders |
+| `flow.py` | What goes where, for the drawing on the page |
 | `byhand.py` | What a person or an agent says by hand on the command line: which copy stays, where a file goes, the names of folders, the settings |
 | `mover.py` | Carries out the moves, keeps the journal, undoes |
 | `server.py`, `ui/` | The local page |
+| `ui/say.js` | What every page says the same way: numbers and how long ago |
+| `preview.py`, `window.py` | A picture of a file for the page, and the app in a window of its own |
+| `tests/made.py` | Made-up repositories for the tests |
 | `recipes/` | Folder plans to share |
 | `packaging/` | Makes the downloads: `pyinstaller packaging/gmst.spec` |
 
