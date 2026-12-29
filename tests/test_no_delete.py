@@ -210,7 +210,9 @@ def test_only_python_and_node_are_started_to_try_a_function():
         for n in ast.walk(tree)
         if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "command"
     ]
-    assert given == ["[at, '--permission', '--max-old-space-size=256', '-e', _JS] if js else _python()"]
+    assert given == ["[at, *_SHUT, '-e', _JS] if js else _python()"]
+    assert {"--permission", "--disallow-code-generation-from-strings"} <= set(tried._SHUT)
+    assert not [x for x in tried._SHUT if x.startswith("--allow")]  # nothing is given back
     assert not {"PATH", "HOME", "USERPROFILE"} & set(tried._env())
 
 

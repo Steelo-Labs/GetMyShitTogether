@@ -5,7 +5,7 @@ Only when somebody asks for it (`gmst try`), as this runs code of the repository
   1. It is read first. A function is taken only when all that it names is its own, a helper beside it, or on a short list of things that work out
      something: no files, no network, no other program, no environment, nothing hidden behind a name with an underscore.
   2. It runs in a program of its own, without your environment, that is stopped when it takes too long. JavaScript and TypeScript run in Node with
-     its permissions off (no files, no programs) and in a world of their own, so this needs Node 22.13 or later.
+     its permissions off (no files, no programs) and in a world of their own, so this needs Node 23.5 or later.
 
 None of this is a wall that nobody can climb. So it is a command of its own, and says that it runs code: use it on code whose tests you would run too.
 
@@ -239,7 +239,7 @@ def _may(module: str, name: str) -> None:
 
 _JS_NO = re.compile(
     r"(?<![\w$])(?:constructor|__proto__|prototype|eval|Function|import|require|process|globalThis|window|document|self|Reflect|Proxy|WebAssembly|async|await|fetch|this|super|"
-    r"setTimeout|setInterval|queueMicrotask|localStorage|sessionStorage|XMLHttpRequest|WebSocket|Worker|module|exports|Atomics|SharedArrayBuffer|Date|random|crypto|console)(?![\w$])"
+    r"setTimeout|setInterval|queueMicrotask|localStorage|sessionStorage|XMLHttpRequest|WebSocket|Worker|module|exports|Atomics|SharedArrayBuffer|Date|random|crypto|console|prepareStackTrace|captureStackTrace|stackTraceLimit)(?![\w$])"
 )  # besides what is not there in the world that it runs in
 _JS_TOP = re.compile(r"^(?:export\s+)?(?:default\s+)?(?:function\*?\s+|(?:const|let|var)\s+)([\w$]+)", re.M)
 _JS_NAME = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
@@ -505,10 +505,14 @@ for i in range(start, len(job["code"])):
 """
 
 _JS = r"""
+"use strict";  // so that a list of who called whom never hands out a function of this program
 const vm = require("node:vm"), {stripTypeScriptTypes: strip} = require("node:module");
 let raw = ""; process.stdin.setEncoding("utf8"); process.stdin.on("data", d => raw += d); process.stdin.on("end", () => {
 const job = JSON.parse(raw), start = +process.argv[1];
 const world = vm.createContext(Object.create(null), {codeGeneration: {strings: false, wasm: false}});
+vm.runInContext(`for (const x of [Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError, AggregateError])
+  Object.defineProperty(x, "prepareStackTrace", {value: undefined, writable: false, configurable: false});`, world);
+for (const x of ["getBuiltinModule", "binding", "_linkedBinding", "dlopen", "mainModule"]) Object.defineProperty(process, x, {value: undefined, writable: false, configurable: false});
 const inside = vm.runInContext(`(function(job){
 const fun = {same: x => x, even: x => x % 2 === 0, size: x => x.length, big: x => x > 2, add: (x, y = 1) => x + y, pair: x => [x, x]};
 const real = v => v === null || typeof v !== "object" ? v : Array.isArray(v) ? v.map(real) : "$" in v ? fun[v.$] : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, real(x)]));
@@ -539,6 +543,13 @@ for (let i = start; i < job.code.length; i++) {
 }
 });
 """
+
+
+_SHUT = (
+    "--permission",
+    "--disallow-code-generation-from-strings",
+    "--max-old-space-size=256",
+)  # no files, no programs, no code out of a text
 
 
 def _run(command: list[str], job: dict) -> dict[int, list]:
@@ -734,7 +745,7 @@ def answers(some: list[tuple], own: dict[str, list[list]] | None = None, repo: s
             "takes": sorted(_TAKES),
             "inputs": own or {str(n): inputs(n) for n in (1, 2, 3, 4)},
         }
-        command = [at, "--permission", "--max-old-space-size=256", "-e", _JS] if js else _python()
+        command = [at, *_SHUT, "-e", _JS] if js else _python()
         parts = [of[k::ATONCE] for k in range(ATONCE)]
         with ThreadPoolExecutor(ATONCE) as pool:
             for part, got in zip(

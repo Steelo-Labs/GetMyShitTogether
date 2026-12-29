@@ -199,3 +199,17 @@ def test_the_download_starts_itself_for_it(monkeypatch):
     monkeypatch.setattr(tried, "_env", lambda: {**tried.os.environ, "PYTHONPATH": str(Path(tried.__file__).parents[1])})
     (gave,) = tried.answers([("def f(a):\n    return [a, a, 1]\n", "f", 1)])
     assert gave[0] == '["", "", 1]'
+
+
+@NODE
+@pytest.mark.parametrize("name", ["Error", "TypeError"])
+def test_a_list_of_who_called_hands_out_nothing_of_the_program_itself(name):
+    """The reading stops this one. Were it to miss it, the program has to: each step here gives a letter for how far it came."""
+    code = (
+        "function f(x) { let got = 'nothing'; try { const e = " + name + ", k = 'prepareStack' + 'Trace';"
+        " e[k] = (_, s) => s; const s = new e('x').stack; got = typeof s === 'string' ? 'text' : 'frames';"
+        " for (const c of s) { const g = c.getFunction && c.getFunction(); if (g) { const F = g['construct' + 'or'];"
+        " try { F('return process')(); return 'out'; } catch { got = 'near'; } } } } catch {} return got + x; }"
+    )
+    (gave,) = tried.answers([(code, "f", 1, False)])
+    assert gave[tried.inputs(1).index(["abc"])] in ('"textabc"', '"nothingabc"')
