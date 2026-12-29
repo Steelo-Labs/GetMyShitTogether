@@ -9,7 +9,6 @@ changes nothing.
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import math
 import os
@@ -955,22 +954,17 @@ def _mean(found: dict, progress: Progress, cancelled: Callable[[], bool]) -> Non
     Tests are left out: there are far more of them, and they are asked for by name."""
     if not meaning.ready():
         return
-    old, texts, of = work.load("tools-meaning") or {}, [], []
+    texts, of = [], []
     for i, e in enumerate(found["items"]):
         if e["kind"] != "test":
             for text in meaning.pieces(e["words"]["name"], e["does"], e["words"]):
                 texts.append(text)
                 of.append(i)
-    sums = [hashlib.sha1(t.encode("utf-8", "replace")).hexdigest()[:16] for t in texts]
-    rows = meaning.unpack(old["rows"]) if old.get("model") == meaning.MODEL else []
-    known = {s: rows[k] for k, s in enumerate(old["sums"])} if len(rows) else {}
-    new = {s: t for s, t in zip(sums, texts) if s not in known}
-    got = meaning.read(list(new.values()), lambda done, total: progress(stage="Reading what they mean", done=done, total=total), cancelled)
-    if got is None:
+    note = meaning.noted(texts, work.load("tools-meaning"), lambda done, total: progress(stage="Reading what they mean", done=done, total=total), cancelled)
+    if note is None:
         return
-    known.update(zip(new, meaning.small(got)))
     work.save("tools-meaning-at", 0)  # so that nobody reads the new numbers with the old time, or the other way round
-    work.save("tools-meaning", {"at": found["at"], "model": meaning.MODEL, "of": of, "sums": sums, "rows": meaning.pack([known[s] for s in sums])})
+    work.save("tools-meaning", note | {"at": found["at"], "of": of})
     work.save("tools-meaning-at", found["at"])
 
 

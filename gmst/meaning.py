@@ -8,6 +8,7 @@ part of the downloads. Without it the search goes by words alone.
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import unicodedata
@@ -128,6 +129,20 @@ def pack(rows: list) -> str:
 def unpack(text: str):
     import numpy as np
     return np.frombuffer(base64.b64decode(text), "i1").reshape(-1, SIZE).astype("f4")
+
+
+def noted(texts: list[str], old: dict | None, progress: Callable[[int, int], None], cancelled: Callable[[], bool]) -> dict | None:
+    """What each text means, to be kept: {"model", "sums", "rows"}. What is in the old note is not read again. None: stopped, or no model."""
+    sums = [hashlib.sha1(t.encode("utf-8", "replace")).hexdigest()[:16] for t in texts]
+    known: dict = {}
+    if old and old.get("rows") and old.get("model") == MODEL:
+        known = dict(zip(old["sums"], unpack(old["rows"])))
+    new = {s: t for s, t in zip(sums, texts) if s not in known}
+    if new:
+        if (got := read(list(new.values()), progress, cancelled)) is None:
+            return None
+        known.update(zip(new, small(got)))
+    return {"model": MODEL, "sums": sums, "rows": pack([known[s] for s in sums]) if sums else ""}
 
 
 @lru_cache(256)
