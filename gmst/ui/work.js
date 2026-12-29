@@ -639,6 +639,11 @@ export function workMode({
       "Other folders that these repositories are checked out in, and whether the last commit of each is anywhere else.",
     list: "",
   };
+  /** Two programs that are built by themselves cannot share code as they are. */
+  const apart = (d) => {
+    const all = work.tab === "twice" ? (d.found?.all?.apart ?? 0) : 0;
+    return all ? `${n(all)} more ${all === 1 ? "is" : "are"} in programs that are built apart, and only have to keep in step: gmst code lists them.` : "";
+  };
   const fewer = (every) => every.reduce((a, x) => a + x.do.before - x.do.after, 0);
   /** When there are more than the page has, it says so. */
   const part = (d, tab) => {
@@ -747,7 +752,7 @@ export function workMode({
       every.paint();
       head.textContent = HEAD[work.tab](d);
       lead.textContent =
-        `${LEAD[work.tab]} ${work.tab === "list" ? "" : work.tab === "trees" ? "Nothing here changes one." : "Nothing here changes a file: you only make a list."}`.trim();
+        `${LEAD[work.tab]} ${apart(d)} ${work.tab === "list" ? "" : work.tab === "trees" ? "Nothing here changes one." : "Nothing here changes a file: you only make a list."}`.trim();
       sky.replaceChildren();
       if (work.tab === "list") {
         more.hidden = true;

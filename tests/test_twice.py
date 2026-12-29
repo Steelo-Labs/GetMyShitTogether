@@ -242,6 +242,7 @@ def test_from_the_look_to_the_check(garden, tmp_path, capsys):
     assert cli.main(["job", "twice"]) == 0
     said = capsys.readouterr().out
     assert "garden/report.py:4-11" in said and "shed/table.py:4-10" in said and "Not the same job?" in said
+    assert "def format_file_size(count):" in said and "def format_size(" in said  # both can be read right there
     one = job.pick(["twice"])
     write(garden, {"notes.md": "x\n"}, "notes")
     assert done.check(one, str(garden))["points"][0][0] is False
@@ -406,3 +407,40 @@ def test_a_file_that_hands_nothing_on_is_read(garden):
         "x",
     )
     assert any(e["name"] == "water" for e in before.look(str(garden))["items"])
+
+
+def test_which_folders_are_a_program_by_themselves():
+    texts = {
+        "shop/Dockerfile": "FROM x\nCOPY --chown=a:b till.py ./\nCOPY --from=y /a /b\n",  # its own
+        "barn/Dockerfile": "COPY barn/hay.py .\nCOPY shared shared\n",  # built from the top
+        "yard/Dockerfile": "COPY . .\n",  # it does not say
+        "pond/Dockerfile.dev": 'COPY ["fish.py", "."]\nADD fish.py shared /app/\n',  # both
+        "Dockerfile": "COPY shop/till.py .\n",
+        "api/Dockerfile": "COPY package.json ./\nCOPY . .\n",  # both have one, so it does not say
+        "till/Dockerfile": "COPY a.py \\\n  shared ./\n",  # from the top, on the second line
+    }
+    files = [*texts, "shop/till.py", "shop/web/a.py", "barn/hay.py", "shared/a.py", "yard/a.py", "pond/fish.py"]
+    files += ["package.json", "api/package.json", "till/a.py"]
+    alone = twice.built(files, texts.__getitem__)
+    assert alone == {"shop"}
+    assert [twice.program(p, alone) for p in ("shop/web/a.py", "shared/a.py", "shopping/a.py")] == ["shop", "", ""]
+
+
+@model
+def test_two_programs_that_are_built_apart_only_keep_in_step(garden, capsys):
+    write(garden, {"shed/Dockerfile": "FROM python\nCOPY table.py .\n"}, "its own image")
+    first.everything([{"path": str(garden), "version": "HEAD"}], True)
+    found = work.load("found")
+    assert not found["twice"] and found["all"]["twice"] == 0
+    assert [sorted(x["names"]) for x in found["apart"]] == [["format_file_size", "format_size"]]
+    assert cli.main(["code"]) == 0
+    said = capsys.readouterr().out
+    assert "IN OTHER CODE: 0" in said and "BUILT APART: 1" in said and "shed/table.py:4-10" in said
+
+
+def test_of_three_places_the_two_in_one_program_can_still_share():
+    paths = ["shop/a.py", "shop/b.py", "barn/c.py"]
+    files = [{"path": p, "repo": 0, "used": {}} for p in paths]
+    places = [[i, "size", 1, 9, 0.9] for i in range(3)]
+    got = work._split(places, 0.9, files, [{"barn"}])
+    assert [(sorted(p[0] for p in x["places"]), x["apart"]) for x in got] == [([0, 2], True), ([0, 1], False)]

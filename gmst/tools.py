@@ -836,7 +836,6 @@ _NOT_READ = {
     ".dylib",
     ".class",
     ".pyc",
-    ".ipynb",
     ".log",
 }
 
@@ -881,6 +880,11 @@ def _kind(path: str, ext: str, text: str) -> str:
         if len(parts) == 1 and ext in (".py", ".mjs", ".cjs", ".rb") and not re.search(r"config|\.d\.", parts[-1])
         else ""
     )
+
+
+def _most(ext: str) -> int:
+    """Up to how many bytes a file is read word for word. A long file of Python was still written by somebody."""
+    return 2_000_000 if ext in (".py", ".ipynb") else work.MOST
 
 
 def learn(uses: unused.Repo, path: str, text: str, ext: str) -> tuple[shape.Words | None, ast.Module | None]:
@@ -941,7 +945,7 @@ class _Repo:
         long = [
             (p, b, ext)
             for p, b, ext, size in ends
-            if ext in unused.READS and work.MOST < size <= LONGEST and not work.aside(p)
+            if ext in unused.READS and _most(ext) < size <= LONGEST and not work.aside(p)
         ]  # a test of ten thousand lines uses things too
         for (p, _, ext), raw in zip(long, git.read(path, [x[1] for x in long])):
             self.uses.big(p, raw.decode("utf-8", "replace"), ext)
@@ -950,7 +954,7 @@ class _Repo:
         want = [
             (p, b, ext)
             for p, b, ext, size in ends
-            if size <= (work.MOST if ext in work.TEXT | SCRIPTS else 200_000) and ext not in _NOT_READ
+            if size <= (_most(ext) if ext in work.TEXT | SCRIPTS | {".ipynb"} else 200_000) and ext not in _NOT_READ
         ]
         for i, ((p, blob, ext), raw) in enumerate(zip(want, git.read(path, [w[1] for w in want]))):
             self._step(i, f"Reading {self.name}", len(want), p)

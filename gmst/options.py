@@ -37,6 +37,7 @@ HELP = {
         "mess": "what developer programs left behind",
     },
     "Code: before you write": {
+        "context": "where a change goes: the files that it will touch, each with why",
         "before": "is it here already? Use it, merge first, or build it",
         "commands": "the commands for every day, and a search in the others",
         "tools": "every script, test, hook and command, and a search",
@@ -57,7 +58,7 @@ HELP = {
 STARTS = """Begin with your files:            Begin with your code, inside a repository:
   gmst scan  E:\\                    gmst first .
   gmst plan  E:\\                    gmst commands
-  gmst apply E:\\                    gmst before "retry a call"
+  gmst apply E:\\                    gmst context "what you want to change"
 """
 AGENTS = """For agents and scripts:
   --json gives the answer for a program, and only that goes to the standard output. gmst plan --json --full has every move in it.
@@ -301,6 +302,21 @@ def _computer(sub) -> None:
 
 def _write(sub) -> None:
     """Code: before you write."""
+    s = sub.add_parser(
+        "context",
+        help="before you change it: where does it go? The files that the change will most likely touch, the best first, with the functions to look at, and what was changed there before; changes nothing",
+    )
+    s.add_argument(
+        "question",
+        nargs="+",
+        help='what you want to change, in your own words or those of the issue, such as: "let people sort bookmarks by date"',
+    )
+    s.add_argument(
+        "--in", dest="repo", metavar="REPOSITORY", default=".", help="which repository. Without it: the one you are in"
+    )
+    _shared(s)
+    s.add_argument("--most", type=int, default=10, help="how many files to show. Without it: 10")
+    _program(s)
     s = sub.add_parser(
         "before",
         help="before you write it: is it here already? One answer: use this one, start from this one, merge these first, or build it; changes nothing",

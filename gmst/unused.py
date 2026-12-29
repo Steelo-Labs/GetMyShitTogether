@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import ast
 import bisect
+import builtins
 import configparser
 import fnmatch
 import json
 import posixpath
 import re
+import sys
 import tomllib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
@@ -45,6 +47,18 @@ _SETS = re.compile(
     r"^(?!__init__)(?:index|main|app|server|cli|worker|setup|manage|[wa]sgi|conftest|urls|admin|apps|models|signals|tasks|\w*(?:settings|config|conf|build|hooks?|plugin|constants)\w*)\.py$",
     re.I,
 )  # Python: a library asks these for names that no code here says
+_OTHERS_READ = re.compile(
+    r"(?:^|/)(?:setup|manage|conftest|\w*(?:settings|config|conf|build|hooks?|plugin|constants)\w*)\.py$|(?:^|/)settings/",
+    re.I,
+)  # and these are read by programs that we do not see
+_STARTED = re.compile(r"^(?:main|__main__|app|server|cli|worker|index)\.py$")
+_VALUE = re.compile(
+    r"(?:[=:][ \t]{0,9}|--[\w-]{1,40}[ =]|['\"])([A-Za-z_]\w{1,80})(?![\w.])"
+)  # in a setting: --entry-point=mow, handler: mow, "mow"
+_NAME = re.compile(
+    r"\b(?=\w{0,80}(?:[a-z0-9]_|_[a-z0-9]|[A-Z]))[A-Za-z_]\w{2,80}\b|(?<=@)[A-Za-z_]\w{0,80}"
+)  # in a longer text: a word that looks like a name in code, and no word of a language
+_TYPE = re.compile(r"[\w.]{1,80}(?:\[|[ ]?\|)[\w.\[\], |'\"]{1,200}")  # a type between quotes: "list[Row]"
 _BY_NAME = re.compile(
     r"(?i:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|entry\.(?:client|server)|\+\w+(\.\w+)?)\.\w+$"
 )  # Loader.tsx is a part of a page, and loader.ts can be one that a program looks for
@@ -106,6 +120,12 @@ _ONLY_MAKES = {
     "Path",
     "object",
 }  # such a call does nothing but give a value
+_GIVES = set(
+    "re collections pathlib datetime decimal fractions enum typing typing_extensions string math itertools functools operator uuid json textwrap types dataclasses base64 hashlib secrets random time struct copy queue zoneinfo contextvars threading ipaddress".split()
+)  # nor does one of these from Python itself
+_GIVES_ALSO = set(
+    "getLogger get_logger getChild getenv strip lstrip rstrip split rsplit splitlines lower upper title join format replace encode decode keys values items copy union resolve absolute expanduser joinpath with_suffix with_name relative_to as_posix startswith endswith read_text hexdigest digest isoformat dirname basename abspath realpath normpath exists isfile isdir cpu_count getcwd fromkeys".split()
+)  # and one that is called so, whatever it belongs to
 # Marks that say something to a reader or a compiler. With any other mark a program may find the thing by itself.
 _QUIET_MARKS = {
     "immutable",
@@ -141,6 +161,19 @@ _QUIET_MARKS = {
     "getter",
 }
 _ASKED = {
+    "urlpatterns",
+    "websocket_urlpatterns",
+    "app_name",
+    "default_app_config",
+    "handler400",
+    "handler403",
+    "handler404",
+    "handler500",
+    "application",
+    "pytest_plugins",
+    "down_revision",
+    "branch_labels",
+    "depends_on",
     "getServerSideProps",
     "getStaticProps",
     "getStaticPaths",
@@ -226,6 +259,7 @@ _CODE_ON_PAGE = re.compile(
 _MODULE = re.compile(
     r"(?<![\w./-])[A-Za-z_]\w{0,80}(?:\.[A-Za-z_]\w{0,80}){1,9}(?![\w/-])"
 )  # garden.settings.dev, in a setting
+_RUNS = re.compile(r"-m['\", ]{1,4}$")
 _TEST_FILES = re.compile(
     r"\bpython_files\b[ \t]{0,9}=[ \t]{0,9}((?:\[[^\]]{0,500}\])|[^\n]{1,300}(?:\n[ \t]+[^\n=]{1,200}){0,20})"
 )
@@ -251,6 +285,15 @@ _STARTS = {
     "make_app",
     "bl_info",
     "unregister",
+    "teardown",
+    "VERSION",
+    "server",
+    "handler",
+    "api",
+    "wsgi",
+    "asgi",
+    "wsgi_app",
+    "asgi_app",
 }  # Python: what somebody asks of a file that is started too
 _CALLED = {
     "constructor",
@@ -322,6 +365,9 @@ class Piece:
         "also",
         "helps",
         "chains",
+        "found",
+        "tells",
+        "does",
     )
 
     def __init__(
@@ -342,6 +388,9 @@ class Piece:
         self.chains: set[str] = set()  # Python: garden.beds.mow, as it is written, when it begins with a name
         self.also: tuple[str, ...] = ()  # other names it can be brought in by
         self.helps = bool(_FOR_TESTS.search(name))  # somebody made it for the tests, and says so
+        self.found = 2  # can somebody find this class by what it is made from? 2: yes, 1: when code here asks for all that is made from something
+        self.tells: set[str] = set()  # Python: names inside of a longer text, such as "price > @LIMIT"
+        self.does = 0  # Python: the call that makes this value can do more than that. 2: something is handed to it, as in CSRFProtect(app), or a function from here does the work
 
 
 class File:
@@ -372,6 +421,9 @@ class File:
         "exact",
         "mixed",
         "others",
+        "starts",
+        "bare",
+        "named",
     )
 
     def __init__(self, path: str, ext: str, made: bool):
@@ -406,6 +458,13 @@ class File:
         self.others: dict[
             str, list[str]
         ] = {}  # Python: what else a name in spaces can stand for, as in try: … except ImportError: …
+        self.starts: list[str] = []  # JavaScript: what it asks of Python that it starts itself
+        self.named: list[
+            str
+        ] = []  # Python: the files that it names to somebody else: app.config.from_object("garden.defaults")
+        self.bare: list[
+            tuple[str, str]
+        ] = []  # Python: what it brought in and hands on as it is, and to what: getattr(steps, name). "": to nothing that is called
 
 
 # ---- reading one file ----
@@ -436,6 +495,8 @@ def read(
             f.main, f.top.names = True, set(_WORD.findall(text))
         return f
     (_dart if ext == ".dart" else _script)(f, words or shape.Words(text, ext))
+    if ext != ".dart":
+        f.starts = sorted(_python_inside(text))
     f.wide = ext != ".dart" and bool(re.search(r"^\s{0,20}declare\s+(?:global\b|module\s+['\"])", text, re.M))
     return f
 
@@ -456,7 +517,9 @@ def unpack(d: dict) -> File:
     def full(some: list) -> Piece:
         p = Piece("", "", 0, 0)
         for k, v in zip(Piece.__slots__, some):
-            setattr(p, k, set(v) if k in ("names", "parts", "says", "chains") else tuple(v) if k == "also" else v)
+            setattr(
+                p, k, set(v) if k in ("names", "parts", "says", "chains", "tells") else tuple(v) if k == "also" else v
+            )
         return p
 
     f = File(d["path"], d["ext"], d["made"])
@@ -1109,6 +1172,17 @@ def _dart_name(words: list[str], mate: dict[int, int], i: int, b: int) -> tuple[
 # ---- Python ----
 
 
+_PLAIN = set(
+    "object ABC Protocol Generic Enum IntEnum StrEnum Flag IntFlag str int float bytes dict list set tuple TypedDict NamedTuple BaseModel SimpleNamespace".split()
+)  # nobody goes and looks for all classes that are made from one of these
+_FAILS = re.compile(r"(?:Error|Exception|Warning)$")
+_TABLES = {"Model", "Base", "DeclarativeBase", "SQLModel", "Document", "EmbeddedDocument"}
+_LOOKS_IN = {"getattr", "vars", "dir", "getmembers"}
+_LEAVES = set(
+    "print reload isinstance issubclass type id repr str bool len callable patch object getLogger get_logger importorskip import_module get startswith endswith".split()
+)
+
+
 def _python(f: File, top: ast.Module) -> None:
     f.exact = True
 
@@ -1139,20 +1213,37 @@ def _python(f: File, top: ast.Module) -> None:
             if not (isinstance(what, ast.Constant) and len(str(what.value)) > 1):  # how it begins is known: see asks
                 f.any.append("*")
 
+    bare: set[tuple[str, str]] = set()
+    modules: set[str] = set()  # names that got a file: beds = import_module("garden.beds")
+    to: dict[int, str] = {}  # what is handed to a call, and what is called
+
     def uses(x: ast.AST, into: Piece) -> None:
-        todo = [x]
+        todo, held, page, mine, some = [x], set(), set(), set(), set()
         while todo:
             y = todo.pop()
+            if isinstance(y, ast.Expr) and isinstance(y.value, ast.Constant):
+                page.add(id(y.value))  # what it says about itself
             if isinstance(y, ast.Name):
                 into.names.add(y.id)
+                if isinstance(y.ctx, ast.Load):
+                    if id(y) not in held:
+                        some.add((y.id, to.get(id(y), "")))
+                elif into is not f.top:
+                    mine.add(y.id)
+            elif isinstance(y, ast.arg):
+                mine.add(y.arg)
             elif isinstance(y, ast.Attribute):
                 into.parts.add(y.attr)
+                if y.attr != "__dict__":
+                    held.add(id(y.value))
                 base, chain = y.value, y.attr
                 if y.attr == "__dict__" and getattr(base, "id", "") not in ("self", "cls"):
                     f.any.append("*")
                 while isinstance(base, ast.Attribute):
                     base, chain = base.value, f"{base.attr}.{chain}"
-                into.chains.add(f"{base.id if isinstance(base, ast.Name) else ''}.{chain}")
+                into.chains.add(whole := f"{base.id if isinstance(base, ast.Name) else ''}.{chain}")
+                if id(y) not in held:
+                    some.add((whole.removesuffix(".__dict__"), to.get(id(y), "vars" if y.attr == "__dict__" else "")))
             elif (
                 isinstance(y, ast.Constant)
                 and isinstance(y.value, str)
@@ -1160,15 +1251,31 @@ def _python(f: File, top: ast.Module) -> None:
                 and _ALONE.fullmatch(one := y.value.rpartition("=")[2].strip())
             ):  # “garden = garden.run:main” offers a command
                 into.says.add(one)
+                if one == y.value and ":" not in one and to.get(id(y), "print").rpartition(".")[2] not in _LEAVES:
+                    f.named.append(one)
+            elif isinstance(y, ast.Constant) and isinstance(y.value, str) and id(y) not in page:
+                into.tells.update(_NAME.findall(y.value))
+                if _TYPE.fullmatch(y.value):
+                    try:
+                        todo.append(ast.parse(y.value, mode="eval").body)
+                    except (SyntaxError, ValueError, RecursionError):
+                        pass
             elif isinstance(y, (ast.Import, ast.ImportFrom)):
                 brings(y)
             elif isinstance(y, ast.Assign):
                 holds(y)
             elif isinstance(y, ast.Call):
+                many = len(f.any)
                 asks(y, into)
+                name = ast.unparse(y.func)
+                if name in ("getattr", "hasattr", "setattr") and len(f.any) == many:
+                    name = "print"  # the name that it asks for is written there
+                for z in (*y.args, *(k.value for k in y.keywords)):
+                    to[id(z)] = name[:200]
             elif isinstance(y, ast.Subscript) and getattr(y.slice, "id", "") == "__name__":  # sys.modules[__name__]
                 f.any.append("@")
             todo += ast.iter_child_nodes(y)
+        bare.update(x for x in some if x[0].split(".")[0] not in mine or x[0] in modules)
 
     def stands(name: str, where: str) -> None:
         """This name stands for that file. With if and else, or try and except, it can stand for more than one."""
@@ -1189,6 +1296,7 @@ def _python(f: File, top: ast.Module) -> None:
             for t in y.targets:
                 if isinstance(t, ast.Name):
                     stands(t.id, where)
+                    modules.add(t.id)
 
     def brings(y: ast.Import | ast.ImportFrom) -> None:
         if isinstance(y, ast.Import):
@@ -1205,6 +1313,54 @@ def _python(f: File, top: ast.Module) -> None:
                 f.swaps[a.asname] = (a.name, base)
             f.gives.append((base, None if a.name == "*" else {a.name: a.asname or a.name}))
 
+    own = {x.name for x in top.body if isinstance(x, ast.ClassDef)}
+    made = {x.name for x in top.body if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+    def origin(y: ast.AST) -> str:
+        """Where the first name in it was brought in from. Nothing: it is from here, or from Python itself."""
+        while isinstance(y, ast.Attribute):
+            y = y.value
+        root = getattr(y, "id", "")
+        return f.spaces.get(root) or next((w for _, w in f.picks.get(root, ())), "")
+
+    def found(y: ast.AST) -> int:
+        """Can somebody find a class by this that it is made from? Nobody goes and looks for all that is made from a class of Python itself, or for all errors, unless it says so."""
+        y = y.value if isinstance(y, ast.Subscript) else y
+        name = getattr(y, "attr", getattr(y, "id", ""))
+        if where := origin(y).split(".")[0]:
+            if where in sys.stdlib_module_names or name in _PLAIN and where in ("pydantic", "typing_extensions"):
+                return 0
+        elif name not in own and hasattr(builtins, name):
+            return 0
+        return 1 if _FAILS.search(name) else 2
+
+    def does(x: ast.AST) -> int:
+        """Can what makes this value do more than give it? 2: something with a name is handed to it."""
+        todo, out = [x], 0
+        while todo:
+            y = todo.pop()
+            if isinstance(y, ast.Lambda):
+                continue
+            todo += ast.iter_child_nodes(y)
+            if isinstance(y, ast.Await):
+                out = max(out, 1)
+            if not isinstance(y, ast.Call):
+                continue
+            name = getattr(y.func, "attr", getattr(y.func, "id", ""))
+            if (
+                name in _GIVES_ALSO
+                or isinstance(y.func, ast.Name)
+                and name in _ONLY_MAKES
+                or origin(y.func).split(".")[0] in _GIVES
+                or ast.unparse(y.func) == "os.environ.get"
+            ):
+                continue
+            some = [*y.args, *(k.value for k in y.keywords)]
+            own_work = isinstance(y.func, ast.Name) and y.func.id in made
+            handed = any(isinstance(z, ast.Name) and not z.id.isupper() for z in some)
+            out = max(out, 2 if own_work or handed else 1)
+        return out
+
     def marks(x) -> bool:
         """Is there a mark by which a program can find it, such as @app.route?"""
         for d in x.decorator_list:
@@ -1216,7 +1372,7 @@ def _python(f: File, top: ast.Module) -> None:
     def lines(x) -> tuple[int, int]:
         return min([x.lineno, *(d.lineno for d in x.decorator_list)]), x.end_lineno
 
-    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    functions, made_of = (ast.FunctionDef, ast.AsyncFunctionDef), []
     for x in top.body:
         if isinstance(x, functions):
             p = Piece(
@@ -1229,12 +1385,15 @@ def _python(f: File, top: ast.Module) -> None:
             f.pieces.append(p)
             for y in [*x.bases, *x.keywords, *x.decorator_list]:
                 uses(y, p)
+            made_of.append((p, x))
             if any(getattr(y, "attr", getattr(y, "id", "")).endswith("TestCase") for y in x.bases):
                 p.marked = True  # unittest finds these by itself
             if len(x.bases) > 1:
                 f.mixed += [getattr(y, "attr", getattr(y, "id", "")) for y in x.bases]
             for y in x.body:
                 into = p
+                if getattr(y, "name", "") == "__init_subclass__":
+                    p.parts.add("__subclasses__")  # it hears of each class that is made from it
                 if isinstance(y, functions) and not (
                     x.bases
                     or x.keywords
@@ -1256,10 +1415,11 @@ def _python(f: File, top: ast.Module) -> None:
             f.pieces.append(p)
             if isinstance(x.value, ast.Call):
                 p.marked = bool(_LISTS.search(getattr(x.value.func, "attr", getattr(x.value.func, "id", ""))))
+            p.does = does(x.value) if x.value else 0
+            if p.does and t.id.startswith("_"):
+                f.top.names.add(t.id)
             for y in (y for y in ast.walk(x) if isinstance(y, ast.Call)):  # that runs when the file is loaded
                 uses(y.func, f.top)
-                if t.id.startswith("_") and isinstance(y.func, ast.Name) and y.func.id not in _ONLY_MAKES:
-                    f.top.names.add(t.id)
             for y in filter(None, (x.value, getattr(x, "annotation", None))):
                 uses(y, p)
             if isinstance(x, ast.Assign):
@@ -1276,6 +1436,18 @@ def _python(f: File, top: ast.Module) -> None:
             elif not (isinstance(x, ast.Expr) and isinstance(x.value, ast.Constant)):
                 f.side = True
             uses(x, f.top)
+    for p, x in made_of:
+        p.found = 2 if x.keywords else max((found(y) for y in x.bases), default=0)
+    f.bare = sorted(x for x in bare if x[0] in f.spaces or x[0] in f.picks)
+    tables = {
+        x.name
+        for x in top.body
+        if isinstance(x, ast.ClassDef) and any(getattr(y, "attr", getattr(y, "id", "")) in _TABLES for y in x.bases)
+    }
+    for p, x in made_of:  # a row of the database can be read through another table, and no code says its name
+        if p.name in tables or any(getattr(y, "id", "") in tables for y in x.bases):
+            tables.add(p.name)
+            p.marked = True
 
 
 # ---- all files of one repository ----
@@ -1313,6 +1485,18 @@ def _patterns(text: str) -> list[str]:
     return out
 
 
+def _python_inside(text: str) -> set[str]:
+    """What it asks of Python that it starts itself: python -c "from garden import mow"."""
+    if "import" not in text or "python" not in text.lower():
+        return set()
+    out = {n for m in _INSIDE.finditer(text) for n in _WORD.findall(m[1])}
+    for name in {m[1] for m in _INSIDE_WHOLE.finditer(text)}:
+        out.update(re.findall(rf"(?<![\w.]){name}\.(\w+)", text))
+    if "runpy" in text:
+        out.update(re.findall(r"\[['\"](\w{3,80})['\"]\]\(", text))
+    return out
+
+
 class Repo:
     """What is known of one repository while its files come by."""
 
@@ -1334,6 +1518,8 @@ class Repo:
             set()
         )  # files that a package or a cloud gives to somebody else: "main" of package.json, the worker of wrangler.toml
         self.modules: set[str] = set()  # Python: garden.settings.dev, as a setting says it
+        self.texts: set[str] = set()  # the same, when it is not only started: garden.run:app, python -m garden.run
+        self.spoken: set[str] = set()  # what a setting says that can be a name in code
         self.tests: set[str] = set()  # Python: how the names of files with tests look here
         self.told: set[tuple[str, str]] = set()  # (a file without its ending, a name in it), as a setting says it
         self.apps: dict[str, bool] = {}  # each folder with a package.json: is it private, and offers nothing by name?
@@ -1387,6 +1573,33 @@ class Repo:
         self._name(f.path, set(names))
         return names
 
+    def _notes(self, path: str, text: str) -> None:
+        """A notebook. What it asks of the code is in use, and what it makes is its own."""
+        try:
+            cells = json.loads(text)["cells"]
+            code = ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return
+        f = File(path, ".py", True)
+        f.main = True
+        for one in code:  # one that Python cannot read does not spoil the rest
+            one = re.sub(r"^[ \t]*[%!?].*$", "", one, flags=re.M)
+            g = read(path, one, ".py")
+            for p in (g.top, *g.pieces):
+                for k in ("names", "parts", "says", "chains", "tells"):
+                    setattr(f.top, k, getattr(f.top, k) | getattr(p, k))
+            f.exact = True
+            f.takes += g.takes
+            f.gives += g.gives
+            f.any += g.any
+            f.bare += g.bare
+            f.named += g.named
+            f.spaces |= g.spaces
+            f.swaps |= g.swaps
+            for name, some in g.picks.items():
+                f.picks.setdefault(name, []).extend(some)
+        self.files.append(f)
+
     def _name(self, path: str, some: set[str]) -> None:
         """This file names these other files."""
         if len(some) > work.MANY:  # a list of all files, and no use of one
@@ -1414,6 +1627,9 @@ class Repo:
     def other(self, path: str, text: str, ext: str) -> None:
         """A setting, a page, or anything else that is no document."""
         folder, name = posixpath.split(path)
+        if ext == ".ipynb":
+            self._notes(path, text)
+            return
         if ext in PAGES:
             self.said.update(
                 {
@@ -1441,15 +1657,17 @@ class Repo:
         self.strange = self.strange or bool(_SAYS_ELSE.search(name))
         if _CLOUD.search(name):
             self.asked.update(posixpath.normpath(posixpath.join(folder, x)) for x in _CODE_FILE.findall(text))
-        if ext not in PAGES and "import" in text and "python" in text.lower():  # python -c "from garden import mow"
-            for m in _INSIDE.finditer(text):
-                self.commands.update(_WORD.findall(m[1]))
-            for m in _INSIDE_WHOLE.finditer(text):
-                self.commands.update(re.findall(rf"(?<![\w.]){m[1]}\.(\w+)", text))
-            if "runpy" in text:
-                self.commands.update(re.findall(r"\[['\"](\w{3,80})['\"]\]\(", text))
+        if ext not in PAGES:
+            self.commands |= _python_inside(text)
+            self.spoken.update(_VALUE.findall(text))
+            self.spoken.update(_NAME.findall(text))
         if ext not in PAGES and ext != ".json":
             self.modules.update(_MODULE.findall(text))
+            self.texts.update(
+                m[0]
+                for m in _MODULE.finditer(text)
+                if text[m.end() : m.end() + 1] != ":" and not _RUNS.search(text, max(0, m.start() - 6), m.start())
+            )
             self.packed.update(
                 n for m in re.finditer(r"\bpy[-_]modules\s*=\s*\[?([^\]\n]{0,500})", text) for n in _WORD.findall(m[1])
             )
@@ -1865,6 +2083,7 @@ class Repo:
             return
         files, self.known = self.files, len(self.files)
         self.at = {f.path: i for i, f in enumerate(files)}
+        self.commands.update(n for f in files if f.role != "test" for n in f.starts)
         self.packed.update(
             n for f in files if posixpath.basename(f.path) == "setup.py" for p in (f.top, *f.pieces) for n in p.says
         )
@@ -1950,6 +2169,12 @@ class Repo:
         self.as_value: set[int] | None = None
         self.by_path: set[int] = set()
         self.mentions: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        self.plainly: dict[str, set[tuple[int, int]]] = defaultdict(set)
+        self.brought: set[int] = set()
+        self.away: set[int] = set()
+        self.scans = any(
+            "__subclasses__" in p.parts for f in files if f.role != "test" for p in (f.top, *f.pieces)
+        )  # Python: does code here ask for all classes that are made from something?
         self.owns: dict[int, dict[str, list[tuple[int, int]]]] = {}
         self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
         self.loaded: dict[int, set[int]] = {}
@@ -2186,7 +2411,7 @@ class Repo:
                     and not self._loaded(f)
                     and stem not in self.packed
                 )
-                quiet = how < 2 and self._is_quiet(i, i in begun)
+                quiet = self._is_plain(i) or how < 2 and self._is_quiet(i, i in begun)
                 for k, p in enumerate(f.pieces):
                     if (
                         (p.offered or f.alone)
@@ -2241,6 +2466,8 @@ class Repo:
                 for where in f.whole:
                     for j in self.place(i, where):
                         offer(j)
+                for j in self._opens(i):
+                    offer(j)
                 for where in f.later:
                     by_name("default", set(self.place(i, where)))
                     for x in {x for j in self.place(i, where) for x in self.find(j, "default")}:
@@ -2250,7 +2477,17 @@ class Repo:
                     or _BY_NAME.search(posixpath.basename(f.path))
                 )
                 for j, q in enumerate(f.pieces):
-                    if q.marked or page and q.offered and (q.name in _ASKED or "default" in q.also):
+                    if (
+                        q.marked
+                        or q.does > (0 if i in begun else 1)
+                        or self.scans
+                        and q.kind == "class"
+                        and f.exact
+                        and q.found
+                        or page
+                        and q.offered
+                        and (q.name in _ASKED or "default" in q.also)
+                    ):
                         reach((i, j))
             else:
                 reach((i, -1))
@@ -2329,26 +2566,107 @@ class Repo:
             {"", "*"} & set(g.any) and (j == by or by in self.sees[j]) for j, g in enumerate(self.files) if g.any
         )
 
+    def _is_plain(self, i: int) -> bool:
+        """Python that this project itself starts or brings in: what is asked of it is written out somewhere. What only a text names, such as garden.urls, or nobody, such as a step for the database, is read by a program that we do not see."""
+        f = self.files[i]
+        if not f.exact or f.role != "product" or _OTHERS_READ.search(f.path) or f.path.endswith("__init__.py"):
+            return False
+        if posixpath.basename(f.path)[:-3] in self.packed:  # others install it, and take from it what they like
+            return False
+        if not self.away:
+            self.away.add(-1)
+            texts = set(self.texts)
+            for j, g in enumerate(self.files):
+                if g.ext == ".py" and g.role != "test":
+                    texts.update(g.named)
+                    all_of = {where for where, names in g.gives if names is None}
+                    self.brought.update(t for where in set(g.takes) - all_of for t in self.place(j, where) if t != j)
+                    self.away.update(t for where in all_of for t in self.place(j, where))
+                    self.away.update(self._opens(j))
+            self.texts = texts
+        parts = f.path[:-3].split("/")
+        if (
+            i in self.away  # settings.py: from .base import *
+            or self._loaded(f)
+            or any(".".join(parts[k:]) in self.texts for k in range(len(parts) - 1))
+            or len(parts) == 1
+            and parts[0] in self.texts
+            and not _STARTED.search(f.path)
+        ):  # app.config.from_object("garden.defaults")
+            return False
+        return i in self.brought or f.main or bool(_STARTED.search(posixpath.basename(f.path))) and f.side
+
+    def _opens(self, i: int) -> set[int]:
+        """Python: the files that this one hands to somebody who can ask them for any name: getattr(steps, name), app.config.from_object(steps)."""
+        f = self.files[i]
+        if not f.bare or f.role == "test":
+            return set()
+        whole, out = self._as_module(i), set()
+        own = {p.name for p in f.pieces if p.of < 0}
+        for name, to in f.bare:
+            some = whole.get(name, set()) - {i}
+            if some and name in f.picks and any(self.find(j, x) for x, at in f.picks[name] for j in self.place(i, at)):
+                continue  # from garden.beds.mow import mow: that is the function, and no file
+            first, last = to.split(".")[0], to.rpartition(".")[2]
+            if not some or last in _LEAVES:
+                continue
+            theirs = (
+                {j for j, _ in self._picked(i, first)}
+                | whole.get(first, set())
+                | whole.get(to.rpartition(".")[0], set())
+            )
+            if (
+                last in _LOOKS_IN or to and not theirs and first not in own | {"self", "cls"}
+            ):  # of what is not from here we know nothing
+                out |= some
+            elif any("*" in self.files[j].any for j in theirs or {i}):
+                out |= some
+        return out
+
     def _is_mentioned(self, i: int, k: int) -> bool:
         """Python: does the name of this stand anywhere but in itself? A class can be found by what it is made from, and a value belongs to a file that is loaded for what it holds."""
         if not self.mentions:
             for j, f in enumerate(self.files):
                 for m, p in enumerate((*f.pieces, f.top)) if f.role != "test" else ():
-                    for n in {*p.names, *p.parts, *(n for says in p.says for n in _WORD.findall(says))}:
+                    for n in {*p.parts, *p.tells, *(n for says in p.says for n in _WORD.findall(says))}:
                         self.mentions[n].add((j, m))
-        p = self.files[i].pieces[k]
+                    for n in p.names:
+                        self.plainly[n].add((j, m))
+        f = self.files[i]
+        p = f.pieces[k]
         return (
             p.marked
             or p.kind == "class"
+            and p.found > (0 if self.scans else 1)
+            or p.does
+            or p.kind == "function"
+            and bool(_STARTED.search(posixpath.basename(f.path)))
+            and not (
+                i in self.brought or f.main or any(q.name in f.top.names for q in f.pieces if q.kind == "function")
+            )
+            # it is not said that this file does its work when it is loaded, so a cloud can ask for a function by its name
             or p.kind == "value"
             and not self.files[i].path.endswith("/__init__.py")
+            and not self._is_plain(i)
             or p.name in _ASKED
             or p.name in _STARTS
             or p.name in self.said
             or p.name in self.commands
+            or p.name in self.spoken
             or self._is_told(self.files[i], p)
             or any(p.name.startswith(start) for f in self.files if f.role != "test" for start in f.asks)
             or bool(self.mentions[p.name] - {(i, k)})
+            or any(j == i or not self._is_another(j, p.name, i) for j, _ in self.plainly[p.name] - {(i, k)})
+        )
+
+    def _is_another(self, j: int, name: str, i: int) -> bool:
+        """Python: does this name stand for something else in that file, which it made itself or brought in from a file that we know?"""
+        f = self.files[j]
+        came = [(there, self.means(f, where)) for there, where in f.picks.get(name, ())]
+        if not f.exact or not came and not any(p.of < 0 and p.name == name for p in f.pieces):
+            return False
+        return all(
+            to and all(t != i and i not in {x for x, _ in self.find(t, there)} for t in to) for there, to in came
         )
 
     def _as_module(self, i: int) -> dict[str, set[int]]:
@@ -2581,6 +2899,7 @@ class Repo:
             i
             for i, some in of.items()
             if (not files[i].side or (i, -1) not in both and files[i].ext != ".py")
+            and not (files[i].exact and files[i].main)  # somebody can start it, whatever is in it
             and i not in loaded
             and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))
         }

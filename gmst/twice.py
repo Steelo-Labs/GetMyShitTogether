@@ -242,6 +242,39 @@ def find(
     return sorted(out, key=lambda x: (-x["sure"], x["items"][0][1]["path"], x["items"][0][1]["line"]))
 
 
+_COPIES = re.compile(r"^[ \t]*(?:COPY|ADD)[ \t]+((?:--\S+[ \t]+)*)([^\n\[]+)$", re.I | re.M)
+
+
+def built(files: list[str], text: Callable[[str], str]) -> set[str]:
+    """The folders that become a program by themselves: a Dockerfile takes what is in its own folder, and nothing from above. Code in there cannot be shared with the rest."""
+    there = {"/".join(f.split("/")[:n]) for f in files for n in range(1, f.count("/") + 2)}
+    out = set()
+    for f in files:
+        folder, _, name = f.rpartition("/")
+        if not folder or not name.startswith("Dockerfile"):
+            continue
+        takes = [
+            x.strip("./")
+            for m in _COPIES.finditer(re.sub(r"\\[ \t]*\n", " ", text(f)))
+            if "--from" not in m[1]
+            for x in m[2].split()[:-1]
+            if "*" not in x and x.strip("./")
+        ]
+        own = [f"{folder}/{x}" in there for x in takes]
+        only = [o and x not in there for o, x in zip(own, takes)]  # a package.json can be in both, and says nothing
+        if any(only) and all(o or x not in there for o, x in zip(own, takes)):
+            out.add(folder)
+    return out
+
+
+def program(path: str, alone: set[str]) -> str:
+    """The program that this file is a part of: the folder nearest to it that is built by itself, or the rest."""
+    folder = posixpath.dirname(path)
+    while folder and folder not in alone:
+        folder = posixpath.dirname(folder)
+    return folder
+
+
 def together(pairs: list[tuple]) -> list[tuple[list, float]]:
     """(how sure, one place, another place), the surest first. Three places are one finding when each of them goes with each other one."""
     key = lambda p: (p[0], p[2])  # noqa: E731

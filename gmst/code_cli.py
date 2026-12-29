@@ -16,6 +16,7 @@ from . import (
     before,
     branch,
     compare,
+    context,
     done,
     first,
     fix,
@@ -154,6 +155,13 @@ def _code(a, line) -> int:
             print(f"    {name(p[0])}:{p[2]}")
     print(f"\nTHE SAME JOB, PERHAPS, IN OTHER CODE: {len(r['twice']):,}" if work.asked(r) else f"\n{work.NOT_ASKED}")
     for h in r.get("twice", [])[:20]:
+        print(f"\n  {' / '.join(h['names'][:3])}")
+        for p in h["places"][:5]:
+            print(f"    {name(p[0])}:{p[2]}-{p[3]}")
+    if apart := r.get("apart"):
+        print(f"\nTHE SAME JOB, PERHAPS, IN PROGRAMS THAT ARE BUILT APART: {len(apart):,}")
+        print("  They cannot share code as they are. Change one, and look at the other.")
+    for h in (apart or [])[:20]:
         print(f"\n  {' / '.join(h['names'][:3])}")
         for p in h["places"][:5]:
             print(f"    {name(p[0])}:{p[2]}-{p[3]}")
@@ -843,6 +851,39 @@ def _one(folder: str) -> str | None:
     return None
 
 
+def _context(a, line) -> int:
+    """Where does this change go? The files, the best first, and why."""
+    if not (own := _one(a.repo)):
+        return 2
+    got = context.ask(
+        own, " ".join(a.question), (repo.main_line(own) if a.shared else "") or "HEAD", max(1, a.most), line
+    )
+    line.end()
+    if a.json:
+        as_data(got)
+        return 0
+    if not got["files"]:
+        print("Nothing here speaks of this. Say it in other words, or in those that the code uses.")
+        return 1
+    print(f"THIS CHANGE MOST LIKELY TOUCHES, the best first, out of {got['of']:,} files:")
+    for n, f in enumerate(got["files"], 1):
+        print(clean(f"\n{n:>3}. {f['path']}" + ("  (test)" if f["role"] == "test" else "")))
+        for e in f["makes"]:
+            print(clean(f"       {e['line']}-{e['end']}  {e['name']}" + (f": {e['does'][:110]}" if e["does"] else "")))
+        if f["words"]:
+            print(clean(f"       speaks of: {', '.join(f['words'])}"))
+        for c in f["changes"]:
+            print(clean(f"       changed before for: {c['said']} ({c['commit']})"))
+        if f["along"]:
+            print(clean(f"       often changes along with: {', '.join(f['along'])}"))
+    print("\nIt can be wrong: read the first few before you decide. To see what a change did: git show ID")
+    if got["shallow"] or not got["past"]:
+        print("The history is not all here, and that is half of what it goes by: git fetch --unshallow")
+    if got["unread"]:
+        print(clean(f"Functions were not read in: {', '.join(f'{k} ({v:,})' for k, v in got['unread'].items())}."))
+    return 0
+
+
 ANSWERS = {
     "use": "USE THIS ONE. It seems to be here already.",
     "extend": "LOOK FIRST. These come close. If one does a part of it, add to that one before you write another.",
@@ -1012,6 +1053,7 @@ COMMANDS = {
     "untangle": _untangle,
     "commands": _front,
     "tools": _tools,
+    "context": _context,
     "before": _before,
     "new": _new,
     "compare": _compare,
