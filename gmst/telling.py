@@ -13,13 +13,14 @@ import re
 from collections import Counter
 
 LIKELY = 0.7  # from here on a pair is shown
+LONGEST = 40_000  # signs of a function that are weighed
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _TOKEN = re.compile(r"[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|[^\s\w]")
-_TEXT = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.)*`")
+_TEXT = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.){0,2000}`")
 _NOTE = re.compile(
-    r"(?m)^\s*(?://|#(?!!)|\*|/\*).*$|\s//\s.*$|\"\"\"[\s\S]*?\"\"\"|/\*[\s\S]*?\*/"
+    r"(?m)^[ \t]*+(?://|#(?!!)|\*|/\*).*$|\s//\s.*$|\"\"\"[\s\S]*?\"\"\"|/\*[\s\S]*?\*/"
 )  # what is said about the code is not the code
-_CALL = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^<>()]{0,60}>)?\(")
+_CALL = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*+)\s*+(?:<[^<>()]{0,60}>)?\(")
 _TAG = re.compile(r"<([A-Z][\w.]*)")
 # Words of the languages themselves
 _KEYS = set(
@@ -71,14 +72,15 @@ class Read:
     """One function: its words, names, calls and texts."""
 
     def __init__(self, item: dict, text: str) -> None:
-        code = _NOTE.sub("", text)
+        code = _NOTE.sub("", text[:LONGEST])
         self.path, self.home = item["path"], posixpath.dirname(item["path"])
         owner, _, self.name = item["name"].rpartition(".")
         self.texts = {s[1:-1].strip() for s in _TEXT.findall(code) if 1 < len(s.strip("'\"`")) < 200}
-        tokens = _TOKEN.findall(_TEXT.sub(" 'S' ", code))
+        plain = _TEXT.sub(" 'S' ", code)
+        tokens = _TOKEN.findall(plain)
         self.bag = Counter(tokens)
         self.names = {x for x in tokens if len(x) > 1 and _own(x) and x != self.name}
-        self.calls = {*_CALL.findall(code), *_TAG.findall(code)} - _KEYS - {self.name}
+        self.calls = {*_CALL.findall(plain), *_TAG.findall(plain)} - _KEYS - {self.name}
         self.inside = _set([w for x in (*self.names, *self.texts) for w in words(x)])
         self.called = _set(words(self.name))
         self.place = _set(words(f"{posixpath.splitext(self.path)[0]} {owner}"))

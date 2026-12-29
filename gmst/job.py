@@ -23,6 +23,7 @@ FIT = {
     "unused": 10,
     "tested": 6,
     "offered": 10,
+    "carried": 15,
     "silent": 5,
     "tangle": 3,
     "loose": 5,
@@ -71,6 +72,17 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
             "Take out what nobody uses, with what goes with it. Say in the change log what is gone.",
         ],
         "Leave everything that a document tells people to use.",
+    ),
+    "carried": (
+        "thing that the app carries and nothing uses",
+        "things that the app carries and nothing uses",
+        f"{_READ} No code, setting or page names these files, nothing in the file wears these styles, and nothing brings in these packages. Folders of which a name is put together while the app runs were left out. {_BLIND}",
+        [
+            "Take each one out. For a file, also the line in pubspec.yaml that names it. For a package, run the package manager, so that the list of versions follows.",
+            "Is a package there for the system alone, such as one that only brings code for a phone? Leave it, and add it to `.gmst.toml` as below, with what it is for.",
+            "Build the app for each system that it is made for, start it, and look at the pages that you touched.",
+        ],
+        "Do not change how anything looks.",
     ),
     "silent": (
         "file where errors go unheard",

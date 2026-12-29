@@ -1045,6 +1045,15 @@ def test_a_class_that_is_mixed_with_one_from_outside_can_be_called_from_there():
     assert not look(files)
 
 
+def test_a_class_that_stands_in_for_a_package():
+    """Metro or webpack puts it there, and the caller sees only the package."""
+    server = "export class Server {\n  start() {\n    return 1;\n  }\n}\n"
+    files = {"src/index.ts": "import { Server } from '../shims/server.web';\nnew Server();\n"}
+    assert not look(files | {"shims/server.web.ts": server})
+    other = {"src/index.ts": files["src/index.ts"].replace("shims", "beds"), "beds/server.web.ts": server}
+    assert look(other).keys() == {"beds/server.web.ts:Server.start"}
+
+
 def test_python_finds_the_classes_of_unittest_in_a_script():
     script = "import unittest\n\n\nclass Beds(unittest.TestCase):\n    def test_it(self):\n        help_me()\n\n\ndef help_me():\n    pass\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
     assert not look({"scripts/check-beds.py": script})

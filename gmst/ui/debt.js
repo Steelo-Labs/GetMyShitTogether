@@ -3,7 +3,7 @@
 
 import { ago, many, n } from "./say.js";
 
-export function debtMode({ act, api, area, blank, copy, forAgent, h, main, soft, swap, toast, watch }) {
+export function debtMode({ act, api, area, blank, copy, forAgent, h, main, size, soft, swap, toast, watch }) {
   const PAGE = 15;
   const look = async () => {
     await api("debt", {});
@@ -93,6 +93,22 @@ export function debtMode({ act, api, area, blank, copy, forAgent, h, main, soft,
       "thing",
       unused,
       (x) => `Does anybody outside use it? If not, remove it: ${whole(x)}`,
+    ],
+    carried: [
+      "What the app carries and nothing uses",
+      "For React Native and Flutter: pictures, fonts and sounds that no code names, styles that nothing wears, and packages that nothing brings in. Folders of which a name is put together while the app runs are left out. A package can be there for the system alone, so look what it is for.",
+      "thing",
+      (x) =>
+        h(
+          "small",
+          { className: "muted" },
+          x.what === "style"
+            ? `A style of ${many(x.lines, "line")}, line ${n(x.line)}`
+            : x.what === "package"
+              ? `A package, line ${n(x.line)}`
+              : `${x.what[0].toUpperCase()}${x.what.slice(1)}, ${size(x.size)}`,
+        ),
+      (x) => `Not used? Then take it out: ${x.path}${x.name ? ` ${x.name}` : ""}`,
     ],
     tangle: [
       "Functions that are hard to follow",

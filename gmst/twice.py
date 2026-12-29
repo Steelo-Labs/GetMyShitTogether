@@ -172,12 +172,14 @@ def _pairs(
                 continue
             other = _other(names[i], names[j]) or _turned(names[i], names[j]) or _turned(homes[i], homes[j])
             maybe.append((i, j, a, other))
-    code = _code(some, sorted({k for i, j, *_ in maybe for k in (i, j)}), read)
+    code = _code(some, sorted({k for i, j, *_ in maybe for k in (i, j)}), read, cancelled)
     for i, j, a, other in maybe:
         yield some[i], some[j], telling.signs(code[i], code[j], a, other, max(family[i], family[j]))
 
 
-def _code(some: list[tuple[int, dict]], want: list[int], read: Read) -> dict[int, telling.Read]:
+def _code(
+    some: list[tuple[int, dict]], want: list[int], read: Read, cancelled: Callable[[], bool]
+) -> dict[int, telling.Read]:
     """What is in each of these. Each file is read once."""
     of = defaultdict(lambda: defaultdict(list))
     for k in want:
@@ -185,6 +187,8 @@ def _code(some: list[tuple[int, dict]], want: list[int], read: Read) -> dict[int
     out = {}
     for at, files in of.items():
         for text, here in zip(read(at, list(files)), files.values()):
+            if cancelled():
+                raise Cancelled
             lines = text.split("\n")
             for k in here:
                 e = some[k][1]

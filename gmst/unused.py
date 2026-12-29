@@ -220,6 +220,8 @@ _MODULE = re.compile(
 _TEST_FILES = re.compile(
     r"\bpython_files\b[ \t]{0,9}=[ \t]{0,9}((?:\[[^\]]{0,500}\])|[^\n]{1,300}(?:\n[ \t]+[^\n=]{1,200}){0,20})"
 )
+# A file in one of these takes the place of a package, so what is in it is called by whoever calls the package
+_STANDS_IN = {"shims", "shim", "stubs", "polyfills", "__mocks__"}
 _CLOUD = re.compile(
     r"^(?:wrangler|serverless|firebase|vercel|netlify|template|samconfig|fly|app)\.(?:toml|jsonc?|ya?ml)$"
 )
@@ -2142,7 +2144,13 @@ class Repo:
                 for m in waits.pop((i, k), ()):
                     reach(m)
                 for j in range(k + 1, len(f.pieces)) if p.kind in ("class", "extension") else ():
-                    if f.pieces[j].of == k and (f.pieces[j].name in asked or f.exact and p.name in mixed):
+                    if f.pieces[j].of == k and (
+                        f.pieces[j].name in asked
+                        or f.exact
+                        and p.name in mixed
+                        or p.offered
+                        and _STANDS_IN & set(f.path.split("/")[:-1])
+                    ):
                         reach((i, j))
             sees = self.sees[i] | self.loose if f.ext in shape.JS else self.sees[i]
             for j in {

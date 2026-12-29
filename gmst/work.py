@@ -1243,7 +1243,8 @@ def _jobs(
     pairs = []
 
     def read(i: int, paths: list[str]) -> Iterator[str]:
-        ids = [f"{looks[i]['commit']}:{path}" for path in paths]
+        blobs = {path: blob for path, blob, _ in git.files(repos[i]["path"], looks[i]["commit"])}
+        ids = [blobs[path] for path in paths]
         return (x.decode("utf-8", "replace").replace("\r\n", "\n") for x in git.read(repos[i]["path"], ids))
 
     for p in twice.find(looks, read, products, progress, cancelled):

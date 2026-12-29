@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 
-from . import added, before, branch, debt, drop, ends, git, keep, steps, unused, work
+from . import added, before, branch, carried, debt, drop, ends, git, keep, steps, tools, unused, work
 from .job import _some, code, of_files
 from .scan import Progress
 
@@ -87,6 +87,8 @@ def check(
     items = [x for x in items if not any(x is y for y, _ in kept)]
     if kind in debt.IDLE:
         points = _idle(kind == "offered", items, was, now, changed, progress, cancelled) if items else []
+    elif kind == "carried":
+        points = _carries(items, now) if items else []
     elif kind in debt.KINDS:
         points = [_owed(kind, x["path"], was, now, moved) for x in items] + _again(
             kind, {x["path"] for x in items}, changed, was, now
@@ -308,6 +310,23 @@ def _again(kind: str, paths: set[str], changed: list[str], was: drop.Version, no
             if b > a:
                 more[p] = b - a
     return [[False, f"Moved, or new: {_some([f'{n:,} in {code(p)}' for p, n in more.items()], 8)}"]] if more else []
+
+
+def _carries(items: list[dict], now: drop.Version) -> list[list]:
+    app = carried.App()
+    for path, ext, text in now.every(
+        lambda p, e: e not in tools._NOT_READ and p.rsplit("/", 1)[-1] not in carried.LOCKS
+    ):
+        app.put(path, ext, text)
+    for path in (p for p in now.files if p.rsplit("/", 1)[-1] in carried.LOCKS):
+        app.put(path, "", now.text(path))
+    left = {(x["path"], x["name"]) for x in app.look([(p, size) for p, (_, size) in now.files.items()])}
+    return [
+        [False, f"{code(name)} is still there, and nothing uses it"]
+        if at in left
+        else [True, f"{code(name)} is gone, or in use"]
+        for at, name in (((x["path"], x["name"]), f"{x['path']}{':' if x['name'] else ''}{x['name']}") for x in items)
+    ]
 
 
 def _owed(kind: str, path: str, was: drop.Version, now: drop.Version, moved: dict[str, str]) -> list:
