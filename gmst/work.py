@@ -1192,6 +1192,7 @@ def _helpers(
                 "places": places,
                 "files": len({p[0] for p in places}),
                 "again": sum(p[3] - p[2] + 1 for p in places) - max(long),
+                "even": len({tuple(x[4]) for x, _ in g}) == 1,  # the same everywhere, but for names and values
             }
         )
     # Three lines in forty places are worth less than one long function in two.

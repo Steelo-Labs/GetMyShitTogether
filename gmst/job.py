@@ -171,7 +171,7 @@ SAYS = {  # title for one and for more, how it was found, what to do, what to le
         f"{_READ} It compared all functions without the names of their variables. Places that are nearly the same can still do something else.",
         [
             "Begin with those that are the same everywhere. Then look at what differs in the others: do they do the same job?",
-            "If so, keep one, in the first place unless another fits better, and let the others bring it in. Where that cannot be done, such as in two programs that share no code, leave them, and add that to `.gmst.toml` as below.",
+            "If so, keep one, in the first place unless another fits better, and let the others bring it in. Where that cannot be done, such as in two programs that share no code, leave them, and say so in the pull request.",
             "What differs on purpose becomes something that the caller says, or stays a function of its own.",
             "Take out what nobody uses any more after that.",
         ],
@@ -274,8 +274,16 @@ def every() -> list[dict]:
     """What there is to give away: each kind, how many, and how many go in one job."""
     out = []
     for k, d in _known().items():
-        now = _batches(k, d, d[k])[0]
-        out.append({"kind": k, "n": len(d[k]), "each": len(now), "title": _title(k, len(d[k])), "first": now[0]["id"]})
+        parts = _batches(k, d, d[k])
+        out.append(
+            {
+                "kind": k,
+                "n": len(d[k]),
+                "each": max(map(len, parts)),
+                "title": _title(k, len(d[k])),
+                "first": parts[0][0]["id"],
+            }
+        )
     return out
 
 
@@ -308,6 +316,7 @@ def pick(what: list[str], part: int = 1, of: str = "") -> dict:
         "at": d["at"],
         "total": total,
         "part": part,
+        "products": bool((work.load("found") or {}).get("products")),
         "items": some,
     }
     if kind not in debt.KINDS:
@@ -363,7 +372,7 @@ def _batches(kind: str, d: dict, some: list[dict]) -> list[list[dict]]:
     """In the order of the list, each in one repository and small enough to look through. Functions that are the same everywhere come first: they are the quick ones."""
 
     def takes(x: dict) -> int:
-        return DIFFERS if kind == "helpers" and any(p[4] < 1 for p in x["places"]) else 1
+        return DIFFERS if kind == "helpers" and not x.get("even") else 1
 
     def lines(x: dict) -> int:
         return x.get("again", 0) if kind == "helpers" else x.get("all", 0)
@@ -525,7 +534,7 @@ def brief(job: dict, full: bool = False) -> str:
     if job["part"] and job["total"] > len(items):
         out += [
             "",
-            f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again first: `gmst first {tools.quoted(r['path'])}`",
+            f"This is part {job['part']}: {len(items)} of {job['total']:,}. The next one: `gmst job {kind} --part {job['part'] + 1}`. After a merge, look again first: `gmst first {tools.quoted(r['path'])}{' --product' if job.get('products') else ''}`",
         ]
     return "\n".join(out) + "\n"
 

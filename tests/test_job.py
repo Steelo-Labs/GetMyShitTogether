@@ -190,16 +190,31 @@ def test_a_patch_is_never_written_over_a_file(garden, tmp_path, capsys):
     )
 
 
+def test_a_function_with_one_line_more_is_not_the_same_everywhere(garden):
+    assert work.load("found")["helpers"][0]["even"]
+    more = TOTAL.format(name="sum", most=900).replace("  return out;", "  out = Math.round(out);\n  return out;")
+    write(garden, {"scripts/b.js": more + "sum([]);\n" + ONLY_B}, "one line more")
+    first.everything([{"path": str(garden), "version": "HEAD"}], True)
+    assert not work.load("found")["helpers"][0]["even"]
+
+
+@pytest.mark.parametrize("products", [True, False])
+def test_the_next_part_is_looked_for_in_the_same_code(garden, products, monkeypatch):
+    first.everything([{"path": str(garden), "version": "HEAD"}], products)
+    monkeypatch.setitem(job.FIT, "unused", 1)
+    assert ("--product`" in job.brief(job.pick(["unused"]))) == products
+
+
 def test_what_is_the_same_everywhere_goes_first_and_more_at_a_time():
     d = {"repos": [{"path": "a"}], "files": [{"repo": 0, "path": f"{i}.ts"} for i in range(2)]}
 
-    def helper(name, share, again=10):
-        return {"name": name, "again": again, "places": [[0, name, 1, 9, 1.0], [1, name, 1, 9, share]]}
+    def helper(name, even, again=10):  # a short one that is wholly in a long one has a share of 1, and is not the same
+        return {"name": name, "again": again, "even": even, "places": [[i, name, 1, 9, 1.0] for i in (0, 1)]}
 
-    hard, same = [helper(f"hard{i}", 0.9) for i in range(4)], [helper(f"same{i}", 1.0) for i in range(9)]
+    hard, same = [helper(f"hard{i}", False) for i in range(4)], [helper(f"same{i}", True) for i in range(9)]
     got = [[x["name"] for x in b] for b in job._batches("helpers", d, [*hard, *same])]
     assert got == [[x["name"] for x in same], ["hard0", "hard1", "hard2"], ["hard3"]]
-    long = [helper(f"long{i}", 1.0, 500) for i in range(2)]
+    long = [helper(f"long{i}", True, 500) for i in range(2)]
     assert [len(b) for b in job._batches("helpers", d, long)] == [1, 1]
 
 
