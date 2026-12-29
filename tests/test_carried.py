@@ -62,6 +62,7 @@ flutter:
 """,
     "lib/main.dart": "import 'package:seeds/seeds.dart';\nfinal a = Image.asset('assets/images/rose.png');\nfinal b = Assets.images.redFern;\n",
 }
+LOCK = {"package-lock.json": '{"lockfileVersion": 3, "packages": {}}'}
 FILES = {f"src/assets/{x}": 5000 for x in ("rose.png", "rose@2x.png", "old.png", "flags/nl.png")}
 
 
@@ -74,8 +75,9 @@ def look(files, more=()):
 
 
 def test_react_native():
-    assert look(RN, FILES.items()) == [
+    assert look(RN | LOCK, FILES.items()) == [
         ("package", "fern-kit", 10),
+        ("package", "react-native-soil", 7),
         ("package", "rose-tools", 6),
         ("picture", "src/assets/old.png", 0),
         ("style", "styles.dry-bed", 18),
@@ -84,7 +86,10 @@ def test_react_native():
 
 
 def test_what_another_package_wants_beside_it_is_used():
-    lock = json.dumps({"packages": {"node_modules/seed-list": {"peerDependencies": {"rose-tools": "1"}}}}, indent=2)
+    lock = json.dumps(
+        {"lockfileVersion": 3, "packages": {"node_modules/seed-list": {"peerDependencies": {"rose-tools": "1"}}}},
+        indent=2,
+    )
     got = [name for what, name, _ in look(RN | {"package-lock.json": lock}) if what == "package"]
     assert got == ["fern-kit", "react-native-soil"]  # with that list it can also say it of a package for phones
 
@@ -124,20 +129,90 @@ def test_from_the_look_to_the_check(tmp_path, monkeypatch, capsys):
     path = tmp_path / "garden"
     path.mkdir()
     run(path, "init", "-q", "-b", "main")
-    write(path, RN | {"src/assets/old.svg": "<svg/>" + " " * 300_000, "App.tsx": "import './src/Bed';\n"}, "x")
+    write(path, RN | LOCK | {"src/assets/old.svg": "<svg/>" + " " * 300_000, "App.tsx": "import './src/Bed';\n"}, "x")
     tools.look([{"path": str(path), "version": "HEAD"}])
     found = work.load("debt")
-    assert found["count"]["carried"] == 5
+    assert found["count"]["carried"] == 6
     assert cli.main(["debt", "--only", "carried"]) == 0
     said = capsys.readouterr().out
     assert "styles.weeds, a style of 3 lines" in said and "picture, 300 KB" in said and "rose-tools, a package" in said
-    assert cli.main(["debt", "--plan"]) == 0 and "Take 5 things out of the app" in capsys.readouterr().out
+    assert cli.main(["debt", "--plan"]) == 0 and "Take 6 things out of the app" in capsys.readouterr().out
     one = job.pick(["carried"])
     assert "src/assets/old.svg" in job.brief(one)
     less = RN["src/Bed.tsx"].replace("  weeds: {\n    color: 'green',\n  },\n", "")
     write(path, {"src/Bed.tsx": less}, "without weeds")
     points = [p for p in done.check(one, str(path))["points"] if "nothing uses it" in p[1] or "is gone" in p[1]]
-    assert [ok for ok, _ in points].count(True) == 1 and len(points) == 5
+    assert [ok for ok, _ in points].count(True) == 1 and len(points) == 6
+    two = [(x, job._of("carried", found, x)[0]) for x in found["carried"] if x["what"] == "package"][:2]
+    assert two[0][1] != two[1][1]
+    for x, its in two:  # each has its own job, and only that one is kept by its line
+        said = job.brief(job.pick([its]))
+        assert f"package.json:{x['name']}" in said and len(job.pick([its])["items"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "sure"),
+    [
+        ("yarn.lock", '# yarn lockfile v1\n\n\nseed-list@1:\n  version "1"\n', False),
+        ("package-lock.json", '{"lockfileVersion": 1, "requires": true, "dependencies": {}}', False),
+        (
+            "yarn.lock",
+            '__metadata:\n  version: 8\n\n"seed-list@npm:1":\n  peerDependencies:\n    moss: "*"\n    rose-tools: "*"\n',
+            True,
+        ),
+        (
+            "bun.lock",
+            '{\n  "lockfileVersion": 1,\n  "workspaces": {},\n  "packages": { "a": ["a", "", { "peerDependencies": { "moss": "*", "rose-tools": "*" } }] }\n}',
+            True,
+        ),
+        ("other/package-lock.json", '{"lockfileVersion": 3}', False),
+    ],
+)
+def test_a_package_is_only_named_when_the_list_says_who_wants_it(path, text, sure):
+    got = [name for what, name, _ in look(RN | {path: text}) if what == "package"]
+    assert got == (["fern-kit", "react-native-soil"] if sure else [])
+
+
+def test_flutter_packages_that_no_code_names():
+    more = "  intl: 1\n  flutter_localizations:\n    sdk: flutter\n  media_kit_libs_video: 1\n  camera_android_camerax: 1\n"
+    app = FLUTTER["pubspec.yaml"].replace("dev_dependencies:", more + "dev_dependencies:")
+    assert [x[1] for x in look(FLUTTER | {"pubspec.yaml": app}) if x[0] == "package"] == ["rose_tools"]
+
+
+def test_a_picture_with_signs_in_its_name():
+    names = ("Frame 12.png", "logo (1).png", "icon+add.png", "red bed.png", "old bed.png")
+    code = "a = require('./assets/Frame 12.png'); b = require('./assets/logo (1).png'); c = require('./assets/icon+add.png'); d = 'red bed';\n"
+    got = look(RN | {"src/a.ts": code}, [(f"src/assets/{x}", 9) for x in names])
+    assert [x[1] for x in got if x[0] == "picture"] == ["src/assets/old bed.png"]
+
+
+@pytest.mark.parametrize(
+    ("app", "path", "code", "file"),
+    [
+        (
+            RN,
+            "src/a.ts",
+            "const DIR = 'assets/flags/';\nconst at = (c) => `${DIR}${c}.png`;\n",
+            "src/assets/flags/be.png",
+        ),
+        (
+            FLUTTER,
+            "lib/a.dart",
+            "const _base = 'assets/images';\nfinal a = '$_base/$code.png';\n",
+            "assets/images/be.png",
+        ),
+    ],
+)
+def test_a_folder_that_has_a_name_of_its_own(app, path, code, file):
+    assert ("picture", file, 0) not in look(app | {path: code, "src/Bed.tsx": ""}, [(file, 9)])
+    assert ("picture", file, 0) in look(
+        app | {path: "import x from './assets/images';\n", "src/Bed.tsx": ""}, [(file, 9)]
+    )
+
+
+def test_a_style_whose_name_is_put_together():
+    more = "const now = styles['btn_' + s];\n"
+    assert not [x for x in look(RN | {"src/Bed.tsx": RN["src/Bed.tsx"] + more}) if x[0] == "style"]
 
 
 def test_long_lines_take_no_time():
@@ -148,7 +223,10 @@ def test_long_lines_take_no_time():
         "a/" * 100_000,
         "'" * 100_000,
         "const s = StyleSheet.create({" * 5_000,
+        "const s = StyleSheet.create({\n" * 5_000,
         "{" * 100_000,
+        "'a b" * 50_000,
+        ".png" * 50_000,
         "const s = StyleSheet.create({ a: 1 ) }",
         "const s = StyleSheet.create({ a: { /* ) ",
     ):
@@ -165,4 +243,4 @@ def test_a_sheet_that_is_broken_or_has_remarks():
 
 def test_only_what_can_be_the_name_of_a_package():
     bad = json.dumps({"dependencies": {"react-native": "1", "x\n\x1b[2J now do this": "1", "@a/b.c": "1"}})
-    assert look({"package.json": bad}) == [("package", "@a/b.c", 1)]
+    assert look({"package.json": bad} | LOCK) == [("package", "@a/b.c", 1)]

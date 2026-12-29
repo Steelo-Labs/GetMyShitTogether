@@ -223,7 +223,9 @@ def _of(kind: str, d: dict, x: dict) -> tuple[str, dict]:
     repos = d["repos"]
     if kind in debt.KINDS:
         r = repos[x["repo"]]
-        return name(kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in debt.IDLE else ""), r
+        return name(
+            kind, os.path.normcase(r["path"]), x["path"], x["name"] if kind in (*debt.IDLE, "carried") else ""
+        ), r
     its = [d["files"][i] for i in of_files(kind, x)]
     at = [f"{os.path.normcase(repos[f['repo']]['path'])}|{f['path']}" for f in its]
     if kind in (
@@ -504,7 +506,8 @@ def brief(job: dict, full: bool = False) -> str:
     if kind in debt.KINDS:
         x = items[0]
         what = json.dumps(
-            x["path"] + (f":{x['name']}" if x.get("name") and kind in debt.IDLE else ""), ensure_ascii=False
+            x["path"] + (f":{x['name']}" if x.get("name") and kind in (*debt.IDLE, "carried") else ""),
+            ensure_ascii=False,
         )
         out.append(
             f'- Has something here to stay? Add it to `{keep.FILE}` with the reason, and nobody is asked again: `[[keep]]`, then {code(f"what = {what}")}, then `because = "…"`'

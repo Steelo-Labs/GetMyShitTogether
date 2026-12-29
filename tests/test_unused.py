@@ -649,8 +649,8 @@ def test_a_file_that_is_loaded_by_name_and_brought_in_by_another_too():
 @pytest.mark.parametrize(
     "script",
     [
-        "python -c 'import os; from garden.shed import mow; mow(os.environ[\"A\"])'\n",
-        "python3 - <<'END'\nimport garden.shed as shed\nshed.mow(1)\nEND\n",
+        "python -c 'import os; from shed import mow; mow(os.environ[\"A\"])'\n",
+        "python3 - <<'END'\nimport shed as s\ns.mow(1)\nEND\n",
         'python -c \'import runpy; g = runpy.run_path("garden/shed.py"); g["mow"](2)\'\n',
     ],
 )
@@ -699,6 +699,88 @@ def test_a_loose_file_in_the_folder_on_top_that_another_brings_in():
         "shed.py": "SIZE = 3\n\n\ndef mow():\n    pass\n\n\ndef old():\n    pass\n",
     }
     assert look(files).keys() == {"shed.py:old"}
+
+
+@pytest.mark.parametrize(
+    "asks",
+    [
+        "inspect.getmembers(m, inspect.isfunction)",
+        "[f() for f in vars(m).values()]",
+        "m.__dict__[x]()",
+        "getattr(m, args.step)()",
+        "getattr(m, cfg['fn'])()",
+        "getattr(importlib.import_module(f'garden.plugs.{x}'), step)()",
+    ],
+)
+def test_who_loads_a_file_can_ask_it_for_anything(asks):
+    files = {
+        "main.py": "from garden.load import get\nget('rose')\n",
+        "garden/__init__.py": "",
+        "garden/load.py": f"import importlib\n\n\ndef get(x):\n    m = importlib.import_module(f'garden.plugs.{{x}}')\n    return {asks}\n",
+        "garden/plugs/__init__.py": "",
+        "garden/plugs/rose.py": "def mow():\n    pass\n",
+    }
+    assert not look(files)
+    assert look(files | {"garden/load.py": files["garden/load.py"].replace(asks, "m.dig()")})
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"garden/__init__.py": "def grow():\n    pass\n"},
+        {"garden/__init__.py": "def plant():\n    pass\n", "Procfile.yml": "web: gunicorn 'garden:plant()'\n"},
+        {"garden/__init__.py": "bl_info = {}\n\n\ndef unregister():\n    pass\n", "main.py": "import garden\n"},
+        {"garden/__init__.py": "def pytest_configure(config):\n    pass\n", "main.py": "import garden\n"},
+        {"garden/__init__.py": "async def async_setup_entry(a, b):\n    pass\n", "main.py": "import garden\n"},
+        {"garden/__init__.py": "def plant():\n    pass\n", "main.py": "import garden\n", "a.yml": "x: garden:plant\n"},
+    ],
+)
+def test_a_framework_can_ask_a_package_for_what_it_holds(more):
+    assert not look({"garden/beds.py": "from . import x\n"} | more)
+
+
+def test_a_change_of_the_database_with_a_dash_in_its_name():
+    files = {
+        "migrations/versions/2024_01_02-ab12_beds.py": "def upgrade():\n    pass\n\n\ndef downgrade():\n    pass\n"
+    }
+    assert not look(files)
+
+
+@pytest.mark.parametrize(
+    "takes",
+    [
+        "if win:\n    import garden.win as beds\nelse:\n    import garden.nix as beds\nbeds.mow()\n",
+        "try:\n    import garden.win as beds\nexcept ImportError:\n    import garden.nix as beds\nbeds.mow()\n",
+        "def a():\n    import garden.win as m\n    m.mow()\n\n\ndef b():\n    import garden.nix as m\n    m.mow()\n\n\na()\nb()\n",
+    ],
+)
+def test_one_name_that_stands_for_two_files(takes):
+    one = "def mow():\n    pass\n"
+    assert not look({"main.py": takes, "garden/__init__.py": "", "garden/win.py": one, "garden/nix.py": one})
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "fire.Fire()",
+        "globals()[sys.argv[1]]()",
+        "globals().get(sys.argv[1])()",
+        "getattr(sys.modules[__name__], sys.argv[1])()",
+    ],
+)
+def test_a_script_that_starts_its_functions_by_name(start):
+    files = {"scripts/run.py": f"import sys\n\n\ndef train():\n    pass\n\n\nif __name__ == '__main__':\n    {start}\n"}
+    assert not look(files)
+    assert look({"scripts/run.py": files["scripts/run.py"].replace(start, "print(1)")})
+
+
+def test_a_cloud_asks_a_file_on_top_for_a_function():
+    files = {
+        "handler.py": "def util():\n    pass\n\n\ndef hello(event, context):\n    pass\n",
+        "other.py": "from handler import util\nutil()\n",
+    }
+    assert look(files).keys() == {"handler.py:hello"}
+    assert not look(files | {"serverless.yml": "functions:\n  hello:\n    handler: handler.hello\n"})
 
 
 def test_what_a_package_holds_itself_can_be_unused():

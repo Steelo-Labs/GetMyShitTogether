@@ -35,6 +35,15 @@ _NAME = re.compile(r"[\w@$.-]+")
 _PUT = re.compile(
     r"""(?<![\w./@-])([\w./@-]++)(?:\$\{|\$\w|['"`]\s*\+)"""
 )  # `assets/flags/${code}.png`, 'assets/flags/' + code
+# A folder that stands alone in a text: const FLAGS = 'assets/flags/'. Not import x from './assets/icons', which is a file in it.
+_FOLDER = re.compile(
+    r"""(?:(?<!\brequire)(?<!\bimport)\(|[=:,+?\[]|\breturn\b)\s{0,9}['"`]([\w.@-]*+(?:/[\w.@-]*+){1,20}+)['"`]"""
+)
+_ENDS_AS = re.compile(r"\.(?:" + "|".join(sorted(x[1:] for x in ENDS)) + r")\b", re.I)
+_TEXT = re.compile(r"""(?<=['"`])[^'"`\n]{2,120}(?=['"`])""")
+_SETS = re.compile(
+    r"config|babelrc|\.d\.ts$", re.I
+)  # there a folder stands for a short name, and not for what is in it
 _QUOTED = re.compile(r"""['"]([@\w.][\w./@:-]{1,120})['"]""")
 _MADE = re.compile(r"\bAssets?(?:\.\w+)+")  # Assets.images.redRose: a program made this name from the file
 _LISTS = re.compile(r"\bAssetManifest\b|AssetManifest\.(?:json|bin)|require\.context\(|import\.meta\.glob")
@@ -46,13 +55,18 @@ _NOTES = {".md", ".mdx", ".txt", ".lock"}
 _SILENT = re.compile(
     r"^(?:react|react-native|react-dom|react-native-web|expo|flutter|cupertino_icons|flutter_localizations|flutter_web_plugins|typescript|metro.*|babel.*|@babel/.*|@types/.*"
     r"|.*-loader|.*-plugin|.*preset.*|eslint.*|prettier.*|expo-(?:dev-client|updates|splash-screen|system-ui|build-properties)|react-native-(?:screens|worklets|nitro-modules)"
-    r"|flutter_launcher_icons|flutter_native_splash|build_runner|.*_(?:lints?|flutter|generator|builder|android|ios|web|macos|windows|win|linux|darwin|foundation|platform_interface|flutter_libs|libs))$"
+    r"|flutter_launcher_icons|flutter_native_splash|build_runner|.*_(?:lints?|flutter|generator|builder|platform_interface|foundation|(?:android|ios|web|macos|windows|win|linux|darwin|libs)(?:_\w+)?))$"
 )
 
 
 _PACKAGE = re.compile(r"(?:@[\w.~-]+/)?[\w.~-]+")  # what can be the name of one
 LONGEST_LOCK = 30 << 20
-LOCKS = {"package-lock.json", "pnpm-lock.yaml"}  # yarn.lock does not say what a package wants beside it
+LOCKS = {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"}
+# Old lists of npm and Yarn do not say what a package wants beside it
+_SAYS_PEERS = re.compile(
+    r'^__metadata:|^lockfileVersion:|"lockfileVersion":\s*[2-9]|"lockfileVersion":\s*[01],\s*(?:"configVersion"|"workspaces")',
+    re.M,
+)
 
 
 def is_app(paths: Iterable[str]) -> bool:
@@ -77,7 +91,8 @@ class App:
         self.kind: dict[str, str] = {}  # and the file that says so
         self.from_: set[str] = set()  # what the code brings in
         self.peers: set[str] = set()  # what a package wants to have beside it
-        self.locked = False  # was there a list of all packages with that?
+        self.locked: set[str] = set()  # the folders with a list of all packages that says so
+        self.odd: set[str] = set()  # names of files with a space, a bracket and the like in them
         self.said: set[str] = set()  # what other settings name
 
     def put(self, path: str, ext: str, text: str) -> None:
@@ -86,10 +101,11 @@ class App:
             self._needs(path, text)
             text = _without_needs(name, text)
         if ext in _NOTES or name in LOCKS:
-            self._others(name, text)
+            self._others(path, text)
             self.names.update(_NAME.findall(text) if name not in LOCKS and ext != ".lock" else ())
             return
         self.names.update(_NAME.findall(text))
+        self.odd.update(_in_full(text))
         if ext not in _CODE:
             self.said.update(re.findall(r"[@\w][\w./@-]+", text))
             return
@@ -97,6 +113,12 @@ class App:
             self.names.update(m[0].split("."))
         self.lists = self.lists or bool(_LISTS.search(text))
         self.built.update(f"{at.lstrip('./')}/" for m in _PUT.finditer(text) if len(at := m[1].rpartition("/")[0]) > 2)
+        if not _SETS.search(name):
+            self.built.update(
+                f"{at}/"
+                for x in _FOLDER.findall(text)
+                if len(at := re.sub(r"^(?:\.*/)+", "", x).rstrip("/")) > 2 and "." not in at.rpartition("/")[2]
+            )
         self.from_.update(_QUOTED.findall(text))
         if ext != ".dart" and "StyleSheet.create" in text:
             self._styles(path, text)
@@ -120,21 +142,25 @@ class App:
                 if _PACKAGE.fullmatch(n)
             }
 
-    def _others(self, name: str, text: str) -> None:
+    def _others(self, path: str, text: str) -> None:
         """What other packages want to have beside them. No code has to bring these in."""
-        if name in LOCKS:
-            self.locked = True
+        if posixpath.basename(path) in LOCKS and _SAYS_PEERS.search(text):
+            self.locked.add(posixpath.dirname(path))
         for m in re.finditer(r'"?peerDependencies"?:\s*(?:\{([^{}]*)\}|((?:\n {4,}\S.*)+))', text):
-            self.peers.update(re.findall(r"""^[ \t]*+['"]?(@?[\w./-]++)['"]?:""", m[1] or m[2], re.M))
+            self.peers.update(re.findall(r"""(?:^|,)[ \t]*+['"]?(@?[\w./-]++)['"]?:""", m[1] or m[2], re.M))
 
     def _styles(self, path: str, text: str) -> None:
         for m in _SHEET.finditer(text):
             if m[1] or re.search(rf"\bexport\s*(?:default\s+{m[2]}\b|\{{[^}}]*\b{m[2]}\b)", text):
                 continue
             keys, end = _keys(text, m.end())
+            if end > len(text):
+                break  # it never ends, so nothing in it is certain
             rest = text[: m.start()] + text[end:]
             # The whole sheet is handed on, or a name of it is worked out: then nobody can say
-            if re.search(rf"(?<![\w$])(?<![\w$)\]]\.){m[2]}\b(?!\s*(?:\??\.\s*\w|\[\s*['\"]))", rest):
+            if re.search(
+                rf"(?<![\w$])(?<![\w$)\]]\.){m[2]}\b(?!\s*(?:\??\.\s*\w|\[\s*(?:'[^'\n]*'|\"[^\"\n]*\")\s*\]))", rest
+            ):
                 continue
             used = set(re.findall(rf"(?<![\w$])(?<![\w$)\]]\.){m[2]}\s*\??\.\s*(\w+)", rest)) | set(
                 re.findall(rf"(?<![\w$])(?<![\w$)\]]\.){m[2]}\s*\[\s*['\"]([^'\"]+)", rest)
@@ -155,7 +181,11 @@ class App:
             if self._app(p) is not None
         ]
         for root, needs in self.roots.items():
+            if self.kind[root] == "package.json" and not self._says_peers(root):
+                continue  # then a package can be there for another one, and nothing says so
             for name, line in needs.items():
+                if name == "intl" and "flutter_localizations" in needs:  # the texts that Flutter makes need it
+                    continue
                 if not _SILENT.match(name) and not self._brought(name):
                     path = posixpath.join(root, self.kind[root])
                     out.append({"path": path, "name": name, "what": "package", "line": line, "lines": 1, "size": 0})
@@ -168,9 +198,13 @@ class App:
     def _app(self, path: str) -> str | None:
         return max((r for r in self.roots if not r or path.startswith(r + "/")), key=len, default=None)
 
+    def _says_peers(self, root: str) -> bool:
+        """Is there a list of packages for this app that says what each one wants beside it?"""
+        return any(not x or root == x or root.startswith(x + "/") for x in self.locked)
+
     def _brought(self, name: str) -> bool:
-        """Does anything bring it in? A package with a part for phones can be there for another package."""
-        if name in self.peers or not self.locked and re.search(r"react-native|^@?expo", name):
+        """Does anything bring it in?"""
+        if name in self.peers:
             return True
         start = (f"package:{name}/", name, f"{name}/")
         inside = f"node_modules/{name}"  # by its place, in the settings of a build
@@ -194,6 +228,10 @@ class App:
         camel = "".join(made[:1] + [w.capitalize() for w in made[1:]])  # Assets.images.redRose, made by a program
         if self.names & {stem, stem + ext, camel, "_".join(made), "-".join(made)}:
             return False
+        if not _NAME.fullmatch(stem) and (
+            re.search(r"['\"`]", stem) or any(x.endswith((stem, stem + ext)) for x in self.odd)
+        ):
+            return False
         home = posixpath.dirname(path) + "/"
         return not any(home.endswith("/" + b) or f"/{b}" in f"/{home}" for b in self.built)
 
@@ -214,8 +252,15 @@ def _without_needs(name: str, text: str) -> str:
     return re.sub(r'"(?:dev|peer|optional)?[dD]ependencies"\s*:\s*\{[^{}]*\}', "", text)
 
 
+def _in_full(text: str) -> set[str]:
+    """Frame 12.png, logo (1).png: the names with signs in them that end a word."""
+    some = {text[max(0, m.start() - 120) : m.end()] for m in _ENDS_AS.finditer(text)} | set(_TEXT.findall(text))
+    names = {re.split(r"[/\\'\"`\n<>]", x)[-1].replace("%20", " ") for x in some}
+    return {x for x in names if not _NAME.fullmatch(x)}
+
+
 def _keys(text: str, at: int) -> tuple[list[tuple[str, int, int]], int]:
-    """The names in the braces that open just before at, each from where to where, and where the braces end."""
+    """The names in the braces that open just before at, each from where to where, and where the braces end: past the end of the text when they never do."""
     out, i, start, deep = [], at, -1, 0  # start: where the entry begins that we are in
     while i < len(text):
         c = text[i]
@@ -239,7 +284,7 @@ def _keys(text: str, at: int) -> tuple[list[tuple[str, int, int]], int]:
             continue
         deep += (c in "([{") - (c in ")]}")
         i += 1
-    return out, i
+    return out, len(text) + 1
 
 
 def _find(text: str, what: str, at: int) -> int:
