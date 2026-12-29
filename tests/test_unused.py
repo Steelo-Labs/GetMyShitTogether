@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from gmst import unused
+from gmst import tools, unused
 
 
 def look(files: dict[str, str], others=()) -> dict[str, str]:
@@ -1514,3 +1514,61 @@ def test_a_package_that_is_made_to_be_slow_is_not(exports):
         }
     )
     assert time.time() - start < 3
+
+
+BEDS = "def mow():\n    pass\n\n\ndef old():\n    pass\n"
+
+
+def test_python_that_a_program_in_javascript_starts():
+    files = {
+        "main.py": "import shed\n",
+        "shed.py": BEDS,
+        "shots.js": "const { spawnSync } = require('child_process');\nspawnSync('python', ['-c', 'import os; from shed import mow; mow(os.environ[\"A\"])']);\n",
+    }
+    got = look(files)
+    assert "shed.py:mow" not in got and "shed.py:old" in got
+    assert "shed.py:mow" in look(files | {"shots.js": "require('child_process');\n"})
+
+
+def test_a_file_that_python_loads_can_hold_what_nobody_asks_for():
+    """It begins at app.py, and still each name there is asked for by somebody or by nobody."""
+    app = "SIZE = 3\nLEFT = 4\n\n\ndef mow():\n    return SIZE\n\n\ndef old():\n    pass\n\n\nprint(mow())\n"
+    assert look({"app.py": app}).keys() == {"app.py:LEFT", "app.py:old"}
+    assert not look({"settings.py": "SIZE = 3\nLEFT = 4\n"})
+
+
+@pytest.mark.parametrize(
+    "base, dead",
+    [
+        ("", True),
+        ("(queue.Queue)", True),
+        ("(PriorityQueue)", True),
+        ("(Exception)", True),
+        ("(Protocol[int])", True),
+        ("(web.View)", False),
+        ("(queue.Queue, web.View)", False),
+        ("(metaclass=web.All)", False),
+    ],
+)
+def test_a_class_can_be_found_by_what_it_is_made_from(base, dead):
+    app = f"import queue\nfrom queue import PriorityQueue\nfrom typing import Protocol\n\nimport web\n\n\nclass Bed{base}:\n    pass\n\n\nprint(queue, web)\n"
+    assert ("app.py:Bed" in look({"app.py": app})) == dead
+
+
+@pytest.mark.parametrize(
+    "use, dead",
+    [
+        ("from garden.beds import mow\nmow()\n", True),
+        ("def mow():\n    pass\n\n\nmow()\n", True),
+        ("from elsewhere import mow\nmow()\n", False),
+        ("import app\napp.mow()\n", False),
+        ("print('mow')\n", False),
+    ],
+)
+def test_the_same_name_from_another_file_is_no_use_of_this_one(use, dead):
+    files = {"app.py": BEDS + "\n\nprint(1)\n", "garden/__init__.py": "", "garden/beds.py": BEDS, "main.py": use}
+    assert ("app.py:mow" in look(files)) == dead
+
+
+def test_a_long_file_of_python_is_read_too():
+    assert tools._most(".py") > 600_000 == tools._most(".js")

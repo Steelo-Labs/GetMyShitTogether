@@ -25,7 +25,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 16  # goes up when what is kept has another shape
+ORDER = 17  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -317,7 +317,7 @@ def look(
     want = [
         (p, b, ext)
         for p, b, ext, size in every
-        if size < work.MOST
+        if size < tools._most(ext)
         and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS
         and not tools._aside(p)
         and ext != ".md"
@@ -402,7 +402,7 @@ def look(
     unread = Counter(
         ext
         for p, _, ext, size in every
-        if (ext in STRANGE or size >= work.MOST and ext in work.CODE) and not work.aside(p)
+        if (ext in STRANGE or size >= tools._most(ext) and ext in work.CODE) and not work.aside(p)
     ) + Counter(ext for p, _, ext in want if files[p]["strange"])
     result = {
         "order": ORDER,
