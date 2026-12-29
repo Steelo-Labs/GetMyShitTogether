@@ -52,8 +52,8 @@ WEIGHT = {
 }
 MUCH = 0.35  # a change that is less like this one is not worth a look
 SPAN = 30  # lines that stand together
-SHOWN = 6  # of so many files the code is shown, with who uses it and its test. Of the others one line
-CODE = 14  # lines of code for each place in them
+# Of the likeliest files the code is shown, with who uses it and its test: how many places in each, and how many lines for a place. Of the others one line
+SHOWN = ((3, 14), (3, 14), (2, 14), (2, 14), (1, 14), (1, 14))
 WIDTH = 160  # of a line
 _TAIL = re.compile(
     r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id):.*$|\b(?:fix(?:es|ed)?|closes?d?|resolves?d?|refs?)\b:?[ \t]+(?=#\d|https?://)|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
@@ -359,7 +359,7 @@ def _line(text: str) -> str:
     return text[:WIDTH] + "…" if len(text) > WIDTH else text
 
 
-def _places(at: dict, items: list[dict]) -> list[dict]:
+def _places(at: dict, items: list[dict], much: int) -> list[dict]:
     """The code that the question speaks of: the whole function if it is a short one, else the lines that say it."""
     out: dict[int, dict] = {}
     for a, b in at["spots"]:
@@ -369,11 +369,11 @@ def _places(at: dict, items: list[dict]) -> list[dict]:
             key=lambda e: e["end"] - e["line"],
             default=None,
         )
-        if of and of["end"] - of["line"] < CODE:
-            a, b = of["line"], max(of["end"], min(b, of["line"] + CODE - 1))
+        if of and of["end"] - of["line"] < much:
+            a, b = of["line"], max(of["end"], min(b, of["line"] + much - 1))
         lines = range(a, b + 1)
-        if len(lines) > CODE:
-            lines = sorted((n for n in lines if n in at["worth"]), key=lambda n: -at["worth"][n])[: CODE - 1]
+        if len(lines) > much:
+            lines = sorted((n for n in lines if n in at["worth"]), key=lambda n: -at["worth"][n])[: much - 1]
         first = of["line"] if of else 0
         one = out.setdefault(first, {"in": of and of["name"], "line": first, "end": of and of["end"], "lines": {}})
         one["lines"].update((n, _line(text)) for n in [first or a, *lines] if (text := at["lines"][n - 1]).strip())
@@ -436,9 +436,10 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         )
         at, here = seen[i], files[-1]
         here["best"] = [at["best"], _line(at["lines"][at["best"] - 1])] if at["best"] else None
-        if len(files) <= SHOWN:
-            at["spots"] = at["spots"][: (3, 3, 2, 2, 1, 1)[len(files) - 1]]  # the likelier, the more of it
-            here["code"] = _places(at, [e for e in place.found["items"] if e["path"] == path and e["line"]])
+        if len(files) <= len(SHOWN):
+            spots, much = SHOWN[len(files) - 1]
+            at["spots"] = at["spots"][:spots]
+            here["code"] = _places(at, [e for e in place.found["items"] if e["path"] == path and e["line"]], much)
             here["users"] = [place.files[j] for j in place.users(i)]
             here["tests"] = [place.files[j] for j in place.twins(i)]
     return {

@@ -161,5 +161,5 @@ def test_of_the_files_further_down_it_shows_one_line(tmp_path, monkeypatch):
     run(path, "init", "-q", "-b", "main")
     write(path, {f"src/part{n}.ts": f"export const lamp{n} = 'lamp';\n" for n in range(9)}, "First")
     got = context.ask(str(path), "a lamp that can be dimmed")["files"]
-    assert len(got) == 9 and [("code" in f) for f in got] == [True] * context.SHOWN + [False] * 3
+    assert len(got) == 9 and [("code" in f) for f in got] == [True] * len(context.SHOWN) + [False] * 3
     assert all(f["best"] == [1, f"export const {f['path'][4:9].replace('part', 'lamp')} = 'lamp';"] for f in got)
