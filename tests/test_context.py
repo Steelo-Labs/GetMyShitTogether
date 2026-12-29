@@ -87,8 +87,10 @@ def test_on_the_command_line(garden, capsys, tmp_path):
     assert main(["context", "water", "a", "bed", "--in", str(garden), "--most", "2"]) == 0
     said = capsys.readouterr().out
     assert "1. src/beds.ts" in said and "2-4  water: Opens the valve of one bed" in said and "\n  3. " not in said
+    assert "\ufffd" not in said and "DO NOT STOP HERE" in said.split("1. src")[0]  # an agent reads the top, and goes on
     assert main(["context", "water a bed", "--in", str(garden), "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["files"][0]["path"] == "src/beds.ts"
+    got = json.loads(capsys.readouterr().out)
+    assert got["files"][0]["path"] == "src/beds.ts" and "DO NOT STOP HERE" in got["next"]
     assert main(["context", "...", "--in", str(garden)]) == 2
     subprocess.run(["git", "clone", "-q", "--depth", "1", garden.as_uri(), str(tmp_path / "part")], check=True)
     assert main(["context", "water a bed", "--in", str(tmp_path / "part")]) == 0
@@ -109,6 +111,8 @@ def test_what_nobody_ever_spoke_of_has_no_answer(garden, capsys, monkeypatch):
     assert not names(garden, "xylophone quux")
     assert main(["context", "xylophone quux", "--in", str(garden)]) == 1
     assert "Nothing here speaks of this" in capsys.readouterr().out
+    main(["context", "xylophone quux", "--in", str(garden), "--json"])
+    assert json.loads(capsys.readouterr().out)["next"] == context.NOTHING
     for f in context.ask(str(garden), "frost")["files"]:  # and each file in an answer has its reason
         assert f["words"] or f["makes"] or f["changes"] or f["along"], f["path"]
 
