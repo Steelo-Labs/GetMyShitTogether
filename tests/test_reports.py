@@ -408,7 +408,7 @@ def test_the_plan(repo, capsys, tmp_path):
     text = capsys.readouterr().out
     assert (
         "- [ ] **Look at the 1 error that TypeScript found.**" in text
-        and "  - `src/beds.ts:4`: mow, 1 line" in text
+        and "  - `src/beds.ts:4`: `mow, 1 line`" in text
         and "older than" not in text
     )
     assert cli.main(["debt", "--page"]) == 0

@@ -614,6 +614,46 @@ def test_a_long_name_in_a_text_is_a_use():
     assert look(files) == {f"{deep}/rows.py:_by_age": "nobody"}
 
 
+LOADER = "from importlib import import_module\n\n\ndef get(x):\n    return import_module(f'garden.beds.{x}.plan')\n"
+
+
+def test_a_file_that_is_loaded_out_of_each_folder_is_in_use():
+    """garden/beds/rose/plan.py: only the name of the folder is put together."""
+    files = {
+        "main.py": "from garden.load import get\nget('rose').draw()\n",
+        "garden/__init__.py": "",
+        "garden/load.py": LOADER,
+        "garden/beds/__init__.py": "",
+        "garden/beds/rose/__init__.py": "",
+        "garden/beds/rose/plan.py": "from garden.paint import red\n\n\ndef draw():\n    red()\n\n\ndef old():\n    pass\n",
+        "garden/paint.py": "def red():\n    pass\n",
+    }
+    assert look(files).keys() == {"garden/beds/rose/plan.py:old"}  # no text has that name
+    files["main.py"] += "getattr(get('rose'), input())()\n"
+    files["garden/load.py"] += "\n\ndef ask(m, step):\n    getattr(m, step)()\n"
+    assert "garden/beds/rose/plan.py:old" not in look(files)  # it can be asked for anything
+
+
+def test_a_file_that_is_loaded_by_name_and_brought_in_by_another_too():
+    files = {
+        "main.py": "from garden.load import get\nfrom garden.beds.rose.plan import SIZE\nprint(SIZE, get('rose').draw())\n",
+        "garden/__init__.py": "",
+        "garden/load.py": LOADER,
+        "garden/beds/__init__.py": "",
+        "garden/beds/rose/__init__.py": "",
+        "garden/beds/rose/plan.py": "SIZE = 3\n\n\ndef draw():\n    pass\n",
+    }
+    assert not look(files)
+
+
+def test_what_a_package_holds_itself_can_be_unused():
+    files = {
+        "main.py": "import garden\ngarden.mow()\n",
+        "garden/__init__.py": "LATER = 2\n\n\ndef mow():\n    pass\n\n\ndef dig():\n    pass\n",
+    }
+    assert look(files).keys() == {"garden/__init__.py:LATER", "garden/__init__.py:dig"}
+
+
 def test_it_says_why_something_that_looks_unused_is_in_use():
     r = repo(
         {
@@ -1043,6 +1083,18 @@ def test_a_class_that_is_mixed_with_one_from_outside_can_be_called_from_there():
         "garden/beds.py": "from web import Base\n\n\ndef check():\n    pass\n\n\nclass Mixed:\n    def answer(self):\n        check()\n\n\nclass Bed(Mixed, Base):\n    pass\n",
     }
     assert not look(files)
+
+
+def test_an_app_in_a_folder_begins_beside_its_settings():
+    """Expo starts App.tsx by itself."""
+    app = "import { Bed } from './src/bed';\nexport default function App() { return Bed(); }\n"
+    bed = "export function Bed() {}\nexport function Old() {}\n"
+    files = {
+        "phone/package.json": '{"name": "phone", "main": "expo/AppEntry.js", "private": true}',
+        "phone/App.tsx": app,
+        "phone/src/bed.ts": bed,
+    }
+    assert look(files).keys() == {"phone/src/bed.ts:Old"}
 
 
 def test_a_class_that_stands_in_for_a_package():

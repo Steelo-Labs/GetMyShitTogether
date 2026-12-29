@@ -17,13 +17,14 @@ RN = {
                 "rose-tools": "1",
                 "react-native-soil": "1",
                 "moss": "1",
+                "kelp": "1",
                 "fern-kit": "1",
             },
         },
         indent=2,
     ),
     "app.json": "{}",
-    "metro.config.js": "module.exports = { alias: { m: require.resolve('moss') } };\n",
+    "metro.config.js": "module.exports = { alias: { m: require.resolve('moss'), k: at('./node_modules/kelp') } };\n",
     "src/Bed.tsx": """import { StyleSheet, View } from 'react-native';
 import { seeds } from 'seed-list/all';
 import rose from './assets/rose.png';
@@ -74,7 +75,7 @@ def look(files, more=()):
 
 def test_react_native():
     assert look(RN, FILES.items()) == [
-        ("package", "fern-kit", 9),
+        ("package", "fern-kit", 10),
         ("package", "rose-tools", 6),
         ("picture", "src/assets/old.png", 0),
         ("style", "styles.dry-bed", 18),

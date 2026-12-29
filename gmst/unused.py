@@ -36,6 +36,10 @@ _FIRST = re.compile(
     r"^(index|main|app|server|cli|worker|sw|service-worker|setup|manage|wsgi|asgi|conftest|settings|urls|admin|apps|models|signals|tasks|__init__|__main__|noxfile|fabfile|gulpfile|gruntfile)\.\w+$",
     re.I,
 )
+_SETS = re.compile(
+    r"^(?!__init__)(?:index|main|app|server|cli|worker|setup|manage|[wa]sgi|conftest|urls|admin|apps|models|signals|tasks|\w*(?:settings|config|conf|build|hooks?|plugin|constants)\w*)\.py$",
+    re.I,
+)  # Python: a library asks these for names that no code here says
 _BY_NAME = re.compile(
     r"(?i:\.|^)(config|conf|setup|stories|story|worker|routes?|page|layout|loader|command|plugin|module|entity|migration|seed|d)\.\w+$|^(loading|error|not-found|template|default|middleware|instrumentation|_app|_document|entry\.(?:client|server)|\+\w+(\.\w+)?)\.\w+$"
 )  # Loader.tsx is a part of a page, and loader.ts can be one that a program looks for
@@ -1649,7 +1653,8 @@ class Repo:
             [
                 i
                 for i, f in enumerate(files)
-                if f.role != "test" and (self._begins(f) or i not in taken and self._found(f))
+                if f.role != "test"
+                and (self._begins(f) or i not in taken and self._found(f) or f.ext == ".py" and self._loaded(f))
             ],
             set(),
         )
@@ -1853,6 +1858,7 @@ class Repo:
         self.meant: dict[tuple[bool, str, str], list[int]] = {}
         self.modules_of: dict[int, dict[str, set[int]]] = {}
         self.as_value: set[int] = set()
+        self.mentions: dict[str, set[tuple[int, int]]] = defaultdict(set)
         self.owns: dict[int, dict[str, list[tuple[int, int]]]] = {}
         self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
         self.loaded: dict[int, set[int]] = {}
@@ -1909,6 +1915,7 @@ class Repo:
                 and above[0] in ("src", "lib", "app")
                 or above[-1] == "src"
                 and "/".join(above[:-1]) in self.packs.values()
+                or "/".join(above) in self.apps  # beside its package.json: Expo starts App.tsx, and no file says so
             )
         )
 
@@ -1990,7 +1997,16 @@ class Repo:
                     above, start = [*above, start], ""
                 where = "/".join(above)
                 if name.startswith(start) and (
-                    f"/{folder}".endswith(f"/{where}") if where else folder == here and (own or len(start) > 2)
+                    f"/{folder}".endswith(f"/{where}")
+                    or by.ext == ".py"  # f"garden.beds.{one}.plan": the plan.py in each folder there
+                    and not start
+                    and f"/{posixpath.dirname(folder)}".endswith(f"/{where}")
+                    if where
+                    else folder == here
+                    and (own or len(start) > 2)
+                    or by.ext == ".py"  # it goes through the packages beside it, and asks each for a file
+                    and not says
+                    and posixpath.dirname(folder) == here
                 ):
                     return by.path
         return ""
@@ -2050,7 +2066,7 @@ class Repo:
                                 for k in some:
                                     reach((j, k))
                             elif files[i].role != "test":  # a test names it to put something else in its place
-                                offer(j)
+                                offer(j, 2 if any("importlib" in x for x in files[i].takes) else 1)
                                 for name in (n for _, names in files[j].gives for n in names or ()):
                                     by_name(name, self.sees[j])
                         for k, q in enumerate(files[j].pieces):
@@ -2074,15 +2090,17 @@ class Repo:
                 started = (
                     how < 2
                     and f.ext == ".py"
-                    and f.main
+                    and (f.main or f.path.endswith("/__init__.py") and not self.shared)
                     and f.role != "test"
                     and not self._loaded(f)
                     and stem not in self.packed
                 )
+                quiet = how < 2 and self._is_quiet(i, i in begun)
                 for k, p in enumerate(f.pieces):
                     if (
                         (p.offered or f.alone)
                         and (not started or p.name in _ASKED or p.name in _STARTS or (stem, p.name) in self.told)
+                        and (not quiet or self._is_mentioned(i, k))
                         or f.role == "test"
                     ):  # whatever runs the tests finds their methods too
                         reach((i, k))
@@ -2100,6 +2118,7 @@ class Repo:
                         ):
                             by_name(name, {x for j in to for x in self.sees[j]} if name != "default" else set(to))
 
+        begun = set(begin)
         for i in begin:
             offer(i, int(self._hands_out(files[i])))
         for name in self.said:  # pages load JavaScript, and nothing else
@@ -2186,6 +2205,42 @@ class Repo:
                 method(name)
                 by_name(name, sees)
         return live
+
+    def _is_quiet(self, i: int, begins: bool) -> bool:
+        """Python: something finds this file, but whatever is asked of it is written out somewhere. Not when a setting names the file, or when who loads it asks for names that nobody can see here: getattr(module, step)."""
+        f = self.files[i]
+        if not f.exact or f.role != "product" or _SETS.search(posixpath.basename(f.path)):
+            return False
+        if not begins:
+            return True
+        parts = f.path[:-3].removesuffix("/__init__").split("/")
+        if any(".".join(parts[k:]) in self.modules for k in range(len(parts))):
+            return False
+        if not (by := self._loaded(f)):
+            return f.path.endswith("/__init__.py")
+        by = self.at[by]
+        return not any("" in g.any and (j == by or by in self.sees[j]) for j, g in enumerate(self.files) if g.any)
+
+    def _is_mentioned(self, i: int, k: int) -> bool:
+        """Python: does the name of this stand anywhere but in itself? A class can be found by what it is made from, and a value belongs to a file that is loaded for what it holds."""
+        if not self.mentions:
+            for j, f in enumerate(self.files):
+                for m, p in enumerate((*f.pieces, f.top)) if f.role != "test" else ():
+                    for n in {*p.names, *p.parts, *(n for says in p.says for n in _WORD.findall(says))}:
+                        self.mentions[n].add((j, m))
+        p = self.files[i].pieces[k]
+        return (
+            p.marked
+            or p.kind == "class"
+            or p.kind == "value"
+            and not self.files[i].path.endswith("/__init__.py")
+            or p.name in _ASKED
+            or p.name in _STARTS
+            or p.name in self.said
+            or p.name in self.commands
+            or any(p.name.startswith(start) for f in self.files if f.role != "test" for start in f.asks)
+            or bool(self.mentions[p.name] - {(i, k)})
+        )
 
     def _as_module(self, i: int) -> dict[str, set[int]]:
         """Python: the names in this file that stand for a whole file, and for which. “import garden.beds” is kept as garden.beds."""

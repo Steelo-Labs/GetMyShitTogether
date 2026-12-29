@@ -35,7 +35,7 @@ _NAME = re.compile(r"[\w@$.-]+")
 _PUT = re.compile(
     r"""(?<![\w./@-])([\w./@-]++)(?:\$\{|\$\w|['"`]\s*\+)"""
 )  # `assets/flags/${code}.png`, 'assets/flags/' + code
-_QUOTED = re.compile(r"""['"]([@\w][\w./@:-]{1,120})['"]""")
+_QUOTED = re.compile(r"""['"]([@\w.][\w./@:-]{1,120})['"]""")
 _MADE = re.compile(r"\bAssets?(?:\.\w+)+")  # Assets.images.redRose: a program made this name from the file
 _LISTS = re.compile(r"\bAssetManifest\b|AssetManifest\.(?:json|bin)|require\.context\(|import\.meta\.glob")
 _SHEET = re.compile(r"(?m)^(export\s+)?(?:const|let|var)\s+(\w+)(?:\s*:[^=\n]+)?\s*=\s*StyleSheet\.create\(\s*\{")
@@ -173,6 +173,9 @@ class App:
         if name in self.peers or not self.locked and re.search(r"react-native|^@?expo", name):
             return True
         start = (f"package:{name}/", name, f"{name}/")
+        inside = f"node_modules/{name}"  # by its place, in the settings of a build
+        if any(x.endswith(inside) or f"{inside}/" in x for x in self.from_):
+            return True
         return any(x == name or x.startswith((start[0], start[2])) for x in self.from_) or any(
             x == name or x.startswith(f"{name}/") or f"/{name}/" in x or x.endswith(f"/{name}") for x in self.said
         )
