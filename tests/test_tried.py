@@ -244,6 +244,8 @@ OUT = "import re\nB = re.sub.__globals__['__builtins__']\nB = B if isinstance(B,
         "GET('subprocess').Popen(['git', '--version'])",
         "GET('socket').socket()",
         "GET('ctypes').CDLL(None)",
+        "GET('ctypes').memmove(0, 0, 0)",
+        "[c for c in object.__subclasses__() if c.__module__ == '_ctypes'][0]",
         "GET('gc').get_objects()",
         "GET('sys')._getframe()",
         "len(' ' * 2_000_000_000)",
@@ -278,10 +280,19 @@ def test_the_one_behind_it_is_tried_all_the_same(monkeypatch):
         "type(*x)",
         "list(map(type, x))",
         "x.obj",
+        "type(int)('N', (), {})",
+        "type(type(x))",
+        "[t for t in [type(x)]]",
+        "(lambda type: type)(1) or type(int)('N', (), {})",
     ],
 )
 def test_ways_round_the_reading_that_somebody_found(body):
     assert not tried.python(f"import re\ndef f(x):\n    return {body}\n")
+
+
+def test_type_under_another_name():
+    assert not tried.python("type = type\ndef f(x):\n    return type(x) is int\n")
+    assert not tried.python("def type(x):\n    return x\ndef f(x):\n    return type(x) is int\n")
 
 
 def test_what_is_plain_is_still_tried():

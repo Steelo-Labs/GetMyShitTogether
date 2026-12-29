@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import struct
 import subprocess
 import sys
 import threading
@@ -195,12 +196,14 @@ def _check(n: ast.AST, made: dict, taken: dict, needs: dict, depth: int = 0) -> 
         raise _No
     _plain(n)
     own = _own(n) if isinstance(n, ast.FunctionDef) else set()
-    if own & (_NEVER | set(taken)) or any(x.startswith("__") for x in own):
+    if (own | {_name(n)}) & (_NEVER | {"type"} | set(taken)) or any(x.startswith("__") for x in own):
         raise _No  # a name that is one thing here and another one there: which one is meant hangs on where it stands
     direct = {id(x.value) for x in ast.walk(n) if isinstance(x, ast.Attribute)}
-    asks = {
+    asks = {  # type(x) is int: it asks, and goes no further. With more in it, or by another name, it makes something new
         id(x.func)
-        for x in ast.walk(n)
+        for c in ast.walk(n)
+        if isinstance(c, ast.Compare)
+        for x in (c.left, *c.comparators)
         if isinstance(x, ast.Call) and len(x.args) == 1 and not x.keywords and not isinstance(x.args[0], ast.Starred)
     }
     name = _name(n)
@@ -237,9 +240,7 @@ def _check(n: ast.AST, made: dict, taken: dict, needs: dict, depth: int = 0) -> 
                 needs.pop(x.id)
                 needs.update({k: v for k, v in rest.items() if k not in needs})
                 needs[x.id] = made[x.id]
-        elif (
-            x.id not in _BUILT or x.id == "type" and id(x) not in asks
-        ):  # type(x) asks, and with more it makes a new one
+        elif x.id not in _BUILT or x.id == "type" and id(x) not in asks:
             raise _No
     if isinstance(n, ast.FunctionDef):
         needs[name] = n
@@ -492,7 +493,7 @@ def inputs(count: int) -> list[list]:
 # ---- running them ----
 
 _PY = r"""
-import sys, json, math, copy, io, os, struct, warnings, builtins
+import sys, json, math, copy, io, os, warnings, builtins
 warnings.simplefilter("ignore"); sys.setrecursionlimit(400)
 job = json.loads(sys.stdin.buffer.read()); start = int(sys.argv[1])
 fun = {"same": lambda x, *a: x, "even": lambda x, *a: x % 2 == 0, "size": lambda x, *a: len(x), "big": lambda x, *a: x > 2, "add": lambda x, y=1, *a: x + y, "pair": lambda x, *a: [x, x]}
@@ -502,17 +503,10 @@ for name in job["takes"]:
 def take(name, *a, **k):
     if name not in job["takes"]: raise ImportError(name)
     return __import__(name, *a, **k)
-built = {k: getattr(builtins, k) for k in job["built"]} | {"__import__": take}
+built = {k: getattr(builtins, k) for k in job["built"]} | {"__import__": take, "type": (lambda kind: lambda x: kind(x))(type)}
 out = sys.stdout; sys.stdout = io.StringIO()
 # From here on no more memory than this, no other program, and no new file or connection.
-if os.name == "nt":
-    import ctypes
-    k = ctypes.WinDLL("kernel32"); k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = ctypes.c_void_p
-    group = ctypes.c_void_p(k.CreateJobObjectW(None, None))
-    limit = struct.pack("<qqI4xQQI4xQII6QQQQQ", 0, 0, 0x100 | 0x8, 0, 0, 1, 0, 0, 0, *[0] * 6, job["memory"], 0, 0, 0)
-    if not (k.SetInformationJobObject(group, 9, limit, len(limit)) and k.AssignProcessToJobObject(group, ctypes.c_void_p(k.GetCurrentProcess()))): os._exit(4)
-    del k, group, limit, ctypes
-else:
+if os.name != "nt":  # there the one who started it did this
     import resource
     for what, most in (("RLIMIT_AS", job["memory"]), ("RLIMIT_FSIZE", 0), ("RLIMIT_NOFILE", 3), ("RLIMIT_CORE", 0)):
         try: resource.setrlimit(getattr(resource, what), (most, most))
@@ -620,6 +614,9 @@ def _run(command: list[str], job: dict) -> dict[int, list]:
         ) as p:
             said = {"at": start - 1, "when": time.monotonic() + 8}
             threading.Thread(target=_watch, args=(p, said), daemon=True).start()
+            if P.WINDOWS and _JS not in command and not _held(p):
+                p.kill()
+                break
             with contextlib.suppress(OSError):  # it ended before it had read all
                 p.stdin.write(put)
                 p.stdin.close()
@@ -636,6 +633,22 @@ def _run(command: list[str], job: dict) -> dict[int, list]:
             break
         start = said["at"] + 1
     return out
+
+
+def _held(p: subprocess.Popen) -> bool:
+    """No more memory than that, and no other program. Before it has read what to run. Not from inside it: what does this could do anything else as well."""
+    import ctypes
+
+    k = ctypes.WinDLL("kernel32")
+    k.CreateJobObjectW.restype = ctypes.c_void_p
+    group = ctypes.c_void_p(k.CreateJobObjectW(None, None))
+    many = 2 if getattr(sys, "frozen", False) else 1  # the download is a program that starts itself
+    limit = struct.pack("<qqI4xQQI4xQII6QQQQQ", 0, 0, 0x100 | 0x8, 0, 0, many, *[0] * 9, MEMORY, 0, 0, 0)
+    held = k.SetInformationJobObject(group, 9, limit, len(limit)) and k.AssignProcessToJobObject(
+        group, ctypes.c_void_p(int(p._handle))
+    )
+    k.CloseHandle(group)  # it holds as long as something runs in it
+    return bool(held)
 
 
 def _watch(p: subprocess.Popen, said: dict) -> None:
@@ -832,7 +845,10 @@ COMMAND = "gmst-tried"  # gmst.exe, started again by itself
 
 
 def _python() -> list[str]:
-    return [sys.executable, COMMAND] if getattr(sys, "frozen", False) else [sys.executable, "-I", "-S", "-c", _PY]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, COMMAND]
+    itself = getattr(sys, "_base_executable", "") or sys.executable  # in a venv the other one only starts this one
+    return [itself, "-I", "-S", "-c", _PY]
 
 
 def helper(argv: list[str]) -> int:
