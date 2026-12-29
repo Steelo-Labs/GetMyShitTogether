@@ -2387,6 +2387,8 @@ class Repo:
         f = self.files[i]
         if not f.exact or f.role != "product" or _OTHERS_READ.search(f.path) or f.path.endswith("__init__.py"):
             return False
+        if posixpath.basename(f.path)[:-3] in self.packed:  # others install it, and take from it what they like
+            return False
         if not self.brought:
             for j, g in enumerate(self.files):
                 if g.exact and g.role != "test":

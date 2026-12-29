@@ -698,7 +698,7 @@ def test_a_loose_file_in_the_folder_on_top_that_another_brings_in():
         "app.py": "from shed import mow\nmow()\n",
         "shed.py": "SIZE = 3\n\n\ndef mow():\n    pass\n\n\ndef old():\n    pass\n",
     }
-    assert look(files).keys() == {"shed.py:old"}
+    assert look(files).keys() == {"shed.py:SIZE", "shed.py:old"}
 
 
 @pytest.mark.parametrize(
@@ -794,7 +794,7 @@ def test_what_a_package_holds_itself_can_be_unused():
 def test_it_says_why_something_that_looks_unused_is_in_use():
     r = repo(
         {
-            "main.py": "from garden.beds import Bed\nfrom garden.load import get\nBed().show('rose')\nget('a')\nSORT = 'garden.beds._by_name'\n",
+            "main.py": "from garden.beds import Bed\nfrom garden.load import get\nBed().show('rose')\nget('a')\nSORT = 'garden.beds._by_name'\nprint(SORT)\n",
             "garden/__init__.py": "",
             "garden/load.py": "from importlib import import_module\n\n\ndef get(x):\n    return import_module(f'garden._bed_{x}')\n",
             "garden/_bed_a.py": "rows = 1\n",
@@ -1521,8 +1521,8 @@ BEDS = "def mow():\n    pass\n\n\ndef old():\n    pass\n"
 
 def test_python_that_a_program_in_javascript_starts():
     files = {
-        "main.py": "import shed\n",
-        "shed.py": BEDS,
+        "main.py": "import shed\nshed.dig()\n",
+        "shed.py": BEDS + "\n\ndef dig():\n    pass\n",
         "shots.js": "const { spawnSync } = require('child_process');\nspawnSync('python', ['-c', 'import os; from shed import mow; mow(os.environ[\"A\"])']);\n",
     }
     got = look(files)
@@ -1548,8 +1548,16 @@ def test_a_file_that_python_loads_can_hold_what_nobody_asks_for():
 @pytest.mark.parametrize(
     "path, more",
     [
-        ("garden/steps/0001_beds.py", {}),  # Alembic loads each file of a folder
-        ("garden/settings/base.py", {"garden/settings/dev.py": "from .base import *\n"}),
+        (
+            "garden/steps/first.py",
+            {
+                "main.py": "from importlib import import_module\n\nfor x in open('all'):\n    import_module(f'garden.steps.{x}').go()\n"
+            },
+        ),
+        (
+            "garden/settings/base.py",
+            {"garden/settings/dev.py": "from .base import *\n", "manage.py": "go('garden.settings.dev')\n"},
+        ),
         ("garden/base.py", {"garden/dev.py": "from .base import *\n", "manage.py": "go('garden.dev')\n"}),
     ],
 )
