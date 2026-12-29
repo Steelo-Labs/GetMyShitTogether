@@ -643,7 +643,8 @@ def _written(count: int) -> list[set[str]]:
         if isinstance(x, dict):
             script = "[object Object]"
         short = json.dumps(x, separators=(",", ":"), ensure_ascii=False)
-        return [str(x), repr(x), script, short, json.dumps(x), json.dumps(x, ensure_ascii=False), str(x).strip()]
+        out = [str(x), repr(x), script, short, json.dumps(x), json.dumps(x, ensure_ascii=False), str(x).strip()]
+        return [*out, *(w.strip().lower() for w in out), *(w.lower() for w in out)]
 
     return [{json.dumps(w) for x in args for w in ways(x)} for args in inputs(count)]
 
