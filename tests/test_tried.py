@@ -419,6 +419,7 @@ def test_a_password_that_stands_there_twice_or_with_an_escape_is_not_shown():
     keys = tried._keys(code, "")
     assert {"hunter22pass", "abcd9efg"} <= {*keys} and "plain" not in keys
     assert tried._hushed({"one": ["abcd9efg", "hunter22pass", "plain"]}, keys) == {"one": ["…", "…", "plain"]}
+    assert {"ab/cd9efg", "xy9zzzz"} <= {*tried._keys('const token = "ab\\/cd9efg";', 'const secret = "x\\u{79}9zzzz";')}
 
 
 def test_a_key_that_stands_in_the_code_is_not_shown(tmp_path):

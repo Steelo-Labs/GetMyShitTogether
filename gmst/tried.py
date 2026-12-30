@@ -971,12 +971,10 @@ def _keys(*codes: str) -> list[str]:
         said = tools.hush(line)
         for m in _TEXT.finditer(line) if said != line else ():
             x = m[0][1:-1]
-            if len(x) > 3 and said.count(x) < line.count(
-                x
-            ):  # hidden here, though the same text may stand elsewhere too
-                out.add(x)
-                with contextlib.suppress(ValueError, SyntaxError):
-                    out.add(ast.literal_eval(m[0]))  # what it is when it runs: "a\x62c" is abc
+            if len(x) < 4 or said.count(x) >= line.count(x):
+                continue
+            # Hidden here, though the same text may stand elsewhere too. And what it is when it runs: "a\x62c" is abc
+            out |= {x, re.sub(r"\\(.)", r"\1", _spelled(x))}
     return sorted(out, key=len, reverse=True)
 
 
