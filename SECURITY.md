@@ -21,5 +21,6 @@ Above all, anything that makes the tool lose, overwrite or send away a file. Als
 - The page is served on `127.0.0.1` only, with a new secret for each start. The app window has no address at all.
 - It connects to nothing but a local model that you choose yourself, on `127.0.0.1`.
 - `tests/test_no_delete.py` reads the source and fails on the calls that delete, overwrite, copy or start a program, apart from the few places it names. It is a net for mistakes, not a proof.
-- Git is only asked questions, and the settings of a repository cannot make it start or fetch something.
+- Git is only asked questions, and the settings of a repository cannot make it start or fetch something. The one exception is a plan that you say yes to with “Try it on a branch” (`--try`): that makes a new branch in a new folder beside the project, and runs there the tests that you picked. It merges, pushes and removes nothing.
+- `gmst try` runs small functions of the repository, and only when you ask for it. It takes those that name no file, network, program or environment, and runs them in a program of their own that is stopped when it reaches for one. That is no wall that nobody can climb, so use it on code whose tests you would run too.
 - The Mac downloads are signed by Steelo Labs Ltd. and checked by Apple. The Windows ones are not signed yet. Each download has its SHA-256 beside it.

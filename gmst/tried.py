@@ -32,7 +32,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
-from . import before, git
+from . import before, git, tools
 from . import paths as P
 from .scan import Cancelled, Progress
 
@@ -431,6 +431,10 @@ _MORE = [
     *("()", "(())", ")(", "(()())((()))", "<>", "<<><>>", "level", "Madam", "zero", "9", "11001", "a1b2c3", "ab12", "A", "z", "hello", "TODO: fix it.", "a.b.c", "x=1; y=2"),
     *([2, 4, 6, 8], [1, 3, 5, 7], [9, 7, 5, 3], [1, 1, 1, 1], [1, 2, 2, 1], [1, 2, 3, 2, 1], [5], [2, 7, 11, 15], [-3, -1, -2], [0, 1], [4, 4, 4, 2], [1, -1], [30, 2, 18, 5, 7, 11]),
     *(["aa", "a", "aaa"], ["cat", "dog", "cat", "bird"], ["one", "two", "three", "four"], ["Z", "a", "M"], [[1, 2, 3], [4, 5, 6], [7, 8, 9]], [[0, 1], [1, 0]], [1.0, 2.0, 3.5, 2.2]),
+    # Enough of these that a function which takes nothing else can be told from another one
+    *({"one": 1, "two": 2}, {"b": 1, "a": 2, "c": 1}, {"red": "apple", "yellow": "lemon", "green": "apple"}, {"name": "Bo", "age": 41, "town": "Rye"}, {"x": 3, "y": -4}),
+    *({"on": True, "off": False}, {"a": "", "b": None, "c": 0, "d": "x"}, {"first_name": "Ann", "last_name": "Lee"}, {"firstName": "Ann", "zipCode": "12"}, {"k": 5}),
+    *({"10": "ten", "9": "nine"}, {"a": 0.5, "b": 2.75, "c": 0.5}, {"id": 3, "name": "z", "tags": ["p", "q"]}, {"p": {"q": 1}, "r": {"q": 2}}, {"m": [3, 1, 2], "n": []}),
 ]  # fmt: skip
 
 
@@ -926,7 +930,7 @@ def find(
         both += sum(a is not None and b is not None for a, b in zip(one, two))
         if len(other) <= (1 - NEARLY) * both and not (other and all(isinstance(x["one"], bool) for x in other)):
             other, right = (other[:2] + lost)[:3], both - len(other)
-            pairs.append({"items": [who[i], who[j]], "same": right, "of": both + len(lost), "other": other})
+            pairs.append({"items": [who[i], who[j]], "same": right, "of": both + len(lost), "other": _hushed(other)})
     keep = ("path", "line", "end", "name", "does", "by", "n")
     return {
         "repo": repo,
@@ -936,6 +940,15 @@ def find(
         "node": bool(node(repo)),
         "sets": _sets([p | {"items": [{k: e[k] for k in keep} for e in p["items"]]} for p in pairs]),
     }
+
+
+def _hushed(v):
+    """What went in can be a text of the code itself, and somebody may have written a key there."""
+    if isinstance(v, str):
+        return tools.hush(v)
+    if isinstance(v, (list, tuple)):
+        return [_hushed(x) for x in v]
+    return {_hushed(k): _hushed(x) for k, x in v.items()} if isinstance(v, dict) else v
 
 
 def _calls(a: tuple, b: tuple) -> bool:

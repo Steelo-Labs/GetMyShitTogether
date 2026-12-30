@@ -1084,7 +1084,7 @@ def handler(app: App, token: str, port: int):
                 return self._api("get", u.path[5:], {k: v[0] for k, v in parse_qs(u.query).items()})
             name = "index.html" if u.path == "/" else u.path[1:]
             file = UI / name
-            if "/" in name or "\\" in name or file.suffix not in TYPES or not file.is_file():
+            if set(name) & set("/\\:") or file.suffix not in TYPES or not file.is_file():
                 return self._json(404, {"error": "Not found."})
             self._send(200, file.read_bytes(), TYPES[file.suffix])
 

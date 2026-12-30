@@ -375,3 +375,21 @@ def test_it_gets_no_more_memory_than_that():
     code = "def f(a):\n    return [a, len(bytes(700_000_000)) if a == 'abc' else 1]\n"
     (gave,) = tried.answers([(code, "f", 1)])
     assert gave[1] == '["a", 1]' and gave[tried.inputs(1).index(["abc"])] is None
+
+
+def test_two_that_take_nothing_but_a_dictionary_are_found(tmp_path):
+    """The example of the README. There were eight dictionaries once, and twelve inputs are needed to say anything."""
+    invert = "def invert(pairs):\n    return {v: k for k, v in pairs.items()}\n"
+    flip = "def flip(some):\n    out = {}\n    for key in some:\n        out[some[key]] = key\n    return out\n"
+    keep = "def keep(some):\n    return {k: v for k, v in some.items() if v}\n"
+    (found,) = tried.find(made(tmp_path / "r", f"{invert}\n\n{flip}\n\n{keep}"))["sets"]
+    assert {e["name"] for e in found["items"]} == {"invert", "flip"} and found["same"] == found["of"] >= tried.ENOUGH
+
+
+def test_a_key_that_stands_in_the_code_is_not_shown(tmp_path):
+    """What went in and what came out is made from the texts of the code, and one of them can be a key."""
+    key = "Zk9" + "x7Qm42LpR8vTn31WbY"
+    one = f'def turn(text):\n    if text == "vault":\n        return "{key}"\n    return text[::-1]\n'
+    got = tried.find(made(tmp_path / "r", one + "\n\ndef back(words):\n    return words[::-1]\n"))
+    assert any("vault" in o["in"] for x in got["sets"] for o in x["other"])
+    assert key not in json.dumps(got) and "…" in json.dumps(got, ensure_ascii=False)
