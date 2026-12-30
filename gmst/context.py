@@ -5,7 +5,8 @@ An agent, or a person who is new here, spends the first part of each job on find
   words    what stands in each file, in its name, and in the names of what it makes
   history  which files changed when somebody made a change that was described like this one, in words or in meaning
   recent   what was worked on last is more likely to change again
-  together which files most often change along with those, such as the test of it
+  together which files most often change along with those
+  next to  what those use, who uses them, and their tests
 
 It reads what was committed, and changes nothing. It can be wrong, so it always says why.
 """
@@ -47,20 +48,21 @@ ALSO = 20  # and so many after them, by their names alone
 BODY = 0.4  # a word that is only in the longer description counts for so much of one in the first line
 # How much each side counts. Learned from what really changed in public projects, with one project left out at a time.
 WEIGHT = {
-    "text": 3.3,
-    "name": 1.5,
-    "called": 0.9,
-    "folder": 0.6,
+    "text": 3.4,
+    "name": 1.55,
+    "called": 0.85,
+    "folder": 0.35,
     "makes": 0.65,
-    "before": 0.65,
-    "before_best": 1.0,
+    "before": 0.7,
+    "before_best": 0.95,
     "means": 0.9,
-    "means_best": 1.4,
-    "fresh": 0.35,
-    "size": 0.2,
-    "together": 0.9,
-    "tests": 0.7,
-    "uses": 0.4,
+    "means_best": 1.5,
+    "fresh": 0.4,
+    "size": 0.05,
+    "together": 0.6,
+    "tests": 0.75,
+    "uses": 0.65,
+    "used": 0.75,
 }
 MUCH = 0.35  # a change that is less like this one is not worth a look
 STEP = 40  # lines of a block at most: a function, or a part of a long one
@@ -454,13 +456,16 @@ class Place:
         high = best[0][1] if best else 0
         near = {i: math.exp(s - high) for i, s in best}
         sides["together"] = self.together(near)
-        sides["tests"], sides["uses"] = Counter(), Counter()
+        sides["tests"], sides["uses"], sides["used"] = Counter(), Counter(), Counter()
         for i, s in near.items():
             for j, n in self.tests(i).items():
                 sides["tests"][j] += s * n
             for j in self.loads.get(i, ()):
                 sides["uses"][j] += s / math.log2(2 + len(self.loaded[j]))
-        sides["tests"], sides["uses"] = _top(sides["tests"]), _top(sides["uses"])
+            for j in (by := self.loaded.get(i, ())):
+                sides["used"][j] += s / math.log2(2 + len(by)) / math.log2(2 + len(self.loads[j]))
+        for side in ("tests", "uses", "used"):
+            sides[side] = _top(sides[side])
         speaks = {i for side, some in sides.items() if side not in ("fresh", "size") for i, s in some.items() if s > 0}
         return sorted(((i, s) for i, s in score().items() if i in speaks), key=lambda x: (-x[1], self.files[x[0]]))
 
