@@ -32,10 +32,12 @@ LIKE = 40  # so many changes that are most like this one have a say
 GOES_ON = (
     "This has searched all the code and its history for you, so do not do that again: judge from what is here. "
     "Most often what changes is among these files, but not always, and not all of them change. "
+    "If the first one does already what is asked, look whether it is meant for another one that is like it. "
     "Open a file only at the lines that you need. Search on only for a name that you saw here and that has no place in the list."
 )
 NOTHING = "Nothing here speaks of this. Say it in other words, or in those that the code uses."
 MOST = 25  # files in an answer
+ALSO = 20  # and so many after them, by their names alone
 BODY = 0.4  # a word that is only in the longer description counts for so much of one in the first line
 # How much each side counts. Learned from what really changed in public projects, with one project left out at a time.
 WEIGHT = {
@@ -61,7 +63,7 @@ NEAR = 3  # lines that are read together with this one
 GAP = 2.5  # a block that is so much less likely than the best one of its file is left out
 CLOSER = 6  # blocks of a file whose meaning is looked at
 # Of the likeliest files the code is shown, with who uses it and its test: how many places in each, and how many lines for a place. Of the others one line
-SHOWN = ((3, 5),) * 4 + ((2, 5),) * 6
+SHOWN = ((4, 5),) * 2 + ((3, 4),) * 2 + ((1, 4),) * 6
 WIDTH = 110  # of a line
 _TAIL = re.compile(
     r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id):.*$|\b(?:fix(?:es|ed)?|closes?d?|resolves?d?|refs?)\b:?[ \t]+(?=#\d|https?://)|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
@@ -500,9 +502,9 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
             fits[e["path"]] = [{k: e[k] for k in shows}]
     like = sorted(place.like, key=lambda k: -place.like[k])[:LIKE]
     top = [i for i, _ in best[:3]]
-    files, shown = [], []
+    files, shown, also = [], [], []
     for i, _ in best:
-        if len(files) == most:
+        if len(also) == ALSO:
             break
         path = place.files[i]
         spoken = [asked[w] for w in rare if i in place.terms.get(w, ()) or w in place.title[i]][:6]
@@ -514,6 +516,9 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         least = 1 if spoken or changes or path in fits else 0.01  # else that is the reason
         along = [j for j in top if j != i and place.pairs[i][j] >= least]
         if not (spoken or changes or along or path in fits):
+            continue
+        if len(files) == most:
+            also.append(path)
             continue
         files.append(
             {
@@ -541,6 +546,7 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         "repo": place.repo,
         "commit": place.commit,
         "files": files,
+        "also": also,
         "like": [
             {
                 "commit": place.past[k][0],

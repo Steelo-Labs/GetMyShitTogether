@@ -167,6 +167,33 @@ def test_of_the_files_further_down_it_shows_one_line(tmp_path, monkeypatch):
     assert all(f["best"] == [1, f"export const {f['path'][4:-3].replace('part', 'lamp')} = 'lamp';"] for f in got)
 
 
+def test_what_comes_after_the_list_is_named_by_folder(tmp_path, monkeypatch, capsys):
+    """An agent that got a list which ends too soon named fewer files, and did not look further."""
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+    path = tmp_path / "many"
+    path.mkdir()
+    run(path, "init", "-q", "-b", "main")
+    lamps = {f"{d}/part{n:02}.ts": f"export const lamp{n} = 'lamp';\n" for d in ("src/a", "src/b") for n in range(15)}
+    write(path, lamps | {"lamp.ts": "export const other = 1;\n"}, "Lamps")
+    got = context.ask(str(path), "a lamp that can be dimmed", most=4)
+    said = [f["path"] for f in got["files"]] + got["also"]
+    assert len(got["files"]) == 4 and len(got["also"]) == context.ALSO and len(set(said)) == 4 + context.ALSO
+    assert main(["context", "a lamp that can be dimmed", "--in", str(path), "--most", "4"]) == 0
+    tail = capsys.readouterr().out.split("LESS LIKELY, by folder\n")[1].split("\n\n")[0].strip().split("\n")
+    named = [f"{line.strip().split(': ')[0]}/{x}" for line in tail for x in line.split(": ")[1].split(", ")]
+    assert sorted(named) == sorted(got["also"]) and len(tail) == 2
+    assert context.ask(str(path), "a lamp that can be dimmed", most=40)["also"] == []
+
+
+def test_it_does_not_claim_that_an_earlier_change_is_still_there(garden, capsys):
+    write(garden, {"src/theme.ts": "export const dark = true;\n"}, "Add a dark mode to the theme")
+    write(garden, {"src/theme.ts": "export const light = true;\n"}, "Take the dark mode out of the theme")
+    assert main(["context", "Add a dark mode to the theme", "--in", str(garden)]) == 0
+    head = next(x for x in capsys.readouterr().out.split("\n") if x.startswith("CHANGES LIKE THIS ONE"))
+    assert "Look whether" in head and "is there already" not in head
+
+
 def test_more_files_that_nothing_speaks_for_than_it_shows(garden):
     """Files that only once changed along are passed over, however many there are, and the ones behind them are still told."""
     write(garden, {f"src/odd{n}.ts": f"export const q{n} = {n};\n" for n in range(60)}, "Many")
