@@ -414,6 +414,13 @@ def test_a_password_that_does_not_look_like_one_is_not_shown(tmp_path):
     assert got["sets"] and "hunter22" not in json.dumps(got)
 
 
+def test_a_password_that_stands_there_twice_or_with_an_escape_is_not_shown():
+    code = 'API_KEY = "hunter22pass"\nif x == "hunter22pass" or x == "plain": pass\nTOKEN = "ab\\x63d9efg"\n'
+    keys = tried._keys(code, "")
+    assert {"hunter22pass", "abcd9efg"} <= {*keys} and "plain" not in keys
+    assert tried._hushed({"one": ["abcd9efg", "hunter22pass", "plain"]}, keys) == {"one": ["…", "…", "plain"]}
+
+
 def test_a_key_that_stands_in_the_code_is_not_shown(tmp_path):
     """What went in and what came out is made from the texts of the code, and one of them can be a key."""
     key = "Zk9" + "x7Qm42LpR8vTn31WbY"

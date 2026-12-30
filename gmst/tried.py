@@ -967,9 +967,16 @@ def _shared(one: list, two: list) -> int:
 def _keys(*codes: str) -> list[str]:
     """The texts of the code that look like a key or a password where they stand, though they may not by themselves."""
     out = set()
-    for code in codes:
-        said = "\n".join(tools.hush(x) for x in code.split("\n"))
-        out |= {x for m in _TEXT.finditer(code) if len(x := m[0][1:-1]) > 3 and x not in said}
+    for line in "\n".join(codes).split("\n"):
+        said = tools.hush(line)
+        for m in _TEXT.finditer(line) if said != line else ():
+            x = m[0][1:-1]
+            if len(x) > 3 and said.count(x) < line.count(
+                x
+            ):  # hidden here, though the same text may stand elsewhere too
+                out.add(x)
+                with contextlib.suppress(ValueError, SyntaxError):
+                    out.add(ast.literal_eval(m[0]))  # what it is when it runs: "a\x62c" is abc
     return sorted(out, key=len, reverse=True)
 
 
