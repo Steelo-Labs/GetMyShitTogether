@@ -198,6 +198,13 @@ def test_only_the_page_itself_is_served(page, path):
     assert page(path)[0] == 404
 
 
+def test_a_page_in_the_folder_we_are_in_is_not_served(page, tmp_path, monkeypatch):
+    """On Windows C:notes.js is notes.js in the folder that the tool was started in, when the tool itself lies on another drive."""
+    (tmp_path / "notes.js").write_text("mine")
+    monkeypatch.chdir(tmp_path)
+    assert page(f"/{tmp_path.drive or 'C:'}notes.js")[0] == 404
+
+
 def test_bad_input_is_explained(drive, page):
     assert page("/api/map")[0] == 400
     assert "no folder" in page("/api/open", {"path": str(drive.root / "none")})[1]["error"]

@@ -52,6 +52,22 @@ jobs:
           "$G" tools --look "$RUNNER_TEMP/code"
           "$G" debt
           "$G" tools "throw away dried out greenery" --most 1 > "$RUNNER_TEMP/said"; cat "$RUNNER_TEMP/said"; grep -q sweep.py "$RUNNER_TEMP/said"
+      - name: It says where a change goes, and tries functions, though no Python lies beside it
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home6
+          PYTHONUTF8: "1"
+          HTTPS_PROXY: http://127.0.0.1:9
+        run: |
+          mkdir "$RUNNER_TEMP/twins" && cd "$RUNNER_TEMP/twins" && git init -q
+          printf 'def invert(pairs):\n    return {v: k for k, v in pairs.items()}\n' > beds.py
+          printf 'def flip(some):\n    out = {}\n    for key in some:\n        out[some[key]] = key\n    return out\n' > pots.py
+          git add . && git -c user.name=a -c user.email=a@b.c commit -qm "Turn labels round"
+          cd - && G=dist/gmst-mac; [ -f "$G" ] || G=dist/gmst.exe
+          "$G" context "turn the labels round" --in "$RUNNER_TEMP/twins" | tee where.txt
+          grep -q "beds.py" where.txt
+          "$G" try --in "$RUNNER_TEMP/twins" | tee twins.txt
+          grep -q "invert" twins.txt && grep -q "flip" twins.txt
       - name: It reads a scan without help from the internet
         shell: bash
         env:

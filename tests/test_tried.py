@@ -375,3 +375,57 @@ def test_it_gets_no_more_memory_than_that():
     code = "def f(a):\n    return [a, len(bytes(700_000_000)) if a == 'abc' else 1]\n"
     (gave,) = tried.answers([(code, "f", 1)])
     assert gave[1] == '["a", 1]' and gave[tried.inputs(1).index(["abc"])] is None
+
+
+def test_two_that_take_nothing_but_a_dictionary_are_found(tmp_path):
+    """The example of the README. There were eight dictionaries once, and twelve inputs are needed to say anything."""
+    invert = "def invert(pairs):\n    return {v: k for k, v in pairs.items()}\n"
+    flip = "def flip(some):\n    out = {}\n    for key in some:\n        out[some[key]] = key\n    return out\n"
+    keep = "def keep(some):\n    return {k: v for k, v in some.items() if v}\n"
+    (found,) = tried.find(made(tmp_path / "r", f"{invert}\n\n{flip}\n\n{keep}"))["sets"]
+    assert {e["name"] for e in found["items"]} == {"invert", "flip"} and found["same"] == found["of"] >= tried.ENOUGH
+
+
+def test_two_that_ask_for_another_field_are_not_the_same(tmp_path):
+    many = "".join(f'"{x}": d.get("{x}"), ' for x in ("id", "a", "b", "c", "x", "y", "one", "two"))
+    text = "\n\n".join(f'def by_{x}(d):\n    return {{{many}"last": d.get("{x}")}}\n' for x in ("nick", "surname"))
+    assert not [x for x in tried.find(made(tmp_path / "r", text))["sets"] if x["same"] == x["of"]]
+
+
+@NODE
+def test_two_that_ask_for_another_field_after_a_dot_are_not_the_same(tmp_path):
+    files = {f"{x}.js": f"export const pay = (o) => o.a + (o.{x} || 0);\n" for x in ("fee", "tax")}
+    (tmp_path / "r").mkdir()
+    run(tmp_path / "r", "init", "-q", "-b", "main")
+    write(tmp_path / "r", files, "First")
+    assert not [x for x in tried.find(str(tmp_path / "r"))["sets"] if x["same"] == x["of"]]
+
+
+def test_more_dictionaries_do_not_part_two_that_are_judged_without_them(tmp_path):
+    """A Counter takes the values of a dictionary for counts, and the loop does not."""
+    one = "from collections import Counter\n\n\ndef count(words):\n    return dict(Counter(words))\n"
+    two = "def often(some):\n    out = {}\n    for x in some:\n        out[x] = out.get(x, 0) + 1\n    return out\n"
+    assert tried.find(made(tmp_path / "r", f"{one}\n\n{two}"))["sets"]
+
+
+def test_a_password_that_does_not_look_like_one_is_not_shown(tmp_path):
+    one = 'API_KEY = "hunter22pass"\n\n\ndef turn(text):\n    if text == "vault":\n        return API_KEY\n    return text[::-1]\n'
+    got = tried.find(made(tmp_path / "r", one + "\n\ndef back(words):\n    return words[::-1]\n"))
+    assert got["sets"] and "hunter22" not in json.dumps(got)
+
+
+def test_a_password_that_stands_there_twice_or_with_an_escape_is_not_shown():
+    code = 'API_KEY = "hunter22pass"\nif x == "hunter22pass" or x == "plain": pass\nTOKEN = "ab\\x63d9efg"\n'
+    keys = tried._keys(code, "")
+    assert {"hunter22pass", "abcd9efg"} <= {*keys} and "plain" not in keys
+    assert tried._hushed({"one": ["abcd9efg", "hunter22pass", "plain"]}, keys) == {"one": ["…", "…", "plain"]}
+    assert {"ab/cd9efg", "xy9zzzz"} <= {*tried._keys('const token = "ab\\/cd9efg";', 'const secret = "x\\u{79}9zzzz";')}
+
+
+def test_a_key_that_stands_in_the_code_is_not_shown(tmp_path):
+    """What went in and what came out is made from the texts of the code, and one of them can be a key."""
+    key = "Zk9" + "x7Qm42LpR8vTn31WbY"
+    one = f'def turn(text):\n    if text == "vault":\n        return "{key}"\n    return text[::-1]\n'
+    got = tried.find(made(tmp_path / "r", one + "\n\ndef back(words):\n    return words[::-1]\n"))
+    assert any("vault" in o["in"] for x in got["sets"] for o in x["other"])
+    assert key not in json.dumps(got) and "…" in json.dumps(got, ensure_ascii=False)
