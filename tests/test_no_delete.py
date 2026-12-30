@@ -79,21 +79,25 @@ STARTS = {"git.py", "branch.py", "tried.py"}  # the three files that may bring i
 
 
 def _in_memory(tree: ast.AST) -> set[int]:
-    """The calls that save to a name which, in that function, is a file in memory and nothing else."""
+    """The calls that save to a name which, in that function, is a file in memory and never anything else."""
     fine = set()
-    for f in ast.walk(tree):
-        if isinstance(f, ast.FunctionDef):
-            made: dict[str, set[str]] = {}
-            for n in ast.walk(f):
-                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
-                    made.setdefault(n.id, set())
-            for n in ast.walk(f):
-                if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name):
-                    made[n.targets[0].id].add(ast.unparse(n.value))
-            for n in ast.walk(f):
-                if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name):
-                    if made.get(n.args[0].id) == {"io.BytesIO()"}:
-                        fine.add(id(n))
+    for f in (f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)):
+        every = list(ast.walk(f))
+        made = [n.id for n in every if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)]
+        made += [n.arg for n in every if isinstance(n, ast.arg)]
+        memory = {
+            n.targets[0].id
+            for n in every
+            if isinstance(n, ast.Assign)
+            and isinstance(n.targets[0], ast.Name)
+            and ast.unparse(n.value) == "io.BytesIO()"
+            and made.count(n.targets[0].id) == 1
+        }
+        fine |= {
+            id(n)
+            for n in every
+            if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id in memory
+        }
     return fine
 
 
@@ -152,7 +156,7 @@ def offences(code: str, file: str) -> list[str]:
                 len(node.args) > 1 or any(k.arg != "metadata_encoding" for k in node.keywords)
             ):
                 out.append(f"{file}:{node.lineno} an archive that is written")
-            if called == "save" and owner not in ("work", None) and id(node) not in memory:
+            if called == "save" and isinstance(fn, ast.Attribute) and owner != "work" and id(node) not in memory:
                 out.append(f"{file}:{node.lineno} a picture that is written")
             if called == "replace" and isinstance(fn, ast.Attribute) and len(node.args) == 1 and not node.keywords:
                 out.append(f"{file}:{node.lineno} a file put over another one")  # of a text it takes two
@@ -200,6 +204,9 @@ def test_source_has_no_way_to_delete():
         "zipfile.ZipFile(p, mode='a')",
         "im.save(p)",
         "im.save('a.jpg', 'JPEG')",
+        "im.convert('RGB').save(p)",
+        "self.im.save(p)",
+        "import io\ndef f(im, ps):\n    out = io.BytesIO()\n    for out in ps:\n        im.save(out)",
         "import io\ndef f(im, out):\n    im.save(out)\n    out = io.BytesIO()\n    out = 'a.jpg'",
     ],
 )

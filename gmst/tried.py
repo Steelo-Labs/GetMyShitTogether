@@ -431,7 +431,10 @@ _MORE = [
     *("()", "(())", ")(", "(()())((()))", "<>", "<<><>>", "level", "Madam", "zero", "9", "11001", "a1b2c3", "ab12", "A", "z", "hello", "TODO: fix it.", "a.b.c", "x=1; y=2"),
     *([2, 4, 6, 8], [1, 3, 5, 7], [9, 7, 5, 3], [1, 1, 1, 1], [1, 2, 2, 1], [1, 2, 3, 2, 1], [5], [2, 7, 11, 15], [-3, -1, -2], [0, 1], [4, 4, 4, 2], [1, -1], [30, 2, 18, 5, 7, 11]),
     *(["aa", "a", "aaa"], ["cat", "dog", "cat", "bird"], ["one", "two", "three", "four"], ["Z", "a", "M"], [[1, 2, 3], [4, 5, 6], [7, 8, 9]], [[0, 1], [1, 0]], [1.0, 2.0, 3.5, 2.2]),
-    # Enough of these that a function which takes nothing else can be told from another one
+]  # fmt: skip
+
+# More of these, for two that take nothing but a dictionary: without them there are too few to say anything. No other two are judged by them
+_ONLY = [
     *({"one": 1, "two": 2}, {"b": 1, "a": 2, "c": 1}, {"red": "apple", "yellow": "lemon", "green": "apple"}, {"name": "Bo", "age": 41, "town": "Rye"}, {"x": 3, "y": -4}),
     *({"on": True, "off": False}, {"a": "", "b": None, "c": 0, "d": "x"}, {"first_name": "Ann", "last_name": "Lee"}, {"firstName": "Ann", "zipCode": "12"}, {"k": 5}),
     *({"10": "ten", "9": "nine"}, {"a": 0.5, "b": 2.75, "c": 0.5}, {"id": 3, "name": "z", "tags": ["p", "q"]}, {"p": {"q": 1}, "r": {"q": 2}}, {"m": [3, 1, 2], "n": []}),
@@ -441,7 +444,7 @@ _MORE = [
 def inputs(count: int) -> list[list]:
     """What goes in, for a function that takes so many things. Always the same, as what comes out is compared."""
     if count == 1:
-        return [[x] for x in (*_S, *_N, *_L, *_D, True, None, *_MORE)]
+        return [[x] for x in (*_S, *_N, *_L, *_D, True, None, *_MORE, *_ONLY)]
     ns, ss, ls = (
         [0, 1, 2, 3, 5, 7, 10, -1, 12, 100],
         _S[1:14] + ["a b c a", "1,2,3"],
@@ -786,7 +789,9 @@ def own(codes: tuple[str, str], count: int) -> list[list]:
         [[x, "a", x] for x in texts[:8]] + [[n, 1, n + 1] for n in numbers[:8]] + [{x: 1, "z": x} for x in texts[:8]]
     )
     if count == 1:
-        return [[x] for x in some]
+        one, two = ({*(m[0][1:-1] for m in _TEXT.finditer(c)), *_PART.findall(c)} for c in codes)
+        differ = sorted(x for x in one ^ two if 0 < len(x) <= 24)  # a field that only one of the two asks for
+        return [[x] for x in [*some, *({x: v, "z": x} for x in differ[:30] for v in (1, "y"))]]
     base = inputs(count)
     return [
         [x if k == at else y for k, y in enumerate(base[(n * 37 + at) % len(base)])]
@@ -795,6 +800,7 @@ def own(codes: tuple[str, str], count: int) -> list[list]:
     ][:240]
 
 
+_PART = re.compile(r"(?<=[\w)\]]\.)[A-Za-z_$][\w$]*")  # the field in user.name
 _PATTERN = re.compile(r"(?<=[=(,:\s])/(?![/*])((?:[^/\\\n\[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+)/[a-z]*")
 
 
@@ -907,30 +913,42 @@ def find(
                 who.append(of[path][key])
     progress(stage="Trying functions with the same input", done=0, total=len(some))
     gave = answers(some, repo=repo)
+    counts = [x[2] for x in some]
+    most = [x[: -len(_ONLY)] if x and n == 1 else x for x, n in zip(gave, counts)]
     maybe = [
-        (i, j, got)
-        for i, j in _alike(gave, [x[2] for x in some])
+        (i, j, got, of_it)
+        for i, j in dict.fromkeys([*_alike(most, counts), *_alike(gave, counts)])
         if (who[i]["path"], who[i]["name"]) != (who[j]["path"], who[j]["name"])
         and not _calls(some[i], some[j])
-        and (got := same(gave[i], gave[j], some[i][2]))
+        and (of_it := most if _shared(most[i], most[j]) >= ENOUGH else gave)
+        and (got := same(of_it[i], of_it[j], counts[i]))
     ][:MOST]
-    more = {str(n): own((some[i][0], some[j][0]), some[i][2]) for n, (i, j, _) in enumerate(maybe)}
+    more = {str(n): own((some[i][0], some[j][0]), some[i][2]) for n, (i, j, *_) in enumerate(maybe)}
     progress(stage="Trying them with what they speak of themselves", done=0, total=len(maybe))
     twice = answers(
-        [(*some[k][:2], str(n), *some[k][3:]) for n, (i, j, _) in enumerate(maybe) for k in (i, j)], more, repo
+        [(*some[k][:2], str(n), *some[k][3:]) for n, (i, j, *_) in enumerate(maybe) for k in (i, j)], more, repo
     )
     pairs = []
-    for n, (i, j, (_, both)) in enumerate(maybe):
+    for n, (i, j, (_, both), of_it) in enumerate(maybe):
         one, two = twice[2 * n] or [], twice[2 * n + 1] or []
-        put = inputs(some[i][2])
-        if checks(put, gave[i], gave[j]):
+        put = inputs(some[i][2])[: len(of_it[i])]
+        if checks(put, of_it[i], of_it[j]):
             continue
-        other = apart(more[str(n)], one, two) + apart(put, gave[i], gave[j])
-        lost = fails(put + more[str(n)], gave[i] + one, gave[j] + two) if one and two else fails(put, gave[i], gave[j])
+        other = apart(more[str(n)], one, two) + apart(put, of_it[i], of_it[j])
+        lost = (
+            fails(put + more[str(n)], of_it[i] + one, of_it[j] + two) if one and two else fails(put, of_it[i], of_it[j])
+        )
         both += sum(a is not None and b is not None for a, b in zip(one, two))
         if len(other) <= (1 - NEARLY) * both and not (other and all(isinstance(x["one"], bool) for x in other)):
             other, right = (other[:2] + lost)[:3], both - len(other)
-            pairs.append({"items": [who[i], who[j]], "same": right, "of": both + len(lost), "other": _hushed(other)})
+            pairs.append(
+                {
+                    "items": [who[i], who[j]],
+                    "same": right,
+                    "of": both + len(lost),
+                    "other": _hushed(other, _keys(some[i][0], some[j][0])),
+                }
+            )
     keep = ("path", "line", "end", "name", "does", "by", "n")
     return {
         "repo": repo,
@@ -942,13 +960,28 @@ def find(
     }
 
 
-def _hushed(v):
+def _shared(one: list, two: list) -> int:
+    return sum(a is not None and b is not None for a, b in zip(one or (), two or ()))
+
+
+def _keys(*codes: str) -> list[str]:
+    """The texts of the code that look like a key or a password where they stand, though they may not by themselves."""
+    out = set()
+    for code in codes:
+        said = "\n".join(tools.hush(x) for x in code.split("\n"))
+        out |= {x for m in _TEXT.finditer(code) if len(x := m[0][1:-1]) > 3 and x not in said}
+    return sorted(out, key=len, reverse=True)
+
+
+def _hushed(v, keys: list[str]):
     """What went in can be a text of the code itself, and somebody may have written a key there."""
     if isinstance(v, str):
-        return tools.hush(v)
+        for x in keys:
+            v = v.replace(x, "…")
+        return tools.hush(v[:2000])
     if isinstance(v, (list, tuple)):
-        return [_hushed(x) for x in v]
-    return {_hushed(k): _hushed(x) for k, x in v.items()} if isinstance(v, dict) else v
+        return [_hushed(x, keys) for x in v]
+    return {_hushed(k, keys): _hushed(x, keys) for k, x in v.items()} if isinstance(v, dict) else v
 
 
 def _calls(a: tuple, b: tuple) -> bool:
