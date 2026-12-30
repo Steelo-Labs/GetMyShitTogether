@@ -63,7 +63,7 @@ NEAR = 3  # lines that are read together with this one
 GAP = 2.5  # a block that is so much less likely than the best one of its file is left out
 CLOSER = 6  # blocks of a file whose meaning is looked at
 # Of the likeliest files the code is shown, with who uses it and its test: how many places in each, and how many lines for a place. Of the others one line
-SHOWN = ((3, 5),) * 4 + ((2, 5),) * 6
+SHOWN = ((4, 5),) * 2 + ((3, 4),) * 2 + ((1, 4),) * 6
 WIDTH = 110  # of a line
 _TAIL = re.compile(
     r"^\s*(?:co-authored-by|signed-off-by|reviewed-by|change-id):.*$|\b(?:fix(?:es|ed)?|closes?d?|resolves?d?|refs?)\b:?[ \t]+(?=#\d|https?://)|https?://\S+|<!--.*?-->|\(#\d+\)|#\d+",
