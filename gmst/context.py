@@ -437,10 +437,8 @@ class Place:
             self.tested[i] = dict(sorted(some.items(), key=lambda x: (-x[1], x[0])))
         return self.tested[i]
 
-    def rank(
-        self, question: str, sides: dict[str, dict[int, float]] | None = None, sure: tuple[int, ...] = ()
-    ) -> list[tuple[int, float]]:
-        """All files that anything speaks for, the best first. That one is new, or long, is no reason by itself. Those that are sure to change say which others go with them."""
+    def rank(self, question: str, sides: dict[str, dict[int, float]] | None = None) -> list[tuple[int, float]]:
+        """All files that anything speaks for, the best first. That one is new, or long, is no reason by itself."""
         sides = sides if sides is not None else self.sides(question)
 
         def score() -> Counter:
@@ -456,7 +454,7 @@ class Place:
             return []
         best = score().most_common(8)
         high = best[0][1] if best else 0
-        near = dict.fromkeys(sure, 1.0) or {i: math.exp(s - high) for i, s in best}
+        near = {i: math.exp(s - high) for i, s in best}
         sides["together"] = self.together(near)
         sides["tests"], sides["uses"], sides["used"] = Counter(), Counter(), Counter()
         for i, s in near.items():
