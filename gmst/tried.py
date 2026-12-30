@@ -752,6 +752,14 @@ def fails(put: list[list], one: list, two: list) -> list[dict]:
     ]
 
 
+def checks(put: list[list], one: list, two: list) -> bool:
+    """Of a kind that both take, such as text, does one turn down most of what the other works with? Then it is there to check."""
+    kind = [tuple(type(x).__name__ for x in args) for args in put]
+    some = [(k, a is not None and b is not None) for k, a, b in zip(kind, one, two) if a is not None or b is not None]
+    either, both = Counter(k for k, _ in some), Counter(k for k, good in some if good)
+    return any(either[k] >= ENOUGH and n < 0.3 * either[k] for k, n in both.items())
+
+
 def own(codes: tuple[str, str], count: int) -> list[list]:
     """Inputs made from what the two speak of: a function that does something about “`” has to be given one."""
     texts, signs, numbers = [], [], []
@@ -902,6 +910,8 @@ def find(
     for n, (i, j, (_, both)) in enumerate(maybe):
         one, two = twice[2 * n] or [], twice[2 * n + 1] or []
         put = inputs(some[i][2])
+        if checks(put, gave[i], gave[j]):
+            continue
         other = apart(more[str(n)], one, two) + apart(put, gave[i], gave[j])
         lost = fails(put + more[str(n)], gave[i] + one, gave[j] + two) if one and two else fails(put, gave[i], gave[j])
         both += sum(a is not None and b is not None for a, b in zip(one, two))
