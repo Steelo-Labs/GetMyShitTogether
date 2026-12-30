@@ -945,8 +945,16 @@ def _where(got: dict) -> int:
             print(clean(f"   its tests: {short(f['tests'], 3)}"))
         if f["along"]:
             print(clean(f"   often changes along with: {short(f['along'], 3)}"))
+    if got["also"]:
+        print("\nLESS LIKELY, by folder")
+        folders: dict[str, list[str]] = {}
+        for p in got["also"]:
+            folder, _, name = p.rpartition("/")
+            folders.setdefault(folder, []).append(name)
+        for folder, names in folders.items():
+            print(clean(f"   {folder or '.'}: {', '.join(names)}"))
     if got["like"]:
-        print("\nCHANGES LIKE THIS ONE, made before (git show ID)")
+        print("\nCHANGES LIKE THIS ONE, made before: what they did is there already (git show ID)")
         for c in got["like"]:
             print(clean(f"   {c['commit']} {c['said']}: {short(c['files'], 5)}"))
     if got["shallow"] or not got["past"]:
