@@ -954,7 +954,9 @@ def _where(got: dict) -> int:
         for folder, names in folders.items():
             print(clean(f"   {folder or '.'}: {', '.join(names)}"))
     if got["like"]:
-        print("\nCHANGES LIKE THIS ONE, made before: what they did is there already (git show ID)")
+        print(
+            "\nCHANGES LIKE THIS ONE, made before (git show ID). Look whether what they did is still there: then it is not what is asked for"
+        )
         for c in got["like"]:
             print(clean(f"   {c['commit']} {c['said']}: {short(c['files'], 5)}"))
     if got["shallow"] or not got["past"]:

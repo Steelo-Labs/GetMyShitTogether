@@ -186,6 +186,14 @@ def test_what_comes_after_the_list_is_named_by_folder(tmp_path, monkeypatch, cap
     assert context.ask(str(path), "a lamp that can be dimmed", most=40)["also"] == []
 
 
+def test_it_does_not_claim_that_an_earlier_change_is_still_there(garden, capsys):
+    write(garden, {"src/theme.ts": "export const dark = true;\n"}, "Add a dark mode to the theme")
+    write(garden, {"src/theme.ts": "export const light = true;\n"}, "Take the dark mode out of the theme")
+    assert main(["context", "Add a dark mode to the theme", "--in", str(garden)]) == 0
+    head = next(x for x in capsys.readouterr().out.split("\n") if x.startswith("CHANGES LIKE THIS ONE"))
+    assert "Look whether" in head and "is there already" not in head
+
+
 def test_more_files_that_nothing_speaks_for_than_it_shows(garden):
     """Files that only once changed along are passed over, however many there are, and the ones behind them are still told."""
     write(garden, {f"src/odd{n}.ts": f"export const q{n} = {n};\n" for n in range(60)}, "Many")

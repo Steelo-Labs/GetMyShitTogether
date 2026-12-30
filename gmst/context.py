@@ -32,7 +32,7 @@ LIKE = 40  # so many changes that are most like this one have a say
 GOES_ON = (
     "This has searched all the code and its history for you, so do not do that again: judge from what is here. "
     "Most often what changes is among these files, but not always, and not all of them change. "
-    "If the first one does already what is asked, it is the next one that is like it. "
+    "If the first one does already what is asked, look whether it is meant for another one that is like it. "
     "Open a file only at the lines that you need. Search on only for a name that you saw here and that has no place in the list."
 )
 NOTHING = "Nothing here speaks of this. Say it in other words, or in those that the code uses."
