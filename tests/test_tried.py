@@ -317,6 +317,25 @@ def test_an_input_that_only_one_can_work_with_is_told(tmp_path, monkeypatch):
     assert pair["same"] < pair["of"] and [] in [x for o in pair["other"] if o.get("fails") for x in o["in"]]
 
 
+def test_one_that_turns_most_of_it_down_is_there_to_check(tmp_path, monkeypatch):
+    """It gave the same as one that only trims, for the few that it lets through."""
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    trim = "def trim(value):\n    return str(value or '').strip()\n"
+    number = "def number(value):\n    text = str(value or '').strip()\n    if not text.lstrip('-').isdigit():\n        raise ValueError(text)\n    return text\n"
+    other = "def bare(raw):\n    if not raw:\n        return ''\n    return str(raw).strip()\n"
+    sets = tried.find(made(tmp_path / "r", "\n\n".join((trim, number, other))))["sets"]
+    assert [sorted(e["name"] for e in x["items"]) for x in sets] == [["bare", "trim"]]
+
+
+def test_two_for_text_are_one_job_whatever_they_do_with_a_list(tmp_path, monkeypatch):
+    """One raises for a list of numbers and the other does not. For text they are the same, and that is what they are for."""
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    one = "def turn_round(s):\n    return ''.join(reversed(s))\n"
+    two = "def backwards(text):\n    out = ''\n    for c in text:\n        out = f'{c}{out}'\n    return out\n"
+    (pair,) = tried.find(made(tmp_path / "r", f"{one}\n\n{two}"))["sets"]
+    assert sorted(e["name"] for e in pair["items"]) == ["backwards", "turn_round"]
+
+
 def test_one_that_changes_what_it_was_given_is_not_the_same(tmp_path, monkeypatch):
     monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
     two = "def a(rows):\n    rows.sort()\n    return rows\n\n\ndef b(rows):\n    return sorted(rows)\n"
