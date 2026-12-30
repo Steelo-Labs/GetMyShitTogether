@@ -907,17 +907,40 @@ def _context(a, line) -> int:
     return _where(got)
 
 
+USUAL = {
+    "index",
+    "route",
+    "page",
+    "layout",
+    "__init__",
+    "main",
+    "mod",
+    "types",
+    "utils",
+    "views",
+    "models",
+}  # these stand in many folders
+
+
 def _where(got: dict) -> int:
     if not got["files"]:
         print(context.NOTHING)
         return 1
     print(f"WHERE THIS CHANGE GOES, the likeliest file first, out of {got['of']:,}.\n{context.GOES_ON}")
+    if got["strange"]:
+        print(
+            clean(
+                f"THIS IS A GUESS. The code and its history have none of these words: {', '.join(got['strange'][:8])}. "
+                "Ask again in words that the code uses, or look in settings and texts, which were not read."
+            )
+        )
     number = {f["path"]: n for n, f in enumerate(got["files"], 1)}
 
     def short(some: list[str], most: int) -> str:
         """Those in the list by their number, as their path stands there, and of the others the name alone."""
         some = sorted(some, key=lambda p: number.get(p, 99))
-        out = ", ".join(f"[{number[p]}]" if p in number else p.rsplit("/", 1)[-1] for p in some[:most])
+        plain = lambda p: "/".join(p.split("/")[-1 - (p.rsplit("/", 1)[-1].split(".")[0] in USUAL) :])  # noqa: E731
+        out = ", ".join(f"[{number[p]}]" if p in number else plain(p) for p in some[:most])
         return out + (f" and {len(some) - most:,} more" if len(some) > most else "")
 
     rest = False
@@ -941,6 +964,8 @@ def _where(got: dict) -> int:
             print(clean(f"   also here: {', '.join(more)}"))
         if f["users"]:
             print(clean(f"   used by: {short(f['users'], 5)}"))
+        if f["uses"]:
+            print(clean(f"   it uses: {short(f['uses'], 5)}"))
         if f["tests"]:
             print(clean(f"   its tests: {short(f['tests'], 3)}"))
         if f["along"]:
@@ -959,6 +984,7 @@ def _where(got: dict) -> int:
         )
         for c in got["like"]:
             print(clean(f"   {c['commit']} {c['said']}: {short(c['files'], 5)}"))
+    print("\nBEFORE YOU ANSWER\n" + "\n".join(f"   {x}" for x in context.LAST))
     if got["shallow"] or not got["past"]:
         print("The history is not all here, and that is half of what it goes by: git fetch --unshallow")
     if got["unread"]:

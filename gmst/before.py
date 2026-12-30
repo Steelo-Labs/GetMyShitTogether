@@ -17,6 +17,7 @@ import ast
 import os
 import posixpath
 import re
+import sys
 import textwrap
 import time
 from collections import Counter, defaultdict
@@ -25,7 +26,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 18  # goes up when what is kept has another shape
+ORDER = 19  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -417,6 +418,7 @@ def look(
         "at": time.time(),
         "took": round(time.time() - began, 1),
         "items": items,
+        "loads": _loads(known, texts, {p for p, *_ in every}),
         "unread": dict(unread.most_common()),
         "files": len(want),
         "model": None,
@@ -425,6 +427,83 @@ def look(
     work.save("before-files " + home, {"order": ORDER, "files": files})
     work.save("before " + home, result)
     return result
+
+
+_BRINGS = re.compile(
+    r"""\b(?:from|import)\s*(?:\(\s*)?["']([^"'\s]{1,200})["']|<(?:script|link)\b[^>]{0,200}?\b(?:src|href)=["']([^"'\s]{1,200})["']"""
+)
+_ENDS = ("", ".ts", ".js", ".tsx", ".jsx", ".vue", ".svelte", "/index.ts", "/index.js")
+
+
+def _is_own(where: str, found: str, path: str, there: set[str], needs: set[str]) -> bool:
+    """Is this the file that a Python import means? `import logging` in a test is not app/core/logging.py."""
+    if where.startswith("."):
+        return True
+    parts = where.split(".")
+    root = found.removesuffix(".py").removesuffix("/__init__").removesuffix("/".join(parts)).rstrip("/")
+    if not root:
+        return True
+    if f"{root}/__init__.py" in there or parts[0] in sys.stdlib_module_names or len(parts) == 1 and parts[0] in needs:
+        return False
+    if len(parts) == 1:  # a script takes what stands next to it, and little else
+        return f"{path}/".startswith(root + "/")
+    around = posixpath.dirname(root)  # src/shop/till.py is shop.till for all that stands beside src
+    return not around or path.startswith(around + "/")
+
+
+def _loads(known: unused.Repo, texts: dict[str, str], there: set[str]) -> dict[str, list[str]]:
+    """Which file loads which. The code in a page, such as Beds.vue, was read as Beds.vue.ts, and what loads a page is found here."""
+
+    def real(path: str) -> str:
+        page = path.removesuffix(".ts")
+        return page if posixpath.splitext(page)[1] in unused.PAGES and page in there else path
+
+    needs = {x.lower().replace("-", "_") for x in known.needs}
+    out: dict[str, set[str]] = defaultdict(set)
+    for i, f in enumerate(known.files):
+        if f.ext == ".py":
+            out[f.path] |= {
+                path
+                for where in f.takes
+                for j in known.means(f, where)
+                if _is_own(where, path := known.files[j].path, f.path, there, needs)
+            }
+        else:
+            out[real(f.path)] |= {real(known.files[j].path) for j in known.loads(i)}
+    asks = [
+        (real(f.path), where) for f in known.files for where in f.takes if posixpath.splitext(where)[1] in unused.PAGES
+    ]
+    asks += [
+        (path, m[1] or m[2])
+        for path, text in texts.items()
+        if posixpath.splitext(path)[1] in unused.PAGES
+        for m in _BRINGS.finditer(text)
+    ]
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for p in there:
+        by_name[posixpath.basename(p)].append(p)
+    for path, where in asks:
+        where, here = where.split("?")[0], posixpath.dirname(path)
+        if where[:1] == "." or posixpath.splitext(path)[1] in (".html", ".htm"):
+            # "/src/main.ts" in a page begins at the folder of the page, or at the top
+            roots = [posixpath.join(here, where.lstrip("/"))] + [where.lstrip("/")] * (where[:1] == "/")
+            some = [p for r in roots for e in _ENDS if (p := posixpath.normpath(r) + e) in there]
+        else:  # @/parts/Bed.vue: the file that ends so, of several the one that stands closest
+            tail = where.lstrip("@~$/")
+            near = [p for e in _ENDS[:7] for p in by_name.get(posixpath.basename(tail) + e, ())[:300]]
+            some = [
+                p
+                for p in near
+                if f"/{p}".removesuffix(posixpath.splitext(p)[1]).endswith("/" + posixpath.splitext(tail)[0])
+            ]
+            some = (
+                sorted(some, key=lambda p: (-len(posixpath.commonprefix([p, path])), p))
+                if "/" in tail
+                else some[:1] * (len(some) == 1)
+            )
+        if some:
+            out[path].add(some[0])
+    return {k: sorted(v - {k}) for k, v in out.items() if v - {k}}
 
 
 def _mean(result: dict, before: dict | None, progress: Progress, cancelled: Callable[[], bool]) -> None:
