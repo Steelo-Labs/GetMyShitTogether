@@ -25,7 +25,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 18  # goes up when what is kept has another shape
+ORDER = 19  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -417,6 +417,11 @@ def look(
         "at": time.time(),
         "took": round(time.time() - began, 1),
         "items": items,
+        "loads": {
+            f.path: some
+            for i, f in enumerate(known.files)
+            if (some := sorted(known.files[j].path for j in known.loads(i)))
+        },
         "unread": dict(unread.most_common()),
         "files": len(want),
         "model": None,
