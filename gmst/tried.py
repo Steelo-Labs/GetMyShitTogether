@@ -753,11 +753,15 @@ def fails(put: list[list], one: list, two: list) -> list[dict]:
 
 
 def checks(put: list[list], one: list, two: list) -> bool:
-    """Of a kind that both take, such as text, does one turn down most of what the other works with? Then it is there to check."""
-    kind = [tuple(type(x).__name__ for x in args) for args in put]
-    some = [(k, a is not None and b is not None) for k, a, b in zip(kind, one, two) if a is not None or b is not None]
-    either, both = Counter(k for k, _ in some), Counter(k for k, good in some if good)
-    return any(either[k] >= ENOUGH and n < 0.3 * either[k] for k, n in both.items())
+    """Of the texts that both take, does one turn down most of what the other works with? Then it is there to check, and that is another job.
+
+    Texts alone: that one of two can also do something with a list of numbers says how it was written, and not what it is for.
+    """
+    some = [
+        (a is not None, b is not None) for args, a, b in zip(put, one, two) if all(isinstance(x, str) for x in args)
+    ]
+    either, both = sum(a or b for a, b in some), sum(a and b for a, b in some)
+    return either >= ENOUGH and 0 < both < 0.3 * either
 
 
 def own(codes: tuple[str, str], count: int) -> list[list]:
