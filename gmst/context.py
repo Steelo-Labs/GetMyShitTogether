@@ -471,7 +471,7 @@ class Place:
 
 
 def _line(text: str) -> str:
-    text = tools.hush(text.rstrip())
+    text = tools.hush(text.rstrip().expandtabs(2))  # a tab is no sign that may go to a terminal as it is
     return text[:WIDTH] + "…" if len(text) > WIDTH else text
 
 

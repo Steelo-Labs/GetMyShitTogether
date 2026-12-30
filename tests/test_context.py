@@ -250,6 +250,10 @@ def test_more_files_that_nothing_speaks_for_than_it_shows(garden):
     assert [f["path"] for f in context.answer(place, "water a bed", 2)["files"]] == ["src/beds.ts"]
 
 
+def test_code_with_tabs_can_be_read():
+    assert context._line("\tif (a) {\t// so") == "  if (a) {  // so"
+
+
 def test_one_long_line_takes_no_time():
     start = time.monotonic()
     context._outer(["a(" + "){" * 40_000 + "x", "    hit"], 2)
