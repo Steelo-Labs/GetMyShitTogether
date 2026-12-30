@@ -7,7 +7,7 @@ import time
 import pytest
 from made import run, write
 
-from gmst import context, git, meaning, work
+from gmst import before, context, git, meaning, work
 from gmst.cli import main
 
 pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
@@ -115,7 +115,7 @@ def test_what_nobody_ever_spoke_of_has_no_answer(garden, capsys, monkeypatch):
     monkeypatch.setattr(meaning, "ready", lambda: False)
     assert not names(garden, "xylophone quux")
     assert main(["context", "xylophone quux", "--in", str(garden)]) == 1
-    assert "Nothing here speaks of this" in capsys.readouterr().out
+    assert "Nothing in the code here speaks of this" in capsys.readouterr().out
     main(["context", "xylophone quux", "--in", str(garden), "--json"])
     assert json.loads(capsys.readouterr().out)["next"] == context.NOTHING
     for f in context.ask(str(garden), "frost")["files"]:  # and each file in an answer has its reason
@@ -125,7 +125,7 @@ def test_what_nobody_ever_spoke_of_has_no_answer(garden, capsys, monkeypatch):
 def test_words_that_stand_nowhere_get_no_sure_answer(garden, capsys):
     """With the language model something always means nearly the same as anything."""
     assert main(["context", "xylophone quux", "--in", str(garden)]) == 1
-    assert "Nothing here speaks of this" in capsys.readouterr().out
+    assert "Nothing in the code here speaks of this" in capsys.readouterr().out
     assert main(["context", "frost xylophone quux zebra", "--in", str(garden)]) == 0
     said = capsys.readouterr().out
     assert "THIS IS A GUESS" in said and "xylophone, quux, zebra" in said.split("GUESS")[1].split("\n")[0]
@@ -162,6 +162,79 @@ def test_a_file_stands_with_its_tests_and_with_what_it_uses(tmp_path, monkeypatc
     got = context.answer(place, "make the greeting shorter")
     first = next(f for f in got["files"] if f["path"] == "src/llm/prompts.py")
     assert first["uses"] == ["src/llm/limits.py"] and first["tests"][0] == "tests/test_llm_prompts.py"
+
+
+@pytest.fixture
+def loads(tmp_path, monkeypatch):
+    """Which file loads which, in a project of these files."""
+    monkeypatch.setenv("GMST_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(meaning, "ready", lambda: False)
+
+    def go(files):
+        repo = tmp_path / "shop"
+        repo.mkdir()
+        run(repo, "init", "-q", "-b", "main")
+        write(repo, files, "First version")
+        return before.look(str(repo))["loads"]
+
+    return go
+
+
+def test_a_package_from_elsewhere_is_no_file_of_the_same_name(loads):
+    got = loads(
+        {
+            "app/__init__.py": "",
+            "app/core/__init__.py": "",
+            "app/core/logging.py": "A = 1\n",
+            "app/core/till.py": "from . import logging\n",
+            "app/services/stripe.py": "B = 1\n",
+            "app/pay.py": "from app.services import stripe\n",
+            "tests/test_cart.py": "import logging\nimport stripe\n\n\ndef test_it():\n    pass\n",
+            "src/shop/__init__.py": "",
+            "src/shop/tax.py": "C = 1\n",
+            "tests/test_tax.py": "from shop.tax import C\n\n\ndef test_it():\n    assert C\n",
+        }
+    )
+    assert "tests/test_cart.py" not in got
+    assert "app/core/logging.py" in got["app/core/till.py"] and "app/services/stripe.py" in got["app/pay.py"]
+    assert "src/shop/tax.py" in got["tests/test_tax.py"]
+
+
+def test_what_a_page_loads(loads):
+    got = loads(
+        {
+            "index.html": '<script src="./boot.js"></script><script type="module" src="/src/main.ts"></script>',
+            "boot.js": "export const a = 1;\n",
+            "src/main.ts": 'import App from "./App.vue";\nexport const app = App;\n',
+            "src/App.vue": '<script setup lang="ts">\nimport { a } from "../boot.js";\nimport { use } from "./composables";\n</script>\n<template>{{ a }}{{ use }}</template>\n',
+            "src/composables/index.ts": "export const use = 1;\n",
+            "src/lib/Bed.svelte": "<p>bed</p>\n",
+            "src/Page.svelte": '<script>\nimport Bed from "$lib/Bed.svelte";\n</script>\n<Bed />\n',
+        }
+    )
+    assert got["index.html"] == ["boot.js", "src/main.ts"]
+    assert got["src/main.ts"] == ["src/App.vue"]
+    assert got["src/App.vue"] == ["boot.js", "src/composables/index.ts"]
+    assert got["src/Page.svelte"] == ["src/lib/Bed.svelte"]
+
+
+def test_a_page_of_spaces_takes_no_time():
+    began = time.time()
+    assert not before._BRINGS.findall("from" + " " * 300_000 + "import" + " " * 300_000)
+    assert time.time() - began < 5
+
+
+def test_a_name_in_other_letters_is_compared_as_a_whole():
+    bank, garden, both = (context._parts(p) for p in ("tests/test_банк.py", "src/сад.py", "src/банк.py"))
+    assert not context._after(bank, garden, "src/сад.py") and context._after(bank, both, "src/банк.py") == 3
+    assert context._parts("src/+.py") != context._parts("src/$.py")
+
+
+def test_a_word_that_is_a_part_of_a_name_is_no_stranger(garden, capsys):
+    write(garden, {"src/pay.ts": "export class PayPalClient {}\n"}, "Money")
+    assert names(garden, "paypal timeout")[0] == "src/pay.ts"
+    assert main(["context", "paypal timeout", "--in", str(garden)]) == 0
+    assert "paypal" not in capsys.readouterr().out.split("GUESS")[-1].split("\n")[0]
 
 
 def test_another_folder_of_the_same_repository_reads_nothing_again(garden, tmp_path, monkeypatch):

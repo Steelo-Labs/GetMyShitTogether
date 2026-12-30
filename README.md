@@ -315,7 +315,7 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 - **Up to twenty after those,** by their names alone, folder by folder.
 - **Changes like this one** that were made before, and which files they touched.
 
-It goes by what stands in the code, by which file loads which, by what your history says about each file, and by a small language model that runs on your computer. When the words of your question stand nowhere in the project, it says so, and gives no list that only looks sure. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong.
+It goes by what stands in the code, by which file loads which, by what your history says about each file, and by a small language model that runs on your computer. When the words of your question stand nowhere in the code and its history, it says so, and gives no list that only looks sure. It reads code and pages, and not settings, documents or translations. Use the words of the issue. The more the messages of your commits say, the better it gets. `--json` is for programs. It can be wrong.
 
 For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`. It has searched the code and the history, so go on from what it shows, and search on only for what is missing there.”
 

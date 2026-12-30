@@ -42,7 +42,7 @@ LAST = (
     "If the first one does already what is asked, look whether it is meant for another one that is like it.",
     "If a text, a link or a name is replaced everywhere, search once for all the places where it stands, in scripts and pages too.",
 )
-NOTHING = "Nothing here speaks of this. Say it in other words, or in those that the code uses."
+NOTHING = "Nothing in the code here speaks of this. Say it in other words, or in those that the code uses. Settings and texts, such as JSON and Markdown, were not looked at."
 MOST = 25  # files in an answer
 ALSO = 20  # and so many after them, by their names alone
 BODY = 0.4  # a word that is only in the longer description counts for so much of one in the first line
@@ -81,7 +81,7 @@ _TAIL = re.compile(
 )
 _KIND = re.compile(r"^(?:feat|fix|refactor|perf|chore|style|test|docs|build|ci|revert)(\([^)]*\))?!?:\s*", re.I)
 _PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+")
-_PIECE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+_PIECE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\d_a-zA-Z]+")
 _TAKES = re.compile(
     r"\s*(?:import\b|from\s+\S+\s+import\b|export\s.*\sfrom\s|\}\s*from\s|[\w$]+,$|#|//|/?\*|\"{3}|'{3})"
 )  # these name things, and do nothing
@@ -164,7 +164,8 @@ def _called(path: str) -> frozenset[str]:
 
 def _parts(path: str) -> tuple[str, ...]:
     """The words of the name of a file in their order, without what makes it a test: test_llm_prompts.py is about llm, prompts."""
-    some = tuple(x.lower() for x in _PIECE.findall(os.path.basename(path).split(".")[0]))
+    name = os.path.basename(path).split(".")[0]
+    some = tuple(x.lower() for x in _PIECE.findall(name)) or (name,)
     while len(some) > 1 and some[0] in ("test", "tests"):
         some = some[1:]
     while len(some) > 1 and some[-1] in ("test", "tests", "spec"):
@@ -296,8 +297,12 @@ class Place:
 
         self.asked = {w: rare(w, len(self.terms.get(w, ())), len(self.files)) for w in asked}
         here = lambda w: w in self.terms or w in self.often or any(w in words for words in self.title)  # noqa: E731
-        self.strange = [w for w in asked if w in first and not here(w)]
-        self.known = len(self.strange) < len(asked) and any(map(here, asked))
+        spelled = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}
+        self.parts = {
+            w: some for w in asked if w in first and not here(w) and (some := self._within(spelled.get(w, w)))
+        }
+        self.strange = [w for w in asked if w in first and not here(w) and w not in self.parts]
+        self.known = len(self.strange) < len(first) or any(map(here, asked))
 
         text, name, makes = Counter(), Counter(), Counter()
         for w in asked:
@@ -306,6 +311,9 @@ class Place:
             for i, n in some.items():
                 text[i] += weight * n * 2.2 / (n + 1.2 * (0.4 + 0.6 * self.long[i] / self.usual))
             some = [i for i, words in enumerate(self.title) if w in words]
+            for i in some:
+                name[i] += rare(w, len(some), len(self.files))
+        for w, some in self.parts.items():
             for i in some:
                 name[i] += rare(w, len(some), len(self.files))
         items, self.hit = self.found["items"], {}
@@ -331,6 +339,12 @@ class Place:
         out["fresh"] = {i: 0.5 ** ((self.now - when) / (YEAR / 4)) for i, when in self.last.items()}
         out["size"] = {i: math.log1p(n) / 12 for i, n in enumerate(self.long)}
         return out
+
+    def _within(self, word: str) -> set[int]:
+        """The files with a name that has this in it, written together with others or in two parts: paypal is in PayPalClient."""
+        word = word.lower()
+        some = {self.at.get(e["path"], -1) for e in self.found["items"] if word in e["name"].lower()}
+        return (some | {i for i, p in enumerate(self.files) if word in p.lower()}) - {-1}
 
     def _like(self, weight: dict[str, float]) -> list[tuple[int, float]]:
         """The changes that were described in the same words."""
@@ -571,7 +585,9 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         if len(also) == ALSO:
             break
         path = place.files[i]
-        spoken = [asked[w] for w in rare if i in place.terms.get(w, ()) or w in place.title[i]][:6]
+        spoken = [
+            asked[w] for w in rare if i in place.terms.get(w, ()) or w in place.title[i] or i in place.parts.get(w, ())
+        ][:6]
         changes = [
             {"commit": place.past[k][0], "said": place.past[k][2].split("\n")[0][:120]}
             for k in like

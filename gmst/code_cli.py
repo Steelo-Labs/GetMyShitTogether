@@ -930,7 +930,8 @@ def _where(got: dict) -> int:
     if got["strange"]:
         print(
             clean(
-                f"THIS IS A GUESS. Nothing here has these words: {', '.join(got['strange'][:8])}. Ask again in words that the code uses."
+                f"THIS IS A GUESS. The code and its history have none of these words: {', '.join(got['strange'][:8])}. "
+                "Ask again in words that the code uses, or look in settings and texts, which were not read."
             )
         )
     number = {f["path"]: n for n, f in enumerate(got["files"], 1)}
