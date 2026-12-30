@@ -92,6 +92,21 @@ def test_one_that_never_ends_does_not_stop_the_rest(monkeypatch):
     assert one is None and two[0] == '["", "", 1]'
 
 
+def test_one_that_ran_out_of_time_gets_a_second_go(monkeypatch):
+    """The same repository gave another answer when the computer was busy."""
+    real, rounds = tried._run, []
+
+    def busy(command, job):
+        got = real(command, job)
+        rounds.append(len(job["code"]))
+        return {} if len(rounds) == 1 else got
+
+    monkeypatch.setattr(tried, "_run", busy)
+    monkeypatch.setattr(tried, "ATONCE", 1)
+    some = list(tried.python("def twice(a):\n    return a + a\n").values())
+    assert tried.answers(some)[0] and rounds == [1, 1]
+
+
 def test_the_program_that_runs_them_cannot_take_what_it_may_not(monkeypatch):
     """The reading before it is the first lock, and this is the second."""
     code = "import os\ndef f(a):\n    return os.getcwd()\n"

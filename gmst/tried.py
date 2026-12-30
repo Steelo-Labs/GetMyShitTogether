@@ -39,6 +39,7 @@ from .scan import Cancelled, Progress
 LONGEST = 80  # lines of a function that is tried
 WAIT = 1.0  # seconds without a word: this one hangs, on with the next
 ATONCE = 4  # programs
+AGAIN = 20  # so many that ran out of time get a second go
 MEMORY = 512 << 20  # bytes for each
 MOST = 4000  # functions of one language
 ENOUGH = 12  # so many inputs that both could work with
@@ -842,14 +843,18 @@ def answers(some: list[tuple], own: dict[str, list[list]] | None = None, repo: s
             "inputs": own or {str(n): inputs(n) for n in (1, 2, 3, 4)},
         }
         command = [at, *_SHUT, "-e", _JS] if js else _python()
-        parts = [of[k::ATONCE] for k in range(ATONCE)]
+        parts, late = [of[k::ATONCE] for k in range(ATONCE)], []
         with ThreadPoolExecutor(ATONCE) as pool:
             for part, got in zip(
                 parts,
                 pool.map(lambda p: _run(command, job | {"code": [some[i] for i in p]}), parts),
             ):
+                late += [i for k, i in enumerate(part) if k not in got]
                 for i, one in got.items():
                     out[part[i]] = one if any(x is not None for x in one) else None
+        # On a busy computer one that is quick can run out of time too. Alone it gets a second go
+        for i, one in _run(command, job | {"code": [some[i] for i in late[:AGAIN]]}).items():
+            out[late[i]] = one if any(x is not None for x in one) else None
     return out
 
 
