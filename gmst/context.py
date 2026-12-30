@@ -30,10 +30,16 @@ YEAR = 365 * 86_400
 LIKE = 40  # so many changes that are most like this one have a say
 # Agents that got a list of files alone stopped too soon, or opened each of them. So it shows the code, and says what it did not look at.
 GOES_ON = (
-    "This has searched all the code and its history for you, so do not do that again: judge from what is here. "
+    "This has searched all the code and its history for you, so do not search again for what is here: judge from it. "
     "Most often what changes is among these files, but not always, and not all of them change. "
-    "If the first one does already what is asked, look whether it is meant for another one that is like it. "
-    "Open a file only at the lines that you need. Search on only for a name that you saw here and that has no place in the list."
+    "Open a file only at the lines that you need."
+)
+# They took the first two or three and left out one that they had seen. So this comes last, when the files have been read.
+LAST = (
+    "Go once through all the files above, not only the first ones: without which of them would the change be half done?",
+    "Look under each one that changes: its test, who uses it, and what it uses, such as its types, checks and settings, may have to change with it.",
+    "If the first one does already what is asked, look whether it is meant for another one that is like it.",
+    "If a text, a link or a name is replaced everywhere, search once for all the places where it stands, in scripts and pages too.",
 )
 NOTHING = "Nothing here speaks of this. Say it in other words, or in those that the code uses."
 MOST = 25  # files in an answer
@@ -53,6 +59,8 @@ WEIGHT = {
     "fresh": 0.35,
     "size": 0.2,
     "together": 0.9,
+    "tests": 0.7,
+    "uses": 0.4,
 }
 MUCH = 0.35  # a change that is less like this one is not worth a look
 STEP = 40  # lines of a block at most: a function, or a part of a long one
@@ -71,6 +79,7 @@ _TAIL = re.compile(
 )
 _KIND = re.compile(r"^(?:feat|fix|refactor|perf|chore|style|test|docs|build|ci|revert)(\([^)]*\))?!?:\s*", re.I)
 _PART = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[^\W\d_a-zA-Z]+")
+_PIECE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _TAKES = re.compile(
     r"\s*(?:import\b|from\s+\S+\s+import\b|export\s.*\sfrom\s|\}\s*from\s|[\w$]+,$|#|//|/?\*|\"{3}|'{3})"
 )  # these name things, and do nothing
@@ -151,10 +160,27 @@ def _called(path: str) -> frozenset[str]:
     return frozenset(tools.terms(re.sub(r"^tests?[-_]|[-_.]?(?:tests?|spec)$", "", name)))
 
 
-def _bare(path: str) -> str:
-    """The name of a file without what makes it a test: test_user.py, user.spec.ts and User.tsx are about the same."""
-    name = os.path.basename(path).split(".")[0].lower()
-    return re.sub(r"[-_]", "", re.sub(r"^tests?[-_]|[-_]?(?:tests?|spec)$", "", name) or name)
+def _parts(path: str) -> tuple[str, ...]:
+    """The words of the name of a file in their order, without what makes it a test: test_llm_prompts.py is about llm, prompts."""
+    some = tuple(x.lower() for x in _PIECE.findall(os.path.basename(path).split(".")[0]))
+    while len(some) > 1 and some[0] in ("test", "tests"):
+        some = some[1:]
+    while len(some) > 1 and some[-1] in ("test", "tests", "spec"):
+        some = some[:-1]
+    return some
+
+
+def _after(test: tuple[str, ...], file: tuple[str, ...], path: str) -> int:
+    """Is this test called after this file? 3: just as it, 2: with its folder too (test_llm_prompts for llm/prompts), 1: it says more, 0: no."""
+    if test == file:
+        return 3
+    n = len(file)
+    if not n or test[:n] != file and test[-n:] != file:
+        return 0
+    rest = test[n:] if test[:n] == file else test[:-n]
+    if set(rest) <= {x.lower() for p in path.split("/")[:-1] for x in _PIECE.findall(p)}:
+        return 2
+    return int(n > 1)
 
 
 class Place:
@@ -185,9 +211,17 @@ class Place:
         for e in self.found["items"]:
             if (i := self.at.get(e["path"])) is not None:
                 self.uses[i].update(j for x in e["by"] if (j := self.at.get(x)) is not None and j != i)
-        self.stems: dict[str, list[int]] = defaultdict(list)
-        for i, p in enumerate(self.files):
-            self.stems[_bare(p)].append(i)
+        self.loads: dict[int, list[int]] = {}  # which file loads which
+        self.loaded: dict[int, list[int]] = defaultdict(list)
+        for p, brings in self.found["loads"].items():
+            if (i := self.at.get(p)) is not None:
+                self.loads[i] = [j for x in brings if (j := self.at.get(x)) is not None]
+                for j in self.loads[i]:
+                    self.loaded[j].append(i)
+        self.checks = [i for i, p in enumerate(self.files) if work.role(p) == "test"]
+        self.about = [_parts(p) for p in self.files]
+        self.called_so = Counter(self.about)
+        self.tested: dict[int, dict[int, float]] = {}
         self.past = [
             (id_, when, said(text), files)
             for id_, when, text, paths in past(repo, self.commit)
@@ -259,6 +293,9 @@ class Place:
             return math.log(1 + (n - k + 0.5) / (k + 0.5)) * (1 if w in first else BODY)
 
         self.asked = {w: rare(w, len(self.terms.get(w, ())), len(self.files)) for w in asked}
+        here = lambda w: w in self.terms or w in self.often or any(w in words for words in self.title)  # noqa: E731
+        self.strange = [w for w in asked if w in first and not here(w)]
+        self.known = len(self.strange) < len(asked) and any(map(here, asked))
 
         text, name, makes = Counter(), Counter(), Counter()
         for w in asked:
@@ -382,10 +419,21 @@ class Place:
         """Who uses what is in this file, those that use the most of it first."""
         return [j for j, _ in self.uses[i].most_common()] if i in self.uses else []
 
-    def twins(self, i: int) -> list[int]:
-        """The tests that are called after this file."""
-        same = self.stems[_bare(self.files[i])]
-        return [j for j in same if j != i and work.role(self.files[j]) == "test"] if len(same) <= 12 else []
+    def tests(self, i: int) -> dict[int, float]:
+        """The tests of this file, each with how often it changed along with the file in public projects: those that load it, and those that are called after it."""
+        if i not in self.tested:
+            near, path = set(self.loaded.get(i, ())), self.files[i]
+            usual = self.called_so[self.about[i]] > 3  # each folder has an index.ts, and its name alone says nothing
+            alone = (
+                0.16 if len(near) < 4 else 0.07 if len(near) < 9 else 0.02
+            )  # that it loads the file says less when many do
+            some = {}
+            for j in self.checks:
+                k = _after(self.about[j], self.about[i], path) if j != i else 0
+                if j in near or k and not usual:
+                    some[j] = (0.4 + 0.05 * k if k else alone) if j in near else 0.1
+            self.tested[i] = dict(sorted(some.items(), key=lambda x: (-x[1], x[0])))
+        return self.tested[i]
 
     def rank(self, question: str, sides: dict[str, dict[int, float]] | None = None) -> list[tuple[int, float]]:
         """All files that anything speaks for, the best first. That one is new, or long, is no reason by itself."""
@@ -400,9 +448,19 @@ class Place:
 
         if not any(s > 0 for side, some in sides.items() if side not in ("fresh", "size") for s in some.values()):
             return []
+        if not self.known:  # something always means nearly the same as anything, and that alone is no reason
+            return []
         best = score().most_common(8)
         high = best[0][1] if best else 0
-        sides["together"] = self.together({i: math.exp(s - high) for i, s in best})
+        near = {i: math.exp(s - high) for i, s in best}
+        sides["together"] = self.together(near)
+        sides["tests"], sides["uses"] = Counter(), Counter()
+        for i, s in near.items():
+            for j, n in self.tests(i).items():
+                sides["tests"][j] += s * n
+            for j in self.loads.get(i, ()):
+                sides["uses"][j] += s / math.log2(2 + len(self.loaded[j]))
+        sides["tests"], sides["uses"] = _top(sides["tests"]), _top(sides["uses"])
         speaks = {i for side, some in sides.items() if side not in ("fresh", "size") for i, s in some.items() if s > 0}
         return sorted(((i, s) for i, s in score().items() if i in speaks), key=lambda x: (-x[1], self.files[x[0]]))
 
@@ -490,6 +548,7 @@ def ask(
 
 def answer(place: Place, question: str, most: int = MOST) -> dict:
     best = place.rank(question)
+    first = tools.terms(question.split("\n")[0])
     asked = {t: w for w in reversed(re.findall(r"[^\W_]+", question)) for t in tools.terms(w)}
     rare = sorted(asked, key=lambda w: len(place.terms.get(w, ())))
     fits, shows = defaultdict(list), ("name", "line", "end", "kind", "does")
@@ -501,7 +560,7 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         if e["line"] and e["path"] not in fits:
             fits[e["path"]] = [{k: e[k] for k in shows}]
     like = sorted(place.like, key=lambda k: -place.like[k])[:LIKE]
-    top = [i for i, _ in best[:3]]
+    top, likely = [i for i, _ in best[:3]], dict(best)
     files, shown, also = [], [], []
     for i, _ in best:
         if len(also) == ALSO:
@@ -536,17 +595,19 @@ def answer(place: Place, question: str, most: int = MOST) -> dict:
         if len(shown) < len(SHOWN):
             shown.append((at, here))
             here["users"] = [place.files[j] for j in place.users(i)]
-            here["tests"] = [place.files[j] for j in place.twins(i)]
+            here["tests"] = [place.files[j] for j, n in place.tests(i).items() if n > 0.05]
+            here["uses"] = [place.files[j] for j in sorted(place.loads.get(i, ()), key=lambda j: -likely.get(j, 0))]
     place.meant([at for at, _ in shown], question)
     for (at, here), (spots, much) in zip(shown, SHOWN):
         here["code"] = _places(at, spots, much)
     return {
         "question": question,
-        "next": GOES_ON if files else NOTHING,
+        "next": " ".join([GOES_ON, *LAST]) if files else NOTHING,
         "repo": place.repo,
         "commit": place.commit,
         "files": files,
         "also": also,
+        "strange": [asked[w] for w in place.strange] if 2 * len(place.strange) > len(set(first)) else [],
         "like": [
             {
                 "commit": place.past[k][0],

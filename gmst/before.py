@@ -417,11 +417,7 @@ def look(
         "at": time.time(),
         "took": round(time.time() - began, 1),
         "items": items,
-        "loads": {
-            f.path: some
-            for i, f in enumerate(known.files)
-            if (some := sorted(known.files[j].path for j in known.loads(i)))
-        },
+        "loads": _loads(known, texts, {p for p, *_ in every}),
         "unread": dict(unread.most_common()),
         "files": len(want),
         "model": None,
@@ -430,6 +426,45 @@ def look(
     work.save("before-files " + home, {"order": ORDER, "files": files})
     work.save("before " + home, result)
     return result
+
+
+_BRINGS = re.compile(
+    r"""\b(?:from|import)\s*\(?\s*["']([^"'\s]{1,200})["']|<(?:script|link)\b[^>]{0,200}?\b(?:src|href)=["']([^"'\s]{1,200})["']"""
+)
+
+
+def _loads(known: unused.Repo, texts: dict[str, str], there: set[str]) -> dict[str, list[str]]:
+    """Which file loads which. A page, such as Beds.vue, is read by its words alone, so what it loads and who loads it is found here."""
+    out = {f.path: {known.files[j].path for j in known.loads(i)} for i, f in enumerate(known.files)}
+    asks = [(f.path, where) for f in known.files for where in f.takes if posixpath.splitext(where)[1] in unused.PAGES]
+    asks += [
+        (path, m[1] or m[2])
+        for path, text in texts.items()
+        if posixpath.splitext(path)[1] in unused.PAGES
+        for m in _BRINGS.finditer(text)
+    ]
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for p in there:
+        by_name[posixpath.basename(p)].append(p)
+    for path, where in asks:
+        where = where.split("?")[0]
+        folder, name = posixpath.split(posixpath.normpath(where))
+        near = where[:1] == "." or posixpath.splitext(path)[1] in (".html", ".htm")
+        folder = posixpath.normpath(posixpath.join(posixpath.dirname(path), folder)) if near else folder.lstrip("@~/")
+        some = [
+            p
+            for e in ("", ".ts", ".js", ".tsx", ".jsx", ".vue")
+            for p in by_name.get(name + e, ())
+            if (
+                posixpath.dirname(p) in (folder, "." * (not posixpath.dirname(p)))
+                if near
+                else f"/{posixpath.dirname(p)}".endswith("/" + folder)
+            )
+        ]
+        if some and (near or folder or len(some) == 1):  # of several the one that stands closest
+            best = max(some, key=lambda p: (len(posixpath.commonprefix([p, path])), p))
+            out.setdefault(path, set()).add(best)
+    return {k: sorted(v - {k}) for k, v in out.items() if v - {k}}
 
 
 def _mean(result: dict, before: dict | None, progress: Progress, cancelled: Callable[[], bool]) -> None:
