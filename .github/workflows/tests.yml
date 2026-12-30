@@ -1,6 +1,7 @@
 name: tests
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -23,4 +24,4 @@ jobs:
       - run: python packaging/model.py
       - run: ruff check
       - run: ruff format --check
-      - run: python -m pytest -q --cov=gmst --cov-report=term --cov-fail-under=80
+      - run: python -m pytest -q -n auto --durations=5 --cov=gmst --cov-report=term --cov-fail-under=80
