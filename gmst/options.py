@@ -434,6 +434,11 @@ def _write(sub) -> None:
         default="HEAD",
         help="the version after. Without it: what is committed here",
     )
+    s.add_argument(
+        "--public",
+        action="store_true",
+        help="only this version, beside public projects: for each count, how many of them it is better than",
+    )
     s.add_argument("--md", action="store_true", help="print it in Markdown, for a pull request")
     _program(s)
 

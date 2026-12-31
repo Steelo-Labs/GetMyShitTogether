@@ -1087,11 +1087,14 @@ def _compare(a, line) -> int:
     """Before and after, by the same counts."""
     if not (own := _one(a.repo)):
         return 2
-    got = compare.look(own, a.before, a.after, line)
+    if a.public and a.before:
+        raise ValueError("--public looks at one version: say it with --to, and leave out --from.")
+    got = compare.beside(own, a.after, line) if a.public else compare.look(own, a.before, a.after, line)
     line.end()
     if a.json:
         return as_data(got)
-    sys.stdout.write("\n".join(map(clean, compare.text(got, a.md).split("\n"))))
+    said = (compare.beside_text if a.public else compare.text)(got, a.md)
+    sys.stdout.write("\n".join(map(clean, said.split("\n"))))
     return 0
 
 

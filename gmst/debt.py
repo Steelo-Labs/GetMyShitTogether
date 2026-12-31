@@ -101,6 +101,8 @@ _GO_OFF = re.compile(
     r"^func (Test\w+)\([^)\n]*\)\s*\{[ \t]*\n(?:[ \t]*//[^\n]*\n)*[ \t]*t\.Skip(?:f|Now)?\(", re.M
 )  # as its very first step. Later it hangs on something
 
+OFF_IN = {*_OFF, ".go"}
+
 _HUSH = re.compile(
     r"(?://|/\*|#|\{/\*)[ \t]*(?:eslint-disable(?:-next-line|-line)?\b|@ts-(?:ignore|expect-error|nocheck)\b|biome-ignore\b|noqa\b|type:[ \t]*ignore\b|pyright:[ \t]*ignore\b|pylint:[ \t]*disable\b|ruff:[ \t]*noqa\b|"
     r"mypy:[ \t]*ignore-errors\b|ignore(?:_for_file)?:[ \t]*\w|nolint\b|shellcheck disable=|rubocop:disable\b|swiftlint:disable\b)|@SuppressWarnings\(|@Suppress\(|#\[allow\(|#pragma warning disable\b"
