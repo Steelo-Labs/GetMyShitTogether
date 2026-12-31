@@ -26,6 +26,7 @@ from collections.abc import Callable
 from functools import lru_cache
 
 from . import shape, work
+from .idle import Idle, _language
 from .walk import _ASKED, _BY_NAME, _STARTS, _WORD, Walk
 
 READS = shape.JS | {".dart", ".py"}
@@ -2555,180 +2556,7 @@ class Repo:
         return sees, told
 
     def _tell(self, first: set[tuple[int, int]], both: set[tuple[int, int]], abroad: dict[str, set[str]]) -> list[dict]:
-        files, dead = self.files, {}
-        for i, f in enumerate(files):
-            if (
-                f.role != "product"
-                and not (f.role == "tool" and f.exact and f.main and not self._loaded(f))
-                or f.made
-                or f.alone
-                or {"benchmark", "benchmarks"} & set(f.path.lower().split("/")[:-1])
-            ):  # what measures finds its parts by their names
-                continue
-            for k, p in enumerate(f.pieces):
-                if p.of < 0 and p.name in abroad.get(_language(f.ext), ()):
-                    continue
-                if (
-                    (i, k) in first
-                    or p.marked
-                    or p.kind == "extension"
-                    and not any(q.of == k for q in f.pieces)
-                    or p.of >= 0
-                    and (i, p.of) not in first
-                ):
-                    continue
-                dead[i, k] = "tests" if (i, k) in both else "nobody"
-        # What only unused things use goes with them, and is told there.
-        users: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
-        for i, k in dead:
-            f = files[i]
-            for name in set().union(*(q.names | q.parts for q in (f.pieces[k], *(q for q in f.pieces if q.of == k)))):
-                for x in (*self.top_of.get(f.swaps.get(name, (name,))[0], ()), *self.method.get(name, ())):
-                    if (
-                        x != (i, k)
-                        and x in dead
-                        and (dead[x], dead[i, k]) != ("tests", "nobody")
-                        and (  # what a test uses too stays when the other one goes, or the test fails
-                            x[0] in self.sees[i] or files[x[0]].pieces[x[1]].kind == "method"
-                        )
-                    ):
-                        users[x].add((i, k))
-        of: dict[int, list[int]] = defaultdict(list)
-        for i, k in dead:
-            of[i].append(k)
-        loaded = {
-            j for i, k in both if k < 0 for where in files[i].later for j in self.place(i, where)
-        }  # that would fail without the file
-        whole = {
-            i
-            for i, some in of.items()
-            if (not files[i].side or (i, -1) not in both and files[i].ext != ".py")
-            and not (files[i].exact and files[i].main)  # somebody can start it, whatever is in it
-            and i not in loaded
-            and all((i, k) in dead or p.of >= 0 for k, p in enumerate(files[i].pieces))
-        }
-        # What was made for the tests, and says so, is no question. Nor is a private thing that only it uses, and no test by itself.
-        named = set().union(
-            *(p.names | p.parts | p.says for f in files if f.role == "test" for p in (f.top, *f.pieces))
-        )
-        uses: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
-        for x, some in users.items():
-            for y in some:
-                uses[y].add(x)
-        left = {x for x, by in dead.items() if by == "tests" and x[0] not in whole and files[x[0]].pieces[x[1]].helps}
-        todo = list(left)
-        while todo:
-            for x in uses[todo.pop()] - left:
-                p = files[x[0]].pieces[x[1]]
-                if (
-                    dead[x] == "tests"
-                    and x[0] not in whole
-                    and p.name not in named
-                    and (p.name.startswith("_") or p.of < 0 and not p.offered)
-                    and users[x] <= left
-                ):
-                    left.add(x)
-                    todo.append(x)
-        dead = {x: by for x, by in dead.items() if x not in left}
-        of = {i: [k for k in some if (i, k) not in left] for i, some in of.items()}
-        users = defaultdict(set, {x: some - left for x, some in users.items() if x not in left})
-        # One row for each file that can go as a whole, and for each thing in the others.
-        row = {x: (x[0], -1) if x[0] in whole else x for x in dead}
-        under: dict[tuple[int, int], set[tuple[int, int]]] = defaultdict(set)
-        for x, some in users.items():
-            under[row[x]] |= {row[y] for y in some} - {row[x]}
-        uses = defaultdict(set)
-        for x, some in under.items():
-            for y in some:
-                uses[y].add(x)
-        rows = list(dict.fromkeys(row.values()))
-        first_of: dict[tuple[int, int], tuple[int, int]] = {}
-        for x in sorted(
-            rows, key=lambda x: (len(under[x]), x)
-        ):  # those that nobody uses first. Then what is left goes round in a circle
-            if x in first_of:
-                continue
-            first_of[x], todo = x, [x]
-            while todo:
-                for z in uses[todo.pop()]:
-                    if z not in first_of:
-                        first_of[z] = x
-                        todo.append(z)
-        out: dict[tuple[int, int], dict] = {}
-        for x in rows:
-            f, some = files[x[0]], of[x[0]] if x[1] < 0 else [x[1]]
-            pieces = [f.pieces[k] for k in some]
-            p = pieces[0]
-            out[x] = {
-                "path": f.path,
-                "line": 0 if x[1] < 0 else p.line,
-                "name": "" if x[1] < 0 else p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}",
-                "kind": "file" if x[1] < 0 else p.kind,
-                "by": "tests" if any(dead[x[0], k] == "tests" for k in some) else "nobody",
-                "lines": f.long if x[1] < 0 else p.end - p.line + 1,
-                "with": [],
-            }
-        brought: dict[str, str] = {}
-        for f in files:
-            for _, names in (
-                f.gives if f.ext == ".py" and not f.path.endswith("__init__.py") and f.role != "test" else ()
-            ):
-                for name in names or ():
-                    brought.setdefault(name, f.path)
-        for x in rows:  # what a search for the name would show, so that nobody takes it for a use
-            f, p = files[x[0]], files[x[0]].pieces[x[1]]
-            if x[1] >= 0 and p.of < 0:
-                own = next(
-                    (files[i].path for i, _ in self.top_of.get(p.name, ()) if i != x[0] and files[i].role != "test"),
-                    None,
-                )
-                out[x]["but"] = [
-                    *(
-                        [f"{brought[p.name]} brings it in, and does not use it"]
-                        if brought.get(p.name, f.path) != f.path and x[0] in self.sees[self.at[brought[p.name]]]
-                        else []
-                    ),
-                    *([f"{own} has its own {p.name}"] if own else []),
-                ]
-        for x in rows:
-            if (top := first_of[x]) != x:
-                out[top]["with"].append([out[x]["path"], out[x]["line"], out[x]["name"], out[x]["lines"]])
-        goes = {i: first_of[i, -1] for i in whole if (i, -1) in first_of}
-        empty = {
-            i
-            for i, f in enumerate(files)
-            if f.ext in shape.JS
-            and not f.pieces
-            and (any(where or names for where, names in f.gives) or not f.long and not self._is_said(f))
-            and f.role == "product"
-            and not (f.made or f.side or i in loaded or (i, -1) in both)
-        }
-        by_whom: dict[int, set[int]] = defaultdict(set)
-        for j, f in enumerate(files) if empty else ():
-            for i in {i for where in (*f.takes, *f.later) for i in self.place(j, where)} - {j}:
-                by_whom[i].add(j)
-        for _ in range(9 if empty else 0):  # an index.ts that only hands things on goes with the file that asked it
-            for i in sorted(empty - goes.keys()):
-                if (by := by_whom.get(i)) and by <= goes.keys():
-                    goes[i] = goes[min(by)]
-                    out[goes[i]]["with"].append([files[i].path, 0, "", files[i].long])
-        alone = [
-            {
-                "path": files[i].path,
-                "line": 0,
-                "name": "",
-                "kind": "file",
-                "by": "nobody",
-                "lines": files[i].long,
-                "with": [],
-            }
-            for i in sorted(empty - goes.keys())
-            if not by_whom.get(i)
-        ]
-        return [
-            x | {"all": x["lines"] + sum(w[3] for w in x["with"])}
-            for x in [*(out[x] for x in rows if first_of[x] == x), *alone]
-        ]
+        return Idle(self, first, both, abroad).told()
 
     def _is_said(self, f: File) -> bool:
         """An empty file can stand in for another one: path.resolve(here, "src/empty")."""
@@ -2745,10 +2573,6 @@ class Repo:
         return set().union(
             *(p.names | p.parts for f in self.files if _language(f.ext) == language for p in (f.top, *f.pieces))
         )
-
-
-def _language(ext: str) -> str:
-    return "js" if ext in shape.JS else ext
 
 
 def _imported(text: str, at: int) -> bool:
