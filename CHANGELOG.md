@@ -1,6 +1,19 @@
 # Change log
 
-## Not released yet
+## 0.8.0, not out yet
+
+In short, for code:
+
+- **What to do first** in your repositories, with the reason: `gmst first`.
+- **Code that nobody uses**, in TypeScript, JavaScript, Python and Dart, with a patch that takes it out.
+- **What is there twice**, also when no line of it is the same.
+- **Ask before you build or change:** `gmst before` says whether it is here already, and `gmst context` where a change goes.
+- **Is it cleaner now?** `gmst compare`, before and after, or beside 39 public projects.
+- **For your coding agent:** one job at a time, as big as one pull request, with a check that says whether it is done.
+
+And for your files: scans and photos of papers are read, and go where their words say.
+
+All of it:
 
 - **It opens with what stands out:** drives that are nearly full, folders that are out of hand and code that was written again, each with the way to do something about it.
 - **Start** in work mode, and `gmst first`: it finds your repositories, looks at all of it in one go, and says what to do first, with the reason. The same goes to an agent as one task.

@@ -2,13 +2,39 @@
 
 # GetMyShitTogether
 
-Tidy a whole drive. Delete nothing.
+Find what your code does not need. Tidy the drive it lives on. Delete nothing.
 
-![A move: folders on the left empty into folders on the right, then the map goes from a mess to tidy](docs/move.gif)
+```
+pip install "getmyshittogether[app,pdf,photos,scans] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
+cd your-project
+gmst first .
+```
 
-Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. It also asks about things you may not need any more. You read the plan, change what you like, and only then does anything move. You can put everything back.
+`gmst first` reads your repository and says what to do first, with the files, the lines and the reason:
 
-It runs on your computer. There is no account, no upload and no dependency to install apart from Python.
+- **Code that nobody uses**, and code that only its own tests still use
+- **The same thing written twice**, also when no line of it is the same
+- **Errors that nobody hears of**, and tests that are switched off
+- **Functions that are hard to follow**, and big files that change all the time
+
+![What to do first in a made-up shop: errors that go unheard, copies, code that nobody uses, each with a button that hands it to an agent](docs/start.png)
+
+It changes nothing by itself. `gmst fix --try` and `gmst tidy --try` make a change on a new branch, run your own tests there, and leave the merge to you. `gmst job` hands one finding to a coding agent as one pull request's worth of work.
+
+It runs on your computer. There is no account and no upload, and your code goes nowhere.
+
+## How well does it find unused code?
+
+Each row was run once on projects that gmst had never seen. *Right*: of what a tool calls unused, how much is. *Found*: of all that is unused, how much it finds.
+
+| | gmst | others |
+|---|---|---|
+| **TypeScript**, 4 projects | **98% right, 92% found** | knip 99%, 73% · fallow 100%, 69% |
+| **Python**, 3 projects | **99% right, 77% found** | Skylos 97%, 61% · Vulture 39%, 61% · deadcode 24%, 70% |
+| **React Native**, 3 apps | **92% right, 86% found** | fallow 94%, 74% · knip 69%, 77% |
+| **Flutter**, 3 apps | **91% right, 89% found** | dart_code_linter 87%, 61% |
+
+We made both the tool and the test. These are first runs from late December 2026; gmst changed after some of them, and holds back a little more now. For Python, 26 claims that the answer key had wrong or in doubt were read again, for gmst and Skylos alike. So build and run your tests after you take something out.
 
 ## Start
 
@@ -37,226 +63,11 @@ python tests/make_demo.py demo
 python -m gmst ui demo
 ```
 
-## What it looks like
-
-**The scan.** The map builds while the drive is read, and a first plan is there before the search for copies begins. Extra copies get stripes as they are confirmed. So you can judge early if you trust it. Stop when you like: once all files are listed, it keeps what it found.
-
-![A scan at work: the map, the first plan and the extra copies so far](docs/scan.png)
-
-**The map.** Every block is a folder. Point at a block to see where it goes, click it for the details. What the tool never touches, such as Windows, programs and hidden folders, is on it too, so that the map adds up to the drive. **After** shows the same files where the plan puts them.
-
-![The map of a messy drive](docs/now.png)
-
-**Similar photos.** A smaller copy, one that a chat app saved again, or a few shots of one moment. You see them side by side and say for each: **Keep** or **Set aside**. The tool chooses nothing, and one of each set always stays.
-
-![Photos that look the same, side by side, with a choice for each](docs/similar.png)
-
-**The plan.** What moves, where to, and why. Rename a folder, switch it off, place one file yourself, or change all files of a folder at once. It learns from that: the next file like it goes to the same folder, and says why.
-
-![The plan, folder by folder](docs/plan.png)
-
-**Duplicates.** One copy of each file stays. Choose another one to keep, keep more than one, or say once that the ones in a folder of your choice always stay.
-
-**Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep it or set it aside. Without an answer it stays.
-
-**Dev mess**, also under Clear out: caches, old downloads and test folders that developer programs leave in hidden places. See [below](#dev-mess).
-
-![Things you may not need, each with its reason and a choice: keep or set aside](docs/clear.png)
-
-**Done.** What changed, before and after, and one button to put it all back.
-
-![Before and after](docs/done.png)
-
-**Work.** The same look at your repositories: what was written more than once in all those scripts, tools and tests. See [below](#work-mode).
-
-![Files that share code, side by side, with what they share in colour](docs/work.png)
-
-## What it promises
-
-- **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
-- **It never overwrites a file.** The operating system refuses the move if the name is taken.
-- **It moves nothing by accident.** You hold the button for a second, or type the number of files. That yes counts for the plan you read, not for a later one. Putting files back asks as well.
-- **It moves files only within one drive**, by renaming them. It never copies and deletes.
-- **It keeps one of everything.** Just before a duplicate moves, it is compared byte for byte with the one that is kept.
-- **You can put everything back**, even after a crash or when the drive has a new letter. Each move is written to a journal before it happens.
-
-## Scan a whole drive the quick way
-
-Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
-
-A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool over a connection inside your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way: the map shows how big they are, and nothing of what is in them.
-
-## How similar photos are found
-
-Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
-
-Each photo also gives its sharpest corners, up to 300 of them. Photos that share enough corners in the same arrangement are opened again and laid over each other, and only what fits everywhere counts. So any part of a photo is found, whatever its shape. In a test with 900 real photos at a time, three times over, with 300 changed copies among them each time, it found 94% of the free crops, 96% of those that were also black and white, 98% of those cut to a square, 99% of the copies that were made much darker (to 45%) and 97% of those made much brighter (to 160%).
-
-Shots of one moment share most of their corners too. They are told apart by the one thing that moved, if it is big enough: in a test, a piece of a fifth of the height that lay elsewhere was seen in 98 of 100 photos, one of a tenth in 61 of 100. Two invoices from one shop look the same as well. Once both were read, their numbers tell them apart.
-
-Films are compared when you tick **Look at the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
-
-A match is a question, not a proof: look before you choose.
-
-On a hard disk this can take an hour or more for a hundred thousand photos, so it only runs when you ask. It goes on where it stopped.
-
-## How scans and photos of papers are read
-
-A picture that is called `IMG_4031.jpg` may be a photo of your dog or of an invoice. So each picture gets a quick look: are there several lines of text on it? If so, it is read, and it goes where its words say. A PDF without text in it, as a scanner makes, is read as well. All of it happens on your computer, with [RapidOCR](https://github.com/RapidAI/RapidOCR), and nothing is sent anywhere. The library that runs its models (onnxruntime) reports to Microsoft how it is used, unless you tell it not to. This tool tells it not to before it starts.
-
-In a test with 40 real receipts from shops among 128 photos, 38 receipts went to the invoices, and no photo was taken for a paper. Of 72 made-up letters, bills and forms in ten languages, some of them blurred or on their side, all went to the right place. On 50 old office forms it read 91% of the words. It reads print, and hardly any handwriting. Blurred print in Polish or Czech is hard for it.
-
-The first plan is there before the reading starts. The quick look takes about 20 thousandths of a second for a picture on a fast computer, and the reading about half a second for a page, so a hundred thousand photos take half an hour or more, once. **Skip the rest of the reading** makes the plan with what it has. To leave it out, turn it off under **How to sort**, or use `gmst plan --no-scans`.
-
-## Where things go
-
-| Group | Inside |
-|---|---|
-| `Documents` | Finance, Legal, Personal, Work, Learning, Books |
-| `Media` | Photos, Videos, Audio, Design, by year and by album |
-| `Software` | Installers |
-| `Archives` | Zip files whose name does not say what is inside |
-
-`Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
-
-Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`, for you to sort by hand. What you set aside goes to `_SetAside`, which was called `_ToDelete` up to version 0.5. All three keep the path the file had. What you delete from there is up to you.
-
-### Folders within folders
-
-A folder that would get too many files is split:
-
-- **Photos** by the days they were taken, such as `2024-07-12 to 14`, or else by month. The date comes from the camera or the name of the file. The day of a download is never shown as the day of a photo.
-- **Papers** by who they are from, when several share a name or a sender.
-- **Cases** by their number, also when it only stands in the text, and with the parties when the files agree on them: `AB123456 Hollis v Pryce`.
-
-A paper goes to **a folder you already have** when the name of the file has the name of that folder, or when its case number is on other files in there. If two folders fit, it goes to neither. Click a folder in the plan to rename the folders in it, or to keep its files together.
-
-## What it leaves alone
-
-- System folders, installed programs and game libraries
-- Code repositories, video edits, music sessions and other projects whose files refer to each other
-- Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud. That includes a Mac's Desktop and Documents when iCloud keeps them
-- Mac apps, photo libraries, and Pages, Keynote or Logic files that are really a folder. They stay where they are, even in Downloads
-- Hidden folders. The check for dev mess weighs a few known ones, and moves nothing
-- Links, hidden files, shortcuts, mailboxes, databases and disk images
-- Folders you named yourself, with two exceptions: one that lies in Downloads or on the Desktop, and an album of pictures, films or music. Those are planned as a whole or not at all. If one of its files is open in another program at that moment, that file stays behind and is listed
-- A copy of a whole computer (`Old Mac/Users/ann`), as it may be someone else's
-- Any folder you tell it to: open it on the map and choose **Leave this folder alone**. Nothing in it moves, and its files do not count as copies of yours. It also holds when you open another folder on that drive, or the drive gets a new letter
-- Music that a playlist or a player's library points to, and photos in a Lightroom catalogue. It can only see playlists and catalogues on the drive you opened, and no catalogue deep inside a project folder
-- On Windows, files whose new path would be too long for many programs
-- The drive that runs the computer: you can look at it, but open your own user folder to sort
-
-Some programs remember a file by its place, such as a list of recent files. They will not find a file that moved.
-
-After an undo, the folders it made are still there, but empty. It does not remove folders either.
-
-## Use a local model
-
-Rules place most files by name, folder and content. A model on your computer can place the rest. Start one, then choose it under **Plan → How to sort**.
-
-| Server | Models |
-|---|---|
-| llama.cpp | Decision models such as [Clef-2](https://huggingface.co/ggml-org/Clef-2-GGUF), which answer with a probability for each folder. Any chat model too |
-| Ollama, LM Studio | Any chat model |
-
-With llama.cpp, give it room for a whole page of text at once: `llama-server -m model.gguf -c 8192 -b 4096 -ub 4096`.
-
-A chat model can also suggest folders that fit your files, and give a name to the photos of one day or to a case. A decision model that can see picks a subject for the photos of a day, such as “Birthday” or “Food”, or none if it is not sure. A decision model that can see gets pictures directly, so a photo of a receipt lands with the receipts.
-
-The tool only talks to a model on `127.0.0.1`. A model picks from your list of folders and suggests names for groups of files. A name is made safe before it is used, and you see it before anything moves.
-
-## Dev mess
-
-Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with downloads and leftovers. This is the one thing the tool can also check on the drive that runs the computer. Press **Look for dev mess** under **Clear out**.
-
-- It goes by [a list of known programs](gmst/mess.py) and finds where each keeps its things: the usual place, and the one your settings name. For npm, pnpm, Yarn, pip and uv it looks in their settings files, and keeps nothing but that path. It looks at nothing else in the hidden folders, and of the caches it reads names, sizes and dates.
-- Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
-- It never clears them, and Clear out does not offer to move them either; **Free space** in work mode does, if you pick them. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
-- What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
-- A date in the future counts as no date.
-
-## Code debt
-
-What should you do first about your code? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`. You get a short plan for each repository, in three parts, with the files to begin with:
-
-1. **What can hide a mistake.** Errors that are caught and that nobody hears of, a forgotten `.only`, and the errors that your other checks found.
-2. **What may be able to go.** Files, functions and types that nobody uses, code that only tests use, in a package for others what nobody in it uses and it does not name as its offer, scripts that may have done their one job, and tests that are switched off.
-3. **What makes the work slow.** Functions that are hard to follow, big files that change all the time, types that are switched off, and old notes.
-
-Below the plan are the whole lists. What each goes by:
-
-- **Errors that nobody hears of:** an empty `catch`, one that only writes a line in a log, or one that gives back something plain after a call to a server. One with a comment is left out, as somebody thought about it.
-- **Code that nobody uses:** it begins where the program or a script begins, and follows every import and name from there, in TypeScript, JavaScript, Dart and Python. With each one you see what only that uses, so it can go in one change. It also lists what a search would call unused but is in use, and why: such as a name that is put together while the program runs. In a package that is made for others, what they may use is not on the list. It can still be wrong, so build and run the tests after you remove something.
-- **What the app carries and nothing uses,** for React Native and Flutter: pictures, fonts and sounds that no code names, styles that nothing wears, and packages that nothing brings in. Where a name is put together while the app runs, the whole folder is left out. For packages it needs a lock file that says what each package wants beside it: npm 7 and later, pnpm, Bun, or Yarn 2 and later.
-- **Functions that are hard to follow:** each `if`, loop and the like is a point, and more points the deeper it lies. 25 points, or 15 in more than 150 lines.
-- **Types that are switched off:** `any`, `as unknown as`, `dynamic` and `Any`. Not `Map<String, dynamic>` and its like, which are the way to read JSON.
-- **Scripts that may have done their one job:** backfills, one-off fixes and the like that nothing in your repositories starts and that have not changed for two months.
-- **Tests that are switched off,** for JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C# and Ruby. A test that hangs on a condition is not counted.
-- **Big files that change all the time,** by git. **Notes for later:** TODO, FIXME, HACK and XXX. **Checks that were told to be quiet,** such as `eslint-disable` and `noqa`.
-
-**Your other checks, in one place.** Add a report of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff or mypy, or any SARIF file, and its findings are on the same page and in the plan (`gmst debt --report eslint-report.json`). It does not start them. For each check that is set up in a repository it shows the command that makes the report. As long as there is none, it says so, and never that nothing was found.
-
-The plan and each list can be copied as a to-do list, for yourself or an agent. `gmst debt --plan` prints the plan, and `gmst debt --page > debt.html` makes one web page of all of it, to send or to keep. When you look again it says whether there is more or less than a month ago. It changes nothing.
-
-## Tidy code
-
-Forty loose scripts in one folder? Under **Work: code**, press **Tidy code**, or run `gmst tidy C:\code\shop`. It proposes folders by what the scripts do, such as `scripts/check` and `scripts/release`, and uses the ones you have. Then it shows every line that would change with them.
-
-- **What it follows:** imports of JavaScript, TypeScript, Python and Dart, commands in `package.json`, workflows and shell scripts, paths in other files and documents, and what a script knows of its own place, such as `__dirname`, `Path(__file__).parent` and `$(dirname "$0")`. Only the path in a line changes.
-- **What stays:** a script that is named anywhere in a way it cannot follow for certain. That can be a name that is put together while the code runs, a program that goes through the folder, a pattern such as `scripts/*.sh`, or another of your repositories. It says which file and line. Two scripts that seem to do the same job stay as well, for you to choose from.
-- **Your own moves:** change a folder on the page, or run `gmst tidy C:\code\shop --move scripts/a.py=tools/a.py`.
-
-This is a plan for what was committed, and it changes nothing. Copy it for yourself or an agent, or press **Try it on a branch** (`gmst tidy C:\code\shop --try`):
-
-1. It makes a new branch with the change, in a new folder beside your project, such as `C:\code\shop-tidy-1`. The folder you work in is not touched, and neither is what you did not commit.
-2. There it runs your own tests, before and with the change. It finds the commands in the project, such as `npm run test` or `pytest`, and you pick which. They run as if you typed them, so pick none that changes something live.
-3. It says what it saw: the tests pass with the change, do not use this branch, or it cannot tell, for example because a test failed before already.
-
-It never merges, pushes or removes anything. You look through the change and merge it the way you always do. A test says nothing about a script that it does not run, and nobody can see a script that somebody starts by hand or from another computer.
-
-## The commands for every day
-
-A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop`, or **Your tools → For every day** in the app, shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
-
-- **A warning where it matters.** It follows each command into the scripts and the other commands that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
-- **All the others:** `gmst commands --find "seed the database"`, or `--all`.
-- **As a file:** `gmst commands --write md > COMMANDS.md` makes a page for people and agents. `--write package.json`, `make` or `just` prints what to add, so that the scripts without a command get one.
-
-## One of what was written again
-
-The same helper in nine test files? `gmst fix C:\code\shop`, or **Tidy code → One of what is there twice** in the app, shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
-
-- **It takes only what is certain:** the same text, with the same numbers and words in it, where every name from outside means the same thing in each file. A name that it does not know is a reason to leave it.
-- **All else is for you or your agent,** with the reason: it uses something that its own file makes, it is used while a mock is set up, it goes by its own place, or it is in two packages.
-- **One that is there already is used** when others can bring it in. Else it makes a small file near all of them, such as `tests/helpers/make-bed.ts`. Imports that only the old copy used go too.
-
-This is a plan, and it changes nothing. `--try` makes it on a new branch, in a new folder beside your project, with **one commit for each function**. It runs your own tests there before and after. When they do not pass, it looks for the one that breaks them, leaves that one out and says so. The folder you work in is not touched, and git keeps the old version of every line. You or your agent look through it, take on what is left, and merge.
-
-An agent has no terminal to type a yes in. The plan shows the fixes and every command that would run. The agent says yes to exactly that, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, or with other commands, the id is another one and nothing happens.
-
-## Folders that are tangled
-
-When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or move one of them alone. `gmst untangle C:\code\shop`, or **Tidy code → Tangled folders** in the app, finds these circles between the folders of your code, for JavaScript, TypeScript, Python and Dart.
-
-- **Which imports go the wrong way:** it looks for the order of the folders that the fewest imports go against, and shows those.
-- **Which moves help most:** it tries to move one file at a time, counts again after each, and shows the ones that end the most, one after the other, with the count before and after. A file goes where most of its ties are, or to a shared folder when several folders use it.
-- **Then you or your agent decide.** `gmst tidy C:\code\shop --move FROM=TO --try` makes one of the moves on a branch, with every import that changes with it, and runs your tests. It cannot follow every way to name a file, such as `@/cart/money`: `gmst untangle` says for each move whether you have to do it by hand, and why.
-
-`gmst tidy` does the same for scripts that are stuck: it says which few lines hold back the most of them.
-
-## Free space
-
-Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
-
-- **Find my projects** looks for repositories on every drive, so you do not have to know where they are. You can also add a folder.
-- It goes by the file beside a folder, not by its name alone: `build` counts beside a `pubspec.yaml` or a Gradle file, and not beside your notes.
-- It leaves alone what changed in the last week, what a running program works in, what git keeps, a `build`, `bin`, `obj` or `target` that git does not ignore, a folder with a repository in it, and a build with something that may be your only copy, such as a release app, a key, a database or a `.env`. The page says why for each, and it checks all of it again just before it moves anything.
-- You pick, and each folder goes to `_SetAside` on its own drive in one piece. **That frees no space yet.** The space comes back when you empty `_SetAside`. Until then, **Put back** returns it.
-- The sizes count what really comes free. Files that pnpm or uv share between projects do not count until the last one goes.
-
 ## Work mode
 
 For developers with too many scripts, tools and tests. Choose **Work: code** at the top. **Start** shows the repositories that it finds on this computer. Tick them, press one button, and it looks at all of it. Then it says what to do first, each with a number, the reason and the way to it. **Copy it for my agent** copies the same as a task. On the command line this is `gmst first C:\code`.
+
+![Three scripts that share their code: which one stays, what would go, and the steps](docs/work.png)
 
 Work mode answers four questions about what was written twice:
 
@@ -282,29 +93,28 @@ It reads what was committed, through git, and does not touch the folder you work
 
 It reads Python, JavaScript, TypeScript, Dart, Go, Java, Kotlin, Swift, Rust, C, C++, C#, PHP, Scala, Ruby, PowerShell and shell scripts. In a test with 300 files from three repositories, each edited in six ways (other names, another order, cut in half, added to, another layout, other texts), it found more than nine out of ten of each kind.
 
-## This computer
+## Code debt
 
-Is something wrong with this computer? Press **This computer** at the top, or run `gmst pc`. It says what needs you now, what is worth a look and what is fine, each with what to do about it.
+What should you do first about your code? Under **Work: code**, press **Code debt**, or run `gmst debt C:\code`. You get a short plan for each repository, in three parts, with the files to begin with:
 
-- **Room:** drives that are nearly full. It notes the free room once a day when you look. With three notes over five days it can say when a drive will be full.
-- **Drives:** what each drive says of its own health: failing, lost data, worn out, too hot. On Windows this needs no administrator. On a Mac or Linux it does, so there the page only says where to look.
-- **Memory:** what is free, and which programs use the most. On Windows also how much it has promised to programs, as new ones fail to start when that runs out. It counts what the page file can still grow.
-- **Programs:** developer programs, such as `node` or `python`, that have run for over six hours though what started them has ended. It leaves out services that the system itself starts.
-- **Start, updates, protection:** what starts with the computer (on a Mac only the background helpers, not your login items), updates that wait for a restart, and on Windows whether the virus protection and the firewall are on.
-- **Terminal:** folders in PATH that are gone, and commands that you have several of.
+1. **What can hide a mistake.** Errors that are caught and that nobody hears of, a forgotten `.only`, and the errors that your other checks found.
+2. **What may be able to go.** Files, functions and types that nobody uses, code that only tests use, in a package for others what nobody in it uses and it does not name as its offer, scripts that may have done their one job, and tests that are switched off.
+3. **What makes the work slow.** Functions that are hard to follow, big files that change all the time, types that are switched off, and old notes.
 
-It only looks. It ends no program and changes no setting.
+Below the plan are the whole lists. What each goes by:
 
-## Your tools
+- **Errors that nobody hears of:** an empty `catch`, one that only writes a line in a log, or one that gives back something plain after a call to a server. One with a comment is left out, as somebody thought about it.
+- **Code that nobody uses:** it begins where the program or a script begins, and follows every import and name from there, in TypeScript, JavaScript, Dart and Python. With each one you see what only that uses, so it can go in one change. It also lists what a search would call unused but is in use, and why: such as a name that is put together while the program runs. In a package that is made for others, what they may use is not on the list. It can still be wrong, so build and run the tests after you remove something.
+- **What the app carries and nothing uses,** for React Native and Flutter: pictures, fonts and sounds that no code names, styles that nothing wears, and packages that nothing brings in. Where a name is put together while the app runs, the whole folder is left out. For packages it needs a lock file that says what each package wants beside it: npm 7 and later, pnpm, Bun, or Yarn 2 and later.
+- **Functions that are hard to follow:** each `if`, loop and the like is a point, and more points the deeper it lies. 25 points, or 15 in more than 150 lines.
+- **Types that are switched off:** `any`, `as unknown as`, `dynamic` and `Any`. Not `Map<String, dynamic>` and its like, which are the way to read JSON.
+- **Scripts that may have done their one job:** backfills, one-off fixes and the like that nothing in your repositories starts and that have not changed for two months.
+- **Tests that are switched off,** for JavaScript, TypeScript, Python, Dart, Go, Java, Kotlin, C# and Ruby. A test that hangs on a condition is not counted.
+- **Big files that change all the time,** by git. **Notes for later:** TODO, FIXME, HACK and XXX. **Checks that were told to be quiet,** such as `eslint-disable` and `noqa`.
 
-Is there a script for this already? Under **Work: code**, press **Your tools**. It makes one list of every script, test, hook and command in your repositories: what each one says it does, what starts it, and when it last changed.
+**Your other checks, in one place.** Add a report of ESLint, TypeScript, Dart, Semgrep, Stryker, Knip, Ruff or mypy, or any SARIF file, and its findings are on the same page and in the plan (`gmst debt --report eslint-report.json`). It does not start them. For each check that is set up in a repository it shows the command that makes the report. As long as there is none, it says so, and never that nothing was found.
 
-- **Find a tool:** say what it should do, in your own words, before you or an agent writes it again. It finds a tool that says it in other words too: a small language model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5)) on your computer compares what the two mean. When nothing is about it, it says “Probably not” and shows the closest three. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents, so one that says nothing is hard to find. In a test with 58 questions about four real repositories with 1,900 tools, a right answer was in the first three for 36 of them and in the first ten for 41. By words alone it was 26 and 36. The model reads English best.
-- **All of them**, grouped by the work they do.
-- **Worth a look:** commands that start something that is not there, two commands with one name, copies that went their own way, tools that seem to do the same job, and tools that nothing starts.
-- **Hooks:** what runs by itself, at which moment and in which order, and which two say nearly the same. It reads those of Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky and git.
-
-It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. Files that say a program made them are left out, and it tells you how many. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
+The plan and each list can be copied as a to-do list, for yourself or an agent. `gmst debt --plan` prints the plan, and `gmst debt --page > debt.html` makes one web page of all of it, to send or to keep. When you look again it says whether there is more or less than a month ago. It changes nothing.
 
 ## Before you change it
 
@@ -351,6 +161,226 @@ Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs withou
 **Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. Where the code grew by more than a tenth, it weighs them for each 1,000 lines, as more code is not worse code. There is no mark out of ten, as that would hide which of them moved. `gmst compare --public` puts your project beside 39 public ones, for each count by itself: where it is better than most, and what to begin with. A count goes by the code that gmst can read for it, and what it cannot read is named.
 
 **Help**, at the top or with F1, explains each page and lists the keys.
+
+## One of what was written again
+
+The same helper in nine test files? `gmst fix C:\code\shop`, or **Tidy code → One of what is there twice** in the app, shows which functions are there more than once, word for word, and where one of them could live so that the others bring it in. It works for JavaScript, TypeScript and Python, in tests and scripts, and with `--product` in the rest of the code too.
+
+- **It takes only what is certain:** the same text, with the same numbers and words in it, where every name from outside means the same thing in each file. A name that it does not know is a reason to leave it.
+- **All else is for you or your agent,** with the reason: it uses something that its own file makes, it is used while a mock is set up, it goes by its own place, or it is in two packages.
+- **One that is there already is used** when others can bring it in. Else it makes a small file near all of them, such as `tests/helpers/make-bed.ts`. Imports that only the old copy used go too.
+
+This is a plan, and it changes nothing. `--try` makes it on a new branch, in a new folder beside your project, with **one commit for each function**. It runs your own tests there before and after. When they do not pass, it looks for the one that breaks them, leaves that one out and says so. The folder you work in is not touched, and git keeps the old version of every line. You or your agent look through it, take on what is left, and merge.
+
+An agent has no terminal to type a yes in. The plan shows the fixes and every command that would run. The agent says yes to exactly that, by its id: `gmst fix C:\code\shop --try --yes 0b7b8561`. When something newer was committed, or with other commands, the id is another one and nothing happens.
+
+## Tidy code
+
+Forty loose scripts in one folder? Under **Work: code**, press **Tidy code**, or run `gmst tidy C:\code\shop`. It proposes folders by what the scripts do, such as `scripts/check` and `scripts/release`, and uses the ones you have. Then it shows every line that would change with them.
+
+- **What it follows:** imports of JavaScript, TypeScript, Python and Dart, commands in `package.json`, workflows and shell scripts, paths in other files and documents, and what a script knows of its own place, such as `__dirname`, `Path(__file__).parent` and `$(dirname "$0")`. Only the path in a line changes.
+- **What stays:** a script that is named anywhere in a way it cannot follow for certain. That can be a name that is put together while the code runs, a program that goes through the folder, a pattern such as `scripts/*.sh`, or another of your repositories. It says which file and line. Two scripts that seem to do the same job stay as well, for you to choose from.
+- **Your own moves:** change a folder on the page, or run `gmst tidy C:\code\shop --move scripts/a.py=tools/a.py`.
+
+This is a plan for what was committed, and it changes nothing. Copy it for yourself or an agent, or press **Try it on a branch** (`gmst tidy C:\code\shop --try`):
+
+1. It makes a new branch with the change, in a new folder beside your project, such as `C:\code\shop-tidy-1`. The folder you work in is not touched, and neither is what you did not commit.
+2. There it runs your own tests, before and with the change. It finds the commands in the project, such as `npm run test` or `pytest`, and you pick which. They run as if you typed them, so pick none that changes something live.
+3. It says what it saw: the tests pass with the change, do not use this branch, or it cannot tell, for example because a test failed before already.
+
+It never merges, pushes or removes anything. You look through the change and merge it the way you always do. A test says nothing about a script that it does not run, and nobody can see a script that somebody starts by hand or from another computer.
+
+## Folders that are tangled
+
+When `cart` needs `stock` and `stock` needs `cart`, nobody can read, test or move one of them alone. `gmst untangle C:\code\shop`, or **Tidy code → Tangled folders** in the app, finds these circles between the folders of your code, for JavaScript, TypeScript, Python and Dart.
+
+- **Which imports go the wrong way:** it looks for the order of the folders that the fewest imports go against, and shows those.
+- **Which moves help most:** it tries to move one file at a time, counts again after each, and shows the ones that end the most, one after the other, with the count before and after. A file goes where most of its ties are, or to a shared folder when several folders use it.
+- **Then you or your agent decide.** `gmst tidy C:\code\shop --move FROM=TO --try` makes one of the moves on a branch, with every import that changes with it, and runs your tests. It cannot follow every way to name a file, such as `@/cart/money`: `gmst untangle` says for each move whether you have to do it by hand, and why.
+
+`gmst tidy` does the same for scripts that are stuck: it says which few lines hold back the most of them.
+
+## The commands for every day
+
+A repository with three hundred commands has no commands that anybody can find. `gmst commands C:\code\shop`, or **Your tools → For every day** in the app, shows about twenty, by the job they do: set up, start, check, build, release, data, clean up. It picks them by use: what the README and the other documents name, what the checks run, and what other commands start. A script that people use and that has no command counts too.
+
+- **A warning where it matters.** It follows each command into the scripts and the other commands that it starts, and says when one may change what is live or take something away, with the file and the line. No warning is no promise: it reads, and runs nothing.
+- **All the others:** `gmst commands --find "seed the database"`, or `--all`.
+- **As a file:** `gmst commands --write md > COMMANDS.md` makes a page for people and agents. `--write package.json`, `make` or `just` prints what to add, so that the scripts without a command get one.
+
+## Your tools
+
+Is there a script for this already? Under **Work: code**, press **Your tools**. It makes one list of every script, test, hook and command in your repositories: what each one says it does, what starts it, and when it last changed.
+
+- **Find a tool:** say what it should do, in your own words, before you or an agent writes it again. It finds a tool that says it in other words too: a small language model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5)) on your computer compares what the two mean. When nothing is about it, it says “Probably not” and shows the closest three. Tests stay out unless you ask for them. It goes by what a tool says about itself, in its first lines, its name, its messages and your documents, so one that says nothing is hard to find. In a test with 58 questions about four real repositories with 1,900 tools, a right answer was in the first three for 36 of them and in the first ten for 41. By words alone it was 26 and 36. The model reads English best.
+- **All of them**, grouped by the work they do.
+- **Worth a look:** commands that start something that is not there, two commands with one name, copies that went their own way, tools that seem to do the same job, and tools that nothing starts.
+- **Hooks:** what runs by itself, at which moment and in which order, and which two say nearly the same. It reads those of Claude Code, Codex, Cursor, pre-commit, Lefthook, Husky and git.
+
+It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `pyproject.toml` and GitHub workflows. It starts none of them. Files that say a program made them are left out, and it tells you how many. What looks like a key or a password in a command is left out of the list, but do not count on that: a key does not belong in a repository.
+
+## Free space
+
+Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
+
+- **Find my projects** looks for repositories on every drive, so you do not have to know where they are. You can also add a folder.
+- It goes by the file beside a folder, not by its name alone: `build` counts beside a `pubspec.yaml` or a Gradle file, and not beside your notes.
+- It leaves alone what changed in the last week, what a running program works in, what git keeps, a `build`, `bin`, `obj` or `target` that git does not ignore, a folder with a repository in it, and a build with something that may be your only copy, such as a release app, a key, a database or a `.env`. The page says why for each, and it checks all of it again just before it moves anything.
+- You pick, and each folder goes to `_SetAside` on its own drive in one piece. **That frees no space yet.** The space comes back when you empty `_SetAside`. Until then, **Put back** returns it.
+- The sizes count what really comes free. Files that pnpm or uv share between projects do not count until the last one goes.
+
+## This computer
+
+Is something wrong with this computer? Press **This computer** at the top, or run `gmst pc`. It says what needs you now, what is worth a look and what is fine, each with what to do about it.
+
+- **Room:** drives that are nearly full. It notes the free room once a day when you look. With three notes over five days it can say when a drive will be full.
+- **Drives:** what each drive says of its own health: failing, lost data, worn out, too hot. On Windows this needs no administrator. On a Mac or Linux it does, so there the page only says where to look.
+- **Memory:** what is free, and which programs use the most. On Windows also how much it has promised to programs, as new ones fail to start when that runs out. It counts what the page file can still grow.
+- **Programs:** developer programs, such as `node` or `python`, that have run for over six hours though what started them has ended. It leaves out services that the system itself starts.
+- **Start, updates, protection:** what starts with the computer (on a Mac only the background helpers, not your login items), updates that wait for a restart, and on Windows whether the virus protection and the firewall are on.
+- **Terminal:** folders in PATH that are gone, and commands that you have several of.
+
+It only looks. It ends no program and changes no setting.
+
+## Your drive is a mess too?
+
+Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. You read the plan, change what you like, and only then does anything move. You can put everything back.
+
+![A move: folders on the left empty into folders on the right, then the map goes from a mess to tidy](docs/move.gif)
+
+## What it looks like
+
+**The scan.** The map builds while the drive is read, and a first plan is there before the search for copies begins. Extra copies get stripes as they are confirmed. So you can judge early if you trust it. Stop when you like: once all files are listed, it keeps what it found.
+
+![A scan at work: the map, the first plan and the extra copies so far](docs/scan.png)
+
+**The map.** Every block is a folder. Point at a block to see where it goes, click it for the details. What the tool never touches, such as Windows, programs and hidden folders, is on it too, so that the map adds up to the drive. **After** shows the same files where the plan puts them.
+
+![The map of a messy drive](docs/now.png)
+
+**Similar photos.** A smaller copy, one that a chat app saved again, or a few shots of one moment. You see them side by side and say for each: **Keep** or **Set aside**. The tool chooses nothing, and one of each set always stays.
+
+![Photos that look the same, side by side, with a choice for each](docs/similar.png)
+
+**The plan.** What moves, where to, and why. Rename a folder, switch it off, place one file yourself, or change all files of a folder at once. It learns from that: the next file like it goes to the same folder, and says why.
+
+![The plan, folder by folder](docs/plan.png)
+
+**Duplicates.** One copy of each file stays. Choose another one to keep, keep more than one, or say once that the ones in a folder of your choice always stay.
+
+**Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep it or set it aside. Without an answer it stays.
+
+**Dev mess**, also under Clear out: caches, old downloads and test folders that developer programs leave in hidden places. See [below](#dev-mess).
+
+![Things you may not need, each with its reason and a choice: keep or set aside](docs/clear.png)
+
+**Done.** What changed, before and after, and one button to put it all back.
+
+![Before and after](docs/done.png)
+
+## What it promises
+
+- **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
+- **It never overwrites a file.** The operating system refuses the move if the name is taken.
+- **It moves nothing by accident.** You hold the button for a second, or type the number of files. That yes counts for the plan you read, not for a later one. Putting files back asks as well.
+- **It moves files only within one drive**, by renaming them. It never copies and deletes.
+- **It keeps one of everything.** Just before a duplicate moves, it is compared byte for byte with the one that is kept.
+- **You can put everything back**, even after a crash or when the drive has a new letter. Each move is written to a journal before it happens.
+
+## Where things go
+
+| Group | Inside |
+|---|---|
+| `Documents` | Finance, Legal, Personal, Work, Learning, Books |
+| `Media` | Photos, Videos, Audio, Design, by year and by album |
+| `Software` | Installers |
+| `Archives` | Zip files whose name does not say what is inside |
+
+`Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
+
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`, for you to sort by hand. What you set aside goes to `_SetAside`, which was called `_ToDelete` up to version 0.5. All three keep the path the file had. What you delete from there is up to you.
+
+### Folders within folders
+
+A folder that would get too many files is split:
+
+- **Photos** by the days they were taken, such as `2024-07-12 to 14`, or else by month. The date comes from the camera or the name of the file. The day of a download is never shown as the day of a photo.
+- **Papers** by who they are from, when several share a name or a sender.
+- **Cases** by their number, also when it only stands in the text, and with the parties when the files agree on them: `AB123456 Hollis v Pryce`.
+
+A paper goes to **a folder you already have** when the name of the file has the name of that folder, or when its case number is on other files in there. If two folders fit, it goes to neither. Click a folder in the plan to rename the folders in it, or to keep its files together.
+
+## What it leaves alone
+
+- System folders, installed programs and game libraries
+- Code repositories, video edits, music sessions and other projects whose files refer to each other
+- Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud. That includes a Mac's Desktop and Documents when iCloud keeps them
+- Mac apps, photo libraries, and Pages, Keynote or Logic files that are really a folder. They stay where they are, even in Downloads
+- Hidden folders. The check for dev mess weighs a few known ones, and moves nothing
+- Links, hidden files, shortcuts, mailboxes, databases and disk images
+- Folders you named yourself, with two exceptions: one that lies in Downloads or on the Desktop, and an album of pictures, films or music. Those are planned as a whole or not at all. If one of its files is open in another program at that moment, that file stays behind and is listed
+- A copy of a whole computer (`Old Mac/Users/ann`), as it may be someone else's
+- Any folder you tell it to: open it on the map and choose **Leave this folder alone**. Nothing in it moves, and its files do not count as copies of yours. It also holds when you open another folder on that drive, or the drive gets a new letter
+- Music that a playlist or a player's library points to, and photos in a Lightroom catalogue. It can only see playlists and catalogues on the drive you opened, and no catalogue deep inside a project folder
+- On Windows, files whose new path would be too long for many programs
+- The drive that runs the computer: you can look at it, but open your own user folder to sort
+
+Some programs remember a file by its place, such as a list of recent files. They will not find a file that moved.
+
+After an undo, the folders it made are still there, but empty. It does not remove folders either.
+
+## Scan a whole drive the quick way
+
+Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
+
+A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool over a connection inside your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way: the map shows how big they are, and nothing of what is in them.
+
+## How similar photos are found
+
+Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
+
+Each photo also gives its sharpest corners, up to 300 of them. Photos that share enough corners in the same arrangement are opened again and laid over each other, and only what fits everywhere counts. So any part of a photo is found, whatever its shape. In a test with 900 real photos at a time, three times over, with 300 changed copies among them each time, it found 94% of the free crops, 96% of those that were also black and white, 98% of those cut to a square, 99% of the copies that were made much darker (to 45%) and 97% of those made much brighter (to 160%).
+
+Shots of one moment share most of their corners too. They are told apart by the one thing that moved, if it is big enough: in a test, a piece of a fifth of the height that lay elsewhere was seen in 98 of 100 photos, one of a tenth in 61 of 100. Two invoices from one shop look the same as well. Once both were read, their numbers tell them apart.
+
+Films are compared when you tick **Look at the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
+
+A match is a question, not a proof: look before you choose.
+
+On a hard disk this can take an hour or more for a hundred thousand photos, so it only runs when you ask. It goes on where it stopped.
+
+## How scans and photos of papers are read
+
+A picture that is called `IMG_4031.jpg` may be a photo of your dog or of an invoice. So each picture gets a quick look: are there several lines of text on it? If so, it is read, and it goes where its words say. A PDF without text in it, as a scanner makes, is read as well. All of it happens on your computer, with [RapidOCR](https://github.com/RapidAI/RapidOCR), and nothing is sent anywhere. The library that runs its models (onnxruntime) reports to Microsoft how it is used, unless you tell it not to. This tool tells it not to before it starts.
+
+In a test with 40 real receipts from shops among 128 photos, 38 receipts went to the invoices, and no photo was taken for a paper. Of 72 made-up letters, bills and forms in ten languages, some of them blurred or on their side, all went to the right place. On 50 old office forms it read 91% of the words. It reads print, and hardly any handwriting. Blurred print in Polish or Czech is hard for it.
+
+The first plan is there before the reading starts. The quick look takes about 20 thousandths of a second for a picture on a fast computer, and the reading about half a second for a page, so a hundred thousand photos take half an hour or more, once. **Skip the rest of the reading** makes the plan with what it has. To leave it out, turn it off under **How to sort**, or use `gmst plan --no-scans`.
+
+## Use a local model
+
+Rules place most files by name, folder and content. A model on your computer can place the rest. Start one, then choose it under **Plan → How to sort**.
+
+| Server | Models |
+|---|---|
+| llama.cpp | Decision models such as [Clef-2](https://huggingface.co/ggml-org/Clef-2-GGUF), which answer with a probability for each folder. Any chat model too |
+| Ollama, LM Studio | Any chat model |
+
+With llama.cpp, give it room for a whole page of text at once: `llama-server -m model.gguf -c 8192 -b 4096 -ub 4096`.
+
+A chat model can also suggest folders that fit your files, and give a name to the photos of one day or to a case. A decision model that can see picks a subject for the photos of a day, such as “Birthday” or “Food”, or none if it is not sure. A decision model that can see gets pictures directly, so a photo of a receipt lands with the receipts.
+
+The tool only talks to a model on `127.0.0.1`. A model picks from your list of folders and suggests names for groups of files. A name is made safe before it is used, and you see it before anything moves.
+
+## Dev mess
+
+Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with downloads and leftovers. This is the one thing the tool can also check on the drive that runs the computer. Press **Look for dev mess** under **Clear out**.
+
+- It goes by [a list of known programs](gmst/mess.py) and finds where each keeps its things: the usual place, and the one your settings name. For npm, pnpm, Yarn, pip and uv it looks in their settings files, and keeps nothing but that path. It looks at nothing else in the hidden folders, and of the caches it reads names, sizes and dates.
+- Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
+- It never clears them, and Clear out does not offer to move them either; **Free space** in work mode does, if you pick them. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
+- What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
+- A date in the future counts as no date.
 
 ## Command line
 
