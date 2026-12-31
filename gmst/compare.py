@@ -20,6 +20,7 @@ ROWS = {  # what is counted, in words, and when more of it is no worse
     "read": "to read all of it, in tokens",
     "open": "to read one function, in tokens: its whole file",
     "unused": "lines that nobody uses",
+    "tested": "lines that only tests use",
     "copied": "lines that are there more than once",
     "twice": "jobs that may be done twice, in other code",
     "silent": "errors that nobody hears of",
@@ -31,6 +32,7 @@ _SAYS_NOTHING = ("files", "tests")
 # More code has more of these. So where the code that they are counted in grew, they are weighed for each 1,000 lines of that code.
 _COUNTED_IN = {
     "unused": "product",
+    "tested": "product",
     "copied": "lines",
     "twice": "product",
     "silent": "product",
@@ -65,7 +67,8 @@ def _counts(v: drop.Version, seen: dict, progress: Progress, cancelled: Callable
         "tests": sum(x["lines"] for p, x in facts.items() if work.role(p) == "test"),
         "read": sum(map(len, texts.values())) // _PER_TOKEN,
         "open": long[len(long) // 2] if long else 0,
-        "unused": sum(x["all"] for x in idle),
+        "unused": sum(x["all"] for x in idle if x["by"] == "nobody"),
+        "tested": sum(x["all"] for x in idle if x["by"] == "tests"),
         "copied": sum(max(0, s["do"]["before"] - s["do"]["after"]) for s in found["same"]) + found["again"],
         "twice": found["all"]["twice"],
     } | {k: sum(done._count(x, k) for x in facts.values()) for k in ("silent", "tangle", "off", "hush")}
