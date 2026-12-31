@@ -348,7 +348,7 @@ For an agent, put this in its instructions: “Before you write a function or a 
 
 Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs without the shared code"` prints the lines for `.gmst.toml`. Commit them, and nobody has to ask again, in Code debt neither.
 
-**Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. Where the code grew by more than a tenth, it weighs them for each 1,000 lines, as more code is not worse code. There is no mark out of ten, as that would hide which of them moved. `gmst compare --public` puts your project beside 39 public ones, for each count by itself: where it is better than most, and what to begin with.
+**Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. Where the code grew by more than a tenth, it weighs them for each 1,000 lines, as more code is not worse code. There is no mark out of ten, as that would hide which of them moved. `gmst compare --public` puts your project beside 39 public ones, for each count by itself: where it is better than most, and what to begin with. A count goes by the code that gmst can read for it, and what it cannot read is named.
 
 **Help**, at the top or with F1, explains each page and lists the keys.
 

@@ -20,6 +20,9 @@ from . import work
 JS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
 TS = {".ts", ".tsx", ".mts", ".cts"}
 CURLY = work.C_LIKE | {".ps1", ".psm1"}
+# Where a count of these says something. In Scala most functions and most errors are written in a way that is not read here, and Go, Rust and C catch nothing.
+TANGLE_IN = CURLY - {".scala"} | {".py"}
+SILENT_IN = TANGLE_IN - {".go", ".rs", ".c", ".h"}
 TANGLED = 25  # from so many points a function is hard to follow. See points()
 FOLLOW = 15  # and from here when it is also very long
 ENDLESS = 150  # lines
