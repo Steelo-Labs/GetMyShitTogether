@@ -28,6 +28,10 @@ ROWS = {  # what is counted, in words, and when more of it is no worse
     "hush": "times a check was told to be quiet",
 }
 _SAYS_NOTHING = ("files", "tests")
+# More code has more of these, so they are told for each 1,000 lines too.
+RATES = ("unused", "copied", "twice", "silent", "tangle", "off", "hush")
+_NOT_IN_TESTS = ("unused", "twice", "silent", "tangle")
+_GREW = 1.1  # from here on it is another size of program, and the bare counts say only that
 _PER_TOKEN = 4  # letters. Every model counts in its own way, so this is near, and the same for both
 
 
@@ -101,12 +105,24 @@ def look(
         "to": ids[1],
         "before": was,
         "after": now,
+        "rates": {"before": rates(was), "after": rates(now)},
         "reads": sorted(unused.READS),
         "took": round(time.time() - began, 1),
     }
 
 
-def _change(was: int, now: int) -> str:
+def rates(counts: dict) -> dict:
+    """The same counts for each 1,000 lines of code. What is never counted in a test is weighed against the code outside them, so that more tests do not
+    make the rest look better."""
+    per = {k: counts["lines"] - (counts["tests"] if k in _NOT_IN_TESTS else 0) for k in RATES}
+    return {k: None if counts[k] is None else round(1000 * counts[k] / per[k], 1) if per[k] else 0.0 for k in RATES}
+
+
+def grew(got: dict) -> bool:
+    return got["after"]["lines"] > _GREW * got["before"]["lines"] > 0
+
+
+def _change(was: float, now: float) -> str:
     if was == now:
         return "the same"
     if not was:
@@ -125,16 +141,22 @@ def rows(got: dict) -> list[tuple[str, str, str, str]]:
 
 
 def verdict(got: dict) -> str:
-    """One line: what became better, and what became worse."""
+    """One line: what became better, and what became worse. Of code that grew: for each 1,000 lines, as more code is not worse code."""
+    was, now, more = got["before"], got["after"], grew(got)
+    if more:
+        was, now = ({"open": x["open"]} | rates(x) for x in (was, now))
     moved = {
-        k: got["after"][k] - got["before"][k]
-        for k in ROWS
-        if k not in _SAYS_NOTHING and got["before"][k] is not None and got["after"][k] is not None
+        k: now[k] - was[k] for k in ROWS if k not in _SAYS_NOTHING and was.get(k) is not None and now.get(k) is not None
     }
+    size = (
+        f"It grew by {_change(got['before']['lines'], got['after']['lines'])[1:]}, so this is for each 1,000 lines. "
+        if more
+        else ""
+    )
     better, worse = ([ROWS[k] for k, d in moved.items() if d * way > 0] for way in (-1, 1))
     if not better and not worse:
-        return "Nothing that is counted here changed."
-    return " ".join(
+        return f"{size}Nothing that is counted here changed."
+    return size + " ".join(
         [f"Better in {len(better)} of {len(moved)}."]
         + ([f"Worse: {'; '.join(worse)}."] if worse else ["Worse in none."])
     )
@@ -142,6 +164,13 @@ def verdict(got: dict) -> str:
 
 def text(got: dict, md: bool = False) -> str:
     some = [("", got["from"][:9], got["to"][:9], ""), *rows(got)]
+    if grew(got):
+        was, now = rates(got["before"]), rates(got["after"])
+        some += [
+            (f"{ROWS[k]}, for each 1,000 lines", f"{was[k]:,}", f"{now[k]:,}", _change(was[k], now[k]))
+            for k in RATES
+            if was[k] is not None and now[k] is not None and (was[k] or now[k])
+        ]
     if md:
         lines = [f"| {' | '.join(r)} |" for r in some]
         table = [lines[0], "|---|---:|---:|---:|", *lines[1:]]

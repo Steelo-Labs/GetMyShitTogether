@@ -145,3 +145,21 @@ def test_versions_that_cannot_be_compared_say_what_to_do(garden, tmp_path):
     run(tmp_path, "clone", "-q", "--depth", "1", garden.as_uri(), "part")
     with pytest.raises(ValueError, match="last part of"):
         compare.look(str(tmp_path / "part"))
+
+
+def test_code_that_grew_is_judged_for_each_thousand_lines():
+    counts = dict.fromkeys(compare.ROWS, 0) | {"lines": 10_000, "open": 5_000, "tangle": 40, "hush": 10, "twice": None}
+    got = {"before": counts, "after": counts | {"lines": 50_000, "tangle": 150, "hush": 60}, "name": "garden"}
+    said = compare.verdict(got)
+    assert "It grew by 400%" in said and "Better in 1 of" in said and f"Worse: {compare.ROWS['hush']}." in said
+    table = compare.text(got | {"from": "a" * 40, "to": "b" * 40})
+    row = next(x for x in table.split("\n") if x.strip().startswith(f"{compare.ROWS['tangle']}, for each"))
+    assert row.split()[-3:] == ["4.0", "3.0", "-25%"]
+    tested = compare.rates(counts | {"tests": 5_000})
+    assert (tested["tangle"], tested["hush"]) == (
+        8.0,
+        1.0,
+    )  # half of it is tests, and no hard function is ever counted there
+    # what shrank, or stayed about as big, is judged by the bare counts
+    smaller = got | {"after": counts | {"lines": 9_000, "tangle": 39}}
+    assert "grew" not in compare.verdict(smaller) and "Worse in none." in compare.verdict(smaller)
