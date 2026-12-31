@@ -17,9 +17,10 @@ import shlex
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from fnmatch import fnmatchcase
 from functools import lru_cache
+from itertools import islice
 
 from . import carried, debt, git, keep, meaning, reports, shape, unused, work
 from .scan import Cancelled, Progress
@@ -329,82 +330,87 @@ def hush(text: str) -> str:
 # ---- hooks: what runs by itself at a certain moment ----
 
 
+_NO_COMMAND = re.compile(
+    r"(?:set|if|fi|then|else|elif|export|exit|echo|for|do|done|cd|\.|case|esac|while|local|return|function|[{}\[(])(?:\W|$)|[A-Za-z_]\w*=(?:\S*|\"[^\"]*\"|\$\(.*)$"
+)
+
+
+def _hooks_of_package(d: dict) -> Iterator[tuple[str, str, str]]:
+    for key in ("simple-git-hooks", "husky"):
+        part = d.get(key)
+        part = part.get("hooks", part) if isinstance(part, dict) else {}
+        for event, runs in part.items() if isinstance(part, dict) else ():
+            if event in GIT_HOOKS and isinstance(runs, str):
+                yield event, "", runs
+
+
+def _hooks_of_settings(d: dict) -> Iterator[tuple[str, str, str]]:
+    """Of an agent: {"hooks": {event: [{"matcher": …, "hooks": [{"command": …, "args": […]}]}]}}, or without the inner list."""
+    events = d.get("hooks")
+    for event, groups in events.items() if isinstance(events, dict) else ():
+        for g in groups if isinstance(groups, list) else ():
+            if not isinstance(g, dict):
+                continue
+            for h in g["hooks"] if isinstance(g.get("hooks"), list) else [g]:
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    args = h["args"] if isinstance(h.get("args"), list) else []
+                    said = " ".join(a for a in args if isinstance(a, str))
+                    yield event, str(g.get("matcher") or ""), f"{h['command']} {said}".strip()
+
+
+def _hooks_of_json(name: str, text: str) -> Iterator[tuple[str, str, str]]:
+    try:
+        d = json.loads(text)
+    except (ValueError, RecursionError):
+        return
+    if isinstance(d, dict):
+        yield from _hooks_of_package(d) if name == "package.json" else _hooks_of_settings(d)
+
+
+def _hooks_of_pre_commit(text: str) -> Iterator[tuple[str, str, str]]:
+    for m in re.finditer(r"^[ \t]*-[ \t]+id:[ \t]*([\w.-]+)((?:\n(?![ \t]*-[ \t]+(?:id|repo):)[^\n]*)*)", text, re.M):
+        entry = re.search(r"^[ \t]*entry:[ \t]*(.+)$", m[2], re.M)
+        only = re.search(r"^[ \t]*files:[ \t]*(.+)$", m[2], re.M)
+        stage = re.search(r"^[ \t]*stages:[ \t]*\[?\s{0,9}-?\s{0,9}([\w-]+)", m[2], re.M)
+        yield (
+            {"commit": "pre-commit", "push": "pre-push"}.get(stage[1], stage[1]) if stage else "pre-commit",
+            only[1].strip() if only else "",
+            entry[1].strip() if entry else m[1],
+        )
+
+
+def _hooks_of_lefthook(text: str) -> Iterator[tuple[str, str, str]]:
+    for m in re.finditer(r"^([a-z-]+):[^\n]*((?:\n(?:[ \t][^\n]*|(?=\n)))*)", text, re.M):
+        if m[1] in GIT_HOOKS:
+            for r in re.finditer(r"^[ \t]+run:[ \t]*(?:[|>][+-]?[ \t]*\n[ \t]*)?(\S.*)$", m[2], re.M):
+                yield m[1], "", r[1].strip().strip("\"'")
+
+
+def _hooks_of_script(name: str, text: str) -> Iterator[tuple[str, str, str]]:
+    """Each line of a hook of git that starts something."""
+    for line in map(str.strip, text.split("\n")):
+        if line and not line.startswith("#") and not _NO_COMMAND.match(line):
+            yield name, "", line
+
+
 def hooks(path: str, text: str) -> list[dict]:
     """[{event, only (for which tools or files), runs, at (its place in the order)}]. Of a settings file nothing else is read or kept."""
-    name, out = path.rsplit("/", 1)[-1].lower(), []
-    folder = path.rsplit("/", 2)[-2] if "/" in path else ""
-
-    def add(event: str, only: str, runs: str) -> None:
-        if len(out) < 400:
-            out.append(
-                {
-                    "event": event,
-                    "only": only,
-                    "runs": runs,
-                    "at": sum(h["event"] == event for h in out) + 1,
-                    "file": path,
-                }
-            )
-
-    if name.endswith(".json") and (
-        name.startswith(("settings", "hooks")) and ("hooks" in text) or name == "package.json"
-    ):
-        try:
-            d = json.loads(text)
-        except (ValueError, RecursionError):
-            return []
-        if not isinstance(d, dict):
-            return []
-        if name == "package.json":
-            for key in ("simple-git-hooks", "husky"):
-                part = d.get(key)
-                part = part.get("hooks", part) if isinstance(part, dict) else {}
-                part = part if isinstance(part, dict) else {}
-                for event, runs in part.items():
-                    if event in GIT_HOOKS and isinstance(runs, str):
-                        add(event, "", runs)
-            return out
-        for event, groups in (d.get("hooks") or {}).items() if isinstance(d.get("hooks"), dict) else ():
-            for g in groups if isinstance(groups, list) else ():
-                if not isinstance(g, dict):
-                    continue
-                for h in g.get("hooks") if isinstance(g.get("hooks"), list) else [g]:
-                    if isinstance(h, dict) and isinstance(h.get("command"), str):
-                        args = (
-                            " ".join(a for a in h.get("args", []) if isinstance(a, str))
-                            if isinstance(h.get("args"), list)
-                            else ""
-                        )
-                        add(event, str(g.get("matcher") or ""), (h["command"] + " " + args).strip())
+    *above, name = path.lower().split("/")
+    folder = path.split("/")[-2] if above else ""
+    if name == "package.json" or name.endswith(".json") and name.startswith(("settings", "hooks")) and "hooks" in text:
+        found = _hooks_of_json(name, text)
     elif re.fullmatch(r"\.pre-commit-config\.ya?ml", name):
-        for m in re.finditer(
-            r"^[ \t]*-[ \t]+id:[ \t]*([\w.-]+)((?:\n(?![ \t]*-[ \t]+(?:id|repo):)[^\n]*)*)", text, re.M
-        ):
-            entry = re.search(r"^[ \t]*entry:[ \t]*(.+)$", m[2], re.M)
-            only = re.search(r"^[ \t]*files:[ \t]*(.+)$", m[2], re.M)
-            stage = re.search(r"^[ \t]*stages:[ \t]*\[?\s{0,9}-?\s{0,9}([\w-]+)", m[2], re.M)
-            add(
-                {"commit": "pre-commit", "push": "pre-push"}.get(stage[1], stage[1]) if stage else "pre-commit",
-                only[1].strip() if only else "",
-                (entry[1].strip() if entry else m[1]),
-            )
+        found = _hooks_of_pre_commit(text)
     elif re.fullmatch(r"\.?lefthook(-local)?\.ya?ml", name):
-        for m in re.finditer(r"^([a-z-]+):[^\n]*((?:\n(?:[ \t][^\n]*|(?=\n)))*)", text, re.M):
-            if m[1] in GIT_HOOKS:
-                for r in re.finditer(r"^[ \t]+run:[ \t]*(?:[|>][+-]?[ \t]*\n[ \t]*)?(\S.*)$", m[2], re.M):
-                    add(m[1], "", r[1].strip().strip("\"'"))
+        found = _hooks_of_lefthook(text)
     elif name in GIT_HOOKS and (folder in HOOKS or folder == "_"):
-        for line in text.split("\n"):
-            line = line.strip()
-            if (
-                line
-                and not line.startswith("#")
-                and not re.match(
-                    r"(?:set|if|fi|then|else|elif|export|exit|echo|for|do|done|cd|\.|case|esac|while|local|return|function|[{}\[(])(?:\W|$)|[A-Za-z_]\w*=(?:\S*|\"[^\"]*\"|\$\(.*)$",
-                    line,
-                )
-            ):
-                add(name, "", line)
+        found = _hooks_of_script(name, text)
+    else:
+        return []
+    out, times = [], Counter()
+    for event, only, runs in islice(found, 400):
+        times[event] += 1
+        out.append({"event": event, "only": only, "runs": runs, "at": times[event], "file": path})
     return out
 
 
