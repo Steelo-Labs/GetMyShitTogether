@@ -145,3 +145,50 @@ def test_versions_that_cannot_be_compared_say_what_to_do(garden, tmp_path):
     run(tmp_path, "clone", "-q", "--depth", "1", garden.as_uri(), "part")
     with pytest.raises(ValueError, match="last part of"):
         compare.look(str(tmp_path / "part"))
+
+
+def _judged(before: dict, after: dict) -> tuple[str, str]:
+    counts = dict.fromkeys(compare.ROWS, 0) | {"lines": 10_000, "tests": 4_000, "open": 5_000, "twice": None}
+    got = {
+        "before": counts | before,
+        "after": counts | before | after,
+        "name": "garden",
+        "from": "a" * 40,
+        "to": "b" * 40,
+    }
+    return compare.verdict(got), compare.text(got)
+
+
+def _row(table: str, what: str) -> list[str]:
+    return next(x for x in table.split("\n") if x.strip().startswith(f"{compare.ROWS[what]}, for each")).split()
+
+
+def test_code_that_grew_is_judged_for_each_thousand_lines():
+    said, table = _judged({"tests": 0, "tangle": 40, "hush": 10}, {"lines": 50_000, "tangle": 150, "hush": 60})
+    assert "Better in 1 of" in said and f"Worse: {compare.ROWS['hush']}." in said and "goes by each 1,000 lines" in said
+    assert _row(table, "tangle")[-3:] == ["4.00", "3.00", "-25%"]
+
+
+def test_what_shrank_goes_by_the_bare_count_though_its_tests_grew():
+    said, table = _judged({"unused": 100, "tangle": 20}, {"lines": 11_500, "tests": 7_000, "unused": 80, "tangle": 16})
+    assert "Better in 2 of" in said and "Worse in none." in said
+    assert f"{compare.ROWS['tangle']}, for each" not in table
+
+
+def test_tests_that_are_off_are_weighed_against_the_tests():
+    said, _ = _judged({"off": 10}, {"lines": 13_000, "off": 12})  # the program grew, its tests did not
+    assert "Better in 0 of" in said and f"Worse: {compare.ROWS['off']}." in said
+
+
+@pytest.mark.parametrize("lines, errors", [((100_000, 111_000), (0, 4)), ((30_000, 33_100), (3, 4))])
+def test_a_small_rise_is_not_rounded_away(lines, errors):
+    said, table = _judged(
+        {"lines": lines[0], "tests": 0, "silent": errors[0]}, {"lines": lines[1], "silent": errors[1]}
+    )
+    assert f"Worse: {compare.ROWS['silent']}." in said
+    assert _row(table, "silent")[-1] == ("new" if not errors[0] else "+21%")
+
+
+def test_a_project_without_tests_or_code_can_be_compared():
+    assert "Worse in none." not in _judged({"lines": 0, "tests": 0}, {"lines": 100, "silent": 1})[0]
+    assert _judged({"tests": 0}, {"tests": 500, "off": 1})[0].count("switched off") == 1

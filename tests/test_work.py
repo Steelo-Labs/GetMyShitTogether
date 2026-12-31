@@ -89,6 +89,8 @@ class Repo:
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
+                "maintenance.auto=false",  # else git may tidy up in the background, just when a test looks for what changed
+                "-c",
                 "core.autocrlf=false",
                 *a,
             ],
