@@ -28,10 +28,17 @@ ROWS = {  # what is counted, in words, and when more of it is no worse
     "hush": "times a check was told to be quiet",
 }
 _SAYS_NOTHING = ("files", "tests")
-# More code has more of these, so they are told for each 1,000 lines too.
-RATES = ("unused", "copied", "twice", "silent", "tangle", "off", "hush")
-_NOT_IN_TESTS = ("unused", "twice", "silent", "tangle")
-_GREW = 1.1  # from here on it is another size of program, and the bare counts say only that
+# More code has more of these. So where the code that they are counted in grew, they are weighed for each 1,000 lines of that code.
+_COUNTED_IN = {
+    "unused": "product",
+    "copied": "lines",
+    "twice": "product",
+    "silent": "product",
+    "tangle": "product",
+    "off": "tests",
+    "hush": "lines",
+}
+_GREW = 1.1  # from here on it is another size of program, and the bare count says little more than that
 _PER_TOKEN = 4  # letters. Every model counts in its own way, so this is near, and the same for both
 
 
@@ -111,22 +118,34 @@ def look(
     }
 
 
+def _lines(counts: dict, k: str) -> int:
+    """The lines that this is counted in: the tests, what is not a test, or all."""
+    return counts["lines"] - counts["tests"] if _COUNTED_IN[k] == "product" else counts[_COUNTED_IN[k]]
+
+
 def rates(counts: dict) -> dict:
-    """The same counts for each 1,000 lines of code. What is never counted in a test is weighed against the code outside them, so that more tests do not
-    make the rest look better."""
-    per = {k: counts["lines"] - (counts["tests"] if k in _NOT_IN_TESTS else 0) for k in RATES}
-    return {k: None if counts[k] is None else round(1000 * counts[k] / per[k], 1) if per[k] else 0.0 for k in RATES}
+    """The same counts for each 1,000 lines of the code that they are counted in. None where there is no such code, or it was not counted."""
+    return {
+        k: 1000 * counts[k] / lines if counts[k] is not None and (lines := _lines(counts, k)) else None
+        for k in _COUNTED_IN
+    }
 
 
-def grew(got: dict) -> bool:
-    return got["after"]["lines"] > _GREW * got["before"]["lines"] > 0
+def by_rate(got: dict) -> dict:
+    """{what: (before, after)} for each 1,000 lines, only of what is counted in code that grew."""
+    was, now = rates(got["before"]), rates(got["after"])
+    return {
+        k: (was[k], now[k])
+        for k in _COUNTED_IN
+        if was[k] is not None and now[k] is not None and _lines(got["after"], k) > _GREW * _lines(got["before"], k)
+    }
 
 
 def _change(was: float, now: float) -> str:
     if was == now:
         return "the same"
     if not was:
-        return f"{now:,} more"
+        return f"{now:,} more" if isinstance(now, int) else "new"
     part = 100 * (now - was) / was
     return f"{part:+.0f}%" if abs(part) >= 1 else f"{part:+.1f}%"
 
@@ -141,36 +160,38 @@ def rows(got: dict) -> list[tuple[str, str, str, str]]:
 
 
 def verdict(got: dict) -> str:
-    """One line: what became better, and what became worse. Of code that grew: for each 1,000 lines, as more code is not worse code."""
-    was, now, more = got["before"], got["after"], grew(got)
-    if more:
-        was, now = ({"open": x["open"]} | rates(x) for x in (was, now))
+    """What became better, and what became worse. More code is not worse code, so what is counted in code that grew goes by each 1,000 lines of it."""
+    was, now, rated = got["before"], got["after"], by_rate(got)
+    more = now["lines"] > _GREW * was["lines"]
     moved = {
-        k: now[k] - was[k] for k in ROWS if k not in _SAYS_NOTHING and was.get(k) is not None and now.get(k) is not None
+        k: rated[k][1] - rated[k][0] if k in rated else now[k] - was[k]
+        for k in ROWS
+        if k not in _SAYS_NOTHING
+        and not (more and k in ("lines", "read"))
+        and was[k] is not None
+        and now[k] is not None
     }
-    size = (
-        f"It grew by {_change(got['before']['lines'], got['after']['lines'])[1:]}, so this is for each 1,000 lines. "
-        if more
-        else ""
-    )
+    heard = "; ".join(ROWS[k] for k, pair in rated.items() if any(pair))
+    note = f" There is more code, so this goes by each 1,000 lines: {heard}." if heard else ""
     better, worse = ([ROWS[k] for k, d in moved.items() if d * way > 0] for way in (-1, 1))
     if not better and not worse:
-        return f"{size}Nothing that is counted here changed."
-    return size + " ".join(
-        [f"Better in {len(better)} of {len(moved)}."]
-        + ([f"Worse: {'; '.join(worse)}."] if worse else ["Worse in none."])
+        return f"Nothing that is counted here changed.{note}"
+    return (
+        " ".join(
+            [f"Better in {len(better)} of {len(moved)}."]
+            + ([f"Worse: {'; '.join(worse)}."] if worse else ["Worse in none."])
+        )
+        + note
     )
 
 
 def text(got: dict, md: bool = False) -> str:
     some = [("", got["from"][:9], got["to"][:9], ""), *rows(got)]
-    if grew(got):
-        was, now = rates(got["before"]), rates(got["after"])
-        some += [
-            (f"{ROWS[k]}, for each 1,000 lines", f"{was[k]:,}", f"{now[k]:,}", _change(was[k], now[k]))
-            for k in RATES
-            if was[k] is not None and now[k] is not None and (was[k] or now[k])
-        ]
+    some += [
+        (f"{ROWS[k]}, for each 1,000 lines", f"{was:,.2f}", f"{now:,.2f}", _change(was, now))
+        for k, (was, now) in by_rate(got).items()
+        if was or now
+    ]
     if md:
         lines = [f"| {' | '.join(r)} |" for r in some]
         table = [lines[0], "|---|---:|---:|---:|", *lines[1:]]
