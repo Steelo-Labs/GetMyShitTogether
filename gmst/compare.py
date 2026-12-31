@@ -6,9 +6,11 @@ hide which of them moved. Fewer lines alone are no win: the tests of the project
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from . import added, debt, done, drop, git, unused, work
 from .scan import Progress
@@ -212,6 +214,92 @@ def text(got: dict, md: bool = False) -> str:
             verdict(got),
             *more,
             "It counts what was committed, and runs nothing: the tests of the project have to say that it still works.",
+            "",
+        ]
+    )
+
+
+BESIDE = ("copied", "unused", "tested", "silent", "tangle", "hush", "open")  # less is better in each of them
+_SMALL = 2_000  # lines. Below this one more or less moves it past half of the others
+
+
+def _others() -> dict:
+    with open(Path(__file__).parent / "public.json", encoding="utf8") as f:
+        return json.load(f)
+
+
+def beside(
+    repo: str,
+    version: str = "HEAD",
+    progress: Progress = lambda **_: None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict:
+    """How one version stands beside public projects, one measure at a time: {"rows": [{what, mine, better, same, of, middle}], …}. There is no mark for
+    all of it together, as that would hide which one is weak."""
+    if not (commit := git.commit(repo, version)):
+        raise ValueError(f"There is no version {version} in {repo}.")
+    counts = _counts(drop.Version(repo, commit), {}, progress, cancelled)
+    if not counts["lines"]:
+        raise ValueError(f"There is no code in {repo} that gmst can read.")
+    mine, public = rates(counts) | {"open": counts["open"] or None}, _others()
+    rows = []
+    for k in BESIDE:
+        if mine[k] is None:
+            continue
+        others = sorted(public["rates"][k])
+        me = round(mine[k], 3)  # as they are kept
+        rows.append(
+            {
+                "what": k,
+                "mine": me,
+                "better": sum(x > me for x in others),
+                "same": sum(x == me for x in others),
+                "of": len(others),
+                "middle": others[len(others) // 2],
+            }
+        )
+    return {
+        "repo": repo,
+        "name": os.path.basename(repo.rstrip("/\\")),
+        "commit": commit,
+        "counts": counts,
+        "rows": rows,
+        "counted": public["at"],
+        "small": counts["lines"] < _SMALL,
+    }
+
+
+def beside_text(got: dict, md: bool = False) -> str:
+    def said(k: str, x: float) -> str:
+        return f"{x:,.0f}" if k == "open" else f"{x:,.2f}"
+
+    some = [("", "better than", "here", "the middle one")] + [
+        (
+            ROWS[x["what"]] + ("" if x["what"] == "open" else ", for each 1,000 lines"),
+            f"{x['better']} of {x['of']}" + (f", level with {x['same']}" if x["same"] else ""),
+            said(x["what"], x["mine"]),
+            said(x["what"], x["middle"]),
+        )
+        for x in got["rows"]
+    ]
+    weak = [ROWS[x["what"]] for x in got["rows"] if x["better"] + x["same"] < x["of"] / 4]
+    if md:
+        lines = [f"| {' | '.join(r)} |" for r in some]
+        table = [lines[0], "|---|---:|---:|---:|", *lines[1:]]
+    else:
+        wide = [max(len(r[i]) for r in some) for i in range(4)]
+        table = [f"  {r[0]:<{wide[0]}}  {r[1]:>{wide[1]}}  {r[2]:>{wide[2]}}  {r[3]:>{wide[3]}}".rstrip() for r in some]
+    name = done.code(got["name"]) if md else got["name"]
+    return "\n".join(
+        [
+            f"{name}, beside {got['rows'][0]['of']} public projects",
+            "",
+            *table,
+            "",
+            f"Begin with: {'; '.join(weak)}." if weak else "It is in the last quarter in none of them.",
+            *(["It is small, so one more or less moves it a long way."] if got["small"] else []),
+            f"The others were counted in the same way, on {got['counted']}. They are apps and tools in TypeScript, Python and Dart, not the best code there is.",
+            "To be better than others is no aim in itself: it shows where to look first.",
             "",
         ]
     )

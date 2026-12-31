@@ -192,3 +192,35 @@ def test_a_small_rise_is_not_rounded_away(lines, errors):
 def test_a_project_without_tests_or_code_can_be_compared():
     assert "Worse in none." not in _judged({"lines": 0, "tests": 0}, {"lines": 100, "silent": 1})[0]
     assert _judged({"tests": 0}, {"tests": 500, "off": 1})[0].count("switched off") == 1
+
+
+def test_what_only_tests_use_is_a_row_of_its_own(garden):
+    run(garden, "checkout", "-q", "main")
+    write(garden, {"tests/old.test.ts": "import { old } from '../src/report';\ntest('old', () => old());\n"}, "a test")
+    now = compare.look(str(garden), "main~1", "main")["after"]
+    assert (now["unused"], now["tested"]) == (0, 3)
+
+
+def test_beside_public_projects_each_count_by_itself(garden, capsys):
+    run(garden, "checkout", "-q", "main")
+    got = compare.beside(str(garden))
+    rows = {x["what"]: x for x in got["rows"]}
+    assert list(rows) == list(compare.BESIDE) and got["small"]
+    # 3 unused lines and an error that nobody hears of in some 30 lines: worse than all of them. Its files are tiny: better than all
+    assert rows["silent"]["better"] == 0 and rows["open"]["better"] == rows["open"]["of"] == 39
+    assert cli.main(["compare", str(garden), "--public"]) == 0
+    said = capsys.readouterr().out
+    assert "0 of 39" in said and "39 of 39" in said and "Begin with: " in said and "It is small" in said
+    assert cli.main(["compare", str(garden), "--public", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["rows"][0]["of"] == 39
+
+
+def test_beside_looks_at_one_version(garden, capsys):
+    assert cli.main(["compare", str(garden), "--public", "--from", "main"]) == 2
+    assert "leave out --from" in capsys.readouterr().err
+
+
+def test_the_public_counts_are_whole():
+    kept = compare._others()
+    assert list(kept["rates"]) == list(compare.BESIDE)
+    assert all(len(v) == 39 and v == sorted(v) and v[0] >= 0 for v in kept["rates"].values())
