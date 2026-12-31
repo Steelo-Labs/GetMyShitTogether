@@ -67,74 +67,97 @@ def _to_nobody(text: str) -> bool:
     return len(text) > _LONG and not _TO_YOU.search(text[:_LONG])
 
 
-def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Verdict:
-    """text is None when nobody looked in the file yet."""
-    *dirs, name = path.split("/")
-    folders = recipe["folders"]
-    index = words.index(folders)
+def _by_type(ext: str, kind: str, read: bool, folders: list[dict], index: words.Index) -> tuple[Verdict | None, set]:
+    """What the type alone says, if anything, and the folders whose words may speak for this file."""
     fallback: Verdict | None = None
     able = {words.NOWHERE} if kind == "document" else set()
     for i, f in enumerate(folders):
         if ext in index.exts[i]:
             fallback = fallback or Verdict(
-                f["id"], 0.9 if ext not in _TABLES or text is not None else 0.8, f"placed by its type: {ext}"
+                f["id"], 0.9 if ext not in _TABLES or read else 0.8, f"placed by its type: {ext}"
             )
         # The name of a zip file often says what is in it.
         if f["kinds"] and kind not in f["kinds"] and not (kind == "archive" and "document" in f["kinds"]):
             continue
         if index.worded[i]:
-            if (
-                f["words"] or f["kinds"] or kind in ("document", "archive")
-            ):  # books and slides are papers, whatever a photo is called
-                able.add(i)
+            if f["words"] or f["kinds"] or kind in ("document", "archive"):
+                able.add(i)  # books and slides are papers, whatever a photo is called
         elif f["kinds"] and not fallback:
             fallback = Verdict(f["id"], 0.8 if kind != "document" else 0.4, f"placed by its type: {kind}")
+    return fallback, able
 
-    if (
-        fallback and kind == "archive" and any(ext in e for e in index.exts)
-    ):  # “python-3.12.exe” is a program, not a paper about one
-        return fallback
+
+def _worth_in_text(word: str, how: float, at: int, long: bool, times: int) -> float:
+    if how == words.SURE:
+        if at < _HEAD:
+            return 4
+        return 1.5 if long and times < 2 else 3  # once, somewhere in a long text, is in passing
+    if at >= _HEAD or how == words.VAGUE and " " not in word:
+        return 1
+    return 3 if " " in word else 2  # “booking confirmation” on top is a title
+
+
+def _points(
+    path: str, text: str, index: words.Index, able: set
+) -> tuple[dict[tuple[int, str], tuple[float, str]], bool]:
+    """{(folder, word): (how much it says, where)}, and if every word in the name is one that can mean something else."""
+    *dirs, name = path.split("/")
     points: dict[tuple[int, str], tuple[float, str]] = {}
-    formed: set[int] = set()  # the folders of papers that have this form
-    long = _to_nobody(text or "")
-    vague = True  # is every word in the name one that can mean something else?
+    vague = True
     for hay, worth, label in (
         (f"{_norm(name)} / {_norm(_CAMEL.sub(' ', name))}", 3, "its name"),
         (_norm(" / ".join(dirs)), 2, "its folder"),
-        ("" if kind == "archive" or not text else _norm(text), 1, "its text"),
     ):
-        found = _hits(hay, index, able)
-        often = Counter((i, w) for i, w, *_ in found)
-        for i, w, how, at in found:
-            if worth > 1:
-                now = 5 if worth == 3 and how == words.SURE else worth - (how == words.VAGUE) / 2
-                vague = vague and (worth < 3 or how == words.VAGUE)
-            elif how == words.SURE:
-                now = (
-                    4 if at < _HEAD else 1.5 if long and often[i, w] < 2 else 3
-                )  # once, somewhere in a long text, is in passing
-            else:
-                now = (
-                    1 if at >= _HEAD or how == words.VAGUE and " " not in w else 3 if " " in w else 2
-                )  # “booking confirmation” on top is a title
-            old, _ = points.get((i, w), (0, ""))
-            if old < now:
+        for i, w, how, _ in _hits(hay, index, able):
+            now = 5 if worth == 3 and how == words.SURE else worth - (how == words.VAGUE) / 2
+            vague = vague and (worth < 3 or how == words.VAGUE)
+            if points.get((i, w), (0, ""))[0] < now:
                 points[i, w] = now, label
-            elif worth == 1 and old == 2.5:
-                points[i, w] = 3.5, points[i, w][1]  # the text says it as well
-    if text and kind == "document":
-        named = {i for (i, _), (worth, label) in points.items() if label == "its name" and worth >= 3}
-        clear = {i for (i, _), (worth, label) in points.items() if label == "its name" and worth >= 5}
-        heads = {
-            text[:_LONG],
-            _CAMEL.sub(" ", text[:_LONG]),
-        }  # “SummaryHighly motivated”: a title that ran into the next line
-        for i, shape, how in index.shapes:
-            if i in able and (not clear or i in clear) and any(shape.search(h) for h in heads):
-                sure = how == words.SURE and not named - {i}
-                points[i, "\0shape"] = max(points.get((i, "\0shape"), (0, ""))[0], 8 if sure else 4), "its text"
-                if sure:
-                    formed.add(i)
+    found, long = _hits(_norm(text) if text else "", index, able), _to_nobody(text)
+    often = Counter((i, w) for i, w, *_ in found)
+    for i, w, how, at in found:
+        now, (old, label) = _worth_in_text(w, how, at, long, often[i, w]), points.get((i, w), (0, ""))
+        if old < now:
+            points[i, w] = now, "its text"
+        elif old == 2.5:
+            points[i, w] = 3.5, label  # the text says it as well
+    return points, vague
+
+
+def _by_form(text: str, index: words.Index, able: set, points: dict) -> set[int]:
+    """The folders of papers that have this form. Their points are put with the others."""
+
+    def named(least: float) -> set[int]:
+        return {i for (i, _), (worth, label) in points.items() if label == "its name" and worth >= least}
+
+    some, clear, formed = named(3), named(5), set()
+    top = text[:_LONG]
+    heads = {top, _CAMEL.sub(" ", top)}  # “SummaryHighly motivated”: a title that ran into the next line
+    for i, shape, how in index.shapes:
+        if i in able and (not clear or i in clear) and any(shape.search(h) for h in heads):
+            sure = how == words.SURE and not some - {i}
+            points[i, "\0shape"] = max(points.get((i, "\0shape"), (0, ""))[0], 8 if sure else 4), "its text"
+            if sure:
+                formed.add(i)
+    return formed
+
+
+def _how_sure(top: float, where: str, long: bool, unsure_name: bool) -> float:
+    if where.endswith("its text"):  # words in passing: it takes a few of them, or one that is certain
+        return 0.8 if top >= 6 else 0.65 if top >= (4 if long else 3) else 0.45
+    sure = 0.95 if top >= 5 else 0.85 if top >= 2.5 else 0.65
+    return min(sure, 0.8) if unsure_name else sure  # a look inside may tell
+
+
+def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Verdict:
+    """text is None when nobody looked in the file yet."""
+    folders = recipe["folders"]
+    index = words.index(folders)
+    fallback, able = _by_type(ext, kind, text is not None, folders, index)
+    if fallback and kind == "archive" and any(ext in e for e in index.exts):
+        return fallback  # “python-3.12.exe” is a program, not a paper about one
+    points, vague = _points(path, "" if kind == "archive" else text or "", index, able)
+    formed = _by_form(text, index, able, points) if text and kind == "document" else set()
     score: dict[int, float] = defaultdict(int)
     best: dict[int, tuple[float, str]] = {}
     for (i, w), (worth, label) in points.items():
@@ -145,34 +168,29 @@ def rules(path: str, ext: str, kind: str, text: str | None, recipe: dict) -> Ver
         for i in {*score} - formed - {words.NOWHERE}:
             score[i] = min(score[i], 4)
     against = score.pop(words.NOWHERE, 0)
-    if score:
-        first, *others = sorted(score, key=lambda i: (-score[i], i))
-        top, where = score[first], best[first][1]
-        if where.endswith("its text"):  # words in passing: it takes a few of them, or one that is certain
-            conf = 0.8 if top >= 6 else 0.65 if top >= (4 if long else 3) else 0.45
-        else:
-            conf = 0.95 if top >= 5 else 0.85 if top >= 2.5 else 0.65
-            if vague and text is None:
-                conf = min(conf, 0.8)  # a look inside may tell
-        if others and top - score[others[0]] < (2 if best[first][0] < 4 and where.endswith("its text") else 1):
-            conf -= 0.15
-        if against >= top:
-            conf, where = 0.3, STORY
-        if fallback and (
-            ext in _SLIDES
-            and top < 5
-            or ext in _TABLES
-            and best[first][0] < 4
-            and where.endswith("its text")
-            or fallback.conf >= 0.8
-            and vague
-            and top <= 2.5
-            and where.endswith("its name")
-        ):  # “wedding guests.xlsx”: the type says more
-            return fallback
-        if not fallback or conf >= SURE:
-            return Verdict(folders[first]["id"], conf, where)
-    return fallback or Verdict(None, 0.0, STORY if against else "nothing says what this is")
+    if not score:
+        return fallback or Verdict(None, 0.0, STORY if against else "nothing says what this is")
+    first, *others = sorted(score, key=lambda i: (-score[i], i))
+    top, (most, where) = score[first], best[first]
+    in_text, in_name = where.endswith("its text"), where.endswith("its name")
+    conf = _how_sure(top, where, _to_nobody(text or ""), vague and text is None)
+    if others and top - score[others[0]] < (2 if most < 4 and in_text else 1):
+        conf -= 0.15
+    if against >= top:
+        conf, where, in_text, in_name = 0.3, STORY, False, False
+    if fallback and (  # “wedding guests.xlsx”: the type says more
+        ext in _SLIDES
+        and top < 5
+        or ext in _TABLES
+        and most < 4
+        and in_text
+        or fallback.conf >= 0.8
+        and vague
+        and top <= 2.5
+        and in_name
+    ):
+        return fallback
+    return Verdict(folders[first]["id"], conf, where) if not fallback or conf >= SURE else fallback
 
 
 _EXAMPLE = 500  # letters of a paper that are compared
