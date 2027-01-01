@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 
 import pytest
@@ -148,8 +149,13 @@ def test_another_folder_that_a_setting_names_is_not_read(garden):
         git.now(str(garden.root))
 
 
+def note(said):
+    """What the agent's program hands over: bytes, and letters as they are."""
+    return io.TextIOWrapper(io.BytesIO(json.dumps(said, ensure_ascii=False).encode()), "cp1252", errors="replace")
+
+
 def ask(r, monkeypatch, capsys, session="one"):
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"session_id": session, "cwd": str(r.root)})))
+    monkeypatch.setattr(sys, "stdin", note({"session_id": session, "cwd": str(r.root)}))
     assert cli.main(["check", "--hook", "claude"]) == 0
     return capsys.readouterr()
 
@@ -165,7 +171,7 @@ def test_an_agent_hears_of_each_thing_once(garden, monkeypatch, capsys):
 
 
 def test_an_agent_can_always_stop(tmp_path, garden, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "stdin", io.StringIO("no note at all"))
+    monkeypatch.setattr(sys, "stdin", note("no note at all"))
     assert cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
     monkeypatch.setattr(left, "look", lambda *a: 1 / 0)
     assert ask(garden, monkeypatch, capsys).out == ""
@@ -233,3 +239,119 @@ def test_a_door_is_not_gone_through(garden):
         os.symlink(away, door, target_is_directory=True)
     root = str(garden.root)
     assert {p for p, _, _ in git.files(root, git.now(root))} == set(START)
+
+
+def test_a_new_one_is_new_though_its_name_was_spoken_of(garden):
+    garden.commit({"src/fence.ts": "// opens the gate at dawn\n" + FENCE})
+    put(
+        garden,
+        "src/fence.ts",
+        "// opens the gate at dawn\n" + FENCE + "export function gate(a: number) {\n  return a * 4;\n}\n",
+    )
+    put(garden, "src/seeds.ts", ROWS + "\n")  # it has a parameter named text
+    put(garden, "src/talk.ts", "export function text(a: number) {\n  return a * 5;\n}\n")
+    got = look(garden)
+    assert names(got["unused"]) == [("src/fence.ts", "gate"), ("src/talk.ts", "")] and not got["idle"]
+
+
+def test_an_old_unused_one_that_went_to_another_file_is_no_news(garden):
+    lock = "export function lock(door: string): string {\n  return door + '!';\n}\n"
+    garden.commit({"src/fence.ts": FENCE + lock})
+    put(garden, "src/fence.ts", FENCE)
+    put(garden, "src/seeds.ts", ROWS + lock)
+    assert not left.many(look(garden))
+
+
+def test_a_merge_that_is_not_added_yet(garden):
+    garden.git("switch", "-q", "-c", "wide")
+    garden.commit({"src/fence.ts": FENCE.replace("length / wide", "length / wide / 2")})
+    garden.git("switch", "-q", "main")
+    ours = FENCE.replace("length / wide", "length / wide / 3")
+    garden.commit({"src/fence.ts": ours})
+    subprocess.run(["git", "-C", str(garden.root), "merge", "wide"], capture_output=True)
+    assert "UU src/fence.ts" in garden.git("status", "--short")
+    put(garden, "src/fence.ts", ours)
+    root = str(garden.root)
+    assert [p for p, _, _ in git.files(root, git.now(root))] == sorted(START)
+    assert not left.many(look(garden))
+
+
+def test_what_only_an_old_unused_one_still_uses(garden):
+    shed = "import { planks } from './fence';\nexport function shed() {\n  return planks(2, 3);\n}\n"
+    garden.commit({"src/shed.ts": shed})
+    assert not left.many(look(garden))
+    put(garden, "src/index.ts", INDEX.replace("planks", "shelf").replace("./fence", "./shelf"))
+    put(garden, "src/shelf.ts", "export function shelf(a: number, b = 2) {\n  return a - b;\n}\n")
+    got = look(garden)
+    assert [p for p, _ in names(got["idle"])] == ["src/fence.ts"] and not got["unused"], got
+
+
+def test_a_copy_of_a_file_is_a_copy_when_it_is_added_too(garden):
+    garden.git("switch", "-q", "-c", "copy")
+    put(garden, "src/copy.ts", ROWS)
+    put(garden, "src/index.ts", "import { seedRows } from './copy';\nseedRows('');\n" + INDEX)
+    for do in (["status"], ["add", "."], ["commit", "-qm", "A copy"]):
+        garden.git(*do)
+        assert names(look(garden)["twice"]) == [("src/copy.ts", "seedRows")], do
+    garden.git("mv", "src/seeds.ts", "src/beds.ts")
+    assert len(look(garden)["twice"]) == 1
+
+
+def test_a_file_that_only_moved_is_no_copy(garden):
+    (garden.root / "src/seeds.ts").rename(garden.root / "src/beds.ts")
+    garden.git("add", ".")
+    assert not look(garden)["twice"]
+
+
+def test_what_is_left_out_of_the_folder_is_not_taken_away(garden):
+    garden.git("update-index", "--skip-worktree", "src/seeds.ts")
+    (garden.root / "src/seeds.ts").unlink()
+    root = str(garden.root)
+    assert "src/seeds.ts" in {p for p, _, _ in git.files(root, git.now(root))}
+
+
+def test_a_name_in_brackets_is_a_name(garden):
+    put(garden, ".gitignore", "*.gen.ts\n")
+    garden.commit({"src/keep.ts": "1\n"})
+    put(garden, "src/d.gen.ts", "1\n")
+    garden.git("add", "-f", "src/d.gen.ts")
+    put(garden, "src/[id].gen.ts", "1\n")
+    root = str(garden.root)
+    assert "src/[id].gen.ts" not in {p for p, _, _ in git.files(root, git.now(root))}
+
+
+def test_a_folder_with_other_letters(tmp_path, words_only, monkeypatch, capsys):
+    r = Repo(tmp_path / "José 庭")
+    r.commit(START)
+    put(r, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    assert "hose" in ask(r, monkeypatch, capsys).out
+
+
+def test_the_lines_to_add_let_an_agent_stop_without_gmst():
+    assert '--hook claude || exit 0"' in cli_setup()
+
+
+def cli_setup():
+    from gmst import code_cli
+
+    return code_cli.SETUP
+
+
+def test_a_new_one_that_may_do_the_job_of_an_old_one(garden, monkeypatch):
+    water = "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n"
+    put(garden, "src/hose.ts", water)
+    put(garden, "src/index.ts", "import { water } from './hose';\nwater([]);\n" + INDEX)
+    seen = []
+
+    def find(looks, read, products, progress, cancelled, only):
+        seen.append(only)
+        of = {e["name"]: e for e in looks[0]["items"]}
+        return [{"sure": 0.9, "items": [[0, of["planks"]], [0, of["water"]]]}]
+
+    monkeypatch.setattr(left.twice, "find", find)
+    whole = left.before.look
+    monkeypatch.setattr(left.before, "look", lambda *a: whole(*a) | {"rows": "as with the language model"})
+    got = look(garden)
+    assert seen == [{("src/hose.ts", "water")}]
+    assert [(x["name"], x["like"]["name"], x["new"]) for x in got["same"]] == [("water", "planks", False)]
+    assert not left.many(got) and "src/hose.ts:1  water, and src/fence.ts:2 planks" in left.text(got)

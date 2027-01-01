@@ -384,8 +384,11 @@ def now(repo: str) -> str:
     if listed is None:
         raise ValueError(f"{repo} cannot be read with git as it is now.")
     entries, inside, out = _ENTRY.findall(listed), _Inside(root), []
+    torn = {
+        e[3] for e in entries if e[2] != "0"
+    }  # a merge that is not settled: git has it up to three times, and the folder once
     for mode, blob, _, path, sec, nano, size, flags in entries:
-        if mode in ("120000", "160000"):
+        if mode in ("120000", "160000") or path in torn:
             continue
         try:
             at = os.lstat(os.path.join(root, path)) if inside.has(path) else None
@@ -402,7 +405,7 @@ def now(repo: str) -> str:
             out.append((path, blob, at.st_size))
         elif (got := _from_disk(root, path, at.st_size, blob)) is not None:
             out.append(got)
-    for path in _new(root, {_same(e[3]) for e in entries}):
+    for path in (*(p for p in sorted(torn) if inside.has(p)), *_new(root, {_same(e[3]) for e in entries})):
         if (got := _from_disk(root, path, -1, "")) is not None:
             out.append(got)
     out = sorted(dict.fromkeys(out))
@@ -457,10 +460,11 @@ def _new(root: str, known: set[str]) -> Iterator[str]:
 
 
 def _ignored(root: str, paths: list[str]) -> set[str]:
-    """Which of these a .gitignore names. Each one is in a folder that was looked into here, so git goes nowhere else."""
+    """Which of these a .gitignore names. Each one is in a folder that was looked into here, so git goes nowhere else.
+    Without its list: none of these is in it, and git would take [id].ts for a pattern that fits d.ts."""
     if not paths:
         return set()
-    with _start(root, "check-ignore", "-z", "--stdin", stdin=subprocess.PIPE) as p:
+    with _start(root, "check-ignore", "--no-index", "-z", "--stdin", stdin=subprocess.PIPE) as p:
         out, _ = p.communicate("\0".join("./" + x for x in paths).encode())
     if p.returncode not in (0, 1):  # 1: none of them
         raise ValueError(f"{root} cannot be read with git as it is now.")

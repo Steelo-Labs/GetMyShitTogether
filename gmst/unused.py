@@ -1731,9 +1731,14 @@ class Repo:
             return set()
         seen.add((j, name))
         f = self.files[j]
-        out = {(j, k) for k, p in enumerate(f.pieces) if p.of < 0 and name in (p.name, *p.also)}
-        if out:
-            return out
+        if j not in self.own:
+            self.own[j] = defaultdict(set)
+            for k, p in enumerate(f.pieces):
+                for n in (p.name, *p.also) if p.of < 0 else ():
+                    self.own[j][n].add((j, k))
+        if name in self.own[j]:
+            return set(self.own[j][name])
+        out: set[tuple[int, int]] = set()
         for where, names in f.gives:
             for was in (
                 [name]
@@ -2092,6 +2097,7 @@ class Repo:
         self.held: dict[tuple[int, int], set[int]] = defaultdict(set)
         self.loaded: dict[int, set[int]] = {}
         self.over: dict[int, set[int]] = defaultdict(set)
+        self.own: dict[int, dict[str, set[tuple[int, int]]]] = {}  # the file: what each name at its top is
         self.picked: dict[tuple[int, str], list[tuple[int, int]]] = {}
         self.loose = {i for i, f in enumerate(files) if f.alone}
         self.top_of: dict[str, list[tuple[int, int]]] = defaultdict(list)
