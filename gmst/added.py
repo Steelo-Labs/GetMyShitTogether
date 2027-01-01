@@ -22,7 +22,8 @@ SHARE = 0.6  # of the names it calls that must be in a file before that file is 
 
 
 def base(repo: str, against: str, version: str) -> str:
-    """Where this version left the other one."""
+    """Where this version left the other one. What is in the folder now left it where the last commit did."""
+    version = "HEAD" if version.startswith("now-") or version == git.NOW else version
     got = [
         x
         for x in (git.ask(repo, "rev-parse", f"{git._named(against)}...{git._named(version)}") or "").split()

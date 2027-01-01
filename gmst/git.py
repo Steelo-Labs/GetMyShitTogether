@@ -2,11 +2,14 @@
 
 This is the one file that starts git to read, and it can only ask the questions in ASKS. What it reads
 is what was committed, so a file that is being edited does not matter, and nothing is written, not even git's own index. What writes is in branch.py.
+Only now() looks at the folder itself, for what an agent has just changed.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
+import posixpath
 import re
 import subprocess
 import time
@@ -15,7 +18,8 @@ from pathlib import Path
 
 from . import paths as P
 
-ASKS = {"rev-parse", "ls-tree", "cat-file", "log", "for-each-ref"}
+ASKS = {"rev-parse", "ls-tree", "ls-files", "cat-file", "log", "for-each-ref"}
+NOW = ":now"  # the version that is in the folder at this moment, with what was not committed. See now()
 # A repository may come from anywhere, and its settings can name programs to run. None of these asks needs one.
 CALM = [
     "--no-pager",
@@ -211,7 +215,11 @@ def versions(repo: str) -> list[str]:
 
 
 def commit(repo: str, version: str) -> str:
-    """The commit that this version is at now, or nothing."""
+    """The commit that this version is at now, or nothing. What is in the folder gets a name like one."""
+    if version == NOW:
+        return now(repo)
+    if version in _SEEN:
+        return version
     return (ask(repo, "rev-parse", "--verify", "-q", _named(version) + "^{commit}") or "").strip()
 
 
@@ -355,8 +363,145 @@ def _named(version: str) -> str:
     return version
 
 
+_SEEN: dict[str, list[tuple[str, str, int]]] = {}  # what was in the folder when somebody asked: as files() gives it
+_HELD: dict[str, bytes] = {}  # and what is in those files that git does not have
+_ENTRY = re.compile(
+    r"(\d{6}) ([0-9a-f]{40,64}) (\d)\t([^\0]+)\0  ctime: \d+:\d+\n  mtime: (\d+):(\d+)\n[^\0]*?  size: (\d+)\tflags: \w+\n"
+)
+LONGEST = 8_000_000  # bytes of a file that is read from the folder
+
+
+def now(repo: str) -> str:
+    """What is in the folder at this moment, as if it were committed: a name for it that files() and read() know.
+
+    Git is not asked what changed, as it may start a program of the repository for that. It gives its list, and each file whose
+    time or size is another one is read here."""
+    root = _folder_of(repo)
+    listed = ask(repo, "ls-files", "-z", "-s", "--debug", "--full-name", ":/")  # this reads git's list, and no folder
+    entries = _ENTRY.findall(listed or "")
+    own = _Inside(root, {posixpath.dirname(e[3]) for e in entries})
+    new, gone = (
+        ask(repo, "ls-files", "-z", "-o", "--exclude-standard", "--full-name", ":/"),
+        ask(repo, "ls-files", "-z", "-d", "--full-name", ":/"),
+    )
+    if listed is None or new is None or gone is None:
+        raise ValueError(f"{repo} cannot be read with git as it is now.")
+    out, away = [], set(gone.split("\0"))
+    for mode, blob, _, path, sec, nano, size in entries:
+        if mode in ("120000", "160000") or path in away:
+            continue
+        try:
+            at = os.lstat(os.path.join(root, path)) if own.has(path) else None
+        except (OSError, ValueError):
+            at = None
+        if at is None:  # left out of this folder on purpose, or behind a link: git knows what was in it
+            out.append((path, blob, int(size)))
+            continue
+        if at.st_size % (1 << 32) == int(size) and at.st_mtime_ns // 100 == (int(sec) * 10**9 + int(nano)) // 100:
+            out.append((path, blob, at.st_size))
+        elif (got := _from_disk(root, path, at.st_size, blob)) is not None:
+            out.append(got)
+    for path in filter(None, new.split("\0")):
+        if not path.endswith("/") and own.has(path) and (got := _from_disk(root, path, -1, "")) is not None:
+            out.append(got)
+    out = sorted(dict.fromkeys(out))
+    name = "now-" + hashlib.sha1("\0".join(f"{p}\0{b}" for p, b, _ in out).encode("utf-8", "replace")).hexdigest()
+    _SEEN[name] = out
+    return name
+
+
+def _folder_of(repo: str) -> str:
+    """The folder that has the .git of this repository in it. A setting of the repository can name another one, such as the whole drive: that is not followed."""
+    here = Path(os.path.realpath(repo))
+    root = next((d for d in (here, *here.parents) if os.path.lexists(d / ".git")), None)
+    said = top(repo)
+    if not root or not said or os.path.normcase(os.path.realpath(said)) != os.path.normcase(str(root)):
+        raise ValueError(f"{repo} is no folder that a repository is checked out in.")
+    return str(root)
+
+
+_ODD = re.compile(r"[:\\]|^/")
+
+
+def _up(folder: str) -> list[str]:
+    """This folder and each one above it, up to the top, which has no name."""
+    parts = folder.split("/") if folder else []
+    return ["/".join(parts[:n]) for n in range(len(parts) + 1)]
+
+
+def _points_away_in(folder: str) -> bool:
+    return os.path.lexists(os.path.join(folder, ".git")) and _points_away(folder)
+
+
+class _Inside:
+    """Which paths of git's list are really inside of this folder: not behind a link, and not out of it by their name."""
+
+    def __init__(self, root: str, folders: set[str]) -> None:
+        self.root, self.known = root, {"": True}
+        if P.WINDOWS:  # git looks through these folders itself, and a door to another computer would hand over the name of the person
+            for d in {a for f in folders for a in _up(f)}:
+                if _ODD.search(d) or {"", ".", ".."} & set(d.split("/")) - ({""} if not d else set()):
+                    raise ValueError(
+                        f"{root} has files with a name that Windows has no place for, so it is left alone."
+                    )
+                try:
+                    with os.scandir(os.path.join(root, d)) as it:
+                        for e in it:
+                            if P.is_door(e):
+                                away = P.leads_away(e.path, root)
+                            else:  # a repository inside this one: git reads where its notes are
+                                away = e.name != ".git" and e.is_dir() and _points_away_in(e.path)
+                            if away:
+                                raise ValueError(
+                                    f"{root} has something in it that leads to another computer, so it is left alone."
+                                )
+                except OSError:
+                    continue
+
+    def _is_plain(self, folder: str) -> bool:
+        if folder not in self.known:
+            name = posixpath.basename(folder)
+            self.known[folder] = (
+                name not in ("", ".", "..")
+                and not (P.WINDOWS and _ODD.search(name))
+                and self._is_plain(posixpath.dirname(folder))
+                and not P.is_link(os.path.join(self.root, folder))
+            )
+        return self.known[folder]
+
+    def has(self, path: str) -> bool:
+        name = posixpath.basename(path)
+        return (
+            not path.startswith("/")
+            and name not in ("", ".", "..")
+            and not (P.WINDOWS and _ODD.search(name))
+            and self._is_plain(posixpath.dirname(path))
+        )
+
+
+def _from_disk(root: str, path: str, size: int, blob: str) -> tuple[str, str, int] | None:
+    """(path, id, bytes) of a file as it is in the folder. The id is that of git when nothing in it changed."""
+    full = os.path.join(root, path)
+    try:
+        if P.is_link(full) or not os.path.isfile(full) or (size := os.path.getsize(full)) > LONGEST:
+            return (path, blob or "now:" + path, size) if size > LONGEST else None
+        with open(full, "rb") as f:
+            raw = f.read(LONGEST + 1)
+    except (OSError, ValueError):
+        return None
+    made = hashlib.sha256 if len(blob) == 64 else hashlib.sha1
+    for data in (raw, raw.replace(b"\r\n", b"\n")):  # on Windows git may keep it with other line ends
+        name = made(b"blob %d\0" % len(data) + data).hexdigest()
+        if name == blob:
+            return path, blob, len(data)
+    _HELD["now:" + name] = data
+    return path, "now:" + name, len(data)
+
+
 def files(repo: str, version: str) -> list[tuple[str, str, int]]:
     """(path, id of its content, bytes) of every file. Links and repositories inside this one are left out."""
+    if version == NOW or version in _SEEN:
+        return list(_SEEN[commit(repo, version)])
     got = ask(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", _named(version))
     if got is None:
         raise ValueError(f"{repo} cannot be read with git at {version}.")
@@ -380,9 +525,12 @@ def read(repo: str, ids: list[str]) -> Iterator[bytes]:
         try:
             for start in range(0, len(ids), 100):  # so that neither side waits for the other with a full pipe
                 part = ids[start : start + 100]
-                p.stdin.write("".join(i + "\n" for i in part).encode())
+                p.stdin.write("".join(i + "\n" for i in part if not i.startswith("now:")).encode())
                 p.stdin.flush()
-                for _ in part:
+                for i in part:
+                    if i.startswith("now:"):
+                        yield _HELD.get(i, b"")
+                        continue
                     head = p.stdout.readline().split()
                     if len(head) != 3:
                         yield b""
