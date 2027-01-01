@@ -1,7 +1,7 @@
-"""GetMyShitTogether: tidy a whole drive, delete nothing."""
+"""GetMyShitTogether: find what your code does not need, tidy the drive it lives on, delete nothing."""
 
 import os
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # numpy sets aside 700 MB for sums that this tool never does
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"

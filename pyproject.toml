@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "getmyshittogether"
-version = "0.7.1"
-description = "Tidy a whole drive. Delete nothing. Local, reviewable, undoable."
+version = "0.8.0"
+description = "Find what your code does not need. Tidy the drive it lives on. Delete nothing."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
