@@ -26,7 +26,8 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 22  # goes up when what is kept has another shape
+ORDER = 23  # goes up when what is kept has another shape
+ARCHIVES = {"archive", "archives", "_archive", "_archives", "deprecated"}
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -249,6 +250,12 @@ def _others(path: str, ext: str, text: str, helper: bool) -> list[dict]:
     ]
 
 
+def _put_away(path: str) -> bool:
+    """Does it lie aside only as somebody put it into an archive? A build, or code of others, is no user: dist/beds.js would stand in the way of src/beds.ts."""
+    *above, name = path.split("/")
+    return not tools._aside("/".join([*(x for x in above if x.lower() not in ARCHIVES), name]))
+
+
 def _read(path: str, ext: str, text: str) -> dict:
     """What one file has in it. It hangs on nothing but this file, so it is kept until the file changes."""
     out: dict = {"file": None, "names": [], "items": [], "tool": None, "strange": False}
@@ -326,8 +333,8 @@ def look(
         (p, b, ext)
         for p, b, ext, size in every
         if size < tools._most(ext)
-        and ext
-        in unused.READS | (set() if tools._aside(p) else unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"})
+        and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"}
+        and (not tools._aside(p) or ext in unused.READS and _put_away(p))
         and ext != ".md"
     ]
     there, had = {p for p, *_ in every}, {}

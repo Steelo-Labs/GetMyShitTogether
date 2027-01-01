@@ -18,7 +18,7 @@ We made both the tool and the test, and there is more to know:
 - **Whole files are not in the table, and there gmst found fewer.** Of 51 unused TypeScript files, two builds of gmst found 31 and 41, fallow 48 and knip 49. Of the files that they called unused, 89% and 87%, 92% and 29% were. A later build found 46 of the 51, and was right each time, but by then it had been mended on these very projects.
 - **Python was first scored at 91% right and 76% found,** and Skylos at 97% and 64%. Then 26 claims that the answer key had wrong or in doubt were read again, for both alike, and that gave the table. Earlier rounds on other Python projects scored lower, and gmst was mended after each.
 - **For React Native and Flutter** we know only of what at least one of these tools named.
-- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 77% found, all of it still right.
+- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 74% found, all of it still right.
 
 So build and run your tests after you take something out.
 
@@ -36,8 +36,15 @@ On 1 January 2027 we took 39 open-source projects in TypeScript, JavaScript, Pyt
 
 - **Does it stay?** 197 old functions, classes and values lost their last use and had ten or more changes after that. 139 were still there and unused, 31 were in use again, 27 were gone or had moved. New code that nothing used fared better: 229 of 418 were still unused.
 - **A big change has more chances** to leave something, so this does not say that its lines are worse. Nor does it say that agents do worse than people: 17% of the changes that name an agent were over 1,000 lines, and 9% of the others.
-- **gmst itself did the counting.** We read 40 findings from big changes, one from each of 40. Of 9 unused things 8 were right, and one was in doubt. Of 31 copies all were alike, 11 were of the three kinds that we have left out since, and about 15 of the other 20 we would mend.
+- **gmst itself did the counting.** We read 40 findings from big changes, one from each of 40. Of 9 unused things 8 were right, and one was in doubt. Of 31 copies all were alike, 11 were of the three kinds that we have left out since, and about 15 of the other 20 we would mend. That makes 23 of the 29 that are left.
 - **gmst knew these projects.** It had been tried on them before, and two kinds of false alarm that a first count showed were mended before this one.
+
+## Does an agent do better with it?
+
+We could not show that it does a whole job better or cheaper.
+
+- **Whole jobs.** We took 11 real past changes of open-source projects, gave the request to Claude Opus 5.6, once with gmst and once without, and judged the work by the tests that came with the real change. It solved 8 with gmst and 7 without, with 6% fewer tokens and 4% more time. With 11 jobs none of that is a sure difference. `gmst check`, which came later, found nothing left behind in any of the 22.
+- **Only finding the place.** In 18 questions about 9 projects that gmst had never seen, a small agent (Claude Haiku 5.5) that asked `gmst context` first took 41% fewer tokens and 49% less time. It named 76% of the right files, against 83% without. That may be chance, and it points the wrong way. This was a build of late December.
 
 ## Work mode
 
@@ -136,7 +143,7 @@ For an agent, put this in its instructions: “Before you write a function or a 
 
 Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs without the shared code"` prints the lines for `.gmst.toml`. Commit them, and nobody has to ask again, in Code debt neither.
 
-**What does a change leave behind?** `gmst check`, inside a repository, compares the folder as it is now, with what is not committed yet, with the place where your work left the main line. It lists new code that nothing uses, old code that was in use before this change and is not any more, and functions that were here already. After that come those that may do the job of one that is there, in other words: that is a question, and no finding. It ends with 1 when there is something to mend, so a check on pull requests can use it too. `gmst check --setup` prints what to add so that Claude Code gets this by itself whenever it is about to stop, each thing once. It knows who uses what in TypeScript, JavaScript, Python and Dart, and it can be wrong.
+**What does a change leave behind?** `gmst check`, inside a repository, compares the folder as it is now, with what is not committed yet, with the place where your work left the main line. It lists new code that nothing uses, old code that was in use before this change and is not any more, and functions that were here already. After that come those that may do the job of one that is there, in other words: that is a question, and no finding. It ends with 1 when there is something to mend, so a check on pull requests can use it too. `gmst check --setup` prints what to add so that Claude Code, Codex or Cursor gets this by itself whenever it is about to stop, each thing once. The first look reads everything, which took about 7 seconds for 760 code files and a minute and a half for 6,600. After that it took 1 to 2 seconds when nothing had changed, and up to half a minute in the large one when something had. It knows who uses what in TypeScript, JavaScript, Python and Dart, and it can be wrong.
 
 **Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. Where the code grew by more than a tenth, it weighs them for each 1,000 lines, as more code is not worse code. There is no mark out of ten, as that would hide which of them moved. `gmst compare --public` puts your project beside 39 public ones, for each count by itself: where it is better than most, and what to begin with. A count goes by the code that gmst can read for it, and what it cannot read is named.
 

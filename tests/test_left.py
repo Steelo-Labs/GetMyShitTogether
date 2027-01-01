@@ -396,3 +396,41 @@ def test_a_copy_that_nobody_should_mend(garden, path, pressed):
     assert not look(garden)["twice"]
     put(garden, "src/copy.ts", ROWS + "\nseedRows('');\n")
     assert [p for p, _ in names(look(garden)["twice"])] == ["src/copy.ts"]
+
+
+def test_the_source_of_a_build_that_is_committed(garden):
+    garden.commit({"bin/g.js": "require('../dist/fence.js').planks(1, 2);\n", "src/index.ts": "console.log(1);\n"})
+    garden.git("switch", "-q", "-c", "built")
+    put(garden, "dist/fence.js", "exports.planks = () => 1;\n")
+    got = look(garden)
+    assert not got["idle"] and not got["unused"], got
+
+
+def test_helpers_of_the_migrations_are_code_like_all_else(garden):
+    put(garden, "src/migrations/rows.ts", ROWS + "\nseedRows('');\n")
+    assert [p for p, _ in names(look(garden)["twice"])] == ["src/migrations/rows.ts"]
+
+
+def test_each_python_module_has_its_own_getattr(garden):
+    lazy = """import importlib
+
+LATER = {"mow": "garden.mow", "sow": "garden.sow", "dig": "garden.dig"}
+
+
+def __getattr__(name):
+    if name in LATER:
+        for part in LATER[name].split("."):
+            if not part:
+                raise AttributeError(name)
+        return getattr(importlib.import_module(LATER[name]), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+print(LATER)
+"""
+    garden.commit({"one/main.py": lazy, "two/main.py": lazy.replace("__getattr__", "fetch")})
+    garden.git("switch", "-q", "-c", "lazy")
+    put(garden, "three/main.py", lazy)
+    assert not look(garden)["twice"]
+    put(garden, "four/main.py", lazy.replace("__getattr__", "fetch"))
+    assert [p for p, _ in names(look(garden)["twice"])] == ["four/main.py"]
