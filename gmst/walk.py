@@ -114,6 +114,7 @@ class Walk:
         self.repo, self.files = repo, repo.files
         self.live, self.todo = set(known), deque(known)
         self.asked: set[str] = set()  # methods that are named somewhere
+        self.heard: set[tuple[int, str, bool]] = set()  # the file, a name in it, and was that behind a dot?
         self.waits: dict[Place, list[Place]] = defaultdict(list)  # and those of a class that nobody came past yet
         self.offered: dict[int, int] = {}  # the file: how, as offer() has it
         self.mixed = {n for f in self.files for n in f.mixed}  # what it is mixed with can call all that it has
@@ -159,6 +160,8 @@ class Walk:
                 self.waits[owner].append((i, k))
 
     def by_name(self, name: str, sees: set[int] | None) -> None:
+        if name not in self.repo.top_of and name not in self.repo.renamed:
+            return
         some = [name]
         for n in some:  # and what it was called before it was handed on
             some += self.repo.renamed.get(n, set()) - set(some)
@@ -323,6 +326,9 @@ class Walk:
         """A name can be anything of that name that this file can see."""
         repo, f = self.repo, self.files[i]
         for name in p.names:
+            if (i, name, False) in self.heard:  # the same name in the same file means the same
+                continue
+            self.heard.add((i, name, False))
             self.method(name)
             if some := repo._picked(i, name):
                 self._reach_all(some)
@@ -334,6 +340,9 @@ class Walk:
                 self.by_name(f.swaps[name][0], sees)
         behind_a_dot = f.spaces or f.ext == ".py" or any(self.files[j].spaces for j in repo.parts.get(i, ()))
         for name in p.parts:
+            if (i, name, True) in self.heard:
+                continue
+            self.heard.add((i, name, True))
             self.method(name)
             if behind_a_dot:
                 self.by_name(name, sees)

@@ -22,7 +22,8 @@ SHARE = 0.6  # of the names it calls that must be in a file before that file is 
 
 
 def base(repo: str, against: str, version: str) -> str:
-    """Where this version left the other one."""
+    """Where this version left the other one. What is in the folder now left it where the last commit did."""
+    version = "HEAD" if version.startswith("now-") or version == git.NOW else version
     got = [
         x
         for x in (git.ask(repo, "rev-parse", f"{git._named(against)}...{git._named(version)}") or "").split()
@@ -80,13 +81,12 @@ def look(
         }
 
     now, was = code(version), code(start)
-    old = set(was.values())
     big = [
         p
         for p, _, size in git.files(repo, version)
         if size > work.MOST and os.path.splitext(p)[1].lower() in work.CODE and not work.aside(p)
     ]
-    fresh = [p for p, b in now.items() if was.get(p) != b and b not in old]
+    fresh = [p for p, b in now.items() if was.get(p) != b]  # one that only moved is told by what is gone, below
     gone = [p for p, b in was.items() if now.get(p) != b]
 
     def texts(some: list[str], of: dict[str, str]) -> dict[str, str]:

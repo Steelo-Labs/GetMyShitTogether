@@ -26,7 +26,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 19  # goes up when what is kept has another shape
+ORDER = 21  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -303,12 +303,14 @@ def look(
     version: str = "HEAD",
     progress: Progress = lambda **_: None,
     cancelled: Callable[[], bool] = lambda: False,
+    slot: str = "",
 ) -> dict:
-    """Everything in this repository that can be used again. Kept. After a commit only the files that changed are read again, and who uses what is worked out anew."""
-    commit = (git.ask(repo, "rev-parse", "--verify", "-q", git._named(version) + "^{commit}") or "").strip()
+    """Everything in this repository that can be used again. Kept. After a commit only the files that changed are read again, and who uses what is worked out anew.
+    slot: kept under a name of its own, for whoever asks for two versions by turns."""
+    commit = git.commit(repo, version)
     if not commit:
         raise ValueError(f"{repo} cannot be read with git at {version}.")
-    home = home_of(repo)
+    home = home_of(repo) + slot
     kept = work.load("before " + home)
     kept = (
         kept
@@ -327,8 +329,10 @@ def look(
         and not tools._aside(p)
         and ext != ".md"
     ]
-    there, had = {p for p, *_ in every}, work.load("before-files " + home) or {}
-    had = had["files"] if had.get("order") == ORDER else {}
+    there, had = {p for p, *_ in every}, {}
+    for other in (home_of(repo), home_of(repo) + " before", home):  # the other version has most of the same files
+        if (some := work.load("before-files " + other) or {}).get("order") == ORDER:
+            had |= some["files"]
     files = {p: had[p] for p, b, _ in want if p in had and had[p]["blob"] == b}
     settings = (
         unused.PAGES | unused.SETTINGS | {".ipynb"}
@@ -393,8 +397,8 @@ def look(
             )
     items += scripts.values()
     progress(stage="Looking who uses what")
-    users, idle = known.users(), {}
-    for x in known.look():
+    users, idle, rows = known.users(), {}, known.look()
+    for x in rows:
         for path, line, *_ in [(x["path"], x["line"]), *x["with"]]:
             idle[path, line] = x["by"]
     for e in items:
@@ -418,6 +422,14 @@ def look(
         "at": time.time(),
         "took": round(time.time() - began, 1),
         "items": items,
+        "idle": [
+            {k: x[k] for k in ("path", "line", "name", "kind", "by", "lines", "all")}
+            | {"with": [w[:4] for w in x["with"]]}
+            for x in rows
+        ],
+        "has": {  # every thing by its name, also those that are no function
+            f.path: [p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}" for p in f.pieces] for f in known.files
+        },
         "loads": _loads(known, texts, {p for p, *_ in every}),
         "unread": dict(unread.most_common()),
         "files": len(want),
