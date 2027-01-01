@@ -1,12 +1,16 @@
 # Change log
 
-## 0.9.0, not out yet
+## Not released yet
+
+- **The first look at a large repository is faster.** It reads with several processes, and one comparison that was worked out again for each function is now worked out once. The findings are the same.
+- **`gmst check` asks about more in packages that others install:** code that nothing in the repository uses any more since this change, and new code that nothing uses, no test either. Somebody outside may use it, so these are questions, and do not count as something to mend.
+
+## 0.9.0, 1 January 2027
 
 - **`gmst check`**: what does the change in this folder leave behind? New code that nothing uses, old code that nothing uses any more since this change, and what was here already. It sees what is not committed yet, so an agent can ask before it says that it is done. It ends with 1 when there is something to mend.
 - **By itself, for Claude Code, Codex and Cursor:** `gmst check --setup` prints the lines to add. When the agent is about to stop, it gets what it left behind, each thing once, and goes on to mend it. When gmst fails, the agent stops as usual.
 - **Two false alarms less in unused code,** found by reading what 39 public projects left behind over time: a type that ends in `void` without a `;` hid the class below it, and code in folders such as `archives` now counts as a user of other code. It is still not offered for removal itself.
 - **Copies that nobody should mend are left out:** the steps of a database (migrations) and files that a build pressed into a few long lines. `gmst check` leaves out tests that are set up alike too; `gmst new` still tells them.
-- **A little more unused code is found in TypeScript:** an `index.ts` that hands things on counted as in use when any other `dist/index.js` was named in the project.
 - **A shorter page.** What it is for and how good it is, in one screen. The rest moved to [docs](docs/code.md).
 
 ## 0.8.0, 1 January 2027

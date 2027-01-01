@@ -1531,32 +1531,12 @@ class Repo:
             for by, above in self.named.get(one, ()):
                 if (
                     above
-                    and (f"/{folder}".endswith(f"/{above}") or self._is_built(path, by, f"{above}/", stem))
+                    and (f"/{folder}".endswith(f"/{above}") or _BUILT.search(f"{above}/"))
                     or not above
                     and (by == folder or stem.lower() not in work.EVERYWHERE and len(self.by_name[name]) == 1)
                 ):
                     return True
         return False
-
-    def _is_built(self, path: str, by: str, above: str, stem: str) -> bool:
-        """dist/beds.js is built from some beds.ts. Of an index.ts there are many: then it is the one at the same place, and when none is, it can be any of them."""
-        if not _BUILT.search(above):
-            return False
-        if stem.lower() not in work.EVERYWHERE:
-            return True
-        base = "/" + self._plain(above + stem + ".js")
-
-        def fits(path: str) -> bool:
-            homes = ["", *(path[:at] for at, x in enumerate(path) if x == "/")]
-            return any(
-                (not home or home == by or home in self.apps)
-                and base.endswith("/" + self._plain(path[len(home) :].lstrip("/")))
-                for home in homes
-            )
-
-        return fits(path) or not any(
-            fits(f.path) for f in self.files if posixpath.basename(f.path).rsplit(".", 1)[0] == stem
-        )
 
     def other(self, path: str, text: str, ext: str) -> None:
         """A setting, a page, or anything else that is no document."""
@@ -1916,7 +1896,8 @@ class Repo:
                 if (i, k) not in first and (p.of < 0 or (i, p.of) in first) and sees(f, p)
             }:
                 first = self._walk([], first | some)
-        both = self._walk([i for i, f in enumerate(files) if f.role == "test"], first)
+        tests = [i for i, f in enumerate(files) if f.role == "test"]
+        both = self._walk(tests, first)
         abroad = (
             {of: set().union(*(o.words(of) for o in others)) for of in {_language(f.ext) for f in files}}
             if others
@@ -1926,6 +1907,8 @@ class Repo:
         self.offered: list[
             dict
         ] = []  # in a package for others: what nobody in here uses, and what the package does not name as its own offer either
+        # In a package for others: everything that nobody in here uses, also what it does offer. No fault by itself. It says something when it was in use before.
+        self.unasked = self._tell(alone, self._walk(tests, alone), abroad) if outside else []
         if outside:
             has = {(x["path"], n) for x in out for n in (x["name"], *(w[2] for w in x["with"] if w[0] == x["path"]))}
             told, asked = (
@@ -1935,20 +1918,11 @@ class Repo:
                 ),
             )  # a whole text that is a name: somebody may load it by that
             mine = self._walk(
-                [],
-                alone
-                | {
-                    (i, k)
-                    for i, f in enumerate(files)
-                    for k, p in enumerate(f.pieces)
-                    if (i, k) in first - alone and told(f, p)
-                },
+                [], alone | {(i, k) for i, k in first - alone if k >= 0 and told(files[i], files[i].pieces[k])}
             )
             self.offered = [
                 x | {"by": "others"}
-                for x in self._tell(
-                    mine, self._walk([i for i, f in enumerate(files) if f.role == "test"], mine), abroad
-                )
+                for x in self._tell(mine, self._walk(tests, mine), abroad)
                 if x["by"] == "nobody" and (x["path"], x["name"]) not in has and x["name"].split(".")[-1] not in asked
             ]
         return out
@@ -2121,6 +2095,10 @@ class Repo:
         self.own: dict[int, dict[str, set[tuple[int, int]]]] = {}  # the file: what each name at its top is
         self.picked: dict[tuple[int, str], list[tuple[int, int]]] = {}
         self.loose = {i for i, f in enumerate(files) if f.alone}
+        # Each walk asks for these again, and there are several of them.
+        self.sights: dict[int, set[int]] = {}
+        self.exact_ones: dict[tuple[int, int], set[tuple[int, int]]] = {}
+        self.texts_of: dict[tuple[int, int], tuple[set[str], set[tuple[int, int]]]] = {}
         self.top_of: dict[str, list[tuple[int, int]]] = defaultdict(list)
         self.method: dict[str, list[tuple[int, int]]] = defaultdict(list)
         self.renamed: dict[str, set[str]] = defaultdict(set)  # the names that something had before it was handed on
@@ -2413,6 +2391,46 @@ class Repo:
                     out[name].update(self.means(f, f"{where}{'' if where.endswith('.') else '.'}{there}"))
             self.modules_of[i] = {name: some for name, some in out.items() if some}
         return self.modules_of[i]
+
+    def of_name(self, name: str, sees: set[int] | None) -> list[tuple[int, int]]:
+        """Everything of this name in the files that can be seen, and what it was called before it was handed on. None: in all of them."""
+        if name not in self.top_of and name not in self.renamed:
+            return []
+        some, out = [name], []
+        for n in some:
+            some += self.renamed.get(n, set()) - set(some)
+            out += (x for x in self.top_of.get(n, ()) if sees is None or x[0] in sees)
+        return out
+
+    def sight(self, i: int) -> set[int]:
+        """The files that this one sees. JavaScript in a page sees what every other script there has put down."""
+        if i not in self.sights:
+            self.sights[i] = self.sees[i] | self.loose if self.files[i].ext in shape.JS else self.sees[i]
+        return self.sights[i]
+
+    def exactly(self, i: int, k: int) -> set[tuple[int, int]]:
+        """Python: what the names in this piece mean, or with -1 those at the top of the file."""
+        if (i, k) not in self.exact_ones:
+            out: set[tuple[int, int]] = set()
+            f = self.files[i]
+            self._exactly(
+                i, f.top if k < 0 else f.pieces[k], out.add, lambda n, sees: out.update(self.of_name(n, sees))
+            )
+            self.exact_ones[i, k] = out
+        return self.exact_ones[i, k]
+
+    def in_texts(self, i: int, k: int) -> tuple[set[str], set[tuple[int, int]]]:
+        """The names in the texts of this piece, and what there is of that name."""
+        if (i, k) not in self.texts_of:
+            f = self.files[i]
+            p = f.top if k < 0 else f.pieces[k]
+            names = {n for says in p.says for n in _WORD.findall(says) if n != p.name}
+            out = {x for n in names for x in self.of_name(n, self.sight(i))}
+            for n in names if f.exact else ():
+                if n in p.says and len(n) > 9 and "_" in n:  # hardly by chance the same
+                    out.update(self.of_name(n, {j for j, _ in self.top_of.get(n, ()) if self.files[j].exact}))
+            self.texts_of[i, k] = names, out
+        return self.texts_of[i, k]
 
     def _exactly(
         self,

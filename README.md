@@ -2,9 +2,17 @@
 
 # GetMyShitTogether
 
-**Small changes stay clean. Big ones do not, and coding agents make big ones.** gmst finds what is left over: the old function that nothing calls any more, the new one that nothing calls yet, the helper that was here already. In your repository today, and in each change from then on.
+**Small changes stay clean. Big ones often do not.** gmst finds what is left over: the old function that nothing calls any more, the new one that nothing calls yet, the helper that was here already. In your repository today, and in each change from then on.
 
-{{FACT}}
+We went through 3,476 changes in the history of 39 open-source projects with gmst. Something was left behind in:
+
+| New lines of code | |
+|---|---|
+| Under 200 | 1 change in 100 |
+| 200 to 1,000 | 1 in 10 |
+| **Over 1,000** | **1 in 2** |
+
+And it stays. Old functions that had lost their last use were still lying there ten or more changes later, 7 times out of 10. Of the 29 findings that we then read by hand, we would mend 23. [How we counted](docs/code.md#what-do-changes-leave-behind)
 
 ## Try it on your code
 
@@ -47,9 +55,9 @@ Of the functions, classes and values that each tool calls unused, how many are, 
 | **React Native**, 3 apps | **92% right, 86% found** | fallow 94%, 74% · knip 69%, 77% |
 | **Flutter**, 3 apps | **91% right, 89% found** | dart_code_linter 87%, 61% |
 
-We made both the tool and the test, and these are builds of late December 2026. For unused whole files, fallow and knip found more. gmst holds back more now, so it finds less than the table says: on one set that it knew, 77% where it was 89%. [All of it, with what went wrong](docs/code.md#how-well-does-it-find-unused-code).
+We made both the tool and the test, and these are builds of late December 2026. For unused whole files, fallow and knip found more. gmst holds back more now, so it finds less than the table says: on one set that it knew, 74% where it was 89%. [All of it, with what went wrong](docs/code.md#how-well-does-it-find-unused-code).
 
-**What we have not shown:** that an agent does its whole job better or cheaper with gmst. In 11 real past changes an agent got 8 right with it and 7 without, which is no difference. None of those jobs left anything behind either, with or without gmst: they were small.
+**What we have not shown:** that an agent does its whole job better or cheaper with gmst. In 11 real past changes an agent got 8 right with it and 7 without, which is no difference. None of those jobs left anything behind either, with or without gmst: they were small. Nor does `gmst check` make an agent tidy up better than one that you tell to do so: after 7 larger changes, the agent that was only told mended as much, and found things that gmst had not named. With gmst it used 40% fewer tokens, in the 6 that we could count, in part because it did less, but it was not faster: the first look of gmst itself took longer than it saved. What the check gives you is that nobody has to remember to ask. [More on both](docs/code.md#does-an-agent-do-better-with-it).
 
 So take things out on a branch, and run your build and your tests.
 
@@ -63,7 +71,7 @@ So take things out on a branch, and run your build and your tests.
 | **Answers** | `--json` on every one. `gmst check` ends with 0 for nothing left, 1 for something to mend, 2 when it could not look |
 | **What it changes** | nothing. `gmst fix --try` and `gmst tidy --try` make a new branch in a new folder, and run the project's tests. Nobody but you merges |
 | **Network** | none. No account, no upload, no count of who uses it |
-| **Time** | The first look takes about 7 seconds for 760 code files and a minute and a half for 6,600. After that 1 to 2 seconds when nothing changed, and up to half a minute in the large one when something did |
+| **Time** | The first look at a repository took 3 to 76 seconds in 7 projects of 260 to 1,500 code files. The same PC needed 19 to 180 a little before, with other work on it. After that 2 to 9 seconds when nothing changed, and longer when something did. Making this faster is what we do next |
 
 `gmst job unused` gives one task, as big as one pull request: what and where, how it was found, what to leave alone, a draft patch, and a check that says whether it is done.
 

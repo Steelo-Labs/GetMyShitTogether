@@ -18,15 +18,15 @@ import os
 import posixpath
 import re
 import sys
-import textwrap
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import git, keep, meaning, shape, tools, unused, work
+from . import crew, git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 22  # goes up when what is kept has another shape
+ORDER = 24  # goes up when what is kept has another shape
+ARCHIVES = {"archive", "archives", "_archive", "_archives", "deprecated"}
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -103,21 +103,15 @@ def _above(lines: list[str], line: int) -> str:
     return "" if re.match(r"(?:eslint|ts-|prettier|noqa|ignore|coverage|c8|istanbul)", said) else said
 
 
-def _inside(lines: list[str], line: int, end: int) -> str:
-    """Of Python: what stands between three quotes under the first line."""
-    if top := shape.tree(textwrap.dedent("\n".join(lines[line - 1 : end]))):  # never what a function further on says
-        return re.sub(
-            r"\s+",
-            " ",
-            (ast.get_docstring(top.body[0]) or "")
-            if top.body and isinstance(top.body[0], (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            else "",
-        ).strip()
-    m = re.match(
-        r"(?:.*\n){0,12}?[^\n]*:[ \t]*(?:#[^\n]*)?\n\s*[rRuU]?(\"\"\"|''')([\s\S]*?)\1",
-        "\n".join(x[:500] for x in lines[line - 1 : line + 60]) + "\n",
-    )
-    return re.sub(r"\s+", " ", m[2]).strip() if m else ""
+def _inside(text: str) -> dict[tuple[int, int], str]:
+    """Of Python: what stands between three quotes under the first line of each function and class, by its first and last line. The first line can be that of a mark above it."""
+    out: dict[tuple[int, int], str] = {}
+    for x in ast.walk(shape.tree(text) or ast.Module([], [])):
+        if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            said = re.sub(r"\s+", " ", ast.get_docstring(x) or "").strip()
+            for line in (x.lineno, *(d.lineno for d in x.decorator_list)):
+                out.setdefault((line, x.end_lineno), said)
+    return out
 
 
 def _one(said: str) -> str:
@@ -137,8 +131,9 @@ def _thing(
     role: str,
     of: str = "",
     parts: str = "",
+    inside: str = "",
 ) -> dict:
-    said = (_inside(lines, line, end) if path.endswith(".py") else "") or _above(lines, line)
+    said = inside or _above(lines, line)
     return {
         "path": path,
         "line": line,
@@ -170,6 +165,7 @@ _GIVEN = re.compile(
 def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
     """The functions and classes of one file that somebody else could want."""
     lines, out, role = text.split("\n"), [], "helper" if helper else f.role
+    inside = _inside(text) if f.ext == ".py" else {}
     given = (
         {x for m in _GIVEN.finditer(text) for x in re.findall(r"[\w$]+", m[1] or m[2] or m[3] or "")}
         if f.ext not in (".py", ".dart")
@@ -196,6 +192,7 @@ def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
                 role,
                 of.name if of else "",
                 " ".join(sorted(x for x in p.names | p.parts if len(x) > 3)[:60]),
+                inside.get((p.line, p.end), ""),
             )
             | {"at": k}
         )
@@ -220,6 +217,7 @@ def _things(f: unused.File, text: str, helper: bool) -> list[dict]:
                         of.offered or of.name in given or f.ext == ".py",
                         role,
                         of.name,
+                        inside=inside.get((a, b), ""),
                     )
                 )
     return out
@@ -247,6 +245,12 @@ def _others(path: str, ext: str, text: str, helper: bool) -> list[dict]:
         for name, a, b in _outer(text, ext)
         if name not in _NAMES
     ]
+
+
+def _put_away(path: str) -> bool:
+    """Does it lie aside only as somebody put it into an archive? A build, or code of others, is no user: dist/beds.js would stand in the way of src/beds.ts."""
+    *above, name = path.split("/")
+    return not tools._aside("/".join([*(x for x in above if x.lower() not in ARCHIVES), name]))
 
 
 def _read(path: str, ext: str, text: str) -> dict:
@@ -293,6 +297,21 @@ def _read(path: str, ext: str, text: str) -> dict:
     return out
 
 
+def _plain_text(raw: bytes) -> str:
+    return raw.decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def _read_some(repo: str, some: list[tuple[str, str, str, bytes | None]]) -> list[dict]:
+    """(path, id, ending, what is in it when git does not have it) of a few files, and what each has in it. This can run in another process."""
+    out, had = [], git.read(repo, [b for _, b, _, raw in some if raw is None])
+    for path, blob, ext, raw in some:
+        text = _plain_text(next(had) if raw is None else raw)
+        out.append(_read(path, ext, text) | {"blob": blob})
+        if ext not in unused.READS | unused.PAGES | unused.SETTINGS | {".ipynb"} and "\0" not in text[:4000]:
+            out[-1]["names"] = sorted(set(unused._CODE_FILE.findall(text)))
+    return out
+
+
 def home_of(repo: str) -> str:
     """Under which name its notes are kept: the same for all worktrees of it."""
     there = (git.ask(repo, "rev-parse", "--git-common-dir") or ".git").strip()
@@ -326,8 +345,8 @@ def look(
         (p, b, ext)
         for p, b, ext, size in every
         if size < tools._most(ext)
-        and ext
-        in unused.READS | (set() if tools._aside(p) else unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"})
+        and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"}
+        and (not tools._aside(p) or ext in unused.READS and _put_away(p))
         and ext != ".md"
     ]
     there, had = {p for p, *_ in every}, {}
@@ -338,20 +357,18 @@ def look(
     settings = (
         unused.PAGES | unused.SETTINGS | {".ipynb"}
     )  # these say things about other files, so they are read each time
-    todo = [w for w in want if w[0] not in files or w[2] in settings]
     known, defined, texts = unused.Repo(), [], {}
-    for i, ((path, blob, ext), raw) in enumerate(zip(todo, git.read(repo, [w[1] for w in todo]))):
-        if i % 200 == 0:
-            if cancelled():
-                raise Cancelled
-            progress(stage="Reading what there is", done=i, total=len(todo), at=path)
-        text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-        if path not in files:
-            files[path] = _read(path, ext, text) | {"blob": blob}
-        if ext not in unused.READS and "\0" not in text[:4000]:
+    todo, sizes, done = [w for w in want if w[0] not in files], {p: size for p, _, _, size in every}, 0
+    jobs = [(*w, git.held(w[1])) for w in todo]
+    for some in crew.share(_read_some, repo, jobs, sum(sizes[w[0]] for w in todo), cancelled):
+        for (path, *_), one in zip(todo[done:], some):
+            files[path] = one
+        done += len(some)
+        progress(stage="Reading what there is", done=done, total=len(todo), at=todo[done - 1][0])
+    told = [w for w in want if w[2] in settings]
+    for (path, *_), raw in zip(told, git.read(repo, [w[1] for w in told])):
+        if "\0" not in (text := _plain_text(raw))[:4000]:
             texts[path] = text
-            if ext not in settings:
-                files[path]["names"] = sorted(set(unused._CODE_FILE.findall(text)))
     items, scripts = [], {}
     for path, _, ext in want:  # in one order, whatever was read just now
         f = files[path]
@@ -423,11 +440,8 @@ def look(
         "at": time.time(),
         "took": round(time.time() - began, 1),
         "items": items,
-        "idle": [
-            {k: x[k] for k in ("path", "line", "name", "kind", "by", "lines", "all")}
-            | {"with": [w[:4] for w in x["with"]]}
-            for x in rows
-        ],
+        "idle": _told(rows),
+        "unasked": _told(known.unasked),
         "has": {  # every thing by its name, also those that are no function
             f.path: [p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}" for p in f.pieces] for f in known.files
         },
@@ -440,6 +454,14 @@ def look(
     work.save("before-files " + home, {"order": ORDER, "files": files})
     work.save("before " + home, result)
     return result
+
+
+def _told(rows: list[dict]) -> list[dict]:
+    """What nobody uses, as it is kept."""
+    return [
+        {k: x[k] for k in ("path", "line", "name", "kind", "by", "lines", "all")} | {"with": [w[:4] for w in x["with"]]}
+        for x in rows
+    ]
 
 
 _BRINGS = re.compile(

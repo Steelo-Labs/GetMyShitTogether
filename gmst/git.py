@@ -541,6 +541,11 @@ def elsewhere(repo: str, version: str) -> list[str]:
     return [line.partition("\t")[2] for line in got.split("\0") if line.startswith(("120000 ", "160000 "))]
 
 
+def held(id: str) -> bytes | None:
+    """What is in this file, when only the folder has it. Another process cannot ask git for that."""
+    return _HELD.get(id, b"") if id.startswith("now:") else None
+
+
 def read(repo: str, ids: list[str]) -> Iterator[bytes]:
     """What is in these files, in that order."""
     with _start(repo, "cat-file", "--batch", stdin=subprocess.PIPE) as p:

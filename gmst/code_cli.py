@@ -1179,13 +1179,16 @@ SETUP = """For Claude Code, in .claude/settings.json of your project (or ~/.clau
 
 When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
 When gmst fails, is not there or takes too long, the agent stops as usual. To take it out again, delete that line.
+On Windows without Git Bash, leave out ` || exit 0`: an older PowerShell does not know it, and would start nothing.
 In a repository of thousands of files, run `gmst check` once yourself first: the first look reads everything, and after that only what changed.
 
-For Codex, the same in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks.
+For Codex, the same in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks. On Windows, leave out ` || exit 0` there too.
 
 For Cursor, in .cursor/hooks.json of your project:
 
-  {"version": 1, "hooks": {"stop": [{"command": "gmst check --hook cursor || exit 0", "timeout": 600}]}}
+  {"version": 1, "hooks": {"stop": [{"command": "gmst check --hook cursor", "timeout": 600}]}}
+
+It looks at the first folder of your workspace.
 
 For any other agent, in AGENTS.md:
 

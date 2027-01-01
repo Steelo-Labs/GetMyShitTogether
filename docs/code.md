@@ -18,9 +18,47 @@ We made both the tool and the test, and there is more to know:
 - **Whole files are not in the table, and there gmst found fewer.** Of 51 unused TypeScript files, two builds of gmst found 31 and 41, fallow 48 and knip 49. Of the files that they called unused, 89% and 87%, 92% and 29% were. A later build found 46 of the 51, and was right each time, but by then it had been mended on these very projects.
 - **Python was first scored at 91% right and 76% found,** and Skylos at 97% and 64%. Then 26 claims that the answer key had wrong or in doubt were read again, for both alike, and that gave the table. Earlier rounds on other Python projects scored lower, and gmst was mended after each.
 - **For React Native and Flutter** we know only of what at least one of these tools named.
-- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 77% found, all of it still right.
+- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 74% found, all of it still right.
 
 So build and run your tests after you take something out.
+
+## What do changes leave behind?
+
+On 1 January 2027 we took 39 open-source projects in TypeScript, JavaScript, Python and Dart, and for each the last 150 changes of its main line, or as many as fitted into 20 minutes. gmst looked at the code before and after every change that touched code: 3,476 in all.
+
+| New lines of code | Changes | Left something | of it: unused code | of it: a near copy |
+|---|---|---|---|---|
+| Under 200 | 2,445 | 1.3% | 0.5% | 0.9% |
+| 200 to 1,000 | 687 | 10% | 1.9% | 8.4% |
+| Over 1,000 | 344 | 51% | 27% | 40% |
+
+*Unused* is new code that nothing used yet, and old code that lost its last use. *A near copy* is a new function that has most of its code in common with one that was there. Tests are not counted as copies, nor are steps of a database or built files.
+
+- **Does it stay?** 197 old functions, classes and values lost their last use and had ten or more changes after that. 139 were still there and unused, 31 were in use again, 27 were gone or had moved. New code that nothing used fared better: 229 of 418 were still unused.
+- **A big change has more chances** to leave something, so this does not say that its lines are worse. Nor does it say that agents do worse than people: 17% of the changes that name an agent were over 1,000 lines, and 9% of the others.
+- **gmst itself did the counting.** We read 40 findings from big changes, one from each of 40. Of 9 unused things 8 were right, and one was in doubt. Of 31 copies all were alike, 11 were of the three kinds that we have left out since, and about 15 of the other 20 we would mend. That makes 23 of the 29 that are left.
+- **gmst knew these projects.** It had been tried on them before, and two kinds of false alarm that a first count showed were mended before this one.
+
+## Does an agent do better with it?
+
+We could not show that it does a whole job better or cheaper.
+
+- **Whole jobs.** We took 11 real past changes of open-source projects, gave the request to Claude Opus 5.6, once with gmst and once without, and judged the work by the tests that came with the real change. It solved 8 with gmst and 7 without, with 6% fewer tokens and 4% more time. With 11 jobs none of that is a sure difference. `gmst check`, which came later, found nothing left behind in any of the 22.
+- **Only finding the place.** In 18 questions about 9 projects that gmst had never seen, a small agent (Claude Haiku 5.5) that asked `gmst context` first took 41% fewer tokens and 49% less time. It named 76% of the right files, against 83% without. That may be chance, and it points the wrong way. This was a build of late December.
+- **Tidying up its own change.** On 1 January 2027 we took 7 real changes of 6 public projects that left something behind, gave each to Claude Opus 5.6 as its own work, and asked it to hand it over. Once it got the words of `gmst check`, and once, without gmst, one sentence: "find and mend anything that your change left unused, and anything in it that the repository had already". Before that we read the 32 things that gmst named, and wrote down which to mend.
+
+  | | with `gmst check` | only told |
+  |---|---|---|
+  | Of 13 to mend, mended | 12 | 13 |
+  | Of 12 to leave alone, taken out or joined | 2 | 0 |
+  | Tokens, in the 6 changes where we have both counts | 335,327 | 559,497 |
+  | Seconds of the agent, in the same 6 | 377 | 488 |
+  | Seconds of gmst, when it has never seen the repository | 167 to 485 | 0 |
+  | **Seconds in all, the first time** | **544 to 862** | **488** |
+
+  The one that was not mended is a function that the change itself says is kept for later, so leaving it was fair. Of the two that were joined against our list, neither broke anything that we could see, and for one the list was wrong: the project has a place for code that both its programs share. The agent that was only told also found what gmst had not named: methods and options of a class that nobody uses, helpers written again, and a function that only tests still called. It took out styles that may have been meant for later too. So gmst did not make it tidy up better. It made it cheaper in tokens, in part because the agent did less, and slower the first time. When gmst has read the repository and nothing has changed since, it takes 23 seconds for all 6 together. An agent that works changes the code, so the truth of a later time lies between the two, and we have not measured it.
+
+  What this cannot tell: these are 7 changes, and only ones where gmst had something to say. The list holds only what gmst named, and 12 of the 32 were better left. The time of gmst was measured afterwards, twice, on the same PC, and hangs a lot on what else runs there. We judged it ourselves, by reading, knew which was which, and ran no tests. An agent that is told nothing at all was not in it.
 
 ## Work mode
 
@@ -119,7 +157,7 @@ For an agent, put this in its instructions: “Before you write a function or a 
 
 Is one of them meant to be there twice? `gmst keep src/a.ts:rows "it runs without the shared code"` prints the lines for `.gmst.toml`. Commit them, and nobody has to ask again, in Code debt neither.
 
-**What does a change leave behind?** `gmst check`, inside a repository, compares the folder as it is now, with what is not committed yet, with the place where your work left the main line. It lists new code that nothing uses, old code that was in use before this change and is not any more, and functions that were here already. After that come those that may do the job of one that is there, in other words: that is a question, and no finding. It ends with 1 when there is something to mend, so a check on pull requests can use it too. `gmst check --setup` prints what to add so that Claude Code gets this by itself whenever it is about to stop, each thing once. It knows who uses what in TypeScript, JavaScript, Python and Dart, and it can be wrong.
+**What does a change leave behind?** `gmst check`, inside a repository, compares the folder as it is now, with what is not committed yet, with the place where your work left the main line. It lists new code that nothing uses, old code that was in use before this change and is not any more, and functions that were here already. After that come those that may do the job of one that is there, in other words: that is a question, and no finding. It ends with 1 when there is something to mend, so a check on pull requests can use it too. `gmst check --setup` prints what to add so that Claude Code, Codex or Cursor gets this by itself whenever it is about to stop, each thing once. The first look reads everything, which took 3 to 76 seconds in 7 projects of 260 to 1,500 code files. The same PC needed 19 to 180 a little before, with other work on it. After the first look it took 2 to 9 seconds when nothing had changed, and longer when something had. It knows who uses what in TypeScript, JavaScript, Python and Dart, and it can be wrong.
 
 **Is it cleaner now?** `gmst compare` counts the same things before and after your branch: what there is to read, in lines and in tokens, what nobody uses, what is there twice, and what is hard to follow. It says what became worse too. Any two versions will do: `gmst compare --from v1.2 --to main`. Where the code grew by more than a tenth, it weighs them for each 1,000 lines, as more code is not worse code. There is no mark out of ten, as that would hide which of them moved. `gmst compare --public` puts your project beside 39 public ones, for each count by itself: where it is better than most, and what to begin with. A count goes by the code that gmst can read for it, and what it cannot read is named.
 

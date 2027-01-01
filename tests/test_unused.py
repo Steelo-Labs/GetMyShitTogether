@@ -1752,36 +1752,17 @@ def test_a_long_list_of_imports_is_quick():
     assert time.time() - start < 3
 
 
-@pytest.mark.parametrize(
-    ("settings", "used"),
-    [
-        ({"package.json": '{"main": "dist/index.js"}'}, False),
-        ({"package.json": "{}", "Dockerfile": 'CMD ["node", "/app/dist/index.js"]'}, False),
-        ({"package.json": "{}", "Dockerfile": 'CMD ["node", "dist/db/index.js"]'}, True),
-        ({"package.json": "{}", "src/db/package.json": '{"main": "dist/index.js"}'}, True),
-    ],
-    ids=["another", "in a container", "this one", "a package of its own"],
-)
-def test_an_index_is_not_every_index_that_is_built(settings, used):
-    got = look(
-        settings
-        | {
-            "src/index.ts": "import { sow } from './db/beds';\nsow();\n",
-            "src/db/index.ts": "export { sow, mow } from './beds';\n",
-            "src/db/beds.ts": "export function sow() {}\nexport function mow() {}\n",
-        }
-    )
-    assert got == ({} if used else {"src/db/beds.ts:mow": "nobody", "src/db/index.ts": "nobody"})
-
-
-@pytest.mark.parametrize("folder", ["source", "server", "ts", "packages/garden/source"])
-def test_an_index_that_is_built_from_a_folder_of_any_name(folder):
-    home = "packages/garden/" if folder.startswith("packages") else ""
+@pytest.mark.parametrize("first", ["source", "server", "packages/garden/source"])
+@pytest.mark.parametrize("second", ["src", "site/src", "src/db"])
+def test_any_index_can_be_the_one_that_is_built(first, second):
+    """Two of them, and one is named as dist/index.js. Which one that is cannot be told from the names, so none is called unused."""
     got = look(
         {
-            f"{home}package.json": '{"main": "dist/index.js"}',
-            f"{folder}/index.ts": "export { sow } from './beds';\n",
-            f"{folder}/beds.ts": "export function sow() {}\nexport function mow() {}\n",
+            "package.json": '{"exports": "./dist/index.js"}',
+            "site/package.json": "{}",
+            f"{first}/index.ts": "export { sow } from './beds';\n",
+            f"{first}/beds.ts": "export function sow() {}\n",
+            f"{second}/index.ts": "export const mow = 1;\n",
         }
     )
-    assert got == {f"{folder}/beds.ts:mow": "nobody"}
+    assert got == {}
