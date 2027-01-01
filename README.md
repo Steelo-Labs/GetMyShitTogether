@@ -129,6 +129,8 @@ It goes by what stands in the code, by which file loads which, by what your hist
 
 For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`. It has searched the code and the history, so go on from what it shows, and search on only for what is missing there.”
 
+**What it saves, and what it does not.** Asked which files have to change, in 18 real changes of nine projects that gmst had never seen, a small agent (Haiku 5.5) used 41% fewer tokens and half the time with it. It named 76% of the files, against 83% without: too few questions to be sure of that gap. For a whole job we saw no clear gain: of 11 real past changes, a larger agent (Opus 5.6) got 8 right with gmst and 7 without, judged by each project's own tests, with 6% fewer tokens and 4% more time. So use it to find your way, and not to make every job cheaper.
+
 ## Before you write it
 
 `gmst before "escape text for an email"`, inside a repository, or **Your tools → Before you write it** in the app, answers one question: is it here already? It knows the functions, classes, scripts and commands that were committed. The answer is one of four:
