@@ -295,7 +295,8 @@ def test_a_merge_that_is_not_added_yet(garden):
     garden.git("switch", "-q", "main")
     ours = FENCE.replace("length / wide", "length / wide / 3")
     garden.commit({"src/fence.ts": ours})
-    subprocess.run(["git", "-C", str(garden.root), "merge", "wide"], capture_output=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        garden.git("merge", "wide")
     assert "UU src/fence.ts" in garden.git("status", "--short")
     put(garden, "src/fence.ts", ours)
     root = str(garden.root)

@@ -2,14 +2,14 @@
 
 # GetMyShitTogether
 
-**Every change leaves something behind: the old function that nothing calls any more, the helper that was here already. Coding agents make a lot of changes. gmst finds what is left over, in your repository today and in each change from then on.**
+**Small changes stay clean. Big ones do not, and coding agents make big ones.** gmst finds what is left over: the old function that nothing calls any more, the new one that nothing calls yet, the helper that was here already. In your repository today, and in each change from then on.
 
 {{FACT}}
 
 ## Try it on your code
 
 ```
-uvx --from git+https://github.com/Steelo-Labs/GetMyShitTogether gmst first . --product
+uvx --from git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.0 gmst first . --product
 ```
 
 That says what to do first, with the number, the reason and the command that shows each file and line. It changes nothing in your project, and nothing leaves your computer. It needs git, [uv](https://docs.astral.sh/uv/) and Python 3.12, which uv can fetch. There are [downloads](#other-ways-to-get-it) too.
@@ -47,9 +47,9 @@ Of the functions, classes and values that each tool calls unused, how many are, 
 | **React Native**, 3 apps | **92% right, 86% found** | fallow 94%, 74% · knip 69%, 77% |
 | **Flutter**, 3 apps | **91% right, 89% found** | dart_code_linter 87%, 61% |
 
-We made both the tool and the test, and these are builds of late December 2026. For unused whole files, fallow and knip found more. gmst holds back more now, so it finds less than the table says: on one set that it knew, 74% where it was 89%. [All of it, with what went wrong](docs/code.md#how-well-does-it-find-unused-code).
+We made both the tool and the test, and these are builds of late December 2026. For unused whole files, fallow and knip found more. gmst holds back more now, so it finds less than the table says: on one set that it knew, 77% where it was 89%. [All of it, with what went wrong](docs/code.md#how-well-does-it-find-unused-code).
 
-**What we have not shown:** that an agent does its whole job better or cheaper with gmst. In 11 real past changes an agent got 8 right with it and 7 without, which is no difference. And none of those jobs left anything behind, with or without gmst: small fixes seldom do.
+**What we have not shown:** that an agent does its whole job better or cheaper with gmst. In 11 real past changes an agent got 8 right with it and 7 without, which is no difference. None of those jobs left anything behind either, with or without gmst: they were small.
 
 So take things out on a branch, and run your build and your tests.
 
@@ -63,7 +63,7 @@ So take things out on a branch, and run your build and your tests.
 | **Answers** | `--json` on every one. `gmst check` ends with 0 for nothing left, 1 for something to mend, 2 when it could not look |
 | **What it changes** | nothing. `gmst fix --try` and `gmst tidy --try` make a new branch in a new folder, and run the project's tests. Nobody but you merges |
 | **Network** | none. No account, no upload, no count of who uses it |
-| **Time** | {{TIME}} |
+| **Time** | The first look takes about 7 seconds for 760 code files and a minute and a half for 6,600. After that 1 to 2 seconds when nothing changed, and up to half a minute in the large one when something did |
 
 `gmst job unused` gives one task, as big as one pull request: what and where, how it was found, what to leave alone, a draft patch, and a check that says whether it is done.
 
@@ -77,7 +77,7 @@ So take things out on a branch, and run your build and your tests.
 
 ## Other ways to get it
 
-**To keep the command:** `uv tool install git+https://github.com/Steelo-Labs/GetMyShitTogether@{{TAG}}`, or `pip install` with the same address. The part after `@` holds you on one version.
+**To keep the command:** `uv tool install git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.0`, or `pip install` with the same address. The part after `@` holds you on one version.
 
 **The app, for Windows:** [GetMyShitTogether.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether.exe). Nothing to install. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**.
 

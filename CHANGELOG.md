@@ -3,7 +3,10 @@
 ## 0.9.0, not out yet
 
 - **`gmst check`**: what does the change in this folder leave behind? New code that nothing uses, old code that nothing uses any more since this change, and what was here already. It sees what is not committed yet, so an agent can ask before it says that it is done. It ends with 1 when there is something to mend.
-- **By itself, for Claude Code:** `gmst check --setup` prints the lines to add. When the agent is about to stop, it gets what it left behind, each thing once, and goes on to mend it. When gmst fails, the agent stops as usual.
+- **By itself, for Claude Code, Codex and Cursor:** `gmst check --setup` prints the lines to add. When the agent is about to stop, it gets what it left behind, each thing once, and goes on to mend it. When gmst fails, the agent stops as usual.
+- **Two false alarms less in unused code,** found by reading what 39 public projects left behind over time: a type that ends in `void` without a `;` hid the class below it, and code in folders such as `archives` now counts as a user of other code. It is still not offered for removal itself.
+- **A little more unused code is found in TypeScript:** an `index.ts` that hands things on counted as in use when any other `dist/index.js` was named in the project.
+- **A shorter page.** What it is for and how good it is, in one screen. The rest moved to [docs](docs/code.md).
 
 ## 0.8.0, 1 January 2027
 
