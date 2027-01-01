@@ -26,7 +26,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 21  # goes up when what is kept has another shape
+ORDER = 22  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -254,7 +254,8 @@ def _read(path: str, ext: str, text: str) -> dict:
     out: dict = {"file": None, "names": [], "items": [], "tool": None, "strange": False}
     if "\0" in text[:4000]:
         return out
-    made = bool(tools._GENERATED.search(text[:600]))
+    # What lies aside, such as in a folder named archives, is not offered to anybody. What it uses is in use all the same.
+    made = tools._aside(path) or bool(tools._GENERATED.search(text[:600]))
     helper = work.role(path) == "test" and not _TITLED.search(text)
     wanted = not made and (work.role(path) != "test" or helper)
     if ext in unused.READS:
@@ -325,8 +326,8 @@ def look(
         (p, b, ext)
         for p, b, ext, size in every
         if size < tools._most(ext)
-        and ext in unused.READS | unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"}
-        and not tools._aside(p)
+        and ext
+        in unused.READS | (set() if tools._aside(p) else unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"})
         and ext != ".md"
     ]
     there, had = {p for p, *_ in every}, {}

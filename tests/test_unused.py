@@ -51,6 +51,21 @@ def test_what_nobody_calls():
     }
 
 
+@pytest.mark.parametrize(
+    "kind", ["type Wet = (a: number) => void", "type Wet = string | void", "declare function wet(): void"]
+)
+def test_a_type_that_ends_in_void_ends_there(kind):
+    got = look(
+        START
+        | {
+            "src/index.ts": "import { Bed } from './bed'\nnew Bed().grow()\n",
+            "src/bed.ts": kind
+            + "\n\nclass Hose {\n  on() {\n    open(noop)\n  }\n}\nexport class Bed {\n  hose = new Hose()\n  grow() {\n    this.hose.on()\n  }\n}\nfunction noop() {}\n",
+        }
+    )
+    assert not {"Hose", "noop"} & {k.rsplit(":", 1)[-1] for k in got}, got
+
+
 def test_what_only_it_uses_is_told_with_it():
     [x] = [
         x
