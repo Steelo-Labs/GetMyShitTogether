@@ -430,7 +430,7 @@ def _write(sub) -> None:
     s.add_argument("--all", action="store_true", help="show everything, and not the first ten of a kind")
     s.add_argument(
         "--hook",
-        choices=["claude"],
+        choices=["claude", "codex", "cursor"],
         help="answer an agent that is about to stop: it gets each finding once, and goes on. Any trouble here never holds it up",
     )
     s.add_argument("--setup", action="store_true", help="print what to add so that your agent gets this by itself")

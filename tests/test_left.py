@@ -164,6 +164,33 @@ def test_an_agent_hears_of_each_thing_once(garden, monkeypatch, capsys):
     assert "gates" not in (out := ask(garden, monkeypatch, capsys).out) and "hose" in out
 
 
+def test_what_lies_aside_still_uses_things(garden):
+    put(garden, "src/index.ts", START["src/index.ts"] + 'import "./archives/old";\n')
+    put(garden, "src/archives/old.ts", 'import { water } from "../hose";\nconsole.log(water([]));\n')
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    got = look(garden)
+    assert not got["unused"] and not got["idle"]
+
+
+def test_codex_and_cursor_get_it_their_own_way(garden, monkeypatch, capsys):
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+
+    def say(agent, **note):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(note)))
+        assert cli.main(["check", "--hook", agent]) == 0
+        return capsys.readouterr().out
+
+    root = str(garden.root)
+    assert json.loads(say("codex", session_id="a", cwd=root))["decision"] == "block"
+    place = [("/" + root.replace("\\", "/")) if os.name == "nt" else root]
+    got = json.loads(say("cursor", conversation_id="b", workspace_roots=place, status="completed"))
+    assert list(got) == ["followup_message"] and "hose" in got["followup_message"]
+    assert say("cursor", conversation_id="b", workspace_roots=place, status="completed") == ""
+    assert say("cursor", conversation_id="c", workspace_roots=place, status="aborted") == ""
+    assert "hose" in say("cursor", workspace_roots=place, loop_count=0)
+    assert say("cursor", workspace_roots=place, loop_count=1) == ""
+
+
 def test_an_agent_can_always_stop(tmp_path, garden, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO("no note at all"))
     assert cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
