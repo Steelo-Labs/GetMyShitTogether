@@ -383,3 +383,16 @@ def test_a_new_one_that_may_do_the_job_of_an_old_one(garden, monkeypatch):
     assert seen == [{("src/hose.ts", "water")}]
     assert [(x["name"], x["like"]["name"], x["new"]) for x in got["same"]] == [("water", "planks", False)]
     assert not left.many(got) and "src/hose.ts:1  water, and src/fence.ts:2 planks" in left.text(got)
+
+
+@pytest.mark.parametrize(
+    ("path", "pressed"),
+    [("tests/rows.test.ts", False), ("src/migrations/0002.ts", False), ("web/static/app.js", True)],
+    ids=["test", "migration", "built"],
+)
+def test_a_copy_that_nobody_should_mend(garden, path, pressed):
+    text = ROWS.replace("\n", " ") + "/*" + "x" * 6000 + "*/" if pressed else ROWS
+    put(garden, path, text + "\nseedRows('');\n")
+    assert not look(garden)["twice"]
+    put(garden, "src/copy.ts", ROWS + "\nseedRows('');\n")
+    assert [p for p, _ in names(look(garden)["twice"])] == ["src/copy.ts"]
