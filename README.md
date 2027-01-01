@@ -9,7 +9,7 @@
 ## Try it on your code
 
 ```
-uvx --from git+https://github.com/Steelo-Labs/GetMyShitTogether@{{TAG}} gmst first . --product
+uvx --from git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.0 gmst first . --product
 ```
 
 That says what to do first, with the number, the reason and the command that shows each file and line. It changes nothing in your project, and nothing leaves your computer. It needs git, [uv](https://docs.astral.sh/uv/) and Python 3.12, which uv can fetch. There are [downloads](#other-ways-to-get-it) too.
@@ -63,7 +63,7 @@ So take things out on a branch, and run your build and your tests.
 | **Answers** | `--json` on every one. `gmst check` ends with 0 for nothing left, 1 for something to mend, 2 when it could not look |
 | **What it changes** | nothing. `gmst fix --try` and `gmst tidy --try` make a new branch in a new folder, and run the project's tests. Nobody but you merges |
 | **Network** | none. No account, no upload, no count of who uses it |
-| **Time** | {{TIME}} |
+| **Time** | The first look takes about 7 seconds for 760 code files and a minute and a half for 6,600. After that 1 to 2 seconds when nothing changed, and up to half a minute in the large one when something did |
 
 `gmst job unused` gives one task, as big as one pull request: what and where, how it was found, what to leave alone, a draft patch, and a check that says whether it is done.
 
@@ -77,7 +77,7 @@ So take things out on a branch, and run your build and your tests.
 
 ## Other ways to get it
 
-**To keep the command:** `uv tool install git+https://github.com/Steelo-Labs/GetMyShitTogether@{{TAG}}`, or `pip install` with the same address. The part after `@` holds you on one version.
+**To keep the command:** `uv tool install git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.0`, or `pip install` with the same address. The part after `@` holds you on one version.
 
 **The app, for Windows:** [GetMyShitTogether.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether.exe). Nothing to install. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**.
 
