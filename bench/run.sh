@@ -17,4 +17,4 @@ one() {
 }
 export -f one
 grep -q " others$" bench/list.txt && python -m venv others && others/bin/pip install -q vulture==2.16 deadcode==2.7.0 skylos==5.13.0
-awk -v p=$1 -v o=$2 'NF && NR % o == p' bench/list.txt | xargs -P 2 -L 1 bash -c 'one "$@"' _
+awk -v p=$1 -v o=$2 'NF && NR % o == p' bench/list.txt | xargs -P 1 -L 1 bash -c 'one "$@"' _
