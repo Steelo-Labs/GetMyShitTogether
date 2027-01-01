@@ -1750,3 +1750,25 @@ def test_a_long_list_of_imports_is_quick():
     start = time.time()
     look({"a.js": "// python\n" + "import os;\n" * 20_000})
     assert time.time() - start < 3
+
+
+@pytest.mark.parametrize(
+    ("settings", "used"),
+    [
+        ({"package.json": '{"main": "dist/index.js"}'}, False),
+        ({"package.json": "{}", "Dockerfile": 'CMD ["node", "/app/dist/index.js"]'}, False),
+        ({"package.json": "{}", "Dockerfile": 'CMD ["node", "dist/db/index.js"]'}, True),
+        ({"package.json": "{}", "src/db/package.json": '{"main": "dist/index.js"}'}, True),
+    ],
+    ids=["another", "in a container", "this one", "a package of its own"],
+)
+def test_an_index_is_not_every_index_that_is_built(settings, used):
+    got = look(
+        settings
+        | {
+            "src/index.ts": "import { sow } from './db/beds';\nsow();\n",
+            "src/db/index.ts": "export { sow, mow } from './beds';\n",
+            "src/db/beds.ts": "export function sow() {}\nexport function mow() {}\n",
+        }
+    )
+    assert got == ({} if used else {"src/db/beds.ts:mow": "nobody", "src/db/index.ts": "nobody"})

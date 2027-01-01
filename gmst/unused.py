@@ -1531,12 +1531,26 @@ class Repo:
             for by, above in self.named.get(one, ()):
                 if (
                     above
-                    and (f"/{folder}".endswith(f"/{above}") or _BUILT.search(f"{above}/"))
+                    and (f"/{folder}".endswith(f"/{above}") or self._is_built(path, by, f"{above}/", stem))
                     or not above
                     and (by == folder or stem.lower() not in work.EVERYWHERE and len(self.by_name[name]) == 1)
                 ):
                     return True
         return False
+
+    def _is_built(self, path: str, by: str, above: str, stem: str) -> bool:
+        """dist/beds.js is built from some beds.ts. Of an index.ts there are many: then it is the one that stands at the same place below a package, or below the file that names it."""
+        if not _BUILT.search(above):
+            return False
+        if stem.lower() not in work.EVERYWHERE:
+            return True
+        base = "/" + self._plain(above + stem + ".js")
+        homes = ["", *(path[:at] for at, x in enumerate(path) if x == "/")]
+        return any(
+            (not home or home == by or home in self.apps)
+            and base.endswith("/" + self._plain(path[len(home) :].lstrip("/")))
+            for home in homes
+        )
 
     def other(self, path: str, text: str, ext: str) -> None:
         """A setting, a page, or anything else that is no document."""
