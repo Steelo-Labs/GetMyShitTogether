@@ -12,13 +12,15 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 import time
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
 from . import paths as P
 
-ASKS = {"rev-parse", "ls-tree", "ls-files", "cat-file", "log", "for-each-ref"}
+ASKS = {"rev-parse", "ls-tree", "ls-files", "cat-file", "log", "for-each-ref", "check-ignore"}
 NOW = ":now"  # the version that is in the folder at this moment, with what was not committed. See now()
 # A repository may come from anywhere, and its settings can name programs to run. None of these asks needs one.
 CALM = [
@@ -366,32 +368,31 @@ def _named(version: str) -> str:
 _SEEN: dict[str, list[tuple[str, str, int]]] = {}  # what was in the folder when somebody asked: as files() gives it
 _HELD: dict[str, bytes] = {}  # and what is in those files that git does not have
 _ENTRY = re.compile(
-    r"(\d{6}) ([0-9a-f]{40,64}) (\d)\t([^\0]+)\0  ctime: \d+:\d+\n  mtime: (\d+):(\d+)\n[^\0]*?  size: (\d+)\tflags: \w+\n"
+    r"(\d{6}) ([0-9a-f]{40,64}) (\d)\t([^\0]+)\0  ctime: \d+:\d+\n  mtime: (\d+):(\d+)\n[^\0]*?  size: (\d+)\tflags: (\w+)\n"
 )
+_LEFT_OUT = 0x40000000  # git's own sign for a file that is left out of the folder on purpose
 LONGEST = 8_000_000  # bytes of a file that is read from the folder
 
 
 def now(repo: str) -> str:
     """What is in the folder at this moment, as if it were committed: a name for it that files() and read() know.
 
-    Git is not asked what changed, as it may start a program of the repository for that. It gives its list, and each file whose
-    time or size is another one is read here."""
+    Git is not asked what changed, as it may start a program of the repository for that, nor what is new, as it would look into
+    every folder, also one that leads to another computer. It gives its list, and the folders and files are read here."""
     root = _folder_of(repo)
-    listed = ask(repo, "ls-files", "-z", "-s", "--debug", "--full-name", ":/")  # this reads git's list, and no folder
-    entries = _ENTRY.findall(listed or "")
-    own = _Inside(root, {posixpath.dirname(e[3]) for e in entries})
-    new, gone = (
-        ask(repo, "ls-files", "-z", "-o", "--exclude-standard", "--full-name", ":/"),
-        ask(repo, "ls-files", "-z", "-d", "--full-name", ":/"),
-    )
-    if listed is None or new is None or gone is None:
+    listed = ask(root, "ls-files", "-z", "-s", "--debug", "--full-name")  # this reads git's list, and no folder
+    if listed is None:
         raise ValueError(f"{repo} cannot be read with git as it is now.")
-    out, away = [], set(gone.split("\0"))
-    for mode, blob, _, path, sec, nano, size in entries:
-        if mode in ("120000", "160000") or path in away:
+    entries, inside, out = _ENTRY.findall(listed), _Inside(root), []
+    for mode, blob, _, path, sec, nano, size, flags in entries:
+        if mode in ("120000", "160000"):
             continue
         try:
-            at = os.lstat(os.path.join(root, path)) if own.has(path) else None
+            at = os.lstat(os.path.join(root, path)) if inside.has(path) else None
+        except (FileNotFoundError, NotADirectoryError):
+            if not int(flags, 16) & _LEFT_OUT:
+                continue  # it was taken away
+            at = None
         except (OSError, ValueError):
             at = None
         if at is None:  # left out of this folder on purpose, or behind a link: git knows what was in it
@@ -401,8 +402,8 @@ def now(repo: str) -> str:
             out.append((path, blob, at.st_size))
         elif (got := _from_disk(root, path, at.st_size, blob)) is not None:
             out.append(got)
-    for path in filter(None, new.split("\0")):
-        if not path.endswith("/") and own.has(path) and (got := _from_disk(root, path, -1, "")) is not None:
+    for path in _new(root, {_same(e[3]) for e in entries}):
+        if (got := _from_disk(root, path, -1, "")) is not None:
             out.append(got)
     out = sorted(dict.fromkeys(out))
     name = "now-" + hashlib.sha1("\0".join(f"{p}\0{b}" for p, b, _ in out).encode("utf-8", "replace")).hexdigest()
@@ -420,43 +421,60 @@ def _folder_of(repo: str) -> str:
     return str(root)
 
 
-_ODD = re.compile(r"[:\\]|^/")
+def _same(path: str) -> str:
+    """Windows and a Mac can give a name with other capitals, or an accent written in another way, than git has it."""
+    return unicodedata.normalize("NFC", path).casefold() if P.WINDOWS or sys.platform == "darwin" else path
 
 
-def _up(folder: str) -> list[str]:
-    """This folder and each one above it, up to the top, which has no name."""
-    parts = folder.split("/") if folder else []
-    return ["/".join(parts[:n]) for n in range(len(parts) + 1)]
+def _new(root: str, known: set[str]) -> Iterator[str]:
+    """The files that git does not have and that no .gitignore names. Never through a link, and not into a repository inside this one."""
+    level = [""]
+    while level:
+        folders, some = set(), []
+        for d in level:
+            try:
+                with os.scandir(os.path.join(root, d)) as it:
+                    inside = list(it)
+            except (OSError, ValueError):
+                continue
+            if d and any(e.name.lower() == ".git" for e in inside):
+                continue
+            for e in inside:
+                low = e.name.lower()
+                if P.is_door(e):
+                    if P.WINDOWS and low == ".gitignore" and P.leads_away(e.path, root):
+                        raise ValueError(f"{root} has a list that is on another computer, so it is left alone.")
+                    continue
+                path = f"{d}/{e.name}" if d else e.name
+                if low == ".git" or _same(path) in known or path.encode("utf-8", "replace").decode() != path:
+                    continue
+                some.append(path)
+                if e.is_dir(follow_symlinks=False):
+                    folders.add(path)
+        skip = _ignored(root, some)
+        yield from (p for p in some if p not in folders and p not in skip)
+        level = [p for p in some if p in folders and p not in skip]
 
 
-def _points_away_in(folder: str) -> bool:
-    return os.path.lexists(os.path.join(folder, ".git")) and _points_away(folder)
+def _ignored(root: str, paths: list[str]) -> set[str]:
+    """Which of these a .gitignore names. Each one is in a folder that was looked into here, so git goes nowhere else."""
+    if not paths:
+        return set()
+    with _start(root, "check-ignore", "-z", "--stdin", stdin=subprocess.PIPE) as p:
+        out, _ = p.communicate("\0".join("./" + x for x in paths).encode())
+    if p.returncode not in (0, 1):  # 1: none of them
+        raise ValueError(f"{root} cannot be read with git as it is now.")
+    return {x[2:] for x in out.decode("utf-8", "replace").split("\0")}
+
+
+_ODD = re.compile(r"[:\\]")
 
 
 class _Inside:
     """Which paths of git's list are really inside of this folder: not behind a link, and not out of it by their name."""
 
-    def __init__(self, root: str, folders: set[str]) -> None:
+    def __init__(self, root: str) -> None:
         self.root, self.known = root, {"": True}
-        if P.WINDOWS:  # git looks through these folders itself, and a door to another computer would hand over the name of the person
-            for d in {a for f in folders for a in _up(f)}:
-                if _ODD.search(d) or {"", ".", ".."} & set(d.split("/")) - ({""} if not d else set()):
-                    raise ValueError(
-                        f"{root} has files with a name that Windows has no place for, so it is left alone."
-                    )
-                try:
-                    with os.scandir(os.path.join(root, d)) as it:
-                        for e in it:
-                            if P.is_door(e):
-                                away = P.leads_away(e.path, root)
-                            else:  # a repository inside this one: git reads where its notes are
-                                away = e.name != ".git" and e.is_dir() and _points_away_in(e.path)
-                            if away:
-                                raise ValueError(
-                                    f"{root} has something in it that leads to another computer, so it is left alone."
-                                )
-                except OSError:
-                    continue
 
     def _is_plain(self, folder: str) -> bool:
         if folder not in self.known:

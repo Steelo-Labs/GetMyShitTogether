@@ -567,6 +567,7 @@ _JOINS = {
     "from",
     "keyof",
 }
+_AS_A_TYPE = {"=>", ":", "|", "<", "="}  # before void: there it is a type, and the end of one
 _GOES_ON |= {
     "function",
     "class",
@@ -603,7 +604,7 @@ def _statements(w: shape.Words, a: int, b: int, dart: bool) -> list[tuple[int, i
         elif (
             not dart
             and i > marks
-            and words[i - 1] not in _GOES_ON
+            and (words[i - 1] not in _GOES_ON or words[i - 1] == "void" and words[i - 2] in _AS_A_TYPE)
             and (
                 x in _BEGINS
                 or x not in _JOINS

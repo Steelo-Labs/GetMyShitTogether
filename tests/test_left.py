@@ -164,6 +164,33 @@ def test_an_agent_hears_of_each_thing_once(garden, monkeypatch, capsys):
     assert "gates" not in (out := ask(garden, monkeypatch, capsys).out) and "hose" in out
 
 
+def test_what_lies_aside_still_uses_things(garden):
+    put(garden, "src/index.ts", START["src/index.ts"] + 'import "./archives/old";\n')
+    put(garden, "src/archives/old.ts", 'import { water } from "../hose";\nconsole.log(water([]));\n')
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    got = look(garden)
+    assert not got["unused"] and not got["idle"]
+
+
+def test_codex_and_cursor_get_it_their_own_way(garden, monkeypatch, capsys):
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+
+    def say(agent, **note):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(note)))
+        assert cli.main(["check", "--hook", agent]) == 0
+        return capsys.readouterr().out
+
+    root = str(garden.root)
+    assert json.loads(say("codex", session_id="a", cwd=root))["decision"] == "block"
+    place = [("/" + root.replace("\\", "/")) if os.name == "nt" else root]
+    got = json.loads(say("cursor", conversation_id="b", workspace_roots=place, status="completed"))
+    assert list(got) == ["followup_message"] and "hose" in got["followup_message"]
+    assert say("cursor", conversation_id="b", workspace_roots=place, status="completed") == ""
+    assert say("cursor", conversation_id="c", workspace_roots=place, status="aborted") == ""
+    assert "hose" in say("cursor", workspace_roots=place, loop_count=0)
+    assert say("cursor", workspace_roots=place, loop_count=1) == ""
+
+
 def test_an_agent_can_always_stop(tmp_path, garden, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO("no note at all"))
     assert cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
@@ -191,8 +218,45 @@ def test_a_name_cannot_tell_an_agent_what_to_do(garden):
     assert len(left.text(got).strip().split("\n")) == 2 and "\u202e" not in left.text(got)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="only Windows hands over the name of the person")
-def test_a_repository_inside_that_points_away_is_not_asked(garden):
+def test_a_repository_inside_this_one_is_not_looked_into(garden):
     put(garden, "src/inner/.git", "gitdir: //elsewhere/share/x\n")
-    with pytest.raises(ValueError, match="another computer"):
-        git.now(str(garden.root))
+    put(garden, "src/inner/a.ts", "export const a = 1;\n")
+    put(garden, "new/deep/inner/.git", "gitdir: //elsewhere/share/x\n")
+    put(garden, "new/deep/b.ts", "export const b = 1;\n")
+    root = str(garden.root)
+    assert {p for p, _, _ in git.files(root, git.now(root))} == set(START) | {"new/deep/b.ts"}
+
+
+def test_new_files_are_those_that_git_names(garden):
+    put(garden, ".gitignore", "*.log\nout/\n!keep.log\n/src/top.ts\n")
+    put(garden, "src/.gitignore", "here.ts\n!out/\n")
+    for name in (
+        "a.log",
+        "keep.log",
+        "out/a.ts",
+        "src/out/b.ts",
+        "src/top.ts",
+        "src/here.ts",
+        "src/x/here.ts",
+        "x/src/top.ts",
+    ):
+        put(garden, name, "export const a = 1;\n")
+    put(garden, "é/:(top) [a]* ü.ts", "export const a = 1;\n") if os.name != "nt" else put(garden, "é/[a] ü.ts", "1\n")
+    root = str(garden.root)
+    told = set(filter(None, git.ask(root, "ls-files", "-o", "-z", "--exclude-standard").split("\0")))
+    assert {p for p, _, _ in git.files(root, git.now(root))} - set(START) == told and len(told) == 6
+
+
+def test_a_door_is_not_gone_through(garden):
+    away = garden.root.parent / "away"
+    away.mkdir()
+    (away / "fence.ts").write_text("export const secret = 1;\n")
+    door = garden.root / "door"
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(away), str(door))
+    else:
+        os.symlink(away, door, target_is_directory=True)
+    root = str(garden.root)
+    assert {p for p, _, _ in git.files(root, git.now(root))} == set(START)

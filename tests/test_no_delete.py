@@ -229,7 +229,7 @@ def test_git_is_only_asked_questions():
     assert {n.attr for n in used} == {"Popen", "PIPE", "DEVNULL"}
     start = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and calls[0] in ast.walk(n))
     assert start.name == "_start" and isinstance(start.body[0], ast.If) and isinstance(start.body[0].body[0], ast.Raise)
-    assert git.ASKS == {"rev-parse", "ls-tree", "ls-files", "cat-file", "log", "for-each-ref"}
+    assert git.ASKS == {"rev-parse", "ls-tree", "ls-files", "cat-file", "log", "for-each-ref", "check-ignore"}
 
 
 @pytest.mark.parametrize("ask", ["rm", "clean", "checkout", "reset", "gc", "config", "-c", "stash", "update-ref"])
