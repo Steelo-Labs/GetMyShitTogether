@@ -1,6 +1,6 @@
 # Change log
 
-## 0.8.0, not out yet
+## 0.8.0 (1 January 2027)
 
 In short, for code:
 
