@@ -45,6 +45,18 @@ We could not show that it does a whole job better or cheaper.
 
 - **Whole jobs.** We took 11 real past changes of open-source projects, gave the request to Claude Opus 5.6, once with gmst and once without, and judged the work by the tests that came with the real change. It solved 8 with gmst and 7 without, with 6% fewer tokens and 4% more time. With 11 jobs none of that is a sure difference. `gmst check`, which came later, found nothing left behind in any of the 22.
 - **Only finding the place.** In 18 questions about 9 projects that gmst had never seen, a small agent (Claude Haiku 5.5) that asked `gmst context` first took 41% fewer tokens and 49% less time. It named 76% of the right files, against 83% without. That may be chance, and it points the wrong way. This was a build of late December.
+- **Tidying up its own change.** On 1 January 2027 we took 7 real changes of 6 public projects that left something behind, gave each to Claude Opus 5.6 as its own work, and asked it to hand it over. Once it got the words of `gmst check`, and once, without gmst, one sentence: "find and mend anything that your change left unused, and anything in it that the repository had already". Before that we read the 32 things that gmst named, and wrote down which to mend.
+
+  | | with `gmst check` | only told |
+  |---|---|---|
+  | Of 13 to mend, mended | 12 | 13 |
+  | Of 12 to leave alone, taken out or joined | 2 | 0 |
+  | Tokens, in the 6 changes where we have both counts | 335,327 | 559,497 |
+  | Seconds, in the same 6 | 377 | 488 |
+
+  The one that was not mended is a function that the change itself says is kept for later, so leaving it was fair. Of the two that were joined against our list, neither broke anything that we could see, and for one the list was wrong: the project has a place for code that both its programs share. The agent that was only told also found what gmst had not named: methods and options of a class that nobody uses, helpers written again, and a function that only tests still called. It took out styles that may have been meant for later too. So gmst did not make it tidy up better. It made it cheaper, in part because the agent did less.
+
+  What this cannot tell: these are 7 changes, and only ones where gmst had something to say. The list holds only what gmst named, and 12 of the 32 were better left. The time of gmst itself is not in the count. We judged it ourselves, by reading, knew which was which, and ran no tests. An agent that is told nothing at all was not in it.
 
 ## Work mode
 
