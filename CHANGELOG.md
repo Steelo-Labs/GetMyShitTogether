@@ -6,7 +6,7 @@ In short, for code:
 
 - **What to do first** in your repositories, with the reason: `gmst first`.
 - **Code that nobody uses**, in TypeScript, JavaScript, Python and Dart, with a patch that takes it out.
-- **What is there twice**, also when no line of it is the same.
+- **What is there twice**, and with the language model of the downloads also when no line of it is the same.
 - **Ask before you build or change:** `gmst before` says whether it is here already, and `gmst context` where a change goes.
 - **Is it cleaner now?** `gmst compare`, before and after, or beside 39 public projects.
 - **For your coding agent:** one job at a time, as big as one pull request, with a check that says whether it is done.

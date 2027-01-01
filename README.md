@@ -7,15 +7,17 @@ Find what your code does not need. Tidy the drive it lives on. Delete nothing.
 ```
 pip install "getmyshittogether[app,pdf,photos,scans] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
 cd your-project
-gmst first .
+gmst first . --product
 ```
 
-`gmst first` reads your repository and says what to do first, with the files, the lines and the reason:
+`gmst first` reads your repository and says what to do first: how much there is of it, why it matters, and the command that shows each file and line, such as `gmst job unused`. It looks for:
 
 - **Code that nobody uses**, and code that only its own tests still use
-- **The same thing written twice**, also when no line of it is the same
-- **Errors that nobody hears of**, and tests that are switched off
-- **Functions that are hard to follow**, and big files that change all the time
+- **The same thing written twice**, in scripts and tests, and with `--product` in the rest of the code too
+- **Errors that nobody hears of**, and a forgotten `.only` that keeps your other tests from running
+- **Functions that are hard to follow**
+
+`gmst debt .` gives the whole lists, and also names tests that are switched off and big files that change all the time.
 
 ![What to do first in a made-up shop: errors that go unheard, copies, code that nobody uses, each with a button that hands it to an agent](docs/start.png)
 
@@ -25,7 +27,7 @@ It runs on your computer. There is no account and no upload, and your code goes 
 
 ## How well does it find unused code?
 
-Each row was run once on projects that gmst had never seen. *Right*: of what a tool calls unused, how much is. *Found*: of all that is unused, how much it finds.
+Each row was run once on projects that gmst had never seen. *Right*: of what a tool calls unused, how much is. *Found*: of the unused functions, classes and values that we know of, how many it finds.
 
 | | gmst | others |
 |---|---|---|
@@ -34,7 +36,14 @@ Each row was run once on projects that gmst had never seen. *Right*: of what a t
 | **React Native**, 3 apps | **92% right, 86% found** | fallow 94%, 74% · knip 69%, 77% |
 | **Flutter**, 3 apps | **91% right, 89% found** | dart_code_linter 87%, 61% |
 
-We made both the tool and the test. These are first runs from late December 2026; gmst changed after some of them, and holds back a little more now. For Python, 26 claims that the answer key had wrong or in doubt were read again, for gmst and Skylos alike. So build and run your tests after you take something out.
+We made both the tool and the test, and there is more to know:
+
+- **Whole files are not in the table, and there gmst found fewer.** Of 51 unused TypeScript files, two builds of gmst found 31 and 41, fallow 48 and knip 49. Of the files that they called unused, 89% and 87%, 92% and 29% were.
+- **Python was first scored at 91% right and 76% found,** and Skylos at 97% and 64%. Then 26 claims that the answer key had wrong or in doubt were read again, for both alike, and that gave the table. Earlier rounds on other Python projects scored lower, and gmst was mended after each.
+- **For React Native and Flutter** we know only of what at least one of these tools named.
+- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 74% found.
+
+So build and run your tests after you take something out.
 
 ## Start
 
@@ -53,7 +62,7 @@ It opens with what stands out: a drive that is nearly full, a Downloads folder t
 
 `app` is the window. `pdf` lets it read PDF files and `photos` lets it compare pictures. `scans` lets it read scans and photos of papers. It needs about 300 MB, and nothing is fetched later. The downloads can do all of it.
 
-One part comes only with the downloads: the language model that finds your tools by what they mean. To add it, clone this repository and run `python packaging/model.py ~/.local/share/gmst/model` (on Windows: `python packaging/model.py %LOCALAPPDATA%\GetMyShitTogether\model`). Without it the search goes by words.
+One part comes only with the downloads: the language model. Without it there is no list of the same job in other code, and `gmst context`, `gmst before` and the search in Your tools work, but go by words and not by what they mean. To add it, clone this repository and run `python packaging/model.py ~/.local/share/gmst/model` (on Windows: `python packaging/model.py %LOCALAPPDATA%\GetMyShitTogether\model`).
 
 To try it on something harmless first, make a messy drive out of nothing:
 
@@ -73,7 +82,7 @@ Work mode answers four questions about what was written twice:
 
 - **Same code.** Which files have a good part of their code in common, and how much? Like photos that look the same: side by side, with what they share in colour. Other names for variables, other texts, other comments and another layout do not hide a copy.
 - **Could be one helper.** Which function was written again in another file, even under another name?
-- **Same job, other code.** Which functions do one thing that was thought up twice, by two people or two agents who did not know of each other? No line has to be the same, nor the language: it goes by what the names, the comments and the code speak of, with the small language model on your computer. On ten public projects that it had never seen, 40 of the 55 pairs it showed were right, as two readers judged them, so read both before you change anything.
+- **Same job, other code.** Which functions do one thing that was thought up twice, by two people or two agents who did not know of each other? No line has to be the same, nor the language: it goes by what the names, the comments and the code speak of, with the small language model on your computer. On ten public projects that it had never seen, 40 of the 55 pairs it showed were right, as two readers judged them, and a third where they did not agree, so read both before you change anything.
 - **Same answers.** `gmst try`, inside a repository, goes one step further: it runs them. It takes the functions that only work something out, puts the same input into each, and says which give the same answers, however they are written: `invert` and `flip`, or a loop and a one-liner. It also says which two are nearly the same and for what input they differ, such as `slug("helloWorld")`, as that is often a mistake that nobody saw. It does this for Python, JavaScript and TypeScript, and the last two need Node 23.5 or later. It takes no function that names a file, the network, another program or your environment. The others run in a program of their own, with none of your environment, that ends at once when something in it tries to reach any of these. No such wall is perfect, so use it on code whose tests you would run too.
 - **Might do the same job.** Which tests test the same file under the same names, though their code differs? Which tools speak of the same rare things? This is a guess, and it says what it goes by.
 
@@ -129,7 +138,7 @@ It goes by what stands in the code, by which file loads which, by what your hist
 
 For an agent, put this in its instructions: “Before you look for the place to change, run `gmst context "what has to change"`. It has searched the code and the history, so go on from what it shows, and search on only for what is missing there.”
 
-**What it saves, and what it does not.** Asked which files have to change, in 18 real changes of nine projects that gmst had never seen, a small agent (Haiku 5.5) used 41% fewer tokens and half the time with it. It named 76% of the files, against 83% without: too few questions to be sure of that gap. For a whole job we saw no clear gain: of 11 real past changes, a larger agent (Opus 5.6) got 8 right with gmst and 7 without, judged by each project's own tests, with 6% fewer tokens and 4% more time. So use it to find your way, and not to make every job cheaper.
+**What it saves, and what it does not.** Asked which files have to change, in 18 real changes of nine projects that gmst had never seen, a small agent (Haiku 5.5) used 41% fewer tokens and half the time with it. It named fewer of the files: 76%, against 83% without. That one gap could be chance, but our other tests pointed the same way. This was the build of 30 December, a little older than this one. For a whole job we saw no clear gain: of 11 real past changes, a larger agent (Opus 5.6) got 8 right with gmst and 7 without, judged by each project's own tests, with 6% fewer tokens and 4% more time, not counting the first read of the repository. With so few jobs, none of these is a sure difference. So use it to find your way, and not to make every job cheaper.
 
 ## Before you write it
 
@@ -223,7 +232,7 @@ It reads commands from `package.json`, Makefiles, justfiles, Taskfiles, Melos, `
 
 ## Free space
 
-Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches above. Not only in your projects, but also in every worktree of them.
+Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches under [Dev mess](#dev-mess). Not only in your projects, but also in every worktree of them.
 
 - **Find my projects** looks for repositories on every drive, so you do not have to know where they are. You can also add a folder.
 - It goes by the file beside a folder, not by its name alone: `build` counts beside a `pubspec.yaml` or a Gradle file, and not beside your notes.
