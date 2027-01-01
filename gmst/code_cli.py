@@ -5,9 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import os
 import re
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -36,7 +34,6 @@ from . import (
     work,
 )
 from . import git as repo
-from . import paths as P
 from . import scan as scanner
 from .say import as_data, clean, sure
 
@@ -1181,7 +1178,7 @@ def _check(a, line) -> int:
 
 SETUP = """For Claude Code, in .claude/settings.json of your project (or ~/.claude/settings.json, for all of them):
 
-  {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 20}]}],
+  {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "gmst check --ahead || exit 0", "async": true}]}],
              "Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 600}]}]}}
 
 When a session begins, gmst starts to read the repository on the side, and nobody waits for it. When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
@@ -1208,26 +1205,6 @@ For every pull request, as a step of a workflow (actions/checkout needs fetch-de
 """
 
 
-def _read_ahead(own: str) -> None:
-    """Starts gmst once more, on the side, and does not wait for it."""
-    me = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "gmst"]
-    quiet = subprocess.DEVNULL
-    how: dict = {"start_new_session": True}
-    if os.name == "nt":  # no window, not ended with who started it, and behind all other work
-        how = {"creationflags": 0x08000000 | 0x00000200 | 0x00004000}
-    home = str(P.home().resolve())
-    # from our own folder: in the repository, a folder “gmst” would be taken for this program
-    subprocess.Popen(
-        [*me, "check", "--ahead", own],
-        cwd=home,
-        env=os.environ | {"GMST_HOME": home},
-        stdin=quiet,
-        stdout=quiet,
-        stderr=quiet,
-        **how,
-    )
-
-
 def _hook(agent: str) -> int:
     """The agent's program asks this when the agent wants to stop, and gives a note on its input. The answer sends the agent back to work."""
     try:
@@ -1238,9 +1215,6 @@ def _hook(agent: str) -> int:
             where = where[1:]  # Cursor writes a folder of Windows as /c:/shop
         own = repo.top(str(scanner.real(where or ".")))
         if not own or note.get("status", "completed") != "completed":  # somebody stopped it, or it broke down
-            return 0
-        if str(note.get("hook_event_name")).lower() == "sessionstart":
-            _read_ahead(own)
             return 0
         talk = note.get("session_id") or note.get("conversation_id")
         if not talk and (note.get("loop_count") or note.get("stop_hook_active")):  # it was sent back once already

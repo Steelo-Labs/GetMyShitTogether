@@ -1908,7 +1908,10 @@ class Repo:
             dict
         ] = []  # in a package for others: what nobody in here uses, and what the package does not name as its own offer either
         # In a package for others: everything that nobody in here uses, also what it does offer. No fault by itself. It says something when it was in use before.
-        self.unasked = self._tell(alone, self._walk(tests, alone), abroad) if outside else []
+        self.unasked: list[dict] = []
+        if outside:
+            here = self._walk([], alone | self._used_in(first - alone, first))
+            self.unasked = self._tell(here, self._walk(tests, here), abroad)
         if outside:
             has = {(x["path"], n) for x in out for n in (x["name"], *(w[2] for w in x["with"] if w[0] == x["path"]))}
             told, asked = (
@@ -1926,6 +1929,22 @@ class Repo:
                 if x["by"] == "nobody" and (x["path"], x["name"]) not in has and x["name"].split(".")[-1] not in asked
             ]
         return out
+
+    def _used_in(self, asked: set[tuple[int, int]], live: set[tuple[int, int]]) -> set[tuple[int, int]]:
+        """Which of these does another piece name that is in use? Also one that only somebody outside starts, such as a task for a queue."""
+        out: set[tuple[int, int]] = set()
+        for i, k in live:
+            f = self.files[i]
+            if f.role == "test":
+                continue
+            p = f.top if k < 0 else f.pieces[k]
+            if f.exact:
+                some, names = self.exactly(i, k), p.parts
+            else:
+                some, names = {x for n in p.names for x in self.of_name(n, self.sight(i))}, p.names | p.parts
+            out.update(x for x in some | self.in_texts(i, k)[1] if x != (i, k))
+            out.update(x for n in names for x in self.method.get(n, ()) if x != (i, k))
+        return out & asked
 
     def spared(self) -> list[dict]:
         """After look(): private things that a search would call unused, and why they are not. Whoever checks the list does not have to find that out again."""

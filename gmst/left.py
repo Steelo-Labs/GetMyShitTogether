@@ -181,13 +181,19 @@ def _offered(here: dict, was: _Was, stays: list) -> list[dict]:
     told = {(w[0], w[2]) for x in here["idle"] for w in _rows(x)}
     out = []
     for x in here["unasked"]:
-        for path, line, name, lines in _rows(x):
-            if (path, name) in told or keep.why(stays, path, name) is not None or was.was_unasked(path, name):
-                continue
-            had = bool(was.at(path, name))
-            if had or x["by"] == "nobody":
-                out.append({"path": path, "line": line, "name": name, "lines": lines, "all": lines, "with": []})
-                out[-1] |= {"by": x["by"], "new": not had}
+        rows = [
+            w
+            for w in _rows(x)
+            if (w[0], w[2]) not in told and keep.why(stays, w[0], w[2]) is None and not was.was_unasked(w[0], w[2])
+        ]
+        if not rows:
+            continue
+        new = not was.at(rows[0][0], rows[0][2])
+        # A value that nothing reads yet, such as a logger or one more number of a list, is no question by itself.
+        if new and (x["by"] != "nobody" or x["kind"] == "value" or rows[0][2] != x["name"]):
+            continue
+        one = dict(zip(("path", "line", "name", "lines"), rows[0]))
+        out.append(one | {"with": rows[1:], "all": sum(w[3] for w in rows), "by": x["by"], "new": new})
     return out
 
 

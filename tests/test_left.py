@@ -9,7 +9,7 @@ import sys
 import pytest
 from test_before import AGAIN, FENCE, ROWS, START, Repo, words_only  # noqa: F401
 
-from gmst import before, cli, code_cli, git, left
+from gmst import before, cli, git, left
 
 pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
 INDEX = START["src/index.ts"]
@@ -357,9 +357,14 @@ def test_a_folder_with_other_letters(tmp_path, words_only, monkeypatch, capsys):
 
 def test_the_lines_to_add_let_an_agent_stop_without_gmst():
     assert '--hook claude || exit 0"' in cli_setup()
+    lines = cli_setup().split("\n\n")[1]
+    [start] = json.loads(lines)["hooks"]["SessionStart"][0]["hooks"]
+    assert start["async"] and "--ahead" in start["command"]  # nobody waits for it
 
 
 def cli_setup():
+    from gmst import code_cli
+
     return code_cli.SETUP
 
 
@@ -469,20 +474,13 @@ def test_in_a_package_for_others_what_is_new_and_not_even_tested(tmp_path, words
     assert not look(r)["offered"]
 
 
-def test_when_a_session_begins_it_reads_ahead_on_the_side(garden, monkeypatch, capsys):
-    started, asked = [], []
-    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
-    really = code_cli._read_ahead
-    monkeypatch.setattr(code_cli, "_read_ahead", asked.append)
-    monkeypatch.setattr(sys, "stdin", note({"hook_event_name": "SessionStart", "cwd": str(garden.root)}))
-    assert (
-        cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
-    )  # what is new waits for the end
-    assert len(asked) == 1 and os.path.samefile(asked[0], garden.root)
-    monkeypatch.setattr(subprocess, "Popen", lambda say, **how: started.append((say, how)))
-    really(str(garden.root))
-    [(say, how)] = started
-    assert say[-3:-1] == ["check", "--ahead"] and not os.path.samefile(how["cwd"], garden.root)
+def test_in_a_package_for_others_what_a_task_still_uses(tmp_path, words_only):
+    """Only a queue that we do not see starts the task. What the task uses is in use all the same."""
+    r = Repo(tmp_path / "garden")
+    task = "from .beds import Bed\n\n\ndef nightly():\n    return Bed().hoe()\n"
+    r.commit(PACKAGE | {"garden/tasks.py": task})
+    put(r, "garden/day.py", PACKAGE["garden/day.py"].replace(" + bed.hoe()", ""))
+    assert not look(r)["offered"]
 
 
 def test_what_was_read_ahead_is_not_read_again(garden, monkeypatch):

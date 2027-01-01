@@ -433,7 +433,9 @@ def _write(sub) -> None:
         choices=["claude", "codex", "cursor"],
         help="answer an agent that is about to stop: it gets each finding once, and goes on. Any trouble here never holds it up",
     )
-    s.add_argument("--ahead", action="store_true", help=argparse.SUPPRESS)  # what --hook starts when a session begins
+    s.add_argument(
+        "--ahead", action="store_true", help="only read what was there before the work, so that the next check is quick"
+    )
     s.add_argument("--setup", action="store_true", help="print what to add so that your agent gets this by itself")
     _program(s)
     s = sub.add_parser(
