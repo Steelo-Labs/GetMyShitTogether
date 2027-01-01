@@ -1175,16 +1175,17 @@ def _check(a, line) -> int:
 
 SETUP = """For Claude Code, in .claude/settings.json of your project (or ~/.claude/settings.json, for all of them):
 
-  {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude", "timeout": 60}]}]}}
+  {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 600}]}]}}
 
 When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
-When gmst fails or takes too long, the agent stops as usual. To take it out again, delete that line.
+When gmst fails, is not there or takes too long, the agent stops as usual. To take it out again, delete that line.
+In a repository of thousands of files, run `gmst check` once yourself first: the first look reads everything, and after that only what changed.
 
 For Codex, the same in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks.
 
 For Cursor, in .cursor/hooks.json of your project:
 
-  {"version": 1, "hooks": {"stop": [{"command": "gmst check --hook cursor", "timeout": 60}]}}
+  {"version": 1, "hooks": {"stop": [{"command": "gmst check --hook cursor || exit 0", "timeout": 600}]}}
 
 For any other agent, in AGENTS.md:
 
@@ -1199,7 +1200,8 @@ For every pull request, as a step of a workflow (actions/checkout needs fetch-de
 def _hook(agent: str) -> int:
     """The agent's program asks this when the agent wants to stop, and gives a note on its input. The answer sends the agent back to work."""
     try:
-        note = json.loads(sys.stdin.read(1_000_000) or "{}")
+        # as bytes: Windows would take é for two other letters
+        note = json.loads(sys.stdin.buffer.read(1_000_000) or b"{}")
         where = (note.get("workspace_roots") or [""])[0] if agent == "cursor" else note.get("cwd")
         if agent == "cursor" and re.match(r"/[A-Za-z]:", where):
             where = where[1:]  # Cursor writes a folder of Windows as /c:/shop

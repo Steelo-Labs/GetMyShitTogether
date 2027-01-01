@@ -15,7 +15,6 @@ It changes nothing. It can be wrong, so it always says where to look.
 from __future__ import annotations
 
 import os
-import re
 import time
 from collections.abc import Callable
 
@@ -42,51 +41,57 @@ def _start(repo: str, against: str) -> str:
 class _Was:
     """What was there before, for the question whether something is new."""
 
-    def __init__(self, repo: str, look: dict, now: dict[str, str], names: dict[str, set[str]]) -> None:
-        """now: the files that are there now. names: what the new ones of them have in them."""
-        self.repo, self.files, self.now = repo, {p: b for p, b, _ in git.files(repo, look["commit"])}, now
+    def __init__(self, look: dict, here: dict, files: dict[str, str], now: dict[str, str]) -> None:
+        """look, files: what was there before. here, now: what is there now."""
+        self.files, self.now, self.has, self.here = files, now, _has(look), _has(here)
         self.idle = {(w[0], w[2]) for x in look["idle"] for w in _rows(x)}
-        self.changed = [p for p, b in self.files.items() if now.get(p) != b and _ext(p) in work.CODE]
-        self._texts: dict[str, str] = {}
+        self.changed = [p for p, b in files.items() if now.get(p) != b and _ext(p) in work.CODE]
         gone = [p for p in self.changed if p not in now]
-        self.place = {p: self._before(p, some, gone) for p, some in names.items()}
+        self.place = {p: self._before(p, gone) for p in now if p not in files and _ext(p) in work.CODE}
 
-    def _before(self, path: str, names: set[str], gone: list[str]) -> str:
+    def _before(self, path: str, gone: list[str]) -> str:
         """Where a new file was before, when it only moved."""
+        names = self.here.get(path, set())
         for p in gone:
             if self.files[p] == self.now[path].removeprefix("now:"):
                 return p
-            if names and _ext(p) == _ext(path) and sum(_word(n, self.text(p)) for n in names) >= 0.6 * len(names):
+            if names and _ext(p) == _ext(path) and len(names & self.has.get(p, set())) >= 0.6 * len(names):
                 return p
         return path
 
-    def text(self, path: str) -> str:
-        if path not in self._texts:
-            raw = next(git.read(self.repo, [self.files[path]])) if path in self.files else b""
-            self._texts[path] = raw.decode("utf-8", "replace")
-        return self._texts[path]
-
-    def had(self, path: str, name: str) -> bool:
-        """Was this there, here or in a file that has changed since? Then it was moved at most."""
+    def at(self, path: str, name: str) -> str:
+        """Where this was before, or nothing: in this file, or in one that had it and has it no more."""
         path = self.place.get(path, path)
         if not name:  # a whole file
-            return path in self.files
-        ext = work.family(_ext(path))
-        return any(
-            _word(name, self.text(p)) for p in (path, *self.changed) if p in self.files and work.family(_ext(p)) == ext
+            return path if path in self.files else ""
+        if name in self.has.get(path, ()):
+            return path
+        family = work.family(_ext(path))
+        return next(
+            (
+                p
+                for p in self.changed
+                if name in self.has.get(p, ()) and name not in self.here.get(p, ()) and work.family(_ext(p)) == family
+            ),
+            "",
         )
 
     def was_idle(self, path: str, name: str) -> bool:
-        path = self.place.get(path, path)
-        return (path, name) in self.idle or (path, "") in self.idle
+        at = self.at(path, name)
+        return bool(at) and ((at, name) in self.idle or (at, "") in self.idle)
+
+
+def _has(look: dict) -> dict[str, set[str]]:
+    """What is made in each file, by name."""
+    out = {p: set(some) for p, some in look["has"].items()}
+    for e in look["items"]:
+        if e["kind"] in CODE:
+            out.setdefault(e["path"], set()).add(e["name"])
+    return out
 
 
 def _ext(path: str) -> str:
     return os.path.splitext(path)[1].lower()
-
-
-def _word(name: str, text: str) -> bool:
-    return bool(re.search(rf"(?<![\w$]){re.escape(name.rsplit('.', 1)[-1])}(?![\w$])", text))
 
 
 def _rows(x: dict) -> list[list]:
@@ -113,18 +118,18 @@ def look(
     # The one before first: it is the same for the whole of the work, and the folder is looked at again and again.
     first = before.look(repo, start, progress, cancelled, " before")
     here = before.look(repo, version, progress, cancelled)
-    names: dict[str, set[str]] = {p: set() for p in code if p not in old}
-    for e in here["items"]:
-        if e["path"] in names and e["kind"] in CODE:
-            names[e["path"]].add(e["name"])
-    was, stays = _Was(repo, first, now, names), keep.read(repo, version)
+    was, stays = _Was(first, here, old, now), keep.read(repo, version)
     for x in here["idle"]:
         rows = [w for w in _rows(x) if not was.was_idle(w[0], w[2])]
-        if not rows or was.was_idle(x["path"], x["name"]):
-            continue
-        said = x | {"with": rows[1:]}
-        why = keep.why(stays, x["path"], x["name"])
-        out["kept" if why is not None else "idle" if was.had(x["path"], x["name"]) else "unused"].append(said)
+        if was.was_idle(x["path"], x["name"]):  # old, and not of this change. What only it still uses may be
+            some = [
+                dict(zip(("path", "line", "name", "lines"), w)) | {"by": x["by"], "all": w[3], "with": []} for w in rows
+            ]
+        else:
+            some = [x | {"with": rows[1:]}]
+        for y in some:
+            why = keep.why(stays, y["path"], y["name"])
+            out["kept" if why is not None else "idle" if was.at(y["path"], y["name"]) else "unused"].append(y)
     copies = added.look(repo, start, version, progress, cancelled)["found"]
     out["twice"] = copies
     told = {(x["path"], x["name"]) for x in copies}
@@ -134,7 +139,7 @@ def look(
         if e["kind"] in CODE
         and e["path"] in code
         and (e["path"], e["name"]) not in told
-        and not was.had(e["path"], e["name"])
+        and not was.at(e["path"], e["name"])
         and keep.why(stays, e["path"], e["name"]) is None
     }
     if mine and here.get("rows"):

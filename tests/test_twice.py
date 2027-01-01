@@ -35,7 +35,7 @@ def body(e):
     return [*lines, *[""] * (e["end"] - e["line"] - len(lines)), "}"]
 
 
-def pairs(*things, products=True):
+def pairs(*things, products=True, only=None):
     rows = np.array([r for _, r in things])
     more = [
         thing(f"src/{w}.ts", f"{w}Thing", f"{w}Pot {w}Tin {w}Box", (0, 0, 1))[0]
@@ -52,7 +52,7 @@ def pairs(*things, products=True):
     def read(_, paths):
         return ("\n".join(files[p].get(n, "") for n in range(1, max(files[p]) + 1)) for p in paths)
 
-    return [tuple(e["name"] for _, e in p["items"]) for p in twice.find([look], read, products)]
+    return [tuple(e["name"] for _, e in p["items"]) for p in twice.find([look], read, products, only=only)]
 
 
 WATER = "plants litres pump valve pressure"
@@ -62,6 +62,19 @@ def test_the_same_job_under_another_name():
     assert pairs(thing("a.ts", "waterPlants", WATER), thing("b.py", "water_the_plants", WATER)) == [
         ("waterPlants", "water_the_plants")
     ]
+
+
+def test_only_pairs_with_one_of_these_in_it():
+    fence = "brush colour coat planks varnish"
+    some = [
+        thing("a.ts", "waterPlants", WATER),
+        thing("b.py", "water_the_plants", WATER),
+        thing("c.ts", "paintFence", fence, (0, 1)),
+        thing("d.py", "paint_the_fence", fence, (0, 1)),
+    ]
+    wet, painted = ("waterPlants", "water_the_plants"), ("paintFence", "paint_the_fence")
+    assert sorted(pairs(*some)) == sorted([wet, painted])
+    assert pairs(*some, only={("d.py", "paint_the_fence")}) == [painted[::-1]]
 
 
 @pytest.mark.parametrize(

@@ -26,7 +26,7 @@ from collections.abc import Callable
 from . import git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 21  # goes up when what is kept has another shape
+ORDER = 22  # goes up when what is kept has another shape
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means
 SAME = 0.8  # as near as this is the same job, whatever the words
@@ -330,8 +330,10 @@ def look(
         in unused.READS | (set() if tools._aside(p) else unused.PAGES | unused.SETTINGS | tools.SCRIPTS | {".ipynb"})
         and ext != ".md"
     ]
-    there, had = {p for p, *_ in every}, work.load("before-files " + home) or {}
-    had = had["files"] if had.get("order") == ORDER else {}
+    there, had = {p for p, *_ in every}, {}
+    for other in (home_of(repo), home_of(repo) + " before", home):  # the other version has most of the same files
+        if (some := work.load("before-files " + other) or {}).get("order") == ORDER:
+            had |= some["files"]
     files = {p: had[p] for p, b, _ in want if p in had and had[p]["blob"] == b}
     settings = (
         unused.PAGES | unused.SETTINGS | {".ipynb"}
@@ -426,6 +428,9 @@ def look(
             | {"with": [w[:4] for w in x["with"]]}
             for x in rows
         ],
+        "has": {  # every thing by its name, also those that are no function
+            f.path: [p.name if p.of < 0 else f"{f.pieces[p.of].name}.{p.name}" for p in f.pieces] for f in known.files
+        },
         "loads": _loads(known, texts, {p for p, *_ in every}),
         "unread": dict(unread.most_common()),
         "files": len(want),
