@@ -1772,3 +1772,16 @@ def test_an_index_is_not_every_index_that_is_built(settings, used):
         }
     )
     assert got == ({} if used else {"src/db/beds.ts:mow": "nobody", "src/db/index.ts": "nobody"})
+
+
+@pytest.mark.parametrize("folder", ["source", "server", "ts", "packages/garden/source"])
+def test_an_index_that_is_built_from_a_folder_of_any_name(folder):
+    home = "packages/garden/" if folder.startswith("packages") else ""
+    got = look(
+        {
+            f"{home}package.json": '{"main": "dist/index.js"}',
+            f"{folder}/index.ts": "export { sow } from './beds';\n",
+            f"{folder}/beds.ts": "export function sow() {}\nexport function mow() {}\n",
+        }
+    )
+    assert got == {f"{folder}/beds.ts:mow": "nobody"}
