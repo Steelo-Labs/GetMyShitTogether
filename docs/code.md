@@ -18,7 +18,7 @@ We made both the tool and the test, and there is more to know:
 - **Whole files are not in the table, and there gmst found fewer.** Of 51 unused TypeScript files, two builds of gmst found 31 and 41, fallow 48 and knip 49. Of the files that they called unused, 89% and 87%, 92% and 29% were. A later build found 46 of the 51, and was right each time, but by then it had been mended on these very projects.
 - **Python was first scored at 91% right and 76% found,** and Skylos at 97% and 64%. Then 26 claims that the answer key had wrong or in doubt were read again, for both alike, and that gave the table. Earlier rounds on other Python projects scored lower, and gmst was mended after each.
 - **For React Native and Flutter** we know only of what at least one of these tools named.
-- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 74% found.
+- **These are builds of late December 2026.** gmst holds back more now: on one TypeScript set that it knew, it went from 89% to 77% found, all of it still right.
 
 So build and run your tests after you take something out.
 
