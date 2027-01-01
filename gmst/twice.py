@@ -115,9 +115,14 @@ def _house(rows: list[dict[str, float]], paths: list[tuple]) -> Callable[[int], 
 
 
 def _pairs(
-    looks: list[dict], products: bool, read: Read, progress: Progress, cancelled: Callable[[], bool]
+    looks: list[dict],
+    products: bool,
+    read: Read,
+    progress: Progress,
+    cancelled: Callable[[], bool],
+    only: set[tuple[str, str]] | None = None,
 ) -> Iterator[tuple[tuple, tuple, dict[str, float]]]:
-    """Every two that could be one job, with what speaks for it and against it."""
+    """Every two that could be one job, with what speaks for it and against it. only: pairs with one of these in it, by path and name."""
     import numpy as np
 
     some, rows = [], []
@@ -155,18 +160,20 @@ def _pairs(
     house = _house(inside.rows, [(at, e["path"]) for at, e in some])
     homes = [words(posixpath.basename(posixpath.dirname(e["path"]))) for _, e in some]
     maybe = []
-    for first in range(0, len(some), 256):
+    mine = [k for k, (_, e) in enumerate(some) if only is None or (e["path"], e["name"]) in only]
+    asked = set(mine)
+    for first in range(0, len(mine), 256):
         if cancelled():
             raise Cancelled
-        progress(stage="Looking for the same job in other code", done=first, total=len(some))
-        near = known[first : first + 256] @ known.T
+        progress(stage="Looking for the same job in other code", done=first, total=len(mine))
+        near = known[mine[first : first + 256]] @ known.T
         # Much like very many: most often the way a project writes its pages, and then no pair of them has to be looked at.
         for i in np.where((near >= 0.78).sum(1) > CROWD)[0]:
-            if house(first + int(i)) >= HOUSE:
+            if house(mine[first + int(i)]) >= HOUSE:
                 near[i] = 0
         for i, j in zip(*np.where(near >= NEAR)):
-            means, i, j = float(near[i, j]), int(i) + first, int(j)
-            if j <= i or some[i][0] == some[j][0] and some[i][1]["path"] == some[j][1]["path"]:
+            means, i, j = float(near[i, j]), mine[int(i) + first], int(j)
+            if j == i or j < i and j in asked or some[i][0] == some[j][0] and some[i][1]["path"] == some[j][1]["path"]:
                 continue
             one = plain[i] == plain[j] and len(names[i]) > 1
             if means < NEARER and not one:
@@ -232,11 +239,12 @@ def find(
     products: bool = True,
     progress: Progress = lambda **_: None,
     cancelled: Callable[[], bool] = lambda: False,
+    only: set[tuple[str, str]] | None = None,
 ) -> list[dict]:
     """looks: one of before.look() for each repository. read: what is in these files of one of them, in that order.
     Pairs, the surest first: {"items": [[repo, thing], [repo, thing]], "sure": how likely it is}."""
     out = []
-    for one, two, signs in _pairs(looks, products, read, progress, cancelled):
+    for one, two, signs in _pairs(looks, products, read, progress, cancelled, only):
         if (sure := telling.chance(signs)) >= telling.LIKELY:
             out.append({"items": [one, two], "sure": round(sure, 3)})
     return sorted(out, key=lambda x: (-x["sure"], x["items"][0][1]["path"], x["items"][0][1]["line"]))
