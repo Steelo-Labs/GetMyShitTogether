@@ -7,7 +7,7 @@ def one(repo, a, b, out):
     """The heavy part of gmst check, cold: both versions, and the copies between them."""
     from gmst import added, before
     t = time.time(); x = before.look(repo, a, slot=" before"); y = before.look(repo, b); z = added.look(repo, a, b); t = time.time() - t
-    drop = lambda d: {k: v for k, v in d.items() if k not in ("order", "at", "took", "unasked", "repo")}
+    drop = lambda d: {k: v for k, v in d.items() if k not in ("order", "at", "took", "unasked", "repo", "model")}
     json.dump({"took": t, "said": json.dumps([drop(x), drop(y), z["found"]], sort_keys=True, default=sorted)}, open(out, "w"))
 
 def main(repo, out):
