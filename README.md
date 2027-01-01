@@ -4,7 +4,15 @@
 
 **Small changes stay clean. Big ones do not, and coding agents make big ones.** gmst finds what is left over: the old function that nothing calls any more, the new one that nothing calls yet, the helper that was here already. In your repository today, and in each change from then on.
 
-{{FACT}}
+We went through 3,476 changes in the history of 39 open-source projects with gmst. Something was left behind in:
+
+| New lines of code | |
+|---|---|
+| Under 200 | 1 change in 100 |
+| 200 to 1,000 | 1 in 10 |
+| **Over 1,000** | **1 in 2** |
+
+And it stays. Old functions that had lost their last use were still lying there ten or more changes later, 7 times out of 10. [How we counted](docs/code.md#what-do-changes-leave-behind)
 
 ## Try it on your code
 

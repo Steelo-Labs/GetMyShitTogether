@@ -22,6 +22,23 @@ We made both the tool and the test, and there is more to know:
 
 So build and run your tests after you take something out.
 
+## What do changes leave behind?
+
+On 1 January 2027 we took 39 open-source projects in TypeScript, JavaScript, Python and Dart, and for each the last 150 changes of its main line, or as many as fitted into 20 minutes. gmst looked at the code before and after every change that touched code: 3,476 in all.
+
+| New lines of code | Changes | Left something | of it: unused code | of it: a near copy |
+|---|---|---|---|---|
+| Under 200 | 2,445 | 1.3% | 0.5% | 0.9% |
+| 200 to 1,000 | 687 | 10% | 1.9% | 8.4% |
+| Over 1,000 | 344 | 51% | 27% | 40% |
+
+*Unused* is new code that nothing used yet, and old code that lost its last use. *A near copy* is a new function that has most of its code in common with one that was there. Tests are not counted as copies, nor are steps of a database or built files.
+
+- **Does it stay?** 197 old functions, classes and values lost their last use and had ten or more changes after that. 139 were still there and unused, 31 were in use again, 27 were gone or had moved. New code that nothing used fared better: 229 of 418 were still unused.
+- **A big change has more chances** to leave something, so this does not say that its lines are worse. Nor does it say that agents do worse than people: 17% of the changes that name an agent were over 1,000 lines, and 9% of the others.
+- **gmst itself did the counting.** We read 40 findings from big changes, one from each of 40. Of 9 unused things 8 were right, and one was in doubt. Of 31 copies all were alike, 11 were of the three kinds that we have left out since, and about 15 of the other 20 we would mend.
+- **gmst knew these projects.** It had been tried on them before, and two kinds of false alarm that a first count showed were mended before this one.
+
 ## Work mode
 
 For developers with too many scripts, tools and tests. Choose **Work: code** at the top. **Start** shows the repositories that it finds on this computer. Tick them, press one button, and it looks at all of it. Then it says what to do first, each with a number, the reason and the way to it. **Copy it for my agent** copies the same as a task. On the command line this is `gmst first C:\code`.
