@@ -1519,6 +1519,7 @@ def test_a_page_with_many_open_signs_and_many_lists_nobody_uses_take_no_time():
         '{"x": ' + "[" * 30000 + "]" * 30000 + "}",
         json.dumps({f"./{i}/*": f"./dist/{i}/*.js" for i in range(3000)}),
     ],
+    ids=["stars", "braces", "brackets", "many"],  # Windows has no room for a name that is as long as these
 )
 def test_a_package_that_is_made_to_be_slow_is_not(exports):
     start = time.time()

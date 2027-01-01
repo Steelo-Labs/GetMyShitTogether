@@ -1,0 +1,230 @@
+# Your files and drives
+
+gmst also tidies the drive that your code lives on. It deletes nothing there either. [Back to the front page](../README.md)
+
+## Start
+
+**Windows:** download [GetMyShitTogether.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether.exe) and double-click it. There is nothing to install. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**.
+
+**A Mac with Apple silicon:** download [GetMyShitTogether-mac.zip](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether-mac.zip), open it, and drag the app to your Applications folder. It is signed by Steelo Labs and checked by Apple. macOS asks before the app may see your Downloads, Desktop or Documents.
+
+**Linux, an Intel Mac, or with Python 3.12 or newer:**
+
+```
+pip install "getmyshittogether[app,pdf,photos,scans] @ git+https://github.com/Steelo-Labs/GetMyShitTogether"
+gmst
+```
+
+It opens with what stands out: a drive that is nearly full, a Downloads folder that is out of hand, code that was written again. Pick one of those, or open a drawer yourself. The app has a window of its own: no browser, and no web address on your computer. Where the window cannot open, such as on a Linux without GTK or Qt, the same thing opens in your browser. `gmst ui --browser` asks for that.
+
+`app` is the window. `pdf` lets it read PDF files and `photos` lets it compare pictures. `scans` lets it read scans and photos of papers. It needs about 300 MB, and nothing is fetched later. The downloads can do all of it.
+
+One part comes only with the downloads: the language model. Without it there is no list of the same job in other code, and `gmst context`, `gmst before` and the search in Your tools work, but go by words and not by what they mean. To add it, clone this repository and run `python packaging/model.py ~/.local/share/gmst/model` (on Windows: `python packaging/model.py %LOCALAPPDATA%\GetMyShitTogether\model`).
+
+To try it on something harmless first, make a messy drive out of nothing:
+
+```
+git clone https://github.com/Steelo-Labs/GetMyShitTogether && cd GetMyShitTogether
+python tests/make_demo.py demo
+python -m gmst ui demo
+```
+
+## Your drive is a mess too?
+
+Point it at a drive or a folder. It shows you what is in there, finds the exact duplicates, and proposes a place for every loose file. You read the plan, change what you like, and only then does anything move. You can put everything back.
+
+![A move: folders on the left empty into folders on the right, then the map goes from a mess to tidy](move.gif)
+
+## What it looks like
+
+**The scan.** The map builds while the drive is read, and a first plan is there before the search for copies begins. Extra copies get stripes as they are confirmed. So you can judge early if you trust it. Stop when you like: once all files are listed, it keeps what it found.
+
+![A scan at work: the map, the first plan and the extra copies so far](scan.png)
+
+**The map.** Every block is a folder. Point at a block to see where it goes, click it for the details. What the tool never touches, such as Windows, programs and hidden folders, is on it too, so that the map adds up to the drive. **After** shows the same files where the plan puts them.
+
+![The map of a messy drive](now.png)
+
+**Similar photos.** A smaller copy, one that a chat app saved again, or a few shots of one moment. You see them side by side and say for each: **Keep** or **Set aside**. The tool chooses nothing, and one of each set always stays.
+
+![Photos that look the same, side by side, with a choice for each](similar.png)
+
+**The plan.** What moves, where to, and why. Rename a folder, switch it off, place one file yourself, or change all files of a folder at once. It learns from that: the next file like it goes to the same folder, and says why.
+
+![The plan, folder by folder](plan.png)
+
+**Duplicates.** One copy of each file stays. Choose another one to keep, keep more than one, or say once that the ones in a folder of your choice always stay.
+
+**Clear out.** Leftovers, old installers, zip files you already unpacked, parts of old projects that can be made again, and big things nobody touched for years. Each one comes with its reason and waits for your answer: keep it or set it aside. Without an answer it stays.
+
+**Dev mess**, also under Clear out: caches, old downloads and test folders that developer programs leave in hidden places. See [below](#dev-mess).
+
+![Things you may not need, each with its reason and a choice: keep or set aside](clear.png)
+
+**Done.** What changed, before and after, and one button to put it all back.
+
+![Before and after](done.png)
+
+## What it promises
+
+- **It never deletes a file.** The code has no call that can, and a test reads the source to keep it so.
+- **It never overwrites a file.** The operating system refuses the move if the name is taken.
+- **It moves nothing by accident.** You hold the button for a second, or type the number of files. That yes counts for the plan you read, not for a later one. Putting files back asks as well.
+- **It moves files only within one drive**, by renaming them. It never copies and deletes.
+- **It keeps one of everything.** Just before a duplicate moves, it is compared byte for byte with the one that is kept.
+- **You can put everything back**, even after a crash or when the drive has a new letter. Each move is written to a journal before it happens.
+
+## Where things go
+
+| Group | Inside |
+|---|---|
+| `Documents` | Finance, Legal, Personal, Work, Learning, Books |
+| `Media` | Photos, Videos, Audio, Design, by year and by album |
+| `Software` | Installers |
+| `Archives` | Zip files whose name does not say what is inside |
+
+`Pictures`, `Photos`, `My Pictures` and a phone's `DCIM` are one place under different names, so they end up together in `Media/Photos`. The same goes for music and films. An album or a trip keeps its name and stays in one piece, under its year unless it grew over many years. Three or more papers with the same case number get a folder of their own.
+
+Extra copies go to `_Duplicates`. Loose files that nothing can place go to `_Review`, for you to sort by hand. What you set aside goes to `_SetAside`, which was called `_ToDelete` up to version 0.5. All three keep the path the file had. What you delete from there is up to you.
+
+### Folders within folders
+
+A folder that would get too many files is split:
+
+- **Photos** by the days they were taken, such as `2024-07-12 to 14`, or else by month. The date comes from the camera or the name of the file. The day of a download is never shown as the day of a photo.
+- **Papers** by who they are from, when several share a name or a sender.
+- **Cases** by their number, also when it only stands in the text, and with the parties when the files agree on them: `AB123456 Hollis v Pryce`.
+
+A paper goes to **a folder you already have** when the name of the file has the name of that folder, or when its case number is on other files in there. If two folders fit, it goes to neither. Click a folder in the plan to rename the folders in it, or to keep its files together.
+
+## What it leaves alone
+
+- System folders, installed programs and game libraries
+- Code repositories, video edits, music sessions and other projects whose files refer to each other
+- Folders that OneDrive, Dropbox, Google Drive, iCloud or Nextcloud sync, and files that are only in the cloud. That includes a Mac's Desktop and Documents when iCloud keeps them
+- Mac apps, photo libraries, and Pages, Keynote or Logic files that are really a folder. They stay where they are, even in Downloads
+- Hidden folders. The check for dev mess weighs a few known ones, and moves nothing
+- Links, hidden files, shortcuts, mailboxes, databases and disk images
+- Folders you named yourself, with two exceptions: one that lies in Downloads or on the Desktop, and an album of pictures, films or music. Those are planned as a whole or not at all. If one of its files is open in another program at that moment, that file stays behind and is listed
+- A copy of a whole computer (`Old Mac/Users/ann`), as it may be someone else's
+- Any folder you tell it to: open it on the map and choose **Leave this folder alone**. Nothing in it moves, and its files do not count as copies of yours. It also holds when you open another folder on that drive, or the drive gets a new letter
+- Music that a playlist or a player's library points to, and photos in a Lightroom catalogue. It can only see playlists and catalogues on the drive you opened, and no catalogue deep inside a project folder
+- On Windows, files whose new path would be too long for many programs
+- The drive that runs the computer: you can look at it, but open your own user folder to sort
+
+Some programs remember a file by its place, such as a list of recent files. They will not find a file that moved.
+
+After an undo, the folders it made are still there, but empty. It does not remove folders either.
+
+## Scan a whole drive the quick way
+
+Windows keeps one list of every file on an NTFS drive. Reading that list is much faster than opening every folder, above all on a hard disk. Only an administrator may read it, so Windows asks for your permission.
+
+A small helper gets that permission, not the tool. It opens the drive for reading only, sends names, sizes and dates to the tool over a connection inside your computer, and ends. If you say no, the tool opens the folders one by one instead. Folders that you may not open yourself stay closed either way: the map shows how big they are, and nothing of what is in them.
+
+## How similar photos are found
+
+Every photo is opened once and turned into a tiny picture and a number. Photos whose numbers are close are compared by their tiny pictures. In a test with 259 real photos, over 99% of the smaller and recompressed copies were found. Two different papers on the same desk were not a match. Among 3,425 screenshots it made 31 sets; of the 24 looked at, one was wrong: two pages with the same layout.
+
+Each photo also gives its sharpest corners, up to 300 of them. Photos that share enough corners in the same arrangement are opened again and laid over each other, and only what fits everywhere counts. So any part of a photo is found, whatever its shape. In a test with 900 real photos at a time, three times over, with 300 changed copies among them each time, it found 94% of the free crops, 96% of those that were also black and white, 98% of those cut to a square, 99% of the copies that were made much darker (to 45%) and 97% of those made much brighter (to 160%).
+
+Shots of one moment share most of their corners too. They are told apart by the one thing that moved, if it is big enough: in a test, a piece of a fifth of the height that lay elsewhere was seen in 98 of 100 photos, one of a tenth in 61 of 100. Two invoices from one shop look the same as well. Once both were read, their numbers tell them apart.
+
+Films are compared when you tick **Look at the films too**, on Windows. It only looks at films that are as long as another one, and it goes by the small picture that Windows makes. For a film that was saved again, Windows often picks another moment. So it finds only about half of those copies, and no more than that should be expected.
+
+A match is a question, not a proof: look before you choose.
+
+On a hard disk this can take an hour or more for a hundred thousand photos, so it only runs when you ask. It goes on where it stopped.
+
+## How scans and photos of papers are read
+
+A picture that is called `IMG_4031.jpg` may be a photo of your dog or of an invoice. So each picture gets a quick look: are there several lines of text on it? If so, it is read, and it goes where its words say. A PDF without text in it, as a scanner makes, is read as well. All of it happens on your computer, with [RapidOCR](https://github.com/RapidAI/RapidOCR), and nothing is sent anywhere. The library that runs its models (onnxruntime) reports to Microsoft how it is used, unless you tell it not to. This tool tells it not to before it starts.
+
+In a test with 40 real receipts from shops among 128 photos, 38 receipts went to the invoices, and no photo was taken for a paper. Of 72 made-up letters, bills and forms in ten languages, some of them blurred or on their side, all went to the right place. On 50 old office forms it read 91% of the words. It reads print, and hardly any handwriting. Blurred print in Polish or Czech is hard for it.
+
+The first plan is there before the reading starts. The quick look takes about 20 thousandths of a second for a picture on a fast computer, and the reading about half a second for a page, so a hundred thousand photos take half an hour or more, once. **Skip the rest of the reading** makes the plan with what it has. To leave it out, turn it off under **How to sort**, or use `gmst plan --no-scans`.
+
+## Use a local model
+
+Rules place most files by name, folder and content. A model on your computer can place the rest. Start one, then choose it under **Plan → How to sort**.
+
+| Server | Models |
+|---|---|
+| llama.cpp | Decision models such as [Clef-2](https://huggingface.co/ggml-org/Clef-2-GGUF), which answer with a probability for each folder. Any chat model too |
+| Ollama, LM Studio | Any chat model |
+
+With llama.cpp, give it room for a whole page of text at once: `llama-server -m model.gguf -c 8192 -b 4096 -ub 4096`.
+
+A chat model can also suggest folders that fit your files, and give a name to the photos of one day or to a case. A decision model that can see picks a subject for the photos of a day, such as “Birthday” or “Food”, or none if it is not sure. A decision model that can see gets pictures directly, so a photo of a receipt lands with the receipts.
+
+The tool only talks to a model on `127.0.0.1`. A model picks from your list of folders and suggests names for groups of files. A name is made safe before it is used, and you see it before anything moves.
+
+## Dev mess
+
+Programs such as npm, Gradle, VS Code, pip and pytest fill hidden folders with downloads and leftovers. This is the one thing the tool can also check on the drive that runs the computer. Press **Look for dev mess** under **Clear out**.
+
+- It goes by [a list of known programs](../gmst/mess.py) and finds where each keeps its things: the usual place, and the one your settings name. For npm, pnpm, Yarn, pip and uv it looks in their settings files, and keeps nothing but that path. It looks at nothing else in the hidden folders, and of the caches it reads names, sizes and dates.
+- Things are grouped by how they come back: finished with, comes back by itself, or comes back when you ask for it.
+- It never clears them, and Clear out does not offer to move them either; **Free space** in work mode does, if you pick them. You get the path and, where the program has one, its own command to clean up. A command is only shown if it cleans the very folder on that line. That matters when you moved a cache to another drive and the old one stayed behind.
+- What changed in the last week is left out (for the installers VS Code keeps: the last day), and so are Docker, emulators, virtual machines and models. The page says why.
+- A date in the future counts as no date.
+
+## Free space
+
+Under **Work: code**, press **Free space**. It finds what your tools can make again and nobody used for a while: `node_modules`, `.venv`, build folders, test caches, and the caches under [Dev mess](#dev-mess). Not only in your projects, but also in every worktree of them.
+
+- **Find my projects** looks for repositories on every drive, so you do not have to know where they are. You can also add a folder.
+- It goes by the file beside a folder, not by its name alone: `build` counts beside a `pubspec.yaml` or a Gradle file, and not beside your notes.
+- It leaves alone what changed in the last week, what a running program works in, what git keeps, a `build`, `bin`, `obj` or `target` that git does not ignore, a folder with a repository in it, and a build with something that may be your only copy, such as a release app, a key, a database or a `.env`. The page says why for each, and it checks all of it again just before it moves anything.
+- You pick, and each folder goes to `_SetAside` on its own drive in one piece. **That frees no space yet.** The space comes back when you empty `_SetAside`. Until then, **Put back** returns it.
+- The sizes count what really comes free. Files that pnpm or uv share between projects do not count until the last one goes.
+
+## This computer
+
+Is something wrong with this computer? Press **This computer** at the top, or run `gmst pc`. It says what needs you now, what is worth a look and what is fine, each with what to do about it.
+
+- **Room:** drives that are nearly full. It notes the free room once a day when you look. With three notes over five days it can say when a drive will be full.
+- **Drives:** what each drive says of its own health: failing, lost data, worn out, too hot. On Windows this needs no administrator. On a Mac or Linux it does, so there the page only says where to look.
+- **Memory:** what is free, and which programs use the most. On Windows also how much it has promised to programs, as new ones fail to start when that runs out. It counts what the page file can still grow.
+- **Programs:** developer programs, such as `node` or `python`, that have run for over six hours though what started them has ended. It leaves out services that the system itself starts.
+- **Start, updates, protection:** what starts with the computer (on a Mac only the background helpers, not your login items), updates that wait for a restart, and on Windows whether the virus protection and the firewall are on.
+- **Terminal:** folders in PATH that are gone, and commands that you have several of.
+
+It only looks. It ends no program and changes no setting.
+
+## Find it again
+
+Every run leaves a list on the drive, in `_Moved`: a summary, and one line for each file with its old and its new path. You can search it under **History**, or ask:
+
+```
+gmst where "tax 2023"                 part of a name
+gmst where "E:\old\path\file.pdf"    where that file is now
+gmst recent E:\                       the folders you worked in last
+```
+
+It follows a file through later moves and undos, and checks that it is there. Add `--json` for an AI agent. **History → How to find a file later** has a note to paste into its instructions, so that it finds what you were working on.
+
+## What it learns
+
+Place a file yourself, or tell it that a file is wrong where it is, and the next file like it goes to the same folder. The plan says why. It uses what you taught it on one drive on your other drives too, as long as the plan has a folder of that name. **History** lists every lesson, and you can take each one back. All of it stays on your computer.
+
+It knows the words for things such as an invoice, a payslip or a boarding pass in eleven languages.
+
+## Make it yours
+
+A **recipe** is a short text file that says which folders exist and what belongs in each:
+
+```toml
+[[folder]]
+id = "invoices"
+path = "Documents/Finance/Invoices/{year}"
+about = "Invoices, receipts and bills"
+kinds = ["document", "photo"]
+words = ["invoice", "receipt", "amount due"]
+```
+
+`{year}` is filled in for each file. `{ref}` is a case number that several files share.
+
+Use yours with `gmst plan E:\ --recipe mine.toml`. If it would help others, add it to `gmst/recipes` and open a pull request.
+
+New file formats and new kinds of model are each one small class or function. See [CONTRIBUTING.md](../CONTRIBUTING.md).
