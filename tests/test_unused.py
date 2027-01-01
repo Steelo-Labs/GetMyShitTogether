@@ -51,6 +51,21 @@ def test_what_nobody_calls():
     }
 
 
+@pytest.mark.parametrize(
+    "kind", ["type Wet = (a: number) => void", "type Wet = string | void", "declare function wet(): void"]
+)
+def test_a_type_that_ends_in_void_ends_there(kind):
+    got = look(
+        START
+        | {
+            "src/index.ts": "import { Bed } from './bed'\nnew Bed().grow()\n",
+            "src/bed.ts": kind
+            + "\n\nclass Hose {\n  on() {\n    open(noop)\n  }\n}\nexport class Bed {\n  hose = new Hose()\n  grow() {\n    this.hose.on()\n  }\n}\nfunction noop() {}\n",
+        }
+    )
+    assert not {"Hose", "noop"} & {k.rsplit(":", 1)[-1] for k in got}, got
+
+
 def test_what_only_it_uses_is_told_with_it():
     [x] = [
         x
@@ -1504,6 +1519,7 @@ def test_a_page_with_many_open_signs_and_many_lists_nobody_uses_take_no_time():
         '{"x": ' + "[" * 30000 + "]" * 30000 + "}",
         json.dumps({f"./{i}/*": f"./dist/{i}/*.js" for i in range(3000)}),
     ],
+    ids=["stars", "braces", "brackets", "many"],  # Windows has no room for a name that is as long as these
 )
 def test_a_package_that_is_made_to_be_slow_is_not(exports):
     start = time.time()
@@ -1734,3 +1750,19 @@ def test_a_long_list_of_imports_is_quick():
     start = time.time()
     look({"a.js": "// python\n" + "import os;\n" * 20_000})
     assert time.time() - start < 3
+
+
+@pytest.mark.parametrize("first", ["source", "server", "packages/garden/source"])
+@pytest.mark.parametrize("second", ["src", "site/src", "src/db"])
+def test_any_index_can_be_the_one_that_is_built(first, second):
+    """Two of them, and one is named as dist/index.js. Which one that is cannot be told from the names, so none is called unused."""
+    got = look(
+        {
+            "package.json": '{"exports": "./dist/index.js"}',
+            "site/package.json": "{}",
+            f"{first}/index.ts": "export { sow } from './beds';\n",
+            f"{first}/beds.ts": "export function sow() {}\n",
+            f"{second}/index.ts": "export const mow = 1;\n",
+        }
+    )
+    assert got == {}

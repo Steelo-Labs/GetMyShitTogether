@@ -498,6 +498,14 @@ def test_what_a_line_of_the_keep_file_covers(what, path, name, stays):
         b"\xff\xfe\x00",
         b"#" * 200_001,
     ],
+    ids=[
+        "open",
+        "one",
+        "no_what",
+        "deep",
+        "no_text",
+        "long",
+    ],  # Windows has no room for a name that is as long as these
 )
 def test_a_keep_file_that_cannot_be_read_says_so(shop, text):
     (shop.root / keep.FILE).write_bytes(text)

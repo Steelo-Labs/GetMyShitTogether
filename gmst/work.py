@@ -923,6 +923,11 @@ def role(path: str) -> str:
     return "tool" if some else "product"
 
 
+def pressed(text: str) -> bool:
+    """Was this put together by a build, in a few very long lines? Nobody writes or mends that by hand."""
+    return len(text) > 5_000 and len(text) > 500 * (text.count("\n") + 1)
+
+
 def aside(path: str) -> bool:
     parts = path.lower().split("/")
     return (

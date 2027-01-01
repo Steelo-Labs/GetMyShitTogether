@@ -170,6 +170,33 @@ def test_an_agent_hears_of_each_thing_once(garden, monkeypatch, capsys):
     assert "gates" not in (out := ask(garden, monkeypatch, capsys).out) and "hose" in out
 
 
+def test_what_lies_aside_still_uses_things(garden):
+    put(garden, "src/index.ts", START["src/index.ts"] + 'import "./archives/old";\n')
+    put(garden, "src/archives/old.ts", 'import { water } from "../hose";\nconsole.log(water([]));\n')
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    got = look(garden)
+    assert not got["unused"] and not got["idle"]
+
+
+def test_codex_and_cursor_get_it_their_own_way(garden, monkeypatch, capsys):
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+
+    def say(agent, **said):
+        monkeypatch.setattr(sys, "stdin", note(said))
+        assert cli.main(["check", "--hook", agent]) == 0
+        return capsys.readouterr().out
+
+    root = str(garden.root)
+    assert json.loads(say("codex", session_id="a", cwd=root))["decision"] == "block"
+    place = [("/" + root.replace("\\", "/")) if os.name == "nt" else root]
+    got = json.loads(say("cursor", conversation_id="b", workspace_roots=place, status="completed"))
+    assert list(got) == ["followup_message"] and "hose" in got["followup_message"]
+    assert say("cursor", conversation_id="b", workspace_roots=place, status="completed") == ""
+    assert say("cursor", conversation_id="c", workspace_roots=place, status="aborted") == ""
+    assert "hose" in say("cursor", workspace_roots=place, loop_count=0)
+    assert say("cursor", workspace_roots=place, loop_count=1) == ""
+
+
 def test_an_agent_can_always_stop(tmp_path, garden, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", note("no note at all"))
     assert cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
@@ -356,3 +383,54 @@ def test_a_new_one_that_may_do_the_job_of_an_old_one(garden, monkeypatch):
     assert seen == [{("src/hose.ts", "water")}]
     assert [(x["name"], x["like"]["name"], x["new"]) for x in got["same"]] == [("water", "planks", False)]
     assert not left.many(got) and "src/hose.ts:1  water, and src/fence.ts:2 planks" in left.text(got)
+
+
+@pytest.mark.parametrize(
+    ("path", "pressed"),
+    [("tests/rows.test.ts", False), ("src/migrations/0002.ts", False), ("web/static/app.js", True)],
+    ids=["test", "migration", "built"],
+)
+def test_a_copy_that_nobody_should_mend(garden, path, pressed):
+    text = ROWS.replace("\n", " ") + "/*" + "x" * 6000 + "*/" if pressed else ROWS
+    put(garden, path, text + "\nseedRows('');\n")
+    assert not look(garden)["twice"]
+    put(garden, "src/copy.ts", ROWS + "\nseedRows('');\n")
+    assert [p for p, _ in names(look(garden)["twice"])] == ["src/copy.ts"]
+
+
+def test_the_source_of_a_build_that_is_committed(garden):
+    garden.commit({"bin/g.js": "require('../dist/fence.js').planks(1, 2);\n", "src/index.ts": "console.log(1);\n"})
+    garden.git("switch", "-q", "-c", "built")
+    put(garden, "dist/fence.js", "exports.planks = () => 1;\n")
+    got = look(garden)
+    assert not got["idle"] and not got["unused"], got
+
+
+def test_helpers_of_the_migrations_are_code_like_all_else(garden):
+    put(garden, "src/migrations/rows.ts", ROWS + "\nseedRows('');\n")
+    assert [p for p, _ in names(look(garden)["twice"])] == ["src/migrations/rows.ts"]
+
+
+def test_each_python_module_has_its_own_getattr(garden):
+    lazy = """import importlib
+
+LATER = {"mow": "garden.mow", "sow": "garden.sow", "dig": "garden.dig"}
+
+
+def __getattr__(name):
+    if name in LATER:
+        for part in LATER[name].split("."):
+            if not part:
+                raise AttributeError(name)
+        return getattr(importlib.import_module(LATER[name]), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+print(LATER)
+"""
+    garden.commit({"one/main.py": lazy, "two/main.py": lazy.replace("__getattr__", "fetch")})
+    garden.git("switch", "-q", "-c", "lazy")
+    put(garden, "three/main.py", lazy)
+    assert not look(garden)["twice"]
+    put(garden, "four/main.py", lazy.replace("__getattr__", "fetch"))
+    assert [p for p, _ in names(look(garden)["twice"])] == ["four/main.py"]
