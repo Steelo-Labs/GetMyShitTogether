@@ -38,6 +38,11 @@ def _start(repo: str, against: str) -> str:
     return head
 
 
+def ahead(repo: str) -> None:
+    """What was there before the work, read now and kept, so that whoever asks at the end of it does not wait for that."""
+    before.look(repo, _start(repo, ""), slot=" before")
+
+
 class _Was:
     """What was there before, for the question whether something is new."""
 

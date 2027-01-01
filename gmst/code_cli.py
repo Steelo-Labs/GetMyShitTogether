@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -34,6 +36,7 @@ from . import (
     work,
 )
 from . import git as repo
+from . import paths as P
 from . import scan as scanner
 from .say import as_data, clean, sure
 
@@ -1155,6 +1158,9 @@ def _check(a, line) -> int:
         return _hook(a.hook)
     if not (own := _one(a.repo)):
         return 2
+    if a.ahead:
+        left.ahead(own)
+        return 0
     got = left.look(own, a.against, line)
     line.end()
     if a.json:
@@ -1175,20 +1181,22 @@ def _check(a, line) -> int:
 
 SETUP = """For Claude Code, in .claude/settings.json of your project (or ~/.claude/settings.json, for all of them):
 
-  {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 600}]}]}}
+  {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 20}]}],
+             "Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 600}]}]}}
 
-When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
+When a session begins, gmst starts to read the repository on the side, and nobody waits for it. When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
 When gmst fails, is not there or takes too long, the agent stops as usual. To take it out again, delete that line.
 On Windows without Git Bash, leave out ` || exit 0`: an older PowerShell does not know it, and would start nothing.
-In a repository of thousands of files, run `gmst check` once yourself first: the first look reads everything, and after that only what changed.
 
-For Codex, the same in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks. On Windows, leave out ` || exit 0` there too.
+For Codex, the part with "Stop" in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks. On Windows, leave out ` || exit 0` there too.
 
 For Cursor, in .cursor/hooks.json of your project:
 
   {"version": 1, "hooks": {"stop": [{"command": "gmst check --hook cursor", "timeout": 600}]}}
 
 It looks at the first folder of your workspace.
+
+With Codex and Cursor, run `gmst check` once yourself first in a repository of thousands of files: the first look reads everything, and after that only what changed.
 
 For any other agent, in AGENTS.md:
 
@@ -1198,6 +1206,26 @@ For every pull request, as a step of a workflow (actions/checkout needs fetch-de
 
   - run: pip install "git+https://github.com/Steelo-Labs/GetMyShitTogether" && gmst check
 """
+
+
+def _read_ahead(own: str) -> None:
+    """Starts gmst once more, on the side, and does not wait for it."""
+    me = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "gmst"]
+    quiet = subprocess.DEVNULL
+    how: dict = {"start_new_session": True}
+    if os.name == "nt":  # no window, not ended with who started it, and behind all other work
+        how = {"creationflags": 0x08000000 | 0x00000200 | 0x00004000}
+    home = str(P.home().resolve())
+    # from our own folder: in the repository, a folder “gmst” would be taken for this program
+    subprocess.Popen(
+        [*me, "check", "--ahead", own],
+        cwd=home,
+        env=os.environ | {"GMST_HOME": home},
+        stdin=quiet,
+        stdout=quiet,
+        stderr=quiet,
+        **how,
+    )
 
 
 def _hook(agent: str) -> int:
@@ -1210,6 +1238,9 @@ def _hook(agent: str) -> int:
             where = where[1:]  # Cursor writes a folder of Windows as /c:/shop
         own = repo.top(str(scanner.real(where or ".")))
         if not own or note.get("status", "completed") != "completed":  # somebody stopped it, or it broke down
+            return 0
+        if str(note.get("hook_event_name")).lower() == "sessionstart":
+            _read_ahead(own)
             return 0
         talk = note.get("session_id") or note.get("conversation_id")
         if not talk and (note.get("loop_count") or note.get("stop_hook_active")):  # it was sent back once already

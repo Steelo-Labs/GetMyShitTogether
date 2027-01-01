@@ -3,6 +3,7 @@
 ## Not released yet
 
 - **The first look at a large repository is faster.** It reads with several processes, and one comparison that was worked out again for each function is now worked out once. The findings are the same.
+- **Claude Code does not wait for the first look any more:** `gmst check --setup` now also prints a line for the beginning of a session. gmst then reads the repository on the side while the agent works. Did you add the lines of 0.9.0? Put them in again to get this.
 - **`gmst check` asks about more in packages that others install:** code that nothing in the repository uses any more since this change, and new code that nothing uses, no test either. Somebody outside may use it, so these are questions, and do not count as something to mend.
 
 ## 0.9.0, 1 January 2027

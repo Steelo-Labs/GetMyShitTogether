@@ -9,7 +9,7 @@ import sys
 import pytest
 from test_before import AGAIN, FENCE, ROWS, START, Repo, words_only  # noqa: F401
 
-from gmst import cli, git, left
+from gmst import before, cli, code_cli, git, left
 
 pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
 INDEX = START["src/index.ts"]
@@ -360,8 +360,6 @@ def test_the_lines_to_add_let_an_agent_stop_without_gmst():
 
 
 def cli_setup():
-    from gmst import code_cli
-
     return code_cli.SETUP
 
 
@@ -469,3 +467,29 @@ def test_in_a_package_for_others_what_is_new_and_not_even_tested(tmp_path, words
     assert "no test either" in left.text(got)
     put(r, "tests/test_beds.py", "from garden import Bed\n\n\ndef test_mulch():\n    assert Bed().mulch() == 4\n")
     assert not look(r)["offered"]
+
+
+def test_when_a_session_begins_it_reads_ahead_on_the_side(garden, monkeypatch, capsys):
+    started, asked = [], []
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    really = code_cli._read_ahead
+    monkeypatch.setattr(code_cli, "_read_ahead", asked.append)
+    monkeypatch.setattr(sys, "stdin", note({"hook_event_name": "SessionStart", "cwd": str(garden.root)}))
+    assert (
+        cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
+    )  # what is new waits for the end
+    assert len(asked) == 1 and os.path.samefile(asked[0], garden.root)
+    monkeypatch.setattr(subprocess, "Popen", lambda say, **how: started.append((say, how)))
+    really(str(garden.root))
+    [(say, how)] = started
+    assert say[-3:-1] == ["check", "--ahead"] and not os.path.samefile(how["cwd"], garden.root)
+
+
+def test_what_was_read_ahead_is_not_read_again(garden, monkeypatch):
+    read = []
+    one = before._read
+    monkeypatch.setattr(before, "_read", lambda path, *rest: read.append(path) or one(path, *rest))
+    assert cli.main(["check", "--ahead", str(garden.root)]) == 0 and len(read) > 3
+    read.clear()
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    assert names(look(garden)["unused"]) == [("src/hose.ts", "")] and read == ["src/hose.ts"]
