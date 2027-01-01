@@ -191,8 +191,45 @@ def test_a_name_cannot_tell_an_agent_what_to_do(garden):
     assert len(left.text(got).strip().split("\n")) == 2 and "\u202e" not in left.text(got)
 
 
-@pytest.mark.skipif(os.name != "nt", reason="only Windows hands over the name of the person")
-def test_a_repository_inside_that_points_away_is_not_asked(garden):
+def test_a_repository_inside_this_one_is_not_looked_into(garden):
     put(garden, "src/inner/.git", "gitdir: //elsewhere/share/x\n")
-    with pytest.raises(ValueError, match="another computer"):
-        git.now(str(garden.root))
+    put(garden, "src/inner/a.ts", "export const a = 1;\n")
+    put(garden, "new/deep/inner/.git", "gitdir: //elsewhere/share/x\n")
+    put(garden, "new/deep/b.ts", "export const b = 1;\n")
+    root = str(garden.root)
+    assert {p for p, _, _ in git.files(root, git.now(root))} == set(START) | {"new/deep/b.ts"}
+
+
+def test_new_files_are_those_that_git_names(garden):
+    put(garden, ".gitignore", "*.log\nout/\n!keep.log\n/src/top.ts\n")
+    put(garden, "src/.gitignore", "here.ts\n!out/\n")
+    for name in (
+        "a.log",
+        "keep.log",
+        "out/a.ts",
+        "src/out/b.ts",
+        "src/top.ts",
+        "src/here.ts",
+        "src/x/here.ts",
+        "x/src/top.ts",
+    ):
+        put(garden, name, "export const a = 1;\n")
+    put(garden, "é/:(top) [a]* ü.ts", "export const a = 1;\n") if os.name != "nt" else put(garden, "é/[a] ü.ts", "1\n")
+    root = str(garden.root)
+    told = set(filter(None, git.ask(root, "ls-files", "-o", "-z", "--exclude-standard").split("\0")))
+    assert {p for p, _, _ in git.files(root, git.now(root))} - set(START) == told and len(told) == 6
+
+
+def test_a_door_is_not_gone_through(garden):
+    away = garden.root.parent / "away"
+    away.mkdir()
+    (away / "fence.ts").write_text("export const secret = 1;\n")
+    door = garden.root / "door"
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(away), str(door))
+    else:
+        os.symlink(away, door, target_is_directory=True)
+    root = str(garden.root)
+    assert {p for p, _, _ in git.files(root, git.now(root))} == set(START)
