@@ -18,6 +18,7 @@ from .scan import Cancelled, Progress
 ACTS = set("if else for while return await throw try catch switch raise except elif guard rethrow foreach case".split())
 ALIKE = 0.8  # of each in the other
 BESIDE = 0.95  # and this much in one file: two that stand together and are nearly the same are most often a pair somebody made on purpose
+STEPS = {"migration", "migrations", "alembic"}  # of a database: each stays as it was run, also when two are alike
 SHARE = 0.6  # of the names it calls that must be in a file before that file is taken apart
 
 
@@ -109,7 +110,7 @@ def look(
     unread = [p for p in big if p not in {x for x, _, size in git.files(repo, start) if size > work.MOST}]
     mine = texts(fresh, now)
     for p, text in mine.items():
-        if work.SAYS_MADE.search(text[:600]):
+        if work.SAYS_MADE.search(text[:600]) or work.pressed(text) or STEPS & set(p.lower().split("/")[:-1]):
             continue
         if ext(p) == ".py" and not shape.tree(text):
             unread.append(p)
@@ -157,7 +158,7 @@ def look(
                 for i, calls in wanted.items()
                 if len(calls & there) >= SHARE * len(calls) and work.family(ext(p)) == work.family(ext(new[i][0]))
             ]
-            if not some or work.SAYS_MADE.search(text[:600]):
+            if not some or work.SAYS_MADE.search(text[:600]) or work.pressed(text):
                 continue
             for name, a, b, words in _functions(text, ext(p)):
                 for i in some:

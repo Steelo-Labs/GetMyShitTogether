@@ -130,7 +130,9 @@ def look(
         for y in some:
             why = keep.why(stays, y["path"], y["name"])
             out["kept" if why is not None else "idle" if was.at(y["path"], y["name"]) else "unused"].append(y)
-    copies = added.look(repo, start, version, progress, cancelled)["found"]
+    copies = [
+        x for x in added.look(repo, start, version, progress, cancelled)["found"] if work.role(x["path"]) != "test"
+    ]  # tests that are set up alike are no reason to go back to work. gmst new tells them
     out["twice"] = copies
     told = {(x["path"], x["name"]) for x in copies}
     mine = {
