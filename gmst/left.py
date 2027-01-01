@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable
 
 from . import added, before, git, keep, twice, work
+from .say import clean
 from .scan import Progress
 
 CODE = {"function", "class", "method", "extension"}
@@ -162,8 +163,18 @@ def many(got: dict) -> int:
 # ---- in words ----
 
 
-def _at(x: dict) -> str:
-    return x["path"] + (f":{x['line']}" if x["line"] else "") + (f"  {x['name']}" if x["name"] else "  the whole file")
+def _plain(name: str) -> str:
+    """A name from the repository, on one line and not too long: whoever reads this may be an agent, and a name is no place to tell it something."""
+    return clean(name)[:160]
+
+
+def _at(x: dict, between: str = "  ") -> str:
+    return (
+        _plain(x["path"])
+        + (f":{x['line']}" if x["line"] else "")
+        + between
+        + (_plain(x["name"]) if x["name"] else "the whole file")
+    )
 
 
 def _size(x: dict) -> str:
@@ -191,8 +202,7 @@ def findings(got: dict) -> list[tuple[str, list[tuple[str, str]]]]:
             [
                 (
                     f"twice {x['path']}:{x['name']}",
-                    f"{x['path']}:{x['line']}  {x['name']}, {x['lines']} lines, like "
-                    + ", ".join(f"{y['path']}:{y['line']} {y['name']}" for y in x["also"][:3]),
+                    f"{_at(x)}, {x['lines']} lines, like " + ", ".join(_at(y, " ") for y in x["also"][:3]),
                 )
                 for x in got["twice"]
             ],
@@ -202,7 +212,7 @@ def findings(got: dict) -> list[tuple[str, list[tuple[str, str]]]]:
             [
                 (
                     f"same {x['path']}:{x['name']}",
-                    f"{x['path']}:{x['line']}  {x['name']}, and {x['like']['path']}:{x['like']['line']} {x['like']['name']}",
+                    f"{_at(x)}, and {_at(x['like'], ' ')}",
                 )
                 for x in got["same"]
             ],

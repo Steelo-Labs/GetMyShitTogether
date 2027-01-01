@@ -1,5 +1,10 @@
 # Change log
 
+## 0.9.0, not out yet
+
+- **`gmst check`**: what does the change in this folder leave behind? New code that nothing uses, old code that nothing uses any more since this change, and what was here already. It sees what is not committed yet, so an agent can ask before it says that it is done. It ends with 1 when there is something to mend.
+- **By itself, for Claude Code:** `gmst check --setup` prints the lines to add. When the agent is about to stop, it gets what it left behind, each thing once, and goes on to mend it. When gmst fails, the agent stops as usual.
+
 ## 0.8.0, 1 January 2027
 
 In short, for code:

@@ -420,19 +420,41 @@ def _folder_of(repo: str) -> str:
     return str(root)
 
 
+_ODD = re.compile(r"[:\\]|^/")
+
+
+def _up(folder: str) -> list[str]:
+    """This folder and each one above it, up to the top, which has no name."""
+    parts = folder.split("/") if folder else []
+    return ["/".join(parts[:n]) for n in range(len(parts) + 1)]
+
+
+def _points_away_in(folder: str) -> bool:
+    return os.path.lexists(os.path.join(folder, ".git")) and _points_away(folder)
+
+
 class _Inside:
     """Which paths of git's list are really inside of this folder: not behind a link, and not out of it by their name."""
 
     def __init__(self, root: str, folders: set[str]) -> None:
         self.root, self.known = root, {"": True}
         if P.WINDOWS:  # git looks through these folders itself, and a door to another computer would hand over the name of the person
-            for d in {"", *folders}:
-                if not self._is_plain(d):
-                    continue
+            for d in {a for f in folders for a in _up(f)}:
+                if _ODD.search(d) or {"", ".", ".."} & set(d.split("/")) - ({""} if not d else set()):
+                    raise ValueError(
+                        f"{root} has files with a name that Windows has no place for, so it is left alone."
+                    )
                 try:
                     with os.scandir(os.path.join(root, d)) as it:
-                        if any(P.is_door(e) and P.leads_away(e.path, root) for e in it):
-                            raise ValueError(f"{root} has a link to another computer in it, so it is left alone.")
+                        for e in it:
+                            if P.is_door(e):
+                                away = P.leads_away(e.path, root)
+                            else:  # a repository inside this one: git reads where its notes are
+                                away = e.name != ".git" and e.is_dir() and _points_away_in(e.path)
+                            if away:
+                                raise ValueError(
+                                    f"{root} has something in it that leads to another computer, so it is left alone."
+                                )
                 except OSError:
                     continue
 
@@ -441,7 +463,7 @@ class _Inside:
             name = posixpath.basename(folder)
             self.known[folder] = (
                 name not in ("", ".", "..")
-                and not re.search(r"[:\\]" if P.WINDOWS else r"\0", name)
+                and not (P.WINDOWS and _ODD.search(name))
                 and self._is_plain(posixpath.dirname(folder))
                 and not P.is_link(os.path.join(self.root, folder))
             )
@@ -452,7 +474,7 @@ class _Inside:
         return (
             not path.startswith("/")
             and name not in ("", ".", "..")
-            and not re.search(r"[:\\]" if P.WINDOWS else r"\0", name)
+            and not (P.WINDOWS and _ODD.search(name))
             and self._is_plain(posixpath.dirname(path))
         )
 
