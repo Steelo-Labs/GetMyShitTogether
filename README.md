@@ -71,7 +71,7 @@ So take things out on a branch, and run your build and your tests.
 | **Answers** | `--json` on every one. `gmst check` ends with 0 for nothing left, 1 for something to mend, 2 when it could not look |
 | **What it changes** | nothing. `gmst fix --try` and `gmst tidy --try` make a new branch in a new folder, and run the project's tests. Nobody but you merges |
 | **Network** | none. No account, no upload, no count of who uses it |
-| **Time** | The first look at a repository took 19 to 180 seconds in 7 projects of 260 to 1,500 code files, on a Windows PC that did other work too. After that 2 to 9 seconds when nothing changed, and longer when something did. Making this faster is what we do next |
+| **Time** | The first look at a repository took 3 to 76 seconds in 7 projects of 260 to 1,500 code files. The same PC needed 19 to 180 a little before, with other work on it. After that 2 to 9 seconds when nothing changed, and longer when something did. Making this faster is what we do next |
 
 `gmst job unused` gives one task, as big as one pull request: what and where, how it was found, what to leave alone, a draft patch, and a check that says whether it is done.
 
