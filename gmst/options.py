@@ -42,6 +42,7 @@ HELP = {
         "commands": "the commands for every day, and a search in the others",
         "tools": "every script, test, hook and command, and a search",
         "new": "what a branch adds that is here already",
+        "check": "what your change leaves behind: unused, no longer used, or here already",
         "compare": "before and after: what there is to read, and what is unused, repeated or hard to follow",
     },
     "Code: make it better": {
@@ -414,6 +415,25 @@ def _write(sub) -> None:
     )
     s.add_argument("--check", action="store_true", help="end with 1 when it finds something, so that a check fails")
     s.add_argument("--md", action="store_true", help="print it in Markdown, for a comment on the pull request")
+    _program(s)
+    s = sub.add_parser(
+        "check",
+        help="what the work in this folder leaves behind, with what is not committed yet: new code that nothing uses, old code that nothing uses any more, and what was here already; changes nothing",
+    )
+    s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
+    s.add_argument(
+        "--against",
+        metavar="VERSION",
+        default="",
+        help="compare with this version. Without it: where the work left the main line, such as origin/main",
+    )
+    s.add_argument("--all", action="store_true", help="show everything, and not the first ten of a kind")
+    s.add_argument(
+        "--hook",
+        choices=["claude"],
+        help="answer an agent that is about to stop: it gets each finding once, and goes on. Any trouble here never holds it up",
+    )
+    s.add_argument("--setup", action="store_true", help="print what to add so that your agent gets this by itself")
     _program(s)
     s = sub.add_parser(
         "compare",

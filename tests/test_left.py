@@ -1,0 +1,182 @@
+"""What a change leaves behind, with what was not committed. All repositories here are made up."""
+
+import io
+import json
+import os
+import sys
+
+import pytest
+from test_before import AGAIN, FENCE, ROWS, START, Repo, words_only  # noqa: F401
+
+from gmst import cli, git, left
+
+pytestmark = pytest.mark.skipif(not git.there(), reason="git is not here")
+INDEX = START["src/index.ts"]
+
+
+@pytest.fixture
+def garden(tmp_path, words_only):
+    r = Repo(tmp_path / "garden")
+    r.commit(START)
+    return r
+
+
+def put(r, path, text, ends="\n"):
+    p = r.root / path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(text.replace("\n", ends).encode())
+
+
+def names(some):
+    return [(x["path"], x["name"]) for x in some]
+
+
+def look(r):
+    return left.look(str(r.root))
+
+
+def test_nothing_changed_is_nothing_to_mend(garden):
+    got = look(garden)
+    assert not left.many(got) and not got["changed"] and not left.text(got)
+
+
+def test_a_new_function_that_nothing_uses(garden):
+    put(garden, "src/fence.ts", FENCE + "\nexport function gates(length: number): number {\n  return length / 9;\n}\n")
+    got = look(garden)
+    assert names(got["unused"]) == [("src/fence.ts", "gates")] and left.many(got) == 1
+    assert "nothing uses it" in left.text(got) and "src/fence.ts:6  gates, 3 lines" in left.text(got)
+    put(garden, "src/index.ts", INDEX.replace("{ planks }", "{ gates, planks }") + "gates(3);\n")
+    assert not left.many(look(garden))  # not committed, and seen all the same
+
+
+def test_a_new_file_that_git_does_not_know_yet(garden):
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    assert names(look(garden)["unused"]) == [("src/hose.ts", "")]
+    put(garden, ".gitignore", "src/hose.ts\n")
+    assert not left.many(look(garden))  # what git is to ignore is none of it
+
+
+def test_the_old_one_that_was_left_when_the_new_one_came(garden):
+    put(garden, "src/fence.ts", FENCE + "\nexport function boards(length: number): number {\n  return length * 7;\n}\n")
+    put(garden, "src/index.ts", INDEX.replace("planks", "boards"))
+    got = look(garden)
+    assert names(got["idle"]) == [("src/fence.ts", "planks")] and not got["unused"]
+    assert "In use before this change, and not any more" in left.text(got)
+
+
+def test_what_was_not_used_before_is_no_news(tmp_path):
+    r = Repo(tmp_path / "garden")
+    r.commit(START | {"src/shed.ts": "export function lock(door: string): string {\n  return door + '!';\n}\n"})
+    put(r, "src/fence.ts", FENCE.replace("How many", "So many"))
+    assert not left.many(look(r))
+    (r.root / "src/shed.ts").rename(r.root / "src/barn.ts")
+    assert not left.many(look(r))  # only another place
+
+
+def test_what_is_here_already(garden):
+    put(garden, "src/beds.ts", AGAIN)
+    put(garden, "src/index.ts", "import { readBeds } from './beds';\nreadBeds('');\n" + INDEX)
+    got = look(garden)
+    assert names(got["twice"]) == [("src/beds.ts", "readBeds")]
+    assert "like src/seeds.ts:2 seedRows" in left.text(got)
+
+
+def test_since_the_work_left_the_main_line(garden):
+    garden.git("switch", "-q", "-c", "gate")
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    garden.git("add", ".")
+    garden.git("commit", "-qm", "Water")
+    assert names(look(garden)["unused"]) == [("src/hose.ts", "")]
+
+
+def test_other_line_ends_are_no_change(garden):
+    put(garden, "src/seeds.ts", ROWS, "\r\n")
+    now = {p: b for p, b, _ in git.files(str(garden.root), git.now(str(garden.root)))}
+    assert now == {p: b for p, b, _ in git.files(str(garden.root), "HEAD")}
+
+
+def test_the_folder_as_it_is(garden):
+    root = str(garden.root)
+    put(garden, "src/fence.ts", "export const a = 1;\n")
+    (garden.root / "src/seeds.ts").unlink()
+    put(garden, "a new.ts", "export const b = 2;\n")
+    at = git.now(root)
+    now = {p: b for p, b, _ in git.files(root, at)}
+    assert set(now) == set(START) - {"src/seeds.ts"} | {"a new.ts"}
+    some = ["a new.ts", "package.json", "src/fence.ts"]
+    assert [x.decode() for x in git.read(root, [now[p] for p in some])] == [
+        "export const b = 2;\n",
+        START["package.json"],
+        "export const a = 1;\n",
+    ]
+    assert git.commit(root, at) == at == git.now(root)
+    assert "src/seeds.ts" in garden.git("status", "--short")  # git's own list is as it was
+
+
+def test_a_program_of_the_repository_is_not_started(garden):
+    mark = garden.root.parent / "ran"
+    run = f"\"{sys.executable}\" -c \"import sys;open(r'{mark}','w');sys.stdout.write(sys.stdin.read())\"".replace(
+        "\\", "/"
+    )
+    garden.git("config", "filter.x.clean", run)
+    garden.git("config", "core.fsmonitor", run)
+    put(garden, ".gitattributes", "*.ts filter=x\n")
+    put(garden, "src/fence.ts", FENCE + "\n")
+    look(garden)
+    assert not mark.exists()
+
+
+def test_what_is_behind_a_link_is_not_read(garden):
+    away = garden.root.parent / "away"
+    away.mkdir()
+    (away / "fence.ts").write_text("export const secret = 1;\n")
+    (garden.root / "src").rename(garden.root / "was")
+    try:
+        os.symlink(away, garden.root / "src", target_is_directory=True)
+    except OSError:
+        pytest.skip("no links here")
+    root = str(garden.root)
+    some = git.files(root, git.now(root))
+    assert not any(b"secret" in x for x in git.read(root, [b for _, b, _ in some]))
+
+
+def test_another_folder_that_a_setting_names_is_not_read(garden):
+    away = garden.root.parent / "away"
+    away.mkdir()
+    garden.git("config", "core.worktree", str(away).replace("\\", "/"))
+    with pytest.raises(ValueError):
+        git.now(str(garden.root))
+
+
+def ask(r, monkeypatch, capsys, session="one"):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"session_id": session, "cwd": str(r.root)})))
+    assert cli.main(["check", "--hook", "claude"]) == 0
+    return capsys.readouterr()
+
+
+def test_an_agent_hears_of_each_thing_once(garden, monkeypatch, capsys):
+    put(garden, "src/fence.ts", FENCE + "\nexport function gates(length: number): number {\n  return length / 9;\n}\n")
+    said = json.loads(ask(garden, monkeypatch, capsys).out)
+    assert said["decision"] == "block" and "gates" in said["reason"]
+    assert ask(garden, monkeypatch, capsys).out == ""
+    assert "gates" in ask(garden, monkeypatch, capsys, "two").out
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    assert "gates" not in (out := ask(garden, monkeypatch, capsys).out) and "hose" in out
+
+
+def test_an_agent_can_always_stop(tmp_path, garden, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("no note at all"))
+    assert cli.main(["check", "--hook", "claude"]) == 0 and capsys.readouterr().out == ""
+    monkeypatch.setattr(left, "look", lambda *a: 1 / 0)
+    assert ask(garden, monkeypatch, capsys).out == ""
+
+
+def test_the_command(garden, capsys, monkeypatch):
+    monkeypatch.chdir(garden.root)
+    assert cli.main(["check"]) == 0 and "Nothing is left behind" in capsys.readouterr().out
+    put(garden, "src/hose.ts", "export function water(beds: string[]): number {\n  return beds.length * 3;\n}\n")
+    assert cli.main(["check"]) == 1 and "1 to mend" in capsys.readouterr().out
+    assert cli.main(["check", "--json"]) == 1 and json.loads(capsys.readouterr().out)["unused"]
+    put(garden, ".gmst.toml", '[[keep]]\nwhat = "src/hose.ts"\nbecause = "the next change uses it"\n')
+    assert cli.main(["check"]) == 0
+    assert cli.main(["check", "--setup"]) == 0 and '"Stop"' in capsys.readouterr().out

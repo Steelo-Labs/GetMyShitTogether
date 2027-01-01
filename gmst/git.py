@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import posixpath
 import re
 import subprocess
 import time
@@ -375,21 +376,25 @@ def now(repo: str) -> str:
 
     Git is not asked what changed, as it may start a program of the repository for that. It gives its list, and each file whose
     time or size is another one is read here."""
-    listed, new, gone = (
-        ask(repo, "ls-files", "-z", "-s", "--debug", "--full-name", ":/"),
+    root = _folder_of(repo)
+    listed = ask(repo, "ls-files", "-z", "-s", "--debug", "--full-name", ":/")  # this reads git's list, and no folder
+    entries = _ENTRY.findall(listed or "")
+    own = _Inside(root, {posixpath.dirname(e[3]) for e in entries})
+    new, gone = (
         ask(repo, "ls-files", "-z", "-o", "--exclude-standard", "--full-name", ":/"),
         ask(repo, "ls-files", "-z", "-d", "--full-name", ":/"),
     )
-    root = top(repo)
-    if listed is None or new is None or gone is None or not root:
+    if listed is None or new is None or gone is None:
         raise ValueError(f"{repo} cannot be read with git as it is now.")
     out, away = [], set(gone.split("\0"))
-    for mode, blob, _, path, sec, nano, size in _ENTRY.findall(listed):
+    for mode, blob, _, path, sec, nano, size in entries:
         if mode in ("120000", "160000") or path in away:
             continue
         try:
-            at = os.lstat(os.path.join(root, path))
-        except (OSError, ValueError):  # left out of this folder on purpose: git knows what is in it
+            at = os.lstat(os.path.join(root, path)) if own.has(path) else None
+        except (OSError, ValueError):
+            at = None
+        if at is None:  # left out of this folder on purpose, or behind a link: git knows what was in it
             out.append((path, blob, int(size)))
             continue
         if at.st_size % (1 << 32) == int(size) and at.st_mtime_ns // 100 == (int(sec) * 10**9 + int(nano)) // 100:
@@ -397,12 +402,59 @@ def now(repo: str) -> str:
         elif (got := _from_disk(root, path, at.st_size, blob)) is not None:
             out.append(got)
     for path in filter(None, new.split("\0")):
-        if not path.endswith("/") and (got := _from_disk(root, path, -1, "")) is not None:
+        if not path.endswith("/") and own.has(path) and (got := _from_disk(root, path, -1, "")) is not None:
             out.append(got)
     out = sorted(dict.fromkeys(out))
     name = "now-" + hashlib.sha1("\0".join(f"{p}\0{b}" for p, b, _ in out).encode("utf-8", "replace")).hexdigest()
     _SEEN[name] = out
     return name
+
+
+def _folder_of(repo: str) -> str:
+    """The folder that has the .git of this repository in it. A setting of the repository can name another one, such as the whole drive: that is not followed."""
+    here = Path(os.path.realpath(repo))
+    root = next((d for d in (here, *here.parents) if os.path.lexists(d / ".git")), None)
+    said = top(repo)
+    if not root or not said or os.path.normcase(os.path.realpath(said)) != os.path.normcase(str(root)):
+        raise ValueError(f"{repo} is no folder that a repository is checked out in.")
+    return str(root)
+
+
+class _Inside:
+    """Which paths of git's list are really inside of this folder: not behind a link, and not out of it by their name."""
+
+    def __init__(self, root: str, folders: set[str]) -> None:
+        self.root, self.known = root, {"": True}
+        if P.WINDOWS:  # git looks through these folders itself, and a door to another computer would hand over the name of the person
+            for d in {"", *folders}:
+                if not self._is_plain(d):
+                    continue
+                try:
+                    with os.scandir(os.path.join(root, d)) as it:
+                        if any(P.is_door(e) and P.leads_away(e.path, root) for e in it):
+                            raise ValueError(f"{root} has a link to another computer in it, so it is left alone.")
+                except OSError:
+                    continue
+
+    def _is_plain(self, folder: str) -> bool:
+        if folder not in self.known:
+            name = posixpath.basename(folder)
+            self.known[folder] = (
+                name not in ("", ".", "..")
+                and not re.search(r"[:\\]" if P.WINDOWS else r"\0", name)
+                and self._is_plain(posixpath.dirname(folder))
+                and not P.is_link(os.path.join(self.root, folder))
+            )
+        return self.known[folder]
+
+    def has(self, path: str) -> bool:
+        name = posixpath.basename(path)
+        return (
+            not path.startswith("/")
+            and name not in ("", ".", "..")
+            and not re.search(r"[:\\]" if P.WINDOWS else r"\0", name)
+            and self._is_plain(posixpath.dirname(path))
+        )
 
 
 def _from_disk(root: str, path: str, size: int, blob: str) -> tuple[str, str, int] | None:

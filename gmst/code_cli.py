@@ -23,6 +23,7 @@ from . import (
     front,
     job,
     keep,
+    left,
     reports,
     sets,
     steps,
@@ -1145,6 +1146,77 @@ def _new(a, line) -> int:
     return 1 if a.check and got["found"] else 0
 
 
+def _check(a, line) -> int:
+    """What the work in this folder leaves behind."""
+    if a.setup:
+        print(SETUP)
+        return 0
+    if a.hook:
+        return _hook()
+    if not (own := _one(a.repo)):
+        return 2
+    got = left.look(own, a.against, line)
+    line.end()
+    if a.json:
+        as_data(got)
+        return 1 if left.many(got) else 0
+    print(clean_lines(left.text(got, 1 << 30 if a.all else 10)), end="")
+    files = len(got["changed"]) + got["gone"]
+    print(
+        f"{files:,} code {'file' if files == 1 else 'files'} changed since {got['base'][:9]}. "
+        + (
+            f"{left.many(got):,} to mend. Is one of them meant to be? gmst keep FILE:NAME why"
+            if left.many(got)
+            else "Nothing is left behind."
+        )
+    )
+    return 1 if left.many(got) else 0
+
+
+SETUP = """For Claude Code, in .claude/settings.json of your project (or ~/.claude/settings.json, for all of them):
+
+  {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude", "timeout": 60}]}]}}
+
+When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
+When gmst fails or takes too long, the agent stops as usual. To take it out again, delete that line.
+
+For any other agent, in AGENTS.md:
+
+  Before you say that you are done, run `gmst check`. Mend what it lists, or say why it stays with `gmst keep`.
+
+For every pull request, as a step of a workflow (actions/checkout needs fetch-depth: 0):
+
+  - run: pip install "git+https://github.com/Steelo-Labs/GetMyShitTogether" && gmst check
+"""
+
+
+def _hook() -> int:
+    """Claude Code asks this when the agent wants to stop, and gives a note on its input. An answer with "block" sends the agent back to work."""
+    try:
+        note = json.loads(sys.stdin.read(1_000_000) or "{}")
+        own = repo.top(str(scanner.real(note.get("cwd") or ".")))
+        if not own:
+            return 0
+        session = "told " + hashlib.sha1(str(note.get("session_id", "")).encode()).hexdigest()
+        told = set(work.load(session) or [])
+        got = left.look(own)
+        said = left.text(got, 10, told)
+        if said:
+            work.save(session, sorted(told | {name for _, some in left.findings(got) for name, _ in some}))
+            why = (
+                "gmst looked at what this change leaves behind. Mend what is right, and leave what is meant to be: "
+                "it can be wrong, and you will not hear of these again.\n\n" + clean_lines(said)
+            )
+            print(json.dumps({"decision": "block", "reason": why}))
+    except Exception as e:  # whatever goes wrong here, the agent must be able to stop
+        print(clean(f"gmst check: {e}"), file=sys.stderr)
+    return 0
+
+
+def clean_lines(text: str) -> str:
+    return "\n".join(map(clean, text.split("\n")))
+
+
 def _keep(a, line) -> int:
     path, _, name = (
         a.what.replace("\\", "/").rpartition(":") if ":" in a.what[2:] else (a.what.replace("\\", "/"), "", "")
@@ -1168,6 +1240,7 @@ COMMANDS = {
     "try": _try,
     "before": _before,
     "new": _new,
+    "check": _check,
     "compare": _compare,
     "keep": _keep,
 }
