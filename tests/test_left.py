@@ -434,3 +434,38 @@ print(LATER)
     assert not look(garden)["twice"]
     put(garden, "four/main.py", lazy.replace("__getattr__", "fetch"))
     assert [p for p, _ in names(look(garden)["twice"])] == ["four/main.py"]
+
+
+PACKAGE = {
+    "pyproject.toml": '[project]\nname = "garden"\nversion = "1.0"\nclassifiers = ["Topic :: Home"]\n',
+    "garden/__init__.py": "from .beds import Bed\n",
+    "garden/beds.py": "class Bed:\n    def water(self):\n        return 1\n\n    def hoe(self):\n        return 2\n\n    def rake(self):\n        return 3\n",
+    "garden/day.py": "from .beds import Bed\n\n\ndef day():\n    bed = Bed()\n    return bed.water() + bed.hoe()\n",
+    "garden/__main__.py": "from .day import day\n\nprint(day())\n",
+}
+
+
+def test_in_a_package_for_others_what_lost_its_last_use(tmp_path, words_only):
+    r = Repo(tmp_path / "garden")
+    r.commit(PACKAGE)
+    put(r, "garden/day.py", PACKAGE["garden/day.py"].replace(" + bed.hoe()", ""))
+    got = look(r)
+    # rake was not used before either, so this change has nothing to do with it
+    assert names(got["offered"]) == [("garden/beds.py", "Bed.hoe")]
+    assert "only somebody who installs this" in left.text(got) and "Bed.hoe" in left.text(got)
+    assert not left.many(got)  # a question, and no fault
+    put(r, "tests/test_beds.py", "from garden import Bed\n\n\ndef test_hoe():\n    assert Bed().hoe() == 2\n")
+    assert names(look(r)["offered"]) == [("garden/beds.py", "Bed.hoe")]  # a test alone keeps nothing
+    put(r, "garden/day.py", PACKAGE["garden/day.py"])
+    assert not look(r)["offered"]
+
+
+def test_in_a_package_for_others_what_is_new_and_not_even_tested(tmp_path, words_only):
+    r = Repo(tmp_path / "garden")
+    r.commit(PACKAGE)
+    put(r, "garden/beds.py", PACKAGE["garden/beds.py"] + "\n    def mulch(self):\n        return 4\n")
+    got = look(r)
+    assert names(got["offered"]) == [("garden/beds.py", "Bed.mulch")] and not left.many(got)
+    assert "no test either" in left.text(got)
+    put(r, "tests/test_beds.py", "from garden import Bed\n\n\ndef test_mulch():\n    assert Bed().mulch() == 4\n")
+    assert not look(r)["offered"]

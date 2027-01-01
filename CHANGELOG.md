@@ -1,5 +1,10 @@
 # Change log
 
+## Not released yet
+
+- **The first look at a large repository is faster.** It reads with several processes, and one comparison that was worked out again for each function is now worked out once. The findings are the same.
+- **`gmst check` asks about more in packages that others install:** code that nothing in the repository uses any more since this change, and new code that nothing uses, no test either. Somebody outside may use it, so these are questions, and do not count as something to mend.
+
 ## 0.9.0, 1 January 2027
 
 - **`gmst check`**: what does the change in this folder leave behind? New code that nothing uses, old code that nothing uses any more since this change, and what was here already. It sees what is not committed yet, so an agent can ask before it says that it is done. It ends with 1 when there is something to mend.

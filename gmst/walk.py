@@ -160,12 +160,7 @@ class Walk:
                 self.waits[owner].append((i, k))
 
     def by_name(self, name: str, sees: set[int] | None) -> None:
-        if name not in self.repo.top_of and name not in self.repo.renamed:
-            return
-        some = [name]
-        for n in some:  # and what it was called before it was handed on
-            some += self.repo.renamed.get(n, set()) - set(some)
-            self._reach_all(x for x in self.repo.top_of.get(n, ()) if sees is None or x[0] in sees)
+        self._reach_all(self.repo.of_name(name, sees))
 
     def _by_path(self, i: int, says: str, beside: set[str]) -> None:
         """Python: “garden.plugs.one” or “garden.web:api”. Programs are often told in a text what to load."""
@@ -302,12 +297,12 @@ class Walk:
     def _names(self, i: int, k: int) -> None:
         repo, f = self.repo, self.files[i]
         p = f.top if k < 0 else f.pieces[k]
-        sees = repo.sees[i] | repo.loose if f.ext in shape.JS else repo.sees[i]
+        sees = repo.sight(i)
         # import("./beds").then((m) => m.mow()), const { mow: m } = await import("./beds")
         for j in {j for where in f.later for j in repo.place(i, where)}:
             self._reach_all(x for name in p.names | p.parts for x in repo.find(j, name))
         if f.exact:
-            repo._exactly(i, p, self.reach, self.by_name)
+            self._reach_all(repo.exactly(i, k))
             for name in p.parts:
                 self.method(name)
         else:
@@ -316,11 +311,10 @@ class Walk:
             beside = p.says if k < 0 or p.kind == "value" else set()
             for says in p.says:
                 self._by_path(i, says, beside)
-        for name in (n for says in p.says for n in _WORD.findall(says) if n != p.name):
+        names, some = repo.in_texts(i, k)
+        for name in names:
             self.method(name)
-            self.by_name(name, sees)
-            if f.exact and name in p.says and len(name) > 9 and "_" in name:  # hardly by chance the same
-                self.by_name(name, {j for j, _ in repo.top_of.get(name, ()) if self.files[j].exact})
+        self._reach_all(some)
 
     def _loosely(self, i: int, p: Piece, sees: set[int]) -> None:
         """A name can be anything of that name that this file can see."""

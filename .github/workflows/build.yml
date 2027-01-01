@@ -70,6 +70,26 @@ jobs:
           grep -q "invert" twins.txt && grep -q "flip" twins.txt
           "$G" compare "$RUNNER_TEMP/twins" --public | tee beside.txt
           grep -q "of 39" beside.txt
+      - name: It reads a large repository with several processes, though it is one packed file
+        shell: bash
+        env:
+          GMST_HOME: ${{ runner.temp }}/home7
+          GMST_STRICT: "1"
+          PYTHONUTF8: "1"
+        run: |
+          mkdir "$RUNNER_TEMP/large" && cd "$RUNNER_TEMP/large" && git init -q
+          python -c "
+          from pathlib import Path
+          Path('src').mkdir()
+          for n in range(400):
+              Path(f'src/bed{n}.ts').write_text(f'export function dig{n}(x: number): number {{\n  return x + {n};\n}}\n' + f'// row {n}\n' * 500)
+          Path('src/index.ts').write_text(''.join(f'import {{ dig{n} }} from \"./bed{n}\";\ndig{n}(1);\n' for n in range(400)))
+          "
+          git add . && git -c user.name=a -c user.email=a@b.c commit -qm "Many beds"
+          printf 'export function hoe(x: number): number {\n  return x * 2;\n}\n' >> src/bed7.ts
+          cd - && G=$PWD/dist/gmst-mac; [ -f "$G" ] || G=$PWD/dist/gmst.exe
+          (cd "$RUNNER_TEMP/large" && "$G" check > "$RUNNER_TEMP/large.txt") || true
+          cat "$RUNNER_TEMP/large.txt"; grep -q "hoe" "$RUNNER_TEMP/large.txt"
       - name: It reads a scan without help from the internet
         shell: bash
         env:

@@ -11,9 +11,10 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable
+from functools import partial
 
-from . import git, keep, shape, work
-from .scan import Cancelled, Progress
+from . import crew, git, keep, shape, work
+from .scan import Progress
 
 ACTS = set("if else for while return await throw try catch switch raise except elif guard rethrow foreach case".split())
 ALIKE = 0.8  # of each in the other
@@ -66,6 +67,32 @@ def _functions(text: str, ext: str) -> list[tuple[str, int, int, list[str]]]:
     ]
 
 
+def _beside(
+    new: list[tuple], repo: str, some: list[tuple[str, str, bytes | None]]
+) -> list[tuple[int, str, int, int, str, bool]]:
+    """(which of the new ones, the file, first line, last line, name, word for word the same) of each function in these files that is like one of them. This can run in another process."""
+    out, had = [], git.read(repo, [b for _, b, raw in some if raw is None])
+    for p, _, raw in some:
+        ext = os.path.splitext(p)[1].lower()
+        text = (next(had) if raw is None else raw).decode("utf-8", "replace").replace("\r\n", "\n")
+        there = set(re.findall(r"[A-Za-z_$][\w$]{4,}", text))
+        like = [
+            i
+            for i, x in enumerate(new)
+            if len(x[5] & there) >= SHARE * len(x[5])
+            and work.family(ext) == work.family(os.path.splitext(x[0])[1].lower())
+        ]
+        if not like or work.SAYS_MADE.search(text[:600]) or work.pressed(text):
+            continue
+        for name, a, b, words in _functions(text, ext):
+            for i in like:
+                # itself, or one of the two is in the other
+                inside = p == new[i][0] and a <= new[i][3] and new[i][2] <= b
+                if not inside and _near(new[i][4], words, BESIDE if p == new[i][0] else ALIKE):
+                    out.append((i, p, a, b, name, words == new[i][4]))
+    return out
+
+
 def look(
     repo: str,
     against: str = "",
@@ -88,6 +115,7 @@ def look(
         }
 
     now, was = code(version), code(start)
+    sizes = {p: size for p, _, size in git.files(repo, version)}
     big = [
         p
         for p, _, size in git.files(repo, version)
@@ -148,40 +176,25 @@ def look(
                 new.pop(new.index(x))
     found = []
     if new:
-        wanted: dict[int, set[str]] = {i: x[5] for i, x in enumerate(new)}
         kinds = {work.family(ext(x[0])) for x in new}
         others = [p for p in now if work.family(ext(p)) in kinds]
         hits: list[list[dict]] = [[] for _ in new]
-        for n, (p, raw) in enumerate(zip(others, git.read(repo, [now[p] for p in others]))):
-            if n % 200 == 0:
-                if cancelled():
-                    raise Cancelled
-                progress(stage="Looking where else it is", done=n, total=len(others))
-            text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
-            there = set(re.findall(r"[A-Za-z_$][\w$]{4,}", text))
-            some = [
-                i
-                for i, calls in wanted.items()
-                if len(calls & there) >= SHARE * len(calls) and work.family(ext(p)) == work.family(ext(new[i][0]))
-            ]
-            if not some or work.SAYS_MADE.search(text[:600]) or work.pressed(text):
-                continue
-            for name, a, b, words in _functions(text, ext(p)):
-                for i in some:
-                    inside = (
-                        p == new[i][0] and a <= new[i][3] and new[i][2] <= b
-                    )  # itself, or one of the two is in the other
-                    if not inside and _near(new[i][4], words, BESIDE if p == new[i][0] else ALIKE):
-                        hits[i].append(
-                            {
-                                "path": p,
-                                "line": a,
-                                "name": name,
-                                "lines": b - a + 1,
-                                "same": words == new[i][4],
-                                "new": p in mine and any(p == y[0] and a == y[2] for y in new),
-                            }
-                        )
+        fresh_ones, done = {(x[0], x[2]) for x in new}, 0
+        jobs = [(p, now[p], git.held(now[p])) for p in others]
+        for some in crew.share(partial(_beside, new), repo, jobs, sum(sizes[p] for p in others), cancelled):
+            done += crew.PART
+            progress(stage="Looking where else it is", done=min(done, len(others)), total=len(others))
+            for i, p, a, b, name, same in some:
+                hits[i].append(
+                    {
+                        "path": p,
+                        "line": a,
+                        "name": name,
+                        "lines": b - a + 1,
+                        "same": same,
+                        "new": (p, a) in fresh_ones,
+                    }
+                )
         told: set[tuple[str, int]] = set()
         for x, also in zip(new, hits):
             if not also or (x[0], x[2]) in told:
@@ -223,6 +236,9 @@ def _near(a: list[str], b: list[str], least: float = ALIKE) -> bool:
     small, big = sorted((len(a), len(b)))
     if small < ALIKE * big * 0.8:
         return False
+    for x, y in ((a, set(b)), (b, set(a))):  # a word that the other one has not got is in no run that both have
+        if sum(w in y for w in x) < least * len(x):
+            return False
     pool = work.Pool(8)
     pool.add(a, find=False)
     pool.add(b, find=False)

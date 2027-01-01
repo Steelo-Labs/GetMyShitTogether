@@ -14,6 +14,7 @@ import ast
 import re
 import warnings
 from bisect import bisect_right
+from functools import lru_cache
 
 from . import work
 
@@ -523,6 +524,7 @@ def loose(w: Words) -> list[int]:
 # ---- Python, which reads itself ----
 
 
+@lru_cache(4)  # one file is asked for several times in a row. Nobody changes what comes back
 def tree(text: str) -> ast.Module | None:
     try:
         with warnings.catch_warnings():
