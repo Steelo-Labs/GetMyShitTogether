@@ -7,6 +7,7 @@ outside, and what nobody knows is left to people. Python has symtable for this.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from . import shape
 
@@ -99,6 +100,11 @@ describe it test expect suite beforeAll beforeEach afterAll afterEach vi jest"""
 )  # the language, the browser, Node, and what a test runner puts there for all files
 
 
+@lru_cache(maxsize=100_000)
+def _can_name(x: str) -> bool:
+    return x not in _WORDS and bool(_ID.fullmatch(x))
+
+
 class Names:
     def __init__(self, words: shape.Words, drawn: bool = False):
         self.w, self.words = words, words.words
@@ -127,8 +133,7 @@ class Names:
         return self.words[i] if 0 <= i < len(self.words) else ""
 
     def is_name(self, i: int) -> bool:
-        x = self.word(i)
-        return x not in _WORDS and bool(_ID.fullmatch(x))
+        return 0 <= i < len(self.words) and _can_name(self.words[i])
 
     # ---- where something ends ----
 

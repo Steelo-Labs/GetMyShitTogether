@@ -1424,6 +1424,8 @@ class Repo:
         )  # names of files, in settings, pages, and texts in code
         self.roots: dict[str, list[tuple[str, str]]] = {}  # folder with a tsconfig: what a short name stands for
         self.packs: dict[str, str] = {}  # name of a package: its folder
+        self.settings = 0  # how many of them it has read
+        self.placed: tuple[tuple[int, int], dict[tuple[int, str], list[int]]] = (-1, 0), {}
         self.begins: set[str] = set()  # files that a package says it begins with
         self.needs: set[str] = set()  # packages that it takes from elsewhere
         self.by_place: list[str] = []  # the folders of the packages where each file in “app” is a page
@@ -1542,6 +1544,7 @@ class Repo:
 
     def other(self, path: str, text: str, ext: str) -> None:
         """A setting, a page, or anything else that is no document."""
+        self.settings += 1
         folder, name = posixpath.split(path)
         if ext == ".ipynb":
             self._notes(path, text)
@@ -2085,7 +2088,10 @@ class Repo:
     def _link(self) -> None:
         """For each file: which files it sees, straight or through others that hand them on. And where each name is made."""
         files = self.files
-        known: dict[tuple[int, str], list[int]] = {}
+        # fix.py asks again after each change of a text. Where a name leads hangs on which files and settings there are, and not on what they say.
+        if self.placed[0] != (now := (len(files), self.settings)):
+            self.placed = now, {}
+        known = self.placed[1]
 
         def place(i: int, where: str) -> list[int]:
             if (i, where) not in known:
