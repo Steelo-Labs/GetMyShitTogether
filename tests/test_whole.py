@@ -402,3 +402,23 @@ def test_places_are_lines_of_the_file_as_it_is_and_what_stays_is_named(tmp_path)
     assert not got["copies"] and len(got["merged"]) == 2
     alone = whole.look(str(tmp_path / "c" / "r"), merge=False)
     assert "code that is there more than once. gmst first" in whole.text(alone, "x")
+
+
+def test_lines_become_one_beside_something_that_goes(tmp_path):
+    """git puts it in place, and the lines named are those of the file as it was."""
+    rows = "\n".join(f"  water({n}, {{ deep: [{n}, {n}] }});" for n in range(12))
+    beds = (
+        "import { water } from './water';\n\nexport function gone() {\n  water(0);\n}\n\n"
+        f"export function one() {{\n{rows}\n  return 1;\n}}\n\nexport function two() {{\n{rows}\n  return 2;\n}}\n"
+    )
+    files = {
+        "package.json": json.dumps({"name": "fence", "private": True, "main": "src/index.ts"}),
+        "src/index.ts": "import { one, two } from './beds';\none();\ntwo();\n",
+        "src/water.ts": "export function water(n: number, how?: object) {\n  console.log(n, how);\n}\n",
+        "src/beds.ts": beds,
+    }
+    got, now = made(tmp_path, files)
+    after = now["src/beds.ts"]
+    assert "gone" not in after and after.count("deep: [3, 3]") == 1 and after.count("waterSteps();") == 2, after
+    [one] = got["merged"]
+    assert [beds.split("\n")[n - 1] for _, n in one["at"]] == ["  water(0, { deep: [0, 0] });"] * 2, one

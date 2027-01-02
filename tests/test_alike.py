@@ -15,7 +15,7 @@ from gmst import alike, cli, films, mover, plan, preview
 from gmst import paths as P
 
 Image = pytest.importorskip("PIL.Image")
-from PIL import ImageDraw, ImageEnhance  # noqa: E402
+from PIL import ImageChops, ImageDraw, ImageEnhance  # noqa: E402
 
 
 def scene(seed: int, side: int = 900):
@@ -27,7 +27,8 @@ def scene(seed: int, side: int = 900):
         x, y, r = rnd.randrange(side), rnd.randrange(side), rnd.randrange(40, 200)
         draw.ellipse((x - r, y - r, x + r, y + r), fill=tuple(rnd.randrange(256) for _ in range(3)))
     noise = Image.frombytes("L", im.size, rnd.randbytes(im.size[0] * im.size[1])).convert("RGB")
-    return Image.blend(im, noise, 0.15)
+    # Not Image.blend: it rounds from Pillow 13.1 on, and then these are other photos. This gives the same ones with each.
+    return ImageChops.add(im.point(lambda v: int(v * 0.85 + 0.5)), noise.point(lambda v: int(v * 0.15)))
 
 
 def jpeg(im, quality=90, taken=None, turn=None) -> bytes:

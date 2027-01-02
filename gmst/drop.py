@@ -41,8 +41,8 @@ class Version:
             self._raw[path] = next(git.read(self.repo, [self.files[path][0]])) if path in self.files else b""
         return self._raw[path]
 
-    def ready(self, ext: str) -> None:
-        """Read all files of this kind at once. One by one, git begins again for each."""
+    def ready(self, ext: str | tuple[str, ...]) -> None:
+        """Read all files of this kind, or these, at once. One by one, git begins again for each."""
         some = [
             p for p, (_, size) in self.files.items() if p.lower().endswith(ext) and size <= MOST and p not in self._raw
         ]
