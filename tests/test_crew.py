@@ -1,5 +1,10 @@
 """Several processes give what one gives, in the same order."""
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from test_before import Repo, words_only  # noqa: F401
 
@@ -64,3 +69,28 @@ def test_a_repository_reads_the_same_either_way(tmp_path, monkeypatch, words_onl
         got = before.look(str(r.root), git.now(str(r.root)))
         found.append({k: got[k] for k in ("items", "idle", "has", "files")})
     assert found[0] == found[1] and any(e["name"] == "hoe" for e in found[0]["items"])
+
+
+def test_what_a_repository_plants_is_not_run(tmp_path):
+    """A new Python looks into the folder that it is started in first, and that is the repository."""
+    r = Repo(tmp_path / "garden")
+    mark = tmp_path / "ran"
+    planted = f"open({str(mark)!r}, 'a').write('x')\nraise ImportError\n"
+    some = {f"{name}.py": planted for name in ("pickle", "multiprocessing", "json", "gmst")}
+    r.commit(some | {f"garden/bed{n}.py": f"def dig{n}(x):\n    return x + {n}\n" for n in range(60)})
+    put = tmp_path / "bin" / "start.py"  # as pip makes it: a program in a folder of its own
+    put.parent.mkdir()
+    put.write_text(
+        "import sys\nfrom gmst import cli, crew\ncrew.hands = lambda size: 2\n"
+        "if __name__ == '__main__':\n    sys.exit(cli.main(['check', '--ahead']))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONSAFEPATH"}
+    env |= {"GMST_HOME": str(tmp_path / "home"), "GMST_STRICT": "1", "PYTHONPATH": str(Path(crew.__file__).parents[1])}
+    done = subprocess.run([sys.executable, str(put)], cwd=r.root, env=env, capture_output=True, text=True)
+    assert not mark.exists() and done.returncode == 0, done.stderr
+
+
+def test_other_programs_are_started_as_before(monkeypatch):
+    monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
+    monkeypatch.setattr(crew, "hands", lambda size: 2)
+    assert list(crew.share(_double, "a", JOBS, 0, lambda: False)) and "PYTHONSAFEPATH" not in os.environ
