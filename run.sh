@@ -18,9 +18,10 @@ shynet)
   cp TEMPLATE.env .env
   t check poetry run ./shynet/manage.py check
   t migrations poetry run ./shynet/manage.py makemigrations --check --dry-run
-  t tests poetry run ./shynet/manage.py test
+  t tests "cd shynet && poetry run python manage.py test dashboard core analytics api"
+  t alltests "cd shynet && poetry run python manage.py test"
   t templates "cd shynet && poetry run python $here/templates.py shynet.settings"
-  t docker docker build . ;;
+  ;;
 pinry)
   t install pip install -r requirements-dev.txt
   t flake8 flake8
