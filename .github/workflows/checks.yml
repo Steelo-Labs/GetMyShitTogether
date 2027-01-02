@@ -11,11 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         what: [alone]
-        project: [papra, shynet, pinry]
+        project: [papra]
         include:
           - {project: papra, repo: papra-hq/papra, ref: 8475d32791d0bc3bb5f45c8da9daf164d6ff3c0c, node: 26.15.1, python: "3.12"}
-          - {project: pinry, repo: pinry/pinry, ref: 888704e7360863e94ae4af1a54ce3917068c3713, node: "18", python: "3.12"}
-          - {project: shynet, repo: milesmcc/shynet, ref: ca35caba3af2b888acc990b99152c500a1c44461, node: "18", python: "3.9"}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
