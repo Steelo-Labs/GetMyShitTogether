@@ -7,6 +7,7 @@ for whoever puts the patch in place is to run the tests of the project, which gm
 from __future__ import annotations
 
 import ast
+import difflib
 import os
 import posixpath
 import re
@@ -22,6 +23,7 @@ from .steps import many
 _FOR_OTHERS = re.compile(
     r"^(?:__init__|conftest|settings\w*|\w*_settings|urls|models|admin|apps|signals|tasks|celery\w*|[wa]sgi)\.py$", re.I
 )
+MOST = 20  # copies that have to stay, in words
 _QUIET = re.compile(r"#\s*(?:noqa|type:|pylint|pyright|ruff|isort|nopycln|pragma)", re.I)
 
 
@@ -51,6 +53,7 @@ def look(
     brought: list[list] = []
     small: list[list] = []
     merged: list[dict] = []
+    copies: list[dict] = []
 
     v.ready(".py")
 
@@ -60,7 +63,9 @@ def look(
         small.extend(_small(v, texts, said, stays))
         if merge:
             progress(stage="Looking for what is there twice", done=0, total=0)
-            merged.extend(_merged(v, texts, stays, cancelled))
+            one, more_than_once = _merged(v, texts, stays, cancelled)
+            merged.extend(one)
+            copies.extend(more_than_once)
 
     got = drop.draft(v, [x | {"also": len(x["with"])} for x in found], more, stays)
     return {
@@ -74,6 +79,8 @@ def look(
         "imports": brought,
         "small": small,
         "merged": merged,
+        "copies": copies,
+        "merge": merge,
         "look": [_short(found[i]) for i in got["calls"]],
         "left": [[*_short(found[i]), why] for i, why in got["out"]]
         + [[*_short(x), "a call makes it, and that may do more than give a value"] for x in unsure],
@@ -247,13 +254,16 @@ def _is_idle(
 
 def _merged(
     v: drop.Version, texts: dict[str, str | None], stays: drop.Stays, cancelled: Callable[[], bool]
-) -> list[dict]:
-    """Takes the copies out of the texts: [{"name", "to": where it is now, "at": [[path, line]] of each place, "saves"}]"""
+) -> tuple[list[dict], list[dict]]:
+    """Takes the copies out of the texts: [{"name", "to": where it is now, "at": [[path, line]] of each place as it was, "saves"}], and those that
+    have to stay: [{"name", "at", "why"}]"""
     out = []
     plan = fix.plan(v.repo, v.commit, most=200, product=True, cancelled=cancelled, texts=texts)
     for f in plan["fixes"]:
+        at = _were(v, texts, f["at"])
         texts.update({p: t.replace("\r\n", "\n") for p, t in f["texts"].items()} | f["added"])
-        out.append({"name": f["name"], "to": f["keep"], "at": f["at"], "saves": f["saves"]})
+        out.append({"name": f["name"], "to": f["keep"], "at": at, "saves": f["saves"]})
+    left = [{"name": x["name"], "at": _were(v, texts, x["at"]), "why": x["why"]} for x in plan["edges"]]
     for f in v.uses().files:
         if f.ext != ".py" or f.made or work.aside(f.path) or tools._aside(f.path) or stays(f.path, ""):
             continue
@@ -266,11 +276,24 @@ def _merged(
                 drop._now(v, texts, f.path)
         except drop._Out:
             continue
+        for x in done:
+            at = _were(v, texts, [[f.path, n] for n in x["at"]])
+            out.append({"name": x["name"], "to": f.path, "at": at, "saves": x["saves"]})
         if done:
             texts[f.path] = after
-        out += [
-            {"name": x["name"], "to": f.path, "at": [[f.path, n] for n in x["at"]], "saves": x["saves"]} for x in done
-        ]
+    return out, left
+
+
+def _were(v: drop.Version, texts: dict[str, str | None], at: list[list]) -> list[list]:
+    """The same places in the files as they are in this version, before anything was taken out."""
+    out = []
+    for path, line in at:
+        now = texts.get(path)
+        if now is not None and path in v.files and now != (then := v.text(path).replace("\r\n", "\n")):
+            same = difflib.SequenceMatcher(None, now.split("\n"), then.split("\n"), autojunk=False)
+            last = [b for b in same.get_matching_blocks() if b.size and b.a < line][-1:]
+            line = last[0].b + min(line - last[0].a, last[0].size) if last else 1
+        out.append([path, line])
     return out
 
 
@@ -469,7 +492,14 @@ def text(got: dict, file: str) -> str:
         out += [f"  {path}:{line} {name}" for path, line, name in got["look"]]
     if left:
         out += ["", "Nobody uses these either. They are not in the patch:", *left]
-    out += ["", "Not in it: what only tests use, and copies that are not quite the same. gmst first . has those."]
+    if stay := got["copies"]:
+        out += ["", "These are there more than once, and stay so:"]
+        for x in stay[:MOST]:
+            places = ", ".join(f"{p}:{n}" for p, n in x["at"][:3]) + (", …" if len(x["at"]) > 3 else "")
+            out.append(f"  {x['name']} ({places}): {x['why']}")
+        out += [f"  And {len(stay) - MOST} more."] * (len(stay) > MOST)
+    what = "copies that are not quite the same" if got["merge"] else "code that is there more than once"
+    out += ["", f"Not in it: what only tests use, and {what}. gmst first . has those."]
     return "\n".join(out) + "\n"
 
 

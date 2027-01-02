@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import ast
 import builtins
+import io
 import keyword
 import re
 import textwrap
+import tokenize
+import warnings
 from collections import defaultdict
 from collections.abc import Callable, Iterator
+from itertools import islice
 
 from . import shape
 
@@ -21,12 +25,38 @@ HOLES = 3  # what may differ between the copies. With more, one function for all
 GIVEN = 5  # what such a function is given, at most
 LONGEST = 15  # statements in one run
 MOST = 20  # for one file
+MANY = 20_000  # places looked at in one file, all rounds together: a long table of calls would take minutes
 _NEVER = (ast.Await, ast.Yield, ast.YieldFrom, ast.Lambda, ast.NamedExpr, ast.Global, ast.Nonlocal, ast.Delete)
 _NEVER += (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.AsyncFor, ast.AsyncWith)
+_NEVER += (ast.Match,)  # a name in a case is no value: it takes whatever comes
 _WHO = {"super", "locals", "vars", "dir", "globals", "eval", "exec", "warn", "inspect", "_getframe", "__class__"}
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
-_PERHAPS = (ast.If, ast.IfExp, ast.BoolOp, ast.For, ast.While, ast.Try, ast.ExceptHandler, ast.Match, ast.Compare)
-_PERHAPS += (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.With, ast.Assert)
+_PERHAPS = (ast.If, ast.IfExp, ast.BoolOp, ast.For, ast.While, ast.Try, ast.ExceptHandler, ast.Compare)
+_PERHAPS += (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.With, ast.Assert, ast.Dict)
+_RUNS = (
+    ast.Call,
+    ast.Subscript,
+    ast.Raise,
+    ast.Assert,
+    ast.For,
+    ast.With,
+    ast.comprehension,
+)  # other code runs here, or it ends here
+_EATS = {
+    "all",
+    "any",
+    "dict",
+    "frozenset",
+    "join",
+    "list",
+    "max",
+    "min",
+    "set",
+    "sorted",
+    "sum",
+    "tuple",
+}  # use it up at once
+_LIVES = re.compile(r"temp|tmp|open|lock|socket|connect|session|client|pool|executor|process|server|mock|patch", re.I)
 
 
 def _chain(x: ast.AST) -> str:
@@ -38,8 +68,13 @@ def _chain(x: ast.AST) -> str:
     return ".".join([x.id, *reversed(some)]) if isinstance(x, ast.Name) else ""
 
 
+def _private(name: str) -> bool:
+    """__rate is another name in each class."""
+    return any(x.startswith("__") and not x.endswith("__") for x in name.split("."))
+
+
 def _bound(some: list[ast.AST]) -> set[str]:
-    """The names that get something here: by =, for, with, import, except … as, def and match."""
+    """The names that get something here: by =, for, with, import, except … as, def, lambda and match."""
     out: set[str] = set()
     for y in some:
         if isinstance(y, ast.Name) and not isinstance(y.ctx, ast.Load):
@@ -47,6 +82,10 @@ def _bound(some: list[ast.AST]) -> set[str]:
         elif isinstance(y, ast.alias):
             out.add(y.asname or y.name.split(".")[0])
         elif isinstance(y, (*_DEFS, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and y.name:
+            out.add(y.name)
+        elif isinstance(y, ast.arg):
+            out.add(y.arg)
+        elif isinstance(y, (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple)):
             out.add(y.name)
         elif isinstance(y, ast.MatchMapping) and y.rest:
             out.add(y.rest)
@@ -56,8 +95,8 @@ def _bound(some: list[ast.AST]) -> set[str]:
 class Part:
     """One place: some statements one after another, or one expression."""
 
-    def __init__(self, nodes: list[ast.AST], of: ast.AST, top: ast.AST):
-        self.nodes, self.of, self.top = nodes, of, top
+    def __init__(self, nodes: list[ast.AST], of: ast.AST, top: ast.AST, firm: set[str], loose: set[str]):
+        self.nodes, self.of, self.top, self.firm, self.loose = nodes, of, top, firm, loose
         last = nodes[-1]
         self.before = ""  # what stands before the call: "return ", or "image = "
         self.target: ast.AST | None = None
@@ -73,6 +112,7 @@ class Part:
         self.leaves: list[tuple[ast.AST, str, bool]] = []  # what can differ: (where, self.request.user, is it called?)
         self.maybe: set[int] = set()  # those that are not always asked for, or only after something was called
         self._called = False
+        self._eaten: set[int] = set()
         inner = [y for n in nodes for y in ast.walk(n)]
         self.inside = {id(y) for y in inner}
         self.made = _bound([y for y in inner if y is not self.target])
@@ -88,6 +128,10 @@ class Part:
         if isinstance(x, _NEVER) or isinstance(x, ast.Return) and not (x.value and x is self.nodes[-1]):
             return False
         if isinstance(x, (ast.Break, ast.Continue)) and not loops:
+            return False
+        if isinstance(x, (ast.Attribute, ast.keyword)) and _private(getattr(x, "attr", None) or x.arg or ""):
+            return False
+        if isinstance(x, ast.comprehension) and x.is_async:
             return False
         if x is self.target:
             return True
@@ -106,24 +150,34 @@ class Part:
                 self._see(y.value, out, False, loops, maybe) for y in holes
             )
         out.append(f"({type(x).__name__}")
-        loops += isinstance(x, (ast.For, ast.While))
+        if isinstance(x, ast.Call) and (_chain(x.func) or getattr(x.func, "attr", "")).split(".")[-1] in _EATS:
+            self._eaten.update(id(y) for y in x.args)
+        if isinstance(x, ast.GeneratorExp) and id(x) not in self._eaten:
+            return False  # it runs later, when a name in it can be another thing
         for field, value in ast.iter_fields(x):
             if field in ("ctx", "type_comment", "kind"):
                 continue
             out.append(field)
-            perhaps = maybe or isinstance(x, _PERHAPS) and field not in ("test", "iter", "items", "left")
+            if field == "annotation":  # no value: it can be there for a type checker only
+                out.append(ast.dump(value))
+                continue
+            first = field in ("test", "iter", "items", "left") and not isinstance(
+                x, ast.While
+            )  # asked for at once, and once
+            perhaps = maybe or isinstance(x, _PERHAPS) and not first
+            within = loops + (field == "body" and isinstance(x, (ast.For, ast.While)))  # not its else
             for y in value if isinstance(value, list) else [value]:
                 if not isinstance(y, ast.AST):
                     out.append(repr(y))
-                elif not self._see(y, out, field == "func", loops, perhaps):
+                elif not self._see(y, out, field == "func", within, perhaps):
                     return False
-        self._called = self._called or isinstance(x, (ast.Call, ast.Subscript))
+        self._called = self._called or isinstance(x, _RUNS)
         out.append(")")
         return True
 
     def _name(self, x: ast.AST, name: str, out: list[str], called: bool, maybe: bool) -> bool:
         first, *rest = name.split(".")
-        if _WHO & {first, *rest}:
+        if _WHO & {first, *rest} or _private(name):
             return False
         if isinstance(x.ctx, ast.Store):
             out.append(f"<{name}")
@@ -136,7 +190,7 @@ class Part:
             return True
         out.append("_")
         self.leaves.append((x, name, called))
-        if maybe or rest and self._called:
+        if maybe or self._called:
             self.maybe.add(id(x))
         return True
 
@@ -156,8 +210,28 @@ class Part:
                 return False
         if self.value:
             return True
+        if self._ends_with_it():
+            return False
         head, tail = lines[self.a[0] - 1].encode()[: self.a[1]], lines[self.b[0] - 1].encode()[self.b[1] :]
         return not head.strip() and not tail.strip()  # nothing else on its lines, no comment either
+
+    def _ends_with_it(self) -> bool:
+        """Is something made here that would be gone when the function is done, such as a folder for a while?"""
+        if self.kind == "return ":
+            return False
+        for y in self._all():
+            if y is self.nodes[-1] or not (isinstance(y, ast.Assign) and isinstance(y.value, ast.Call)):
+                continue
+            what = (_chain(y.value.func) or getattr(y.value.func, "attr", "")).split(".")[-1]
+            if _LIVES.search(what):
+                return True
+            names = _bound([*y.targets]) if what[:1].isupper() else set()
+            if self.target is not None and any(
+                isinstance(z, ast.Attribute) and isinstance(z.value, ast.Name) and z.value.id in names
+                for z in ast.walk(self.nodes[-1].value)
+            ):
+                return True
+        return False
 
     def _all(self) -> Iterator[ast.AST]:
         for n in self.nodes:
@@ -166,16 +240,17 @@ class Part:
     def around(self) -> set[str]:
         """The names that the function around it makes itself."""
         if not hasattr(self.of, "_around"):
-            a = self.of.args
-            some = [*a.posonlyargs, *a.args, *a.kwonlyargs, *filter(None, (a.vararg, a.kwarg))]
-            self.of._around = {x.arg for x in some} | _bound([y for y in ast.walk(self.of) if y is not self.of])
+            some = [y for y in ast.walk(self.of) if y is not self.of]
+            self.of._around = _bound([*some, *getattr(self.top, "type_params", ())])
         return self.of._around
 
     def has(self, name: str) -> bool:
         """Is this name there for certain before this place? A function is given all it needs at once, also what it would ask for later, or never."""
-        if "." in name:
+        if "." in name or name in self.loose:
             return False
-        if name in {x.arg for x in ast.walk(self.of.args) if isinstance(x, ast.arg)} or name not in self.around():
+        if name not in self.around():
+            return name in self.firm
+        if name in {x.arg for x in ast.walk(self.of.args) if isinstance(x, ast.arg)}:
             return True
         return any(
             isinstance(y, ast.Name) and y.id == name and isinstance(y.ctx, ast.Store)
@@ -184,8 +259,23 @@ class Part:
             for y in ast.walk(x)
         )
 
-    def notes(self, lines: list[str]) -> tuple[str, ...]:
-        return tuple(m[1].strip() for x in lines[self.a[0] - 1 : self.b[0]] if (m := re.search(r"(#[^'\"]*)$", x)))
+    def notes(self, all_: dict[int, str]) -> tuple[str, ...]:
+        return tuple(all_[n] for n in range(self.a[0], self.b[0] + 1) if n in all_)
+
+
+def _notes(text: str) -> dict[int, str]:
+    """The comment in each line that has one."""
+    some = tokenize.generate_tokens(io.StringIO(text).readline)
+    return {x.start[0]: x.string.strip() for x in some if x.type == tokenize.COMMENT}
+
+
+def _firm(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """The names that are there from the start and stay what they are, and those that a function can change."""
+    some = [x for x in tree.body if isinstance(x, (*_DEFS, ast.ClassDef, ast.Import, ast.ImportFrom))]
+    some += [y for x in tree.body if isinstance(x, (ast.Assign, ast.AnnAssign)) and x.value for y in ast.walk(x)]
+    loose = {n for x in ast.walk(tree) if isinstance(x, (ast.Global, ast.Nonlocal)) for n in x.names}
+    brought = [a for x in some if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names]
+    return (_bound([*some, *brought]) | set(dir(builtins))) - loose, loose
 
 
 def _looks(tree: ast.Module) -> tuple[dict[int, int], dict[int, int]]:
@@ -219,6 +309,7 @@ def _looks(tree: ast.Module) -> tuple[dict[int, int], dict[int, int]]:
 def _parts(tree: ast.Module) -> Iterator[Part]:
     """All that could be one of several, in the functions of this file."""
     of_, many = _looks(tree)
+    firm, loose = _firm(tree)
 
     def one_of_several(x: ast.AST) -> bool:
         return many[of_[id(x)]] > 1
@@ -227,9 +318,9 @@ def _parts(tree: ast.Module) -> Iterator[Part]:
         todo: list[tuple[ast.AST, ast.AST | None]] = [(top, None)]
         while todo:
             x, of = todo.pop()
+            if isinstance(x, (*_DEFS, ast.ClassDef)) and of is not None:
+                continue  # a function or a class in a function: what it sees around it is not ours to follow
             if isinstance(x, _DEFS):
-                if of is not None:
-                    continue  # a function in a function: what it sees around it is not ours to follow
                 of = x
             for field, value in ast.iter_fields(x):
                 some = [y for y in (value if isinstance(value, list) else [value]) if isinstance(y, ast.AST)]
@@ -245,7 +336,7 @@ def _parts(tree: ast.Module) -> Iterator[Part]:
                             if not one_of_several(some[b - 1]):
                                 break
                             if some[b - 1].end_lineno > some[a].lineno:
-                                yield Part(some[a:b], of, top)
+                                yield Part(some[a:b], of, top, firm, loose)
                 else:
                     for y in some:
                         if (
@@ -253,7 +344,7 @@ def _parts(tree: ast.Module) -> Iterator[Part]:
                             and y.end_lineno - y.lineno >= 2
                             and one_of_several(y)
                         ):
-                            yield Part([y], of, top)
+                            yield Part([y], of, top, firm, loose)
 
 
 class Plan:
@@ -269,11 +360,12 @@ class Plan:
         self.name = _title(some, taken)
         self.text = self._function(some[0], lines)
         if self.name:
-            self.saves = len(lines) - self.put(lines).count("\n") - 1
+            self.saves = len(lines) - len(self.put(lines, lines)[0])
 
     def _holes(self, lines: list[str]) -> bool:
         """What differs, and what the function cannot see by itself. No, when that is too much or not clear."""
-        known, holes = [p.around() for p in self.parts], set()
+        known, holes, rows = [p.around() for p in self.parts], set(), []
+        stay = set(self.parts[0].made)  # the names that the function still says itself
         for some in zip(*(p.leaves for p in self.parts)):
             row = tuple(x[1] for x in some)
             value = isinstance(some[0][0], ast.Constant)
@@ -281,6 +373,7 @@ class Plan:
                 return False
             own = not value and any(x.split(".")[0] in k for x, k in zip(row, known))
             if len(set(row)) == 1 and not own:
+                stay.add(row[0].split(".")[0])
                 continue
             if some[0][2] or any(x in ("self", "cls") for x in row):
                 return False  # another function is called, or it needs all of an object
@@ -288,8 +381,10 @@ class Plan:
                 return False
             if len(set(row)) > 1:
                 holes.add(row)
+            rows.append((row, some, value))
+        for row, some, value in rows:
             if row not in self.give:
-                self.give[row] = _given(row, some[0][0], self.parts[0], {*self.give.values()})
+                self.give[row] = _given(row, some[0][0], self.parts[0], stay | {*self.give.values()})
                 self.said[row] = ["\n".join(x.decode() for x in _cut(lines, y[0])) if value else y[1] for y in some]
             self.where.append((some[0][0], self.give[row]))
         return len(holes) <= (HOLES if self.parts[0].lines > 2 else 1) and len(self.give) <= GIVEN
@@ -321,19 +416,23 @@ class Plan:
             text = f"{head}    return (\n{textwrap.indent(inner, '        ')}\n    )\n"
         return text
 
-    def put(self, lines: list[str]) -> str:
-        """The text of the file with it."""
+    def put(self, lines: list[str], was: list) -> tuple[list[str], list]:
+        """The lines of the file with it, and for each the one of was that it came from."""
+        was = [*was]
         rows = [x.encode() for x in lines]
         for n, p in reversed([*enumerate(self.parts)]):
             i, j = p.a[0] - 1, p.b[0] - 1
             call = f"{p.before}{self.name}({', '.join(x[n] for x in self.said.values())})"
             rows[i : j + 1] = [rows[i][: p.a[1]] + call.encode() + rows[j][p.b[1] :]]
+            was[i : j + 1] = [was[i]]
         top = self.parts[0].top
         at = min([top.lineno, *(d.lineno for d in getattr(top, "decorator_list", ()))]) - 1
         while at and rows[at - 1].lstrip().startswith(b"#"):
             at -= 1
-        rows[at:at] = [*(x.encode() for x in self.text.split("\n")), b""]
-        return "\n".join(x.decode() for x in rows)
+        new = [*self.text.split("\n"), ""]
+        rows[at:at] = [x.encode() for x in new]
+        was[at:at] = [was[self.parts[0].a[0] - 1]] * len(new)
+        return [x.decode() for x in rows], was
 
 
 def _shifted(first: bytes, rows: list[bytes], by: int) -> list[bytes]:
@@ -349,12 +448,11 @@ def _cut(lines: list[str], x: ast.AST) -> list[bytes]:
     return [rows[0][x.col_offset :], *rows[1:]]
 
 
-def _given(row: tuple, node: ast.AST, p: Part, taken: set[str]) -> str:
+def _given(row: tuple, node: ast.AST, p: Part, names: set[str]) -> str:
     """A name for what differs: the last word of it when all have the same one, or what it is handed over as."""
     last = {x.split(".")[-1] for x in row}
-    names = {y.id for y in p._all() if isinstance(y, ast.Name)} | taken
     if not isinstance(node, ast.Constant) and len(last) == 1:
-        return _free(last.pop(), names - {x for x in row if "." not in x} | taken)
+        return _free(last.pop(), names)
     for y in p._all():
         if isinstance(y, ast.keyword) and y.value is node and y.arg:
             return _free(y.arg, names)
@@ -377,43 +475,59 @@ def _title(some: list[Part], taken: set[str]) -> str:
     """What it gives when all call it the same, else what it does: the last words that it calls."""
     gives = {p.before[:-3].split(".")[-1].strip("_") for p in some if p.target is not None}
     if len(gives) == 1:
-        return _free(f"_make_{gives.pop()}", taken)
+        return _free(f"_make_{gives.pop() or 'it'}", taken)
     calls = sorted(
         (y.func for y in some[0]._all() if isinstance(y, ast.Call)), key=lambda y: (y.end_lineno, y.end_col_offset)
     )
     calls = [_chain(y) or getattr(y, "attr", "") for y in calls]
-    words = [x.split(".")[-1].strip("_").lower() for x in dict.fromkeys(calls) if x]
+    words = [w for x in dict.fromkeys(calls) if (w := x.split(".")[-1].strip("_").lower())]
     return _free("_" + "_".join(words[:2]), taken) if words else ""
 
 
 def merge(text: str, stays: Callable[[str], bool] = lambda name: False) -> tuple[str, list[dict]]:
     """The text with each of them once, and what was done: [{"name", "at": the lines where they stood, "saves"}]"""
     done: list[dict] = []
-    while len(done) < MOST and "\r" not in text and "\f" not in text:
-        tree = shape.tree(text)
-        if tree is None:
+    was: list[int] = [*range(1, text.count("\n") + 2)]
+    seen = 0
+    while len(done) < MOST and seen < MANY and "\r" not in text and "\f" not in text:
+        try:
+            best, lines, n = _best(text, stays)
+            seen += n
+            if best is None:
+                break
+            after, came = best.put(lines, was)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                compile("\n".join(after), "", "exec", dont_inherit=True)
+        except (RecursionError, SyntaxError, ValueError, tokenize.TokenError):
             break
-        lines = text.split("\n")
+        done.append({"name": best.name, "at": [was[p.a[0] - 1] for p in best.parts], "saves": best.saves})
+        text, was = "\n".join(after), came
+    return text, done
+
+
+def _best(text: str, stays: Callable[[str], bool]) -> tuple[Plan | None, list[str], int]:
+    """The one that saves most, and how many places were looked at."""
+    tree, lines, best, n = shape.tree(text), text.split("\n"), None, 0
+    if tree is not None:
+        notes = _notes(text)
         taken = {getattr(y, k) for y in ast.walk(tree) for k in ("id", "name", "asname", "arg") if getattr(y, k, None)}
         groups: dict[str, list[Part]] = defaultdict(list)
-        for p in _parts(tree):
+        places = [*islice(_parts(tree), MANY)]
+        n = len(places)
+        for p in places:
             if p.form and not stays(getattr(p.top, "name", "")):
                 groups[p.form].append(p)
-        best: Plan | None = None
         for some in groups.values():
             if sum(p.lines for p in some) - min(p.lines for p in some) - len(some) < LEAST:
                 continue
             some = _apart([p for p in some if p.can_move(lines)])
-            if len(some) < 2 or len({p.notes(lines) for p in some}) > 1:
+            if len(some) < 2 or len({p.notes(notes) for p in some}) > 1:
                 continue
             plan = Plan(some, lines, taken)
             if plan.saves >= LEAST and (best is None or plan.saves > best.saves):
                 best = plan
-        if best is None or shape.tree(after := best.put(lines)) is None:
-            break
-        text = after
-        done.append({"name": best.name, "at": [p.a[0] for p in best.parts], "saves": best.saves})
-    return text, done
+    return best, lines, n
 
 
 def _apart(some: list[Part]) -> list[Part]:

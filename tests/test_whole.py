@@ -368,3 +368,37 @@ def test_what_is_there_twice_becomes_one(tmp_path):
     files[".gmst.toml"] = '[[keep]]\nwhat = "src/beds/one.ts:row"\n\n[[keep]]\nwhat = "garden/beds.py:mow"\n'
     got, now = made(tmp_path / "b", files)
     assert not got["merged"] and len(got["done"]) == 1
+
+
+def test_places_are_lines_of_the_file_as_it_is_and_what_stays_is_named(tmp_path):
+    idle = "def idle():\n    return 1\n\n\n"
+    load = "from .net import fetch\n\n\ndef load(url):\n    got = fetch(url)\n    got.sort()\n    got.reverse()\n    got.append(1)\n    return got\n"
+    files = {
+        "main.py": "from garden import a, b, beds\n\nbeds.mow([1])\nbeds.rake([2])\na.load('x')\nb.load('x')\n",
+        "garden/__init__.py": "",
+        "garden/net.py": "def fetch(url):\n    return [url]\n",
+        "garden/a.py": load,
+        "garden/b.py": load,
+        "garden/beds.py": idle
+        + "\n\n".join(
+            f"def {name}(beds):\n{text}"
+            for name, text in (
+                ("mow", WET.format("beds")),
+                ("rake", WET.format("beds")),
+            )
+        ),
+        "tests/test_b.py": "from unittest.mock import patch\n\nfrom garden import b\n\n\ndef test_b():\n    with patch('garden.b.fetch', return_value=[2]):\n        assert b.load('x') == [1, 2]\n",
+    }
+    got, now = made(tmp_path / "a", files)
+    text = files["garden/beds.py"].split("\n")
+    assert [[text[line - 1] for _, line in x["at"]] for x in got["merged"]] == [["    total = []"] * 2]
+    assert "a test puts something else in its place" in whole.text(got, "x") and [x["name"] for x in got["copies"]] == [
+        "load"
+    ]
+    files["tests/test_b.py"] = files["tests/test_b.py"].replace("patch('garden.b.fetch'", "patch.object(b, 'fetch'")
+    assert [x["name"] for x in made(tmp_path / "b", files)[0]["copies"]] == ["load"]
+    del files["tests/test_b.py"]
+    got, _ = made(tmp_path / "c", files)
+    assert not got["copies"] and len(got["merged"]) == 2
+    alone = whole.look(str(tmp_path / "c" / "r"), merge=False)
+    assert "code that is there more than once. gmst first" in whole.text(alone, "x")
