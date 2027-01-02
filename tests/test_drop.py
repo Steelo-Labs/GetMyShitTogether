@@ -430,3 +430,61 @@ def test_what_only_another_one_of_them_brings_in_can_go_in_the_same_draft(tmp_pa
     got = drop.draft(v, [{"path": p, "line": 0, "name": "", "kind": "file"} for p in ("src/beds.ts", "src/old.ts")])
     assert (got["in"], got["out"]) == ([0, 1], [])
     assert put(tmp_path / "r", got).keys() == {"package.json", "src/index.ts"}
+
+
+def test_what_only_it_used_in_the_same_file_goes_too_and_then_the_file(tmp_path):
+    _, got, now = gone(
+        tmp_path,
+        START
+        | {
+            "src/index.ts": "import { water } from './beds';\nwater();\n",
+            "src/beds.ts": "import Soil, { dig } from './soil';\n\ntype Props = { deep: number };\n\nexport function water() { return dig; }\n\nexport function mow(p: Props) { return new Soil(p.deep); }\n",
+            "src/soil.ts": "export default class Soil {}\nexport const dig = 1;\n",
+            "src/lawn.ts": "import { sheet } from 'elsewhere';\n\nconst styles = sheet({ green: 1 });\n\ntype Props = { high: number };\n\nexport function Lawn(p: Props) { return [styles.green, p.high]; }\n",
+        },
+    )
+    assert now["src/beds.ts"] == "import { dig } from './soil';\n\nexport function water() { return dig; }\n"
+    assert "src/lawn.ts" not in now
+
+
+def test_a_file_that_a_test_loads_stays_when_it_is_empty(tmp_path):
+    _, got, now = gone(
+        tmp_path,
+        START
+        | {
+            "src/index.ts": "console.log(1);\n",
+            "src/lawn.ts": "import { sheet } from 'elsewhere';\n\nexport function lawn() { return sheet; }\n",
+            "src/lawn.test.ts": "import './lawn';\ntest('it loads', () => {});\n",
+        },
+    )
+    assert "src/lawn.ts" in now
+
+
+WORDS = {
+    "src/index.ts": "import { t } from './t';\nimport { bed } from './beds';\nbed();\nt('beds.title');\n",
+    "src/t.ts": "import { words } from './en';\nexport const t = (key: string) => words[key];\n",
+    "src/beds.ts": "import { t } from './t';\nexport const bed = () => t('beds.title');\nexport const mow = () => t('beds.mow.title');\n",
+    "src/en.ts": "export const words = {\n  'beds.title': 'Beds',\n  'beds.mow.title':\n    \"Mow it, don't wait\",\n  'beds.end': 'End',\n};\n",
+    "locales/nl.json": '{\n  "beds.title": "Perken",\n  "beds.mow.title": "Maaien"\n}\n',
+}
+
+
+def test_a_text_that_only_it_showed_goes_in_every_language(tmp_path):
+    _, got, now = gone(tmp_path, START | WORDS)
+    assert now["src/en.ts"] == "export const words = {\n  'beds.title': 'Beds',\n  'beds.end': 'End',\n};\n"
+    assert json.loads(now["locales/nl.json"]) == {"beds.title": "Perken"}
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        "import { t } from './t';\nexport const one = (x: string) => t(`beds.${x}.title`);\none('mow');\n",
+        "// beds.mow.title is for the printer\nconsole.log(2);\n",
+    ],
+)
+def test_a_text_that_somebody_may_still_ask_for_stays(tmp_path, more):
+    files = START | WORDS | {"src/more.ts": more}
+    files["src/index.ts"] += "import './more';\n"
+    _, got, now = gone(tmp_path, files)
+    assert "mow = " not in now["src/beds.ts"]
+    assert "beds.mow.title" in now["src/en.ts"] and "beds.mow.title" in now["locales/nl.json"]

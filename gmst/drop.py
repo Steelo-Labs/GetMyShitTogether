@@ -201,11 +201,21 @@ def draft(v: Version, items: list[dict]) -> dict:
                 for path, line, name in every[i]:
                     then.add(path, name if line else "")
                     uses[path] |= _take(v, now, path, line, name)
+                mine = [(path, name if line else "") for path, line, name in every[i]]
                 for path in uses:
-                    _tidy(
-                        v.text(path), now, path, uses[path], [n for p, _, n in every[i] if p == path and "." not in n]
-                    )
-                _loose(v, now, then, [(path, name if line else "") for path, line, name in every[i]])
+                    own = [n for p, n in mine if p == path and n and "." not in n]
+                    more = _orphans(v, now, path, uses[path])
+                    _tidy(v.text(path), now, path, uses[path], own + more)
+                    for name in more:
+                        then.add(path, name)
+                    mine += [(path, name) for name in more]
+                    if _is_bare(now[path], path) and then.holders(path, "") <= then.files and not _tests(then, path):
+                        now[path] = None  # nothing is left in it but what it brought in
+                        then.add(path, "")
+                        mine.append((path, ""))
+                if x.get("by") == "nobody" and (by := next((t for p, n in mine if not n for t in _tests(then, p)), "")):
+                    raise _Out(f"{by} loads it")
+                _loose(v, now, then, mine)
             except _Out as e:
                 left.append((i, str(e)))
                 continue
@@ -224,6 +234,7 @@ def draft(v: Version, items: list[dict]) -> dict:
             done.append(i)
         todo = [i for i, _ in left]
         again = len(todo) < before
+    _unsaid(v, texts)
     patch = b"".join(_diff(v, p, t) for p, t in sorted(texts.items()) if t is None or t != v.text(p))
     return {
         "patch": patch,
@@ -338,6 +349,99 @@ def _take(v: Version, texts: dict[str, str | None], path: str, line: int, name: 
         raise _Out(f"{path} would not be right without {name}")
     texts[path] = after
     return set().union(p.names, p.parts, *(q.names | q.parts for q in f.pieces if q.of >= 0 and f.pieces[q.of] is p))
+
+
+def _orphans(v: Version, texts: dict[str, str | None], path: str, uses: set[str]) -> list[str]:
+    """What only that used, in the same file, and nobody else can ask for: its type, its styles. They go too, and uses gets what they used."""
+    ext, out = os.path.splitext(path)[1].lower(), []
+    while (text := texts[path]) is not None:
+        f, lines = unused.read(path, text, ext), text.split("\n")
+        handed = {n for where, names in f.gives if not where for n in names or ()} if ext in shape.JS else set()
+
+        def idle(p: unused.Piece) -> bool:
+            if p.of >= 0 or p.name not in uses or p.marked or p.offered or p.name in handed:  # noqa: B023
+                return False
+            if ext not in shape.JS and (not p.name.startswith("_") or p.name.startswith("__")):
+                return False
+            rest = "\n".join([*lines[: p.line - 1], *lines[p.end :]])  # noqa: B023
+            return not re.search(rf"(?<![\w$]){re.escape(p.name)}(?![\w$])", rest)
+
+        for p in (p for p in f.pieces if idle(p)):
+            try:
+                uses |= _take(v, texts, path, p.line, p.name)
+            except _Out:
+                continue
+            out.append(p.name)
+            break
+        else:
+            break
+    return out
+
+
+def _tests(gone: ends.Gone, path: str) -> list[str]:
+    """The tests that stay and load this file."""
+    uses, i = gone.uses, gone.uses.at[path]
+    return [
+        f.path
+        for j, f in enumerate(uses.files)
+        if f.role == "test"
+        and j not in gone.files
+        and any(i in uses.means(f, where) for where in {*f.takes, *f.later, *f.whole})
+    ]
+
+
+_KEY = re.compile(r"(['\"])([\w-]{1,60}(?:\.[\w:-]{1,60}){1,12})\1")
+_ENTRY = r"^[ \t]*(['\"]){}\1[ \t]*:[ \t]*(?:\n[ \t]*)?(?:'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\$]|\\.)*`)[ \t]*(,?)[ \t]*(?:\n|$)"
+
+
+def _unsaid(v: Version, texts: dict[str, str | None]) -> None:
+    """A text for people that only this code showed: 'beds.mow.title': 'Mow the lawn'. Its line goes in every language, when its key stands nowhere else and nothing puts such a key together."""
+    said: set[str] = set()
+    for path, now in texts.items():
+        if os.path.splitext(path)[1].lower() in shape.JS:
+            said |= {m[2] for m in _KEY.finditer(v.text(path))} - {m[2] for m in _KEY.finditer(now or "")}
+    if not said:
+        return
+    word = re.compile("|".join(re.escape(x) for x in sorted(said, key=len, reverse=True)))
+    part = re.compile(r"([\w-]+(?:\.[\w:-]+)*\.)(?:\$\{|['\"`]\s{0,9}\+|%s|\{)")  # t(`beds.${what}.title`)
+    at: dict[str, dict[str, str]] = {}  # the key: in which files, with their texts
+    begins: set[str] = set()
+    for path, ext, text in v.every():
+        text = texts.get(path, text)
+        if text is None:
+            continue
+        begins.update(m[1] for m in part.finditer(text))
+        for key in {m[0] for m in word.finditer(text)}:
+            at.setdefault(key, {})[path] = text
+    for key, them in at.items():
+        if any(key.startswith(x) for x in begins) or any(key != x and key in x for x in at):
+            continue
+        entry, out = re.compile(_ENTRY.format(re.escape(key)), re.M), {}
+        for path, text in them.items():
+            text = texts.get(path, text)
+            m = entry.search(text)
+            after = text[: m.start()] + text[m.end() :] if m else text
+            if not m or key in after:
+                break
+            if not m[2]:  # the last one: the one before it may not end with a comma in JSON
+                if path.endswith(".json"):
+                    after = re.sub(r",([ \t]*\n)\Z", r"\1", after[: m.start()]) + after[m.start() :]
+            try:
+                _now(v, texts, path)
+            except _Out:
+                break
+            out[path] = after
+        else:
+            texts.update(out)
+
+
+def _is_bare(text: str | None, path: str) -> bool:
+    """A script with no more in it than names that it brings in."""
+    return (
+        text is not None
+        and os.path.splitext(path)[1].lower() in shape.JS
+        and not ends._FROM.sub(lambda m: "" if m[0].startswith("import") else "x", text).strip()
+    )
 
 
 def _alone(text: str, ext: str) -> bool:
