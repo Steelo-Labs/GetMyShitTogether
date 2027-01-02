@@ -1,27 +1,134 @@
-diff --git a/apps/mobile/src/modules/i18n/locales.ts b/apps/mobile/src/modules/i18n/locales.ts
---- a/apps/mobile/src/modules/i18n/locales.ts
-+++ b/apps/mobile/src/modules/i18n/locales.ts
-@@ -1,4 +1,3 @@
--import type { PartialMessages } from './i18n.types';
- import { de } from './translations/de';
- import { en } from './translations/en';
- import { es } from './translations/es';
-@@ -41,5 +40,3 @@
-   Record<NonDefaultLocaleKey, NonDefault>
- > &
-   Record<DefaultLocaleKey, Default>;
+diff --git a/apps/mobile/src/modules/documents/components/import-tab-button.tsx b/apps/mobile/src/modules/documents/components/import-tab-button.tsx
+deleted file mode 100644
+--- a/apps/mobile/src/modules/documents/components/import-tab-button.tsx
++++ /dev/null
+@@ -1,64 +0,0 @@
+-import type { BottomTabBarButtonProps } from '@react-navigation/bottom-tabs';
+-import * as Haptics from 'expo-haptics';
+-import { useState } from 'react';
+-import { Pressable, StyleSheet, View } from 'react-native';
+-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+-import { ImportDrawer } from '@/modules/documents/components/import-drawer';
+-import { Icon } from '@/modules/ui/components/icon';
+-import { useThemeColor } from '@/modules/ui/providers/use-theme-color';
 -
--export type LocaleTranslationsRecord<T> = LocaleRecord<T, PartialMessages<T>>;
+-const styles = StyleSheet.create({
+-  container: {
+-    flex: 1,
+-    justifyContent: 'center',
+-    alignItems: 'center',
+-  },
+-  button: {
+-    width: 56,
+-    height: 56,
+-    borderRadius: 28,
+-    justifyContent: 'center',
+-    alignItems: 'center',
+-    shadowColor: '#000',
+-    shadowOffset: {
+-      width: 0,
+-      height: 2,
+-    },
+-    shadowOpacity: 0.25,
+-    shadowRadius: 3.84,
+-    elevation: 5,
+-  },
+-});
+-
+-export function ImportTabButton(props: BottomTabBarButtonProps) {
+-  const [isDrawerVisible, setIsDrawerVisible] = useState(false);
+-  const themeColors = useThemeColor();
+-  const insets = useSafeAreaInsets();
+-
+-  const handlePress = () => {
+-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+-    setIsDrawerVisible(true);
+-  };
+-
+-  return (
+-    <>
+-      <Pressable onPress={handlePress} style={[styles.container, props.style]}>
+-        <View
+-          style={[
+-            styles.button,
+-            { backgroundColor: themeColors.primary, marginBottom: 20 + insets.bottom },
+-          ]}
+-        >
+-          <Icon
+-            name="plus"
+-            size={32}
+-            color={themeColors.primaryForeground}
+-            style={{ height: 32 }}
+-          />
+-        </View>
+-      </Pressable>
+-
+-      <ImportDrawer visible={isDrawerVisible} onClose={() => setIsDrawerVisible(false)} />
+-    </>
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/components/collapsible.tsx b/apps/mobile/src/modules/ui/components/collapsible.tsx
+deleted file mode 100644
+--- a/apps/mobile/src/modules/ui/components/collapsible.tsx
++++ /dev/null
+@@ -1,46 +0,0 @@
+-import type { PropsWithChildren } from 'react';
+-import { useState } from 'react';
+-import { StyleSheet, TouchableOpacity } from 'react-native';
+-
+-import { IconSymbol } from '@/modules/ui/components/icon-symbol';
+-import { ThemedText } from '@/modules/ui/components/themed-text';
+-import { ThemedView } from '@/modules/ui/components/themed-view';
+-import { useThemeColor } from '@/modules/ui/providers/use-theme-color';
+-
+-const styles = StyleSheet.create({
+-  heading: {
+-    flexDirection: 'row',
+-    alignItems: 'center',
+-    gap: 6,
+-  },
+-  content: {
+-    marginTop: 6,
+-    marginLeft: 24,
+-  },
+-});
+-
+-export function Collapsible({ children, title }: PropsWithChildren & { title: string }) {
+-  const [isOpen, setIsOpen] = useState(false);
+-  const colors = useThemeColor();
+-
+-  return (
+-    <ThemedView>
+-      <TouchableOpacity
+-        style={styles.heading}
+-        onPress={() => setIsOpen((value) => !value)}
+-        activeOpacity={0.8}
+-      >
+-        <IconSymbol
+-          name="chevron.right"
+-          size={18}
+-          weight="medium"
+-          color={colors.foreground}
+-          style={{ transform: [{ rotate: isOpen ? '90deg' : '0deg' }] }}
+-        />
+-
+-        <ThemedText type="defaultSemiBold">{title}</ThemedText>
+-      </TouchableOpacity>
+-      {isOpen && <ThemedView style={styles.content}>{children}</ThemedView>}
+-    </ThemedView>
+-  );
+-}
 diff --git a/apps/mobile/src/modules/ui/components/external-link.tsx b/apps/mobile/src/modules/ui/components/external-link.tsx
+deleted file mode 100644
 --- a/apps/mobile/src/modules/ui/components/external-link.tsx
-+++ b/apps/mobile/src/modules/ui/components/external-link.tsx
-@@ -1,20 +1,5 @@
- import type { Href } from 'expo-router';
- import type { ComponentProps } from 'react';
- import { Link } from 'expo-router';
++++ /dev/null
+@@ -1,20 +0,0 @@
+-import type { Href } from 'expo-router';
+-import type { ComponentProps } from 'react';
+-import { Link } from 'expo-router';
 -import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
- 
- type Props = Omit<ComponentProps<typeof Link>, 'href'> & { href: Href & string };
+-
+-type Props = Omit<ComponentProps<typeof Link>, 'href'> & { href: Href & string };
 -
 -export function ExternalLink({ href, ...rest }: Props) {
 -  return (
@@ -61,30 +168,130 @@ deleted file mode 100644
 -    </Animated.Text>
 -  );
 -}
+diff --git a/apps/mobile/src/modules/ui/components/icon-symbol.ios.tsx b/apps/mobile/src/modules/ui/components/icon-symbol.ios.tsx
+deleted file mode 100644
+--- a/apps/mobile/src/modules/ui/components/icon-symbol.ios.tsx
++++ /dev/null
+@@ -1,33 +0,0 @@
+-import type { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+-import type { StyleProp, ViewStyle } from 'react-native';
+-import { SymbolView } from 'expo-symbols';
+-
+-export function IconSymbol({
+-  name,
+-  size = 24,
+-  color,
+-  style,
+-  weight = 'regular',
+-}: {
+-  name: SymbolViewProps['name'];
+-  size?: number;
+-  color: string;
+-  style?: StyleProp<ViewStyle>;
+-  weight?: SymbolWeight;
+-}) {
+-  return (
+-    <SymbolView
+-      weight={weight}
+-      tintColor={color}
+-      resizeMode="scaleAspectFit"
+-      name={name}
+-      style={[
+-        {
+-          width: size,
+-          height: size,
+-        },
+-        style,
+-      ]}
+-    />
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/components/icon-symbol.tsx b/apps/mobile/src/modules/ui/components/icon-symbol.tsx
+deleted file mode 100644
+--- a/apps/mobile/src/modules/ui/components/icon-symbol.tsx
++++ /dev/null
+@@ -1,41 +0,0 @@
+-// Fallback for using MaterialIcons on Android and web.
+-
+-import type { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+-import type { ComponentProps } from 'react';
+-import type { OpaqueColorValue, StyleProp, TextStyle } from 'react-native';
+-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+-
+-type IconMapping = Record<SymbolViewProps['name'], ComponentProps<typeof MaterialIcons>['name']>;
+-type IconSymbolName = keyof typeof MAPPING;
+-
+-/**
+- * Add your SF Symbols to Material Icons mappings here.
+- * - see Material Icons in the [Icons Directory](https://icons.expo.fyi).
+- * - see SF Symbols in the [SF Symbols](https://developer.apple.com/sf-symbols/) app.
+- */
+-const MAPPING = {
+-  'house.fill': 'home',
+-  'paperplane.fill': 'send',
+-  'chevron.left.forwardslash.chevron.right': 'code',
+-  'chevron.right': 'chevron-right',
+-} as IconMapping;
+-
+-/**
+- * An icon component that uses native SF Symbols on iOS, and Material Icons on Android and web.
+- * This ensures a consistent look across platforms, and optimal resource usage.
+- * Icon `name`s are based on SF Symbols and require manual mapping to Material Icons.
+- */
+-export function IconSymbol({
+-  name,
+-  size = 24,
+-  color,
+-  style,
+-}: {
+-  name: IconSymbolName;
+-  size?: number;
+-  color: string | OpaqueColorValue;
+-  style?: StyleProp<TextStyle>;
+-  weight?: SymbolWeight;
+-}) {
+-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+-}
 diff --git a/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx b/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx
+deleted file mode 100644
 --- a/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx
-+++ b/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx
-@@ -1,15 +1,7 @@
- import type { PropsWithChildren, ReactElement } from 'react';
- import { StyleSheet } from 'react-native';
++++ /dev/null
+@@ -1,81 +0,0 @@
+-import type { PropsWithChildren, ReactElement } from 'react';
+-import { StyleSheet } from 'react-native';
 -import Animated, {
 -  interpolate,
 -  useAnimatedRef,
 -  useAnimatedStyle,
 -  useScrollOffset,
 -} from 'react-native-reanimated';
-+import Animated from 'react-native-reanimated';
- 
+-
 -import { ThemedView } from '@/modules/ui/components/themed-view';
 -import { useColorScheme } from '@/modules/ui/providers/use-color-scheme';
 -import { useThemeColor } from '@/modules/ui/providers/use-theme-color';
- 
- const HEADER_HEIGHT = 250;
- 
-@@ -33,49 +25,3 @@
-   headerImage: ReactElement;
-   headerBackgroundColor: { dark: string; light: string };
- }>;
+-
+-const HEADER_HEIGHT = 250;
+-
+-const styles = StyleSheet.create({
+-  container: {
+-    flex: 1,
+-  },
+-  header: {
+-    height: HEADER_HEIGHT,
+-    overflow: 'hidden',
+-  },
+-  content: {
+-    flex: 1,
+-    padding: 32,
+-    gap: 16,
+-    overflow: 'hidden',
+-  },
+-});
+-
+-type Props = PropsWithChildren<{
+-  headerImage: ReactElement;
+-  headerBackgroundColor: { dark: string; light: string };
+-}>;
 -
 -export default function ParallaxScrollView({
 -  children,
@@ -171,6 +378,204 @@ diff --git a/apps/mobile/src/modules/ui/theme.constants.ts b/apps/mobile/src/mod
 -    mono: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
 -  },
 -});
+diff --git a/apps/papra-client/src/locales/ca.dictionary.ts b/apps/papra-client/src/locales/ca.dictionary.ts
+--- a/apps/papra-client/src/locales/ca.dictionary.ts
++++ b/apps/papra-client/src/locales/ca.dictionary.ts
+@@ -388,7 +388,6 @@
+   'documents.list.table.headers.file-name': 'Nom del fitxer',
+   'documents.list.table.headers.document-date': 'Data',
+   'documents.list.table.headers.created': 'Creat',
+-  'documents.list.table.headers.deleted': 'Suprimit',
+   'documents.list.table.headers.actions': 'Accions',
+   'documents.list.table.headers.tags': 'Etiquetes',
+   'documents.list.search.placeholder': 'Cerca documents...',
+diff --git a/apps/papra-client/src/locales/de.dictionary.ts b/apps/papra-client/src/locales/de.dictionary.ts
+--- a/apps/papra-client/src/locales/de.dictionary.ts
++++ b/apps/papra-client/src/locales/de.dictionary.ts
+@@ -370,7 +370,6 @@
+   'documents.list.no-results': 'Keine Dokumente gefunden',
+   'documents.list.table.headers.file-name': 'Dateiname',
+   'documents.list.table.headers.created': 'Erstellt am',
+-  'documents.list.table.headers.deleted': 'Gelöscht am',
+   'documents.list.table.headers.actions': 'Aktionen',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Dokumente durchsuchen...',
+diff --git a/apps/papra-client/src/locales/el.dictionary.ts b/apps/papra-client/src/locales/el.dictionary.ts
+--- a/apps/papra-client/src/locales/el.dictionary.ts
++++ b/apps/papra-client/src/locales/el.dictionary.ts
+@@ -360,7 +360,6 @@
+   'documents.list.no-results': 'Δεν βρέθηκαν έγγραφα',
+   'documents.list.table.headers.file-name': 'Όνομα αρχείου',
+   'documents.list.table.headers.created': 'Ημερομηνία δημιουργίας',
+-  'documents.list.table.headers.deleted': 'Ημερομηνία διαγραφής',
+   'documents.list.table.headers.actions': 'Ενέργειες',
+   'documents.list.table.headers.tags': 'Ετικέτες',
+   'documents.list.search.placeholder': 'Αναζήτηση εγγράφων...',
+diff --git a/apps/papra-client/src/locales/en.dictionary.ts b/apps/papra-client/src/locales/en.dictionary.ts
+--- a/apps/papra-client/src/locales/en.dictionary.ts
++++ b/apps/papra-client/src/locales/en.dictionary.ts
+@@ -372,7 +372,6 @@
+   'documents.list.table.headers.file-name': 'File name',
+   'documents.list.table.headers.document-date': 'Date',
+   'documents.list.table.headers.created': 'Created',
+-  'documents.list.table.headers.deleted': 'Deleted',
+   'documents.list.table.headers.actions': 'Actions',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Search documents...',
+diff --git a/apps/papra-client/src/locales/es.dictionary.ts b/apps/papra-client/src/locales/es.dictionary.ts
+--- a/apps/papra-client/src/locales/es.dictionary.ts
++++ b/apps/papra-client/src/locales/es.dictionary.ts
+@@ -365,7 +365,6 @@
+   'documents.list.no-results': 'No se encontraron documentos',
+   'documents.list.table.headers.file-name': 'Nombre de archivo',
+   'documents.list.table.headers.created': 'Creado el',
+-  'documents.list.table.headers.deleted': 'Eliminado el',
+   'documents.list.table.headers.actions': 'Acciones',
+   'documents.list.table.headers.tags': 'Etiquetas',
+   'documents.list.search.placeholder': 'Buscar documentos...',
+diff --git a/apps/papra-client/src/locales/fr.dictionary.ts b/apps/papra-client/src/locales/fr.dictionary.ts
+--- a/apps/papra-client/src/locales/fr.dictionary.ts
++++ b/apps/papra-client/src/locales/fr.dictionary.ts
+@@ -366,7 +366,6 @@
+   'documents.list.no-results': 'Aucun document trouvé',
+   'documents.list.table.headers.file-name': 'Nom du fichier',
+   'documents.list.table.headers.created': 'Créé le',
+-  'documents.list.table.headers.deleted': 'Supprimé le',
+   'documents.list.table.headers.actions': 'Actions',
+   'documents.list.table.headers.tags': 'Étiquettes',
+   'documents.list.search.placeholder': 'Rechercher des documents...',
+diff --git a/apps/papra-client/src/locales/hu.dictionary.ts b/apps/papra-client/src/locales/hu.dictionary.ts
+--- a/apps/papra-client/src/locales/hu.dictionary.ts
++++ b/apps/papra-client/src/locales/hu.dictionary.ts
+@@ -368,7 +368,6 @@
+   'documents.list.table.headers.file-name': 'Fájlnév',
+   'documents.list.table.headers.document-date': 'Dátum',
+   'documents.list.table.headers.created': 'Létrehozva',
+-  'documents.list.table.headers.deleted': 'Törölve',
+   'documents.list.table.headers.actions': 'Műveletek',
+   'documents.list.table.headers.tags': 'Címkék',
+   'documents.list.search.placeholder': 'Dokumentumok keresése...',
+diff --git a/apps/papra-client/src/locales/it.dictionary.ts b/apps/papra-client/src/locales/it.dictionary.ts
+--- a/apps/papra-client/src/locales/it.dictionary.ts
++++ b/apps/papra-client/src/locales/it.dictionary.ts
+@@ -365,7 +365,6 @@
+   'documents.list.no-results': 'Nessun documento trovato',
+   'documents.list.table.headers.file-name': 'Nome file',
+   'documents.list.table.headers.created': 'Creato il',
+-  'documents.list.table.headers.deleted': 'Eliminato il',
+   'documents.list.table.headers.actions': 'Azioni',
+   'documents.list.table.headers.tags': 'Tag',
+   'documents.list.search.placeholder': 'Cerca documenti...',
+diff --git a/apps/papra-client/src/locales/ko.dictionary.ts b/apps/papra-client/src/locales/ko.dictionary.ts
+--- a/apps/papra-client/src/locales/ko.dictionary.ts
++++ b/apps/papra-client/src/locales/ko.dictionary.ts
+@@ -369,7 +369,6 @@
+   'documents.list.table.headers.file-name': '파일명',
+   'documents.list.table.headers.document-date': '문서 날짜',
+   'documents.list.table.headers.created': '등록일',
+-  'documents.list.table.headers.deleted': '삭제일',
+   'documents.list.table.headers.actions': '작업',
+   'documents.list.table.headers.tags': '태그',
+   'documents.list.search.placeholder': '문서 검색...',
+diff --git a/apps/papra-client/src/locales/nl.dictionary.ts b/apps/papra-client/src/locales/nl.dictionary.ts
+--- a/apps/papra-client/src/locales/nl.dictionary.ts
++++ b/apps/papra-client/src/locales/nl.dictionary.ts
+@@ -364,7 +364,6 @@
+   'documents.list.no-results': 'Geen documenten gevonden',
+   'documents.list.table.headers.file-name': 'Bestandsnaam',
+   'documents.list.table.headers.created': 'Aangemaakt op',
+-  'documents.list.table.headers.deleted': 'Verwijderd op',
+   'documents.list.table.headers.actions': 'Acties',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Zoek documenten...',
+diff --git a/apps/papra-client/src/locales/pl.dictionary.ts b/apps/papra-client/src/locales/pl.dictionary.ts
+--- a/apps/papra-client/src/locales/pl.dictionary.ts
++++ b/apps/papra-client/src/locales/pl.dictionary.ts
+@@ -358,7 +358,6 @@
+   'documents.list.no-results': 'Nie znaleziono dokumentów',
+   'documents.list.table.headers.file-name': 'Nazwa pliku',
+   'documents.list.table.headers.created': 'Utworzono',
+-  'documents.list.table.headers.deleted': 'Usunięto',
+   'documents.list.table.headers.actions': 'Akcje',
+   'documents.list.table.headers.tags': 'Tagi',
+   'documents.list.search.placeholder': 'Szukaj dokumentów...',
+diff --git a/apps/papra-client/src/locales/pt-BR.dictionary.ts b/apps/papra-client/src/locales/pt-BR.dictionary.ts
+--- a/apps/papra-client/src/locales/pt-BR.dictionary.ts
++++ b/apps/papra-client/src/locales/pt-BR.dictionary.ts
+@@ -360,7 +360,6 @@
+   'documents.list.no-results': 'Nenhum documento encontrado',
+   'documents.list.table.headers.file-name': 'Nome do arquivo',
+   'documents.list.table.headers.created': 'Criado em',
+-  'documents.list.table.headers.deleted': 'Excluído em',
+   'documents.list.table.headers.actions': 'Ações',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Buscar documentos...',
+diff --git a/apps/papra-client/src/locales/pt.dictionary.ts b/apps/papra-client/src/locales/pt.dictionary.ts
+--- a/apps/papra-client/src/locales/pt.dictionary.ts
++++ b/apps/papra-client/src/locales/pt.dictionary.ts
+@@ -369,7 +369,6 @@
+   'documents.list.no-results': 'Nenhum documento encontrado',
+   'documents.list.table.headers.file-name': 'Nome do ficheiro',
+   'documents.list.table.headers.created': 'Criado em',
+-  'documents.list.table.headers.deleted': 'Eliminado em',
+   'documents.list.table.headers.actions': 'Ações',
+   'documents.list.table.headers.tags': 'Etiquetas',
+   'documents.list.search.placeholder': 'Procurar documentos...',
+diff --git a/apps/papra-client/src/locales/ro.dictionary.ts b/apps/papra-client/src/locales/ro.dictionary.ts
+--- a/apps/papra-client/src/locales/ro.dictionary.ts
++++ b/apps/papra-client/src/locales/ro.dictionary.ts
+@@ -362,7 +362,6 @@
+   'documents.list.no-results': 'Nu au fost găsite documente',
+   'documents.list.table.headers.file-name': 'Nume fișier',
+   'documents.list.table.headers.created': 'Creat la',
+-  'documents.list.table.headers.deleted': 'Șters la',
+   'documents.list.table.headers.actions': 'Acțiuni',
+   'documents.list.table.headers.tags': 'Etichete',
+   'documents.list.search.placeholder': 'Caută documente...',
+diff --git a/apps/papra-client/src/locales/ru.dictionary.ts b/apps/papra-client/src/locales/ru.dictionary.ts
+--- a/apps/papra-client/src/locales/ru.dictionary.ts
++++ b/apps/papra-client/src/locales/ru.dictionary.ts
+@@ -357,7 +357,6 @@
+   'documents.list.no-results': 'Документы не найдены',
+   'documents.list.table.headers.file-name': 'Имя файла',
+   'documents.list.table.headers.created': 'Создан',
+-  'documents.list.table.headers.deleted': 'Удалён',
+   'documents.list.table.headers.actions': 'Действия',
+   'documents.list.table.headers.tags': 'Теги',
+   'documents.list.search.placeholder': 'Поиск документов...',
+diff --git a/apps/papra-client/src/locales/sk.dictionary.ts b/apps/papra-client/src/locales/sk.dictionary.ts
+--- a/apps/papra-client/src/locales/sk.dictionary.ts
++++ b/apps/papra-client/src/locales/sk.dictionary.ts
+@@ -371,7 +371,6 @@
+   'documents.list.table.headers.file-name': 'Názov súboru',
+   'documents.list.table.headers.document-date': 'Dátum',
+   'documents.list.table.headers.created': 'Vytvorené',
+-  'documents.list.table.headers.deleted': 'Odstránené',
+   'documents.list.table.headers.actions': 'Akcie',
+   'documents.list.table.headers.tags': 'Štítky',
+   'documents.list.search.placeholder': 'Hľadať dokumenty...',
+diff --git a/apps/papra-client/src/locales/sv.dictionary.ts b/apps/papra-client/src/locales/sv.dictionary.ts
+--- a/apps/papra-client/src/locales/sv.dictionary.ts
++++ b/apps/papra-client/src/locales/sv.dictionary.ts
+@@ -361,7 +361,6 @@
+   'documents.list.no-results': 'Inga dokument hittades',
+   'documents.list.table.headers.file-name': 'Filnamn',
+   'documents.list.table.headers.created': 'Skapad',
+-  'documents.list.table.headers.deleted': 'Raderad',
+   'documents.list.table.headers.actions': 'Åtgärder',
+   'documents.list.table.headers.tags': 'Taggar',
+   'documents.list.search.placeholder': 'Sök dokument...',
+diff --git a/apps/papra-client/src/locales/zh.dictionary.ts b/apps/papra-client/src/locales/zh.dictionary.ts
+--- a/apps/papra-client/src/locales/zh.dictionary.ts
++++ b/apps/papra-client/src/locales/zh.dictionary.ts
+@@ -337,7 +337,6 @@
+   'documents.list.no-results': '未找到文档',
+   'documents.list.table.headers.file-name': '文件名',
+   'documents.list.table.headers.created': '创建时间',
+-  'documents.list.table.headers.deleted': '删除时间',
+   'documents.list.table.headers.actions': '操作',
+   'documents.list.table.headers.tags': '标签',
+   'documents.list.search.placeholder': '搜索文档...',
 diff --git a/apps/papra-client/src/modules/demo/demo.storage.models.ts b/apps/papra-client/src/modules/demo/demo.storage.models.ts
 --- a/apps/papra-client/src/modules/demo/demo.storage.models.ts
 +++ b/apps/papra-client/src/modules/demo/demo.storage.models.ts
