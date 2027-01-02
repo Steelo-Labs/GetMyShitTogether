@@ -1542,7 +1542,7 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 +  return { response };
 +}
 +
-+async function makeResponse3(text: string) {
++async function makeResponse3(text: '/api/admin/organizations/org_123456789012345678901234/members' | '/api/admin/organizations/org_123456789012345678901234/intake-emails' | '/api/admin/organizations/org_123456789012345678901234/webhooks' | '/api/admin/organizations/org_123456789012345678901234/stats') {
 +  const { db } = await createInMemoryDatabase({
 +    organizations: [{ id: 'org_123456789012345678901234', name: 'Test Organization' }],
 +  });
@@ -1559,7 +1559,7 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 +  return { response };
 +}
 +
-+async function makeResponse4(text: string) {
++async function makeResponse4(text: '/api/admin/organizations/org_123456789012345678901234' | '/api/admin/organizations/org_123456789012345678901234/stats') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' }],
 +    userRoles: [{ userId: 'usr_admin', role: 'admin' }],
@@ -2324,7 +2324,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
  import { ORGANIZATION_ROLES } from '../../../organizations/organizations.constants';
  import { usersTable } from '../../../users/users.table';
  
-+async function makeResponse(id: 'usr_regular' | 'usr_abcdefghijklmnopqrstuvwx', text: string) {
++async function makeResponse(id: 'usr_regular' | 'usr_abcdefghijklmnopqrstuvwx', text: '/api/admin/users' | '/api/admin/users?search=admin' | '/api/admin/users?search=usr_abcdefghijklmnopqrstuvwx') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [
 +      { id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' },
@@ -2387,7 +2387,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 +  return { response };
 +}
 +
-+async function makeApp(id: 'usr_regular' | 'usr_target', email: string) {
++async function makeApp(id: 'usr_regular' | 'usr_target', email: 'user@example.com' | 'target@example.com') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id, email }],
 +  });
@@ -2963,7 +2963,7 @@ diff --git a/apps/papra-server/src/modules/app/middlewares/timeout.middleware.te
  import { registerErrorMiddleware } from './errors.middleware';
  import { createTimeoutMiddleware } from './timeout.middleware';
 +
-+function setUp(route: string) {
++function setUp(route: '/api/upload/:id' | '/api/organizations/:orgId/documents') {
 +  const config = overrideConfig({
 +    server: {
 +      defaultRouteTimeoutMs: 50,
@@ -3265,7 +3265,7 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.t
  import { isUniqueConstraintError } from '../shared/db/constraints.models';
  import { customPropertyDefinitionsTable } from './custom-properties.table';
  
-+async function setUp(name: string, key: string) {
++async function setUp(name: string, key: 'other-key' | 'definition-1') {
 +  const { db } = await createInMemoryDatabase({
 +    organizations: [
 +      { id: 'org_111111111111111111111111', name: 'Test Org' },
@@ -4940,7 +4940,7 @@ diff --git a/apps/papra-server/src/modules/documents/document-search/events/sync
 +  return { eventServices, documentSearchServices };
 +}
 +
-+function setUp(name: string, originalName: string, content: string) {
++function setUp(name: string, originalName: 'test-document.pdf' | 'updated-document.pdf', content: string) {
 +  const { eventServices, documentSearchServices } = setUpDocumentSearchServices();
 +
 +  const document: Document = {
@@ -6253,7 +6253,7 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
    softDeleteOrganization,
  } from './organizations.usecases';
  
-+async function setUp(id: string, email: string, name: string) {
++async function setUp(id: 'user-1' | 'usr_1', email: 'user-1@example.com' | 'owner@example.com', name: string) {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id, email }],
 +    organizations: [{ id: 'organization-1', name }],
@@ -6307,7 +6307,7 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 +  return { deletedFiles, documentsStorageService };
 +}
 +
-+async function setUpDocumentsStorageService(name: string, text: string, text2: string) {
++async function setUpDocumentsStorageService(name: string, text: '2025-10-05' | '2025-11-01', text2: '2025-11-04' | '2025-12-01') {
 +  const { logger } = createTestLogger();
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_1', email: 'owner@example.com' }],
@@ -6646,7 +6646,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
    reverifyUserClaimedPlanEntitlements,
  } from './plan-entitlements.usecases';
  
-+async function makeDb(source: 'admin' | 'user-claim', text: string, text2: string) {
++async function makeDb(source: 'admin' | 'user-claim', text: '2026-01-01T00:00:00Z' | '2026-05-01T00:00:00Z', text2: '2026-02-01T00:00:00Z' | '2026-06-10T00:00:00Z' | '2026-07-10T00:00:00Z' | '2026-06-03T00:00:00Z') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 +    planEntitlements: [
@@ -6688,7 +6688,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 +  return { planEntitlementsRepository };
 +}
 +
-+async function makeDb2(source: 'admin' | 'user-claim', text: string, text2: string) {
++async function makeDb2(source: 'admin' | 'user-claim', text: '2026-04-01T00:00:00Z' | '2026-05-01T00:00:00Z', text2: '2026-05-01T00:00:00Z' | '2026-06-10T00:00:00Z') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [
 +      { id: 'usr_1', email: 'user-1@example.com' },
@@ -7428,7 +7428,7 @@ diff --git a/apps/papra-server/src/modules/tagging-rules/tagging-rules.usecases.
  import { createTaggingRulesRepository } from './tagging-rules.repository';
  import { applyTaggingRules, applyTaggingRuleToExistingDocuments } from './tagging-rules.usecases';
  
-+async function makeDocumentTags(name: string, conditionMatchMode: 'any' | 'all', value: string) {
++async function makeDocumentTags(name: string, conditionMatchMode: 'any' | 'all', value: 'Receipt' | '2024') {
 +  const { db } = await createInMemoryDatabase({
 +    organizations: [{ id: 'org_1', name: 'Org 1' }],
 +    tags: [
