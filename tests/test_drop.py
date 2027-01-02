@@ -430,3 +430,112 @@ def test_what_only_another_one_of_them_brings_in_can_go_in_the_same_draft(tmp_pa
     got = drop.draft(v, [{"path": p, "line": 0, "name": "", "kind": "file"} for p in ("src/beds.ts", "src/old.ts")])
     assert (got["in"], got["out"]) == ([0, 1], [])
     assert put(tmp_path / "r", got).keys() == {"package.json", "src/index.ts"}
+
+
+def test_what_only_it_used_in_the_same_file_goes_too_and_then_the_file(tmp_path):
+    _, got, now = gone(
+        tmp_path,
+        START
+        | {
+            "src/index.ts": "import { water } from './beds';\nwater();\n",
+            "src/beds.ts": "import Soil, { dig } from './soil';\n\ntype Props = { deep: number };\n\nexport function water() { return dig; }\n\nexport function mow(p: Props) { return new Soil(p.deep); }\n",
+            "src/soil.ts": "export default class Soil {}\nexport const dig = 1;\n",
+            "src/lawn.ts": "import { sheet } from 'elsewhere';\n\nconst styles = sheet({ green: 1 });\n\ntype Props = { high: number };\n\nexport function Lawn(p: Props) { return [styles.green, p.high]; }\n",
+        },
+    )
+    assert now["src/beds.ts"] == "import { dig } from './soil';\n\nexport function water() { return dig; }\n"
+    assert "src/lawn.ts" not in now
+
+
+def test_a_file_that_a_test_loads_stays_when_it_is_empty(tmp_path):
+    _, got, now = gone(
+        tmp_path,
+        START
+        | {
+            "src/index.ts": "console.log(1);\n",
+            "src/lawn.ts": "import { sheet } from 'elsewhere';\n\nexport function lawn() { return sheet; }\n",
+            "src/lawn.test.ts": "import './lawn';\ntest('it loads', () => {});\n",
+        },
+    )
+    assert "src/lawn.ts" in now
+
+
+WORDS = {
+    "src/index.ts": "import { t } from './t';\nimport { bed } from './beds';\nbed();\nt('beds.title');\n",
+    "src/t.ts": "import { words } from './en';\nexport const t = (key: string) => words[key];\n",
+    "src/beds.ts": "import { t } from './t';\nexport const bed = () => t('beds.title');\nexport const mow = () => t('beds.mow.title');\n",
+    "src/en.ts": "export const words = {\n  'beds.title': 'Beds',\n  'beds.mow.title':\n    \"Mow it, don't wait\",\n  'beds.end': 'End',\n};\n",
+    "locales/nl.json": '{\n  "beds.title": "Perken",\n  "beds.mow.title": "Maaien"\n}\n',
+}
+
+
+def test_a_text_that_only_it_showed_goes_in_every_language(tmp_path):
+    _, got, now = gone(tmp_path, START | WORDS)
+    assert now["src/en.ts"] == "export const words = {\n  'beds.title': 'Beds',\n  'beds.end': 'End',\n};\n"
+    assert json.loads(now["locales/nl.json"]) == {"beds.title": "Perken"}
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        "import { t } from './t';\nexport const one = (x: string) => t(`beds.${x}.title`);\none('mow');\n",
+        "// beds.mow.title is for the printer\nconsole.log(2);\n",
+    ],
+)
+def test_a_text_that_somebody_may_still_ask_for_stays(tmp_path, more):
+    files = START | WORDS | {"src/more.ts": more}
+    files["src/index.ts"] += "import './more';\n"
+    _, got, now = gone(tmp_path, files)
+    assert "mow = " not in now["src/beds.ts"]
+    assert "beds.mow.title" in now["src/en.ts"] and "beds.mow.title" in now["locales/nl.json"]
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"src/more.ts": "import { t } from './t';\nexport const one = (x: string) => t(`${x}.title`);\none('a');\n"},
+        {"src/more.ts": "import { t } from './t';\nexport const one = (x: string) => t('beds.' + x);\none('a');\n"},
+        {"src/more.ts": "import { t } from './t';\nt('beds.mow.title.long');\n"},
+        {"data/needs.json": '{\n  "beds.title": "2",\n  "beds.mow.title": "1"\n}\n'},
+        {"locales/fr.json": '{\n  "beds": "x",\n  "beds.mow.title": "a", "b": "c"\n}\n'},  # two in a line
+    ],
+)
+def test_a_text_stays_when_its_key_can_be_made_or_its_list_is_not_certain(tmp_path, more):
+    files = START | WORDS | more
+    files["src/index.ts"] += "import './more';\n" if "src/more.ts" in more else ""
+    _, got, now = gone(tmp_path, files)
+    assert "mow = " not in now["src/beds.ts"] and not got["texts"]
+    assert all(now[p] == files[p] for p in files if p.startswith("locales/") or p in ("src/en.ts", "data/needs.json"))
+
+
+def test_a_text_for_one_and_for_many_stays(tmp_path):
+    files = {p: t.replace("beds.mow.title", "beds.mow.title_one") for p, t in (START | WORDS).items()}
+    _, got, now = gone(tmp_path, files)
+    assert "mow = " not in now["src/beds.ts"] and now["locales/nl.json"] == files["locales/nl.json"]
+
+
+def test_two_texts_go_when_one_key_is_a_part_of_the_other(tmp_path):
+    files = START | WORDS
+    files["src/beds.ts"] = files["src/beds.ts"].replace(
+        "t('beds.mow.title')", "[t('beds.mow.title'), t('beds.mow.title.long')]"
+    )
+    files["locales/nl.json"] = files["locales/nl.json"].replace(
+        'Maaien"', 'Maaien",\n  "beds.mow.title.long": "Gras maaien"'
+    )
+    _, got, now = gone(tmp_path, files)
+    assert json.loads(now["locales/nl.json"]) == {"beds.title": "Perken"} and len(got["texts"]) == 2
+
+
+def test_the_last_text_of_a_list_goes_and_the_list_can_still_be_read(tmp_path):
+    files = START | WORDS | {"locales/nl.json": '{\n  "beds.title": "Perken",\n\n  "beds.mow.title": "Maaien"\n}\n'}
+    _, got, now = gone(tmp_path, files)
+    assert json.loads(now["locales/nl.json"]) == {"beds.title": "Perken"} and got["texts"] == [["beds.mow.title", 2]]
+
+
+def test_what_a_list_hands_on_under_another_name_stays(tmp_path):
+    files = START | {
+        "src/index.ts": "import { water, type Deep } from './beds';\nexport const at: Deep = water();\n",
+        "src/beds.ts": "type Props = { deep: number };\n\nexport function water() {}\n\nexport function mow(p: Props) { return p; }\n\nexport { Props as Deep };\n",
+    }
+    _, got, now = gone(tmp_path, files)
+    assert "type Props" in now["src/beds.ts"]

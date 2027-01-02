@@ -784,6 +784,8 @@ def _js_tidy(text: str, some_names) -> str:
             if left and len(left) < len(some):
                 inside = "{" + ",".join(left).rstrip() + (",\n}" if "\n" in braces[1] else " }")
                 new = f"import {m[1][: braces.start()]}{inside} from {m[2]}{m[3]}{m[2]}{m[4]}"
+            elif some and len(left) == len(some) and before == n:
+                new = f"import {braces[0]} from {m[2]}{m[3]}{m[2]}{m[4]}"
             elif len(left) < len(some) and before not in ("", "type"):
                 new = f"import {before} from {m[2]}{m[3]}{m[2]}{m[4]}"
             elif len(left) < len(some) or not some and "," not in m[1]:

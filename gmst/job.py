@@ -749,6 +749,6 @@ def patch(job: dict, v: drop.Version | None = None) -> dict | None:
         return None
     v = v or drop.Version(job["repo"]["path"], job["repo"].get("commit") or job["repo"]["version"])
     if job["kind"] != "off":
-        return drop.draft(v, job["items"])
+        return drop.draft(v, job["items"], stays=keep.stays(v.repo, v.commit))
     some = [x for x in job["items"] if any(y[1] == "only" for y in x["at"])]
     return drop.let_run(v, some) if some else None
