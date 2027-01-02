@@ -1,0 +1,2527 @@
+diff --git a/apps/mobile/src/modules/documents/components/import-tab-button.tsx b/apps/mobile/src/modules/documents/components/import-tab-button.tsx
+deleted file mode 100644
+index 0dcdb75..0000000
+--- a/apps/mobile/src/modules/documents/components/import-tab-button.tsx
++++ /dev/null
+@@ -1,64 +0,0 @@
+-import type { BottomTabBarButtonProps } from '@react-navigation/bottom-tabs';
+-import * as Haptics from 'expo-haptics';
+-import { useState } from 'react';
+-import { Pressable, StyleSheet, View } from 'react-native';
+-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+-import { ImportDrawer } from '@/modules/documents/components/import-drawer';
+-import { Icon } from '@/modules/ui/components/icon';
+-import { useThemeColor } from '@/modules/ui/providers/use-theme-color';
+-
+-const styles = StyleSheet.create({
+-  container: {
+-    flex: 1,
+-    justifyContent: 'center',
+-    alignItems: 'center',
+-  },
+-  button: {
+-    width: 56,
+-    height: 56,
+-    borderRadius: 28,
+-    justifyContent: 'center',
+-    alignItems: 'center',
+-    shadowColor: '#000',
+-    shadowOffset: {
+-      width: 0,
+-      height: 2,
+-    },
+-    shadowOpacity: 0.25,
+-    shadowRadius: 3.84,
+-    elevation: 5,
+-  },
+-});
+-
+-export function ImportTabButton(props: BottomTabBarButtonProps) {
+-  const [isDrawerVisible, setIsDrawerVisible] = useState(false);
+-  const themeColors = useThemeColor();
+-  const insets = useSafeAreaInsets();
+-
+-  const handlePress = () => {
+-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+-    setIsDrawerVisible(true);
+-  };
+-
+-  return (
+-    <>
+-      <Pressable onPress={handlePress} style={[styles.container, props.style]}>
+-        <View
+-          style={[
+-            styles.button,
+-            { backgroundColor: themeColors.primary, marginBottom: 20 + insets.bottom },
+-          ]}
+-        >
+-          <Icon
+-            name="plus"
+-            size={32}
+-            color={themeColors.primaryForeground}
+-            style={{ height: 32 }}
+-          />
+-        </View>
+-      </Pressable>
+-
+-      <ImportDrawer visible={isDrawerVisible} onClose={() => setIsDrawerVisible(false)} />
+-    </>
+-  );
+-}
+diff --git a/apps/mobile/src/modules/i18n/locales.ts b/apps/mobile/src/modules/i18n/locales.ts
+index 117830d..dfe16cb 100644
+--- a/apps/mobile/src/modules/i18n/locales.ts
++++ b/apps/mobile/src/modules/i18n/locales.ts
+@@ -1,4 +1,3 @@
+-import type { PartialMessages } from './i18n.types';
+ import { de } from './translations/de';
+ import { en } from './translations/en';
+ import { es } from './translations/es';
+@@ -41,5 +40,3 @@ export type LocaleRecord<Default, NonDefault = Default> = Partial<
+   Record<NonDefaultLocaleKey, NonDefault>
+ > &
+   Record<DefaultLocaleKey, Default>;
+-
+-export type LocaleTranslationsRecord<T> = LocaleRecord<T, PartialMessages<T>>;
+diff --git a/apps/mobile/src/modules/ui/components/collapsible.tsx b/apps/mobile/src/modules/ui/components/collapsible.tsx
+deleted file mode 100644
+index ff55dc3..0000000
+--- a/apps/mobile/src/modules/ui/components/collapsible.tsx
++++ /dev/null
+@@ -1,46 +0,0 @@
+-import type { PropsWithChildren } from 'react';
+-import { useState } from 'react';
+-import { StyleSheet, TouchableOpacity } from 'react-native';
+-
+-import { IconSymbol } from '@/modules/ui/components/icon-symbol';
+-import { ThemedText } from '@/modules/ui/components/themed-text';
+-import { ThemedView } from '@/modules/ui/components/themed-view';
+-import { useThemeColor } from '@/modules/ui/providers/use-theme-color';
+-
+-const styles = StyleSheet.create({
+-  heading: {
+-    flexDirection: 'row',
+-    alignItems: 'center',
+-    gap: 6,
+-  },
+-  content: {
+-    marginTop: 6,
+-    marginLeft: 24,
+-  },
+-});
+-
+-export function Collapsible({ children, title }: PropsWithChildren & { title: string }) {
+-  const [isOpen, setIsOpen] = useState(false);
+-  const colors = useThemeColor();
+-
+-  return (
+-    <ThemedView>
+-      <TouchableOpacity
+-        style={styles.heading}
+-        onPress={() => setIsOpen((value) => !value)}
+-        activeOpacity={0.8}
+-      >
+-        <IconSymbol
+-          name="chevron.right"
+-          size={18}
+-          weight="medium"
+-          color={colors.foreground}
+-          style={{ transform: [{ rotate: isOpen ? '90deg' : '0deg' }] }}
+-        />
+-
+-        <ThemedText type="defaultSemiBold">{title}</ThemedText>
+-      </TouchableOpacity>
+-      {isOpen && <ThemedView style={styles.content}>{children}</ThemedView>}
+-    </ThemedView>
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/components/external-link.tsx b/apps/mobile/src/modules/ui/components/external-link.tsx
+deleted file mode 100644
+index 33a587f..0000000
+--- a/apps/mobile/src/modules/ui/components/external-link.tsx
++++ /dev/null
+@@ -1,20 +0,0 @@
+-import type { Href } from 'expo-router';
+-import type { ComponentProps } from 'react';
+-import { Link } from 'expo-router';
+-import { openBrowserAsync, WebBrowserPresentationStyle } from 'expo-web-browser';
+-
+-type Props = Omit<ComponentProps<typeof Link>, 'href'> & { href: Href & string };
+-
+-export function ExternalLink({ href, ...rest }: Props) {
+-  return (
+-    <Link
+-      target="_blank"
+-      {...rest}
+-      href={href}
+-      onPress={async (event) => {
+-        event.preventDefault();
+-        await openBrowserAsync(href, { presentationStyle: WebBrowserPresentationStyle.AUTOMATIC });
+-      }}
+-    />
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/components/hello-wave.tsx b/apps/mobile/src/modules/ui/components/hello-wave.tsx
+deleted file mode 100644
+index 4f16865..0000000
+--- a/apps/mobile/src/modules/ui/components/hello-wave.tsx
++++ /dev/null
+@@ -1,20 +0,0 @@
+-import Animated from 'react-native-reanimated';
+-
+-export function HelloWave() {
+-  return (
+-    <Animated.Text
+-      style={{
+-        fontSize: 28,
+-        lineHeight: 32,
+-        marginTop: -6,
+-        animationName: {
+-          '50%': { transform: [{ rotate: '25deg' }] },
+-        },
+-        animationIterationCount: 4,
+-        animationDuration: '300ms',
+-      }}
+-    >
+-      👋
+-    </Animated.Text>
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/components/icon-symbol.ios.tsx b/apps/mobile/src/modules/ui/components/icon-symbol.ios.tsx
+deleted file mode 100644
+index 2b25b58..0000000
+--- a/apps/mobile/src/modules/ui/components/icon-symbol.ios.tsx
++++ /dev/null
+@@ -1,33 +0,0 @@
+-import type { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+-import type { StyleProp, ViewStyle } from 'react-native';
+-import { SymbolView } from 'expo-symbols';
+-
+-export function IconSymbol({
+-  name,
+-  size = 24,
+-  color,
+-  style,
+-  weight = 'regular',
+-}: {
+-  name: SymbolViewProps['name'];
+-  size?: number;
+-  color: string;
+-  style?: StyleProp<ViewStyle>;
+-  weight?: SymbolWeight;
+-}) {
+-  return (
+-    <SymbolView
+-      weight={weight}
+-      tintColor={color}
+-      resizeMode="scaleAspectFit"
+-      name={name}
+-      style={[
+-        {
+-          width: size,
+-          height: size,
+-        },
+-        style,
+-      ]}
+-    />
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/components/icon-symbol.tsx b/apps/mobile/src/modules/ui/components/icon-symbol.tsx
+deleted file mode 100644
+index 5286066..0000000
+--- a/apps/mobile/src/modules/ui/components/icon-symbol.tsx
++++ /dev/null
+@@ -1,41 +0,0 @@
+-// Fallback for using MaterialIcons on Android and web.
+-
+-import type { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+-import type { ComponentProps } from 'react';
+-import type { OpaqueColorValue, StyleProp, TextStyle } from 'react-native';
+-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+-
+-type IconMapping = Record<SymbolViewProps['name'], ComponentProps<typeof MaterialIcons>['name']>;
+-type IconSymbolName = keyof typeof MAPPING;
+-
+-/**
+- * Add your SF Symbols to Material Icons mappings here.
+- * - see Material Icons in the [Icons Directory](https://icons.expo.fyi).
+- * - see SF Symbols in the [SF Symbols](https://developer.apple.com/sf-symbols/) app.
+- */
+-const MAPPING = {
+-  'house.fill': 'home',
+-  'paperplane.fill': 'send',
+-  'chevron.left.forwardslash.chevron.right': 'code',
+-  'chevron.right': 'chevron-right',
+-} as IconMapping;
+-
+-/**
+- * An icon component that uses native SF Symbols on iOS, and Material Icons on Android and web.
+- * This ensures a consistent look across platforms, and optimal resource usage.
+- * Icon `name`s are based on SF Symbols and require manual mapping to Material Icons.
+- */
+-export function IconSymbol({
+-  name,
+-  size = 24,
+-  color,
+-  style,
+-}: {
+-  name: IconSymbolName;
+-  size?: number;
+-  color: string | OpaqueColorValue;
+-  style?: StyleProp<TextStyle>;
+-  weight?: SymbolWeight;
+-}) {
+-  return <MaterialIcons color={color} size={size} name={MAPPING[name]} style={style} />;
+-}
+diff --git a/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx b/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx
+deleted file mode 100644
+index b3fb6b5..0000000
+--- a/apps/mobile/src/modules/ui/components/parallax-scroll-view.tsx
++++ /dev/null
+@@ -1,81 +0,0 @@
+-import type { PropsWithChildren, ReactElement } from 'react';
+-import { StyleSheet } from 'react-native';
+-import Animated, {
+-  interpolate,
+-  useAnimatedRef,
+-  useAnimatedStyle,
+-  useScrollOffset,
+-} from 'react-native-reanimated';
+-
+-import { ThemedView } from '@/modules/ui/components/themed-view';
+-import { useColorScheme } from '@/modules/ui/providers/use-color-scheme';
+-import { useThemeColor } from '@/modules/ui/providers/use-theme-color';
+-
+-const HEADER_HEIGHT = 250;
+-
+-const styles = StyleSheet.create({
+-  container: {
+-    flex: 1,
+-  },
+-  header: {
+-    height: HEADER_HEIGHT,
+-    overflow: 'hidden',
+-  },
+-  content: {
+-    flex: 1,
+-    padding: 32,
+-    gap: 16,
+-    overflow: 'hidden',
+-  },
+-});
+-
+-type Props = PropsWithChildren<{
+-  headerImage: ReactElement;
+-  headerBackgroundColor: { dark: string; light: string };
+-}>;
+-
+-export default function ParallaxScrollView({
+-  children,
+-  headerImage,
+-  headerBackgroundColor,
+-}: Props) {
+-  const colors = useThemeColor();
+-  const colorScheme = useColorScheme() ?? 'light';
+-  const scrollRef = useAnimatedRef<Animated.ScrollView>();
+-  const scrollOffset = useScrollOffset(scrollRef);
+-  const headerAnimatedStyle = useAnimatedStyle(() => {
+-    return {
+-      transform: [
+-        {
+-          translateY: interpolate(
+-            scrollOffset.value,
+-            [-HEADER_HEIGHT, 0, HEADER_HEIGHT],
+-            [-HEADER_HEIGHT / 2, 0, HEADER_HEIGHT * 0.75],
+-          ),
+-        },
+-        {
+-          scale: interpolate(scrollOffset.value, [-HEADER_HEIGHT, 0, HEADER_HEIGHT], [2, 1, 1]),
+-        },
+-      ],
+-    };
+-  });
+-
+-  return (
+-    <Animated.ScrollView
+-      ref={scrollRef}
+-      style={{ backgroundColor: colors.background, flex: 1 }}
+-      scrollEventThrottle={16}
+-    >
+-      <Animated.View
+-        style={[
+-          styles.header,
+-          { backgroundColor: headerBackgroundColor[colorScheme] },
+-          headerAnimatedStyle,
+-        ]}
+-      >
+-        {headerImage}
+-      </Animated.View>
+-      <ThemedView style={styles.content}>{children}</ThemedView>
+-    </Animated.ScrollView>
+-  );
+-}
+diff --git a/apps/mobile/src/modules/ui/theme.constants.ts b/apps/mobile/src/modules/ui/theme.constants.ts
+index 86ed460..0eaf907 100644
+--- a/apps/mobile/src/modules/ui/theme.constants.ts
++++ b/apps/mobile/src/modules/ui/theme.constants.ts
+@@ -3,8 +3,6 @@
+  * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+  */
+ 
+-import { Platform } from 'react-native';
+-
+ const lightColors = {
+   foreground: '#1c1a16',
+   background: '#f6f4f1',
+@@ -37,28 +35,3 @@ export const colors = {
+   light: lightColors,
+   dark: darkColors,
+ };
+-
+-export const Fonts = Platform.select({
+-  ios: {
+-    /** iOS `UIFontDescriptorSystemDesignDefault` */
+-    sans: 'system-ui',
+-    /** iOS `UIFontDescriptorSystemDesignSerif` */
+-    serif: 'ui-serif',
+-    /** iOS `UIFontDescriptorSystemDesignRounded` */
+-    rounded: 'ui-rounded',
+-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
+-    mono: 'ui-monospace',
+-  },
+-  default: {
+-    sans: 'normal',
+-    serif: 'serif',
+-    rounded: 'normal',
+-    mono: 'monospace',
+-  },
+-  web: {
+-    sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+-    serif: "Georgia, 'Times New Roman', serif",
+-    rounded: "'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif",
+-    mono: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+-  },
+-});
+diff --git a/apps/papra-client/src/locales/ca.dictionary.ts b/apps/papra-client/src/locales/ca.dictionary.ts
+index 4affe69..8b7a0b9 100644
+--- a/apps/papra-client/src/locales/ca.dictionary.ts
++++ b/apps/papra-client/src/locales/ca.dictionary.ts
+@@ -388,7 +388,6 @@ export const translations = {
+   'documents.list.table.headers.file-name': 'Nom del fitxer',
+   'documents.list.table.headers.document-date': 'Data',
+   'documents.list.table.headers.created': 'Creat',
+-  'documents.list.table.headers.deleted': 'Suprimit',
+   'documents.list.table.headers.actions': 'Accions',
+   'documents.list.table.headers.tags': 'Etiquetes',
+   'documents.list.search.placeholder': 'Cerca documents...',
+diff --git a/apps/papra-client/src/locales/de.dictionary.ts b/apps/papra-client/src/locales/de.dictionary.ts
+index 1131027..c3c0264 100644
+--- a/apps/papra-client/src/locales/de.dictionary.ts
++++ b/apps/papra-client/src/locales/de.dictionary.ts
+@@ -370,7 +370,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Keine Dokumente gefunden',
+   'documents.list.table.headers.file-name': 'Dateiname',
+   'documents.list.table.headers.created': 'Erstellt am',
+-  'documents.list.table.headers.deleted': 'Gelöscht am',
+   'documents.list.table.headers.actions': 'Aktionen',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Dokumente durchsuchen...',
+diff --git a/apps/papra-client/src/locales/el.dictionary.ts b/apps/papra-client/src/locales/el.dictionary.ts
+index a215a47..3c48717 100644
+--- a/apps/papra-client/src/locales/el.dictionary.ts
++++ b/apps/papra-client/src/locales/el.dictionary.ts
+@@ -360,7 +360,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Δεν βρέθηκαν έγγραφα',
+   'documents.list.table.headers.file-name': 'Όνομα αρχείου',
+   'documents.list.table.headers.created': 'Ημερομηνία δημιουργίας',
+-  'documents.list.table.headers.deleted': 'Ημερομηνία διαγραφής',
+   'documents.list.table.headers.actions': 'Ενέργειες',
+   'documents.list.table.headers.tags': 'Ετικέτες',
+   'documents.list.search.placeholder': 'Αναζήτηση εγγράφων...',
+diff --git a/apps/papra-client/src/locales/en.dictionary.ts b/apps/papra-client/src/locales/en.dictionary.ts
+index 9465055..4d1cc82 100644
+--- a/apps/papra-client/src/locales/en.dictionary.ts
++++ b/apps/papra-client/src/locales/en.dictionary.ts
+@@ -372,7 +372,6 @@ export const translations = {
+   'documents.list.table.headers.file-name': 'File name',
+   'documents.list.table.headers.document-date': 'Date',
+   'documents.list.table.headers.created': 'Created',
+-  'documents.list.table.headers.deleted': 'Deleted',
+   'documents.list.table.headers.actions': 'Actions',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Search documents...',
+diff --git a/apps/papra-client/src/locales/es.dictionary.ts b/apps/papra-client/src/locales/es.dictionary.ts
+index dc0d56b..58db15e 100644
+--- a/apps/papra-client/src/locales/es.dictionary.ts
++++ b/apps/papra-client/src/locales/es.dictionary.ts
+@@ -365,7 +365,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'No se encontraron documentos',
+   'documents.list.table.headers.file-name': 'Nombre de archivo',
+   'documents.list.table.headers.created': 'Creado el',
+-  'documents.list.table.headers.deleted': 'Eliminado el',
+   'documents.list.table.headers.actions': 'Acciones',
+   'documents.list.table.headers.tags': 'Etiquetas',
+   'documents.list.search.placeholder': 'Buscar documentos...',
+diff --git a/apps/papra-client/src/locales/fr.dictionary.ts b/apps/papra-client/src/locales/fr.dictionary.ts
+index d2aedc4..afbf9df 100644
+--- a/apps/papra-client/src/locales/fr.dictionary.ts
++++ b/apps/papra-client/src/locales/fr.dictionary.ts
+@@ -366,7 +366,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Aucun document trouvé',
+   'documents.list.table.headers.file-name': 'Nom du fichier',
+   'documents.list.table.headers.created': 'Créé le',
+-  'documents.list.table.headers.deleted': 'Supprimé le',
+   'documents.list.table.headers.actions': 'Actions',
+   'documents.list.table.headers.tags': 'Étiquettes',
+   'documents.list.search.placeholder': 'Rechercher des documents...',
+diff --git a/apps/papra-client/src/locales/hu.dictionary.ts b/apps/papra-client/src/locales/hu.dictionary.ts
+index f104d8f..dc9f5be 100644
+--- a/apps/papra-client/src/locales/hu.dictionary.ts
++++ b/apps/papra-client/src/locales/hu.dictionary.ts
+@@ -368,7 +368,6 @@ export const translations = {
+   'documents.list.table.headers.file-name': 'Fájlnév',
+   'documents.list.table.headers.document-date': 'Dátum',
+   'documents.list.table.headers.created': 'Létrehozva',
+-  'documents.list.table.headers.deleted': 'Törölve',
+   'documents.list.table.headers.actions': 'Műveletek',
+   'documents.list.table.headers.tags': 'Címkék',
+   'documents.list.search.placeholder': 'Dokumentumok keresése...',
+diff --git a/apps/papra-client/src/locales/it.dictionary.ts b/apps/papra-client/src/locales/it.dictionary.ts
+index b762bff..b3a4dda 100644
+--- a/apps/papra-client/src/locales/it.dictionary.ts
++++ b/apps/papra-client/src/locales/it.dictionary.ts
+@@ -365,7 +365,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Nessun documento trovato',
+   'documents.list.table.headers.file-name': 'Nome file',
+   'documents.list.table.headers.created': 'Creato il',
+-  'documents.list.table.headers.deleted': 'Eliminato il',
+   'documents.list.table.headers.actions': 'Azioni',
+   'documents.list.table.headers.tags': 'Tag',
+   'documents.list.search.placeholder': 'Cerca documenti...',
+diff --git a/apps/papra-client/src/locales/ko.dictionary.ts b/apps/papra-client/src/locales/ko.dictionary.ts
+index e05ae68..904d56c 100644
+--- a/apps/papra-client/src/locales/ko.dictionary.ts
++++ b/apps/papra-client/src/locales/ko.dictionary.ts
+@@ -369,7 +369,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.table.headers.file-name': '파일명',
+   'documents.list.table.headers.document-date': '문서 날짜',
+   'documents.list.table.headers.created': '등록일',
+-  'documents.list.table.headers.deleted': '삭제일',
+   'documents.list.table.headers.actions': '작업',
+   'documents.list.table.headers.tags': '태그',
+   'documents.list.search.placeholder': '문서 검색...',
+diff --git a/apps/papra-client/src/locales/nl.dictionary.ts b/apps/papra-client/src/locales/nl.dictionary.ts
+index 213dd3f..cb5c6d9 100644
+--- a/apps/papra-client/src/locales/nl.dictionary.ts
++++ b/apps/papra-client/src/locales/nl.dictionary.ts
+@@ -364,7 +364,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Geen documenten gevonden',
+   'documents.list.table.headers.file-name': 'Bestandsnaam',
+   'documents.list.table.headers.created': 'Aangemaakt op',
+-  'documents.list.table.headers.deleted': 'Verwijderd op',
+   'documents.list.table.headers.actions': 'Acties',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Zoek documenten...',
+diff --git a/apps/papra-client/src/locales/pl.dictionary.ts b/apps/papra-client/src/locales/pl.dictionary.ts
+index 75ac123..abc4cdd 100644
+--- a/apps/papra-client/src/locales/pl.dictionary.ts
++++ b/apps/papra-client/src/locales/pl.dictionary.ts
+@@ -358,7 +358,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Nie znaleziono dokumentów',
+   'documents.list.table.headers.file-name': 'Nazwa pliku',
+   'documents.list.table.headers.created': 'Utworzono',
+-  'documents.list.table.headers.deleted': 'Usunięto',
+   'documents.list.table.headers.actions': 'Akcje',
+   'documents.list.table.headers.tags': 'Tagi',
+   'documents.list.search.placeholder': 'Szukaj dokumentów...',
+diff --git a/apps/papra-client/src/locales/pt-BR.dictionary.ts b/apps/papra-client/src/locales/pt-BR.dictionary.ts
+index 4bf8856..f230645 100644
+--- a/apps/papra-client/src/locales/pt-BR.dictionary.ts
++++ b/apps/papra-client/src/locales/pt-BR.dictionary.ts
+@@ -360,7 +360,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Nenhum documento encontrado',
+   'documents.list.table.headers.file-name': 'Nome do arquivo',
+   'documents.list.table.headers.created': 'Criado em',
+-  'documents.list.table.headers.deleted': 'Excluído em',
+   'documents.list.table.headers.actions': 'Ações',
+   'documents.list.table.headers.tags': 'Tags',
+   'documents.list.search.placeholder': 'Buscar documentos...',
+diff --git a/apps/papra-client/src/locales/pt.dictionary.ts b/apps/papra-client/src/locales/pt.dictionary.ts
+index ecacbb7..e9af704 100644
+--- a/apps/papra-client/src/locales/pt.dictionary.ts
++++ b/apps/papra-client/src/locales/pt.dictionary.ts
+@@ -369,7 +369,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Nenhum documento encontrado',
+   'documents.list.table.headers.file-name': 'Nome do ficheiro',
+   'documents.list.table.headers.created': 'Criado em',
+-  'documents.list.table.headers.deleted': 'Eliminado em',
+   'documents.list.table.headers.actions': 'Ações',
+   'documents.list.table.headers.tags': 'Etiquetas',
+   'documents.list.search.placeholder': 'Procurar documentos...',
+diff --git a/apps/papra-client/src/locales/ro.dictionary.ts b/apps/papra-client/src/locales/ro.dictionary.ts
+index 05696f6..ba92720 100644
+--- a/apps/papra-client/src/locales/ro.dictionary.ts
++++ b/apps/papra-client/src/locales/ro.dictionary.ts
+@@ -362,7 +362,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Nu au fost găsite documente',
+   'documents.list.table.headers.file-name': 'Nume fișier',
+   'documents.list.table.headers.created': 'Creat la',
+-  'documents.list.table.headers.deleted': 'Șters la',
+   'documents.list.table.headers.actions': 'Acțiuni',
+   'documents.list.table.headers.tags': 'Etichete',
+   'documents.list.search.placeholder': 'Caută documente...',
+diff --git a/apps/papra-client/src/locales/ru.dictionary.ts b/apps/papra-client/src/locales/ru.dictionary.ts
+index e74ab20..d72d911 100644
+--- a/apps/papra-client/src/locales/ru.dictionary.ts
++++ b/apps/papra-client/src/locales/ru.dictionary.ts
+@@ -357,7 +357,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Документы не найдены',
+   'documents.list.table.headers.file-name': 'Имя файла',
+   'documents.list.table.headers.created': 'Создан',
+-  'documents.list.table.headers.deleted': 'Удалён',
+   'documents.list.table.headers.actions': 'Действия',
+   'documents.list.table.headers.tags': 'Теги',
+   'documents.list.search.placeholder': 'Поиск документов...',
+diff --git a/apps/papra-client/src/locales/sk.dictionary.ts b/apps/papra-client/src/locales/sk.dictionary.ts
+index 20da550..bfcb67a 100644
+--- a/apps/papra-client/src/locales/sk.dictionary.ts
++++ b/apps/papra-client/src/locales/sk.dictionary.ts
+@@ -371,7 +371,6 @@ export const translations = {
+   'documents.list.table.headers.file-name': 'Názov súboru',
+   'documents.list.table.headers.document-date': 'Dátum',
+   'documents.list.table.headers.created': 'Vytvorené',
+-  'documents.list.table.headers.deleted': 'Odstránené',
+   'documents.list.table.headers.actions': 'Akcie',
+   'documents.list.table.headers.tags': 'Štítky',
+   'documents.list.search.placeholder': 'Hľadať dokumenty...',
+diff --git a/apps/papra-client/src/locales/sv.dictionary.ts b/apps/papra-client/src/locales/sv.dictionary.ts
+index 0066176..e17db4d 100644
+--- a/apps/papra-client/src/locales/sv.dictionary.ts
++++ b/apps/papra-client/src/locales/sv.dictionary.ts
+@@ -361,7 +361,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': 'Inga dokument hittades',
+   'documents.list.table.headers.file-name': 'Filnamn',
+   'documents.list.table.headers.created': 'Skapad',
+-  'documents.list.table.headers.deleted': 'Raderad',
+   'documents.list.table.headers.actions': 'Åtgärder',
+   'documents.list.table.headers.tags': 'Taggar',
+   'documents.list.search.placeholder': 'Sök dokument...',
+diff --git a/apps/papra-client/src/locales/zh.dictionary.ts b/apps/papra-client/src/locales/zh.dictionary.ts
+index 6aedeea..03ac210 100644
+--- a/apps/papra-client/src/locales/zh.dictionary.ts
++++ b/apps/papra-client/src/locales/zh.dictionary.ts
+@@ -337,7 +337,6 @@ export const translations: Partial<TranslationsDictionary> = {
+   'documents.list.no-results': '未找到文档',
+   'documents.list.table.headers.file-name': '文件名',
+   'documents.list.table.headers.created': '创建时间',
+-  'documents.list.table.headers.deleted': '删除时间',
+   'documents.list.table.headers.actions': '操作',
+   'documents.list.table.headers.tags': '标签',
+   'documents.list.search.placeholder': '搜索文档...',
+diff --git a/apps/papra-client/src/modules/demo/demo.storage.models.ts b/apps/papra-client/src/modules/demo/demo.storage.models.ts
+index b2a62ed..2e16215 100644
+--- a/apps/papra-client/src/modules/demo/demo.storage.models.ts
++++ b/apps/papra-client/src/modules/demo/demo.storage.models.ts
+@@ -8,16 +8,6 @@ export async function getValues<T extends StorageValue>(storage: Storage<T>): Pr
+   return values;
+ }
+ 
+-export async function findOne<T extends StorageValue>(
+-  storage: Storage<T>,
+-  predicate: (value: T) => boolean,
+-): Promise<T | null> {
+-  const values = await getValues(storage);
+-  const found = values.find(predicate);
+-
+-  return found ?? null;
+-}
+-
+ export async function findMany<T extends StorageValue>(
+   storage: Storage<T>,
+   predicate: (value: T) => boolean,
+diff --git a/apps/papra-client/src/modules/documents/components/documents-list.component.tsx b/apps/papra-client/src/modules/documents/components/documents-list.component.tsx
+index 9df0964..4a568b6 100644
+--- a/apps/papra-client/src/modules/documents/components/documents-list.component.tsx
++++ b/apps/papra-client/src/modules/documents/components/documents-list.component.tsx
+@@ -110,17 +110,6 @@ export const createdAtColumn: ColumnDef<Document> = {
+   ),
+ };
+ 
+-export const deletedAtColumn: ColumnDef<Document> = {
+-  header: () => {
+-    const { t } = useI18n();
+-    return <span class="hidden sm:block">{t('documents.list.table.headers.deleted')}</span>;
+-  },
+-  accessorKey: 'deletedAt',
+-  cell: (data) => (
+-    <RelativeTime class="text-muted-foreground hidden sm:block" date={data.getValue<Date>()} />
+-  ),
+-};
+-
+ export const standardActionsColumn: ColumnDef<Document> = {
+   header: () => {
+     const { t } = useI18n();
+diff --git a/apps/papra-client/src/modules/documents/documents.constants.ts b/apps/papra-client/src/modules/documents/documents.constants.ts
+index ae9a3d8..104f00f 100644
+--- a/apps/papra-client/src/modules/documents/documents.constants.ts
++++ b/apps/papra-client/src/modules/documents/documents.constants.ts
+@@ -7,8 +7,6 @@ export const DOCUMENT_ACTIVITY_EVENTS = {
+   UNTAGGED: 'untagged',
+ } as const;
+ 
+-export const DOCUMENT_ACTIVITY_EVENT_LIST = Object.values(DOCUMENT_ACTIVITY_EVENTS);
+-
+ export const MAX_CONCURRENT_DOCUMENT_UPLOADS = 3;
+ 
+ export const DEFAULT_DOCUMENT_ICON = 'i-tabler-file';
+diff --git a/apps/papra-client/src/modules/organizations/composables/useCurrentOrganization.tsx b/apps/papra-client/src/modules/organizations/composables/useCurrentOrganization.tsx
+deleted file mode 100644
+index 033b35f..0000000
+--- a/apps/papra-client/src/modules/organizations/composables/useCurrentOrganization.tsx
++++ /dev/null
+@@ -1,55 +0,0 @@
+-import type { ParentComponent } from 'solid-js';
+-import type { Organization } from '../organizations.types';
+-import { useQuery } from '@tanstack/solid-query';
+-import { createContext, Show, useContext } from 'solid-js';
+-import { createPersistedSignal } from '@/modules/shared/signals/persistence/persistence.signals';
+-import { fetchOrganizations } from '../organizations.services';
+-
+-const currentOrganizationContext = createContext<{
+-  organizations: Organization[];
+-  getCurrentOrganization: () => Organization;
+-  setCurrentOrganization: ({ organizationId }: { organizationId: string }) => void;
+-}>();
+-
+-export function useCurrentOrganization() {
+-  const context = useContext(currentOrganizationContext);
+-
+-  if (!context) {
+-    throw new Error('useCurrentOrganization must be used within a CurrentOrganizationProvider');
+-  }
+-
+-  return context;
+-}
+-
+-export const CurrentOrganizationProvider: ParentComponent = (props) => {
+-  const [getCurrentOrganizationId, setCurrentOrganizationId] = createPersistedSignal<string | null>(
+-    null,
+-    { key: 'papra_current_organization_id', storage: localStorage },
+-  );
+-
+-  const query = useQuery(() => ({
+-    queryKey: ['organizations'],
+-    queryFn: fetchOrganizations,
+-  }));
+-
+-  return (
+-    <Show when={query.data}>
+-      {(getData) => (
+-        <currentOrganizationContext.Provider
+-          value={{
+-            organizations: getData().organizations,
+-            getCurrentOrganization: () =>
+-              getData().organizations.find(
+-                (organization) => organization.id === getCurrentOrganizationId(),
+-              ) ?? getData().organizations[0],
+-            setCurrentOrganization: ({ organizationId }) => {
+-              setCurrentOrganizationId(organizationId);
+-            },
+-          }}
+-        >
+-          {props.children}
+-        </currentOrganizationContext.Provider>
+-      )}
+-    </Show>
+-  );
+-};
+diff --git a/apps/papra-client/src/modules/shared/currency.test.ts b/apps/papra-client/src/modules/shared/currency.test.ts
+deleted file mode 100644
+index 0da0a10..0000000
+--- a/apps/papra-client/src/modules/shared/currency.test.ts
++++ /dev/null
+@@ -1,18 +0,0 @@
+-import { describe, expect, test } from 'vitest';
+-import { formatAmountInCents } from './currency';
+-
+-describe('currency', () => {
+-  describe('formatAmountInCents', () => {
+-    test('formats amount in cents to human readable format with currency symbol, by default USD', () => {
+-      expect(formatAmountInCents({ amountInCents: 1000 })).toBe('$10.00');
+-      expect(formatAmountInCents({ amountInCents: 100000 })).toBe('$1,000.00');
+-      expect(formatAmountInCents({ amountInCents: 1234.5 })).toBe('$12.35');
+-    });
+-
+-    test('the currency can be changed', () => {
+-      expect(formatAmountInCents({ amountInCents: 1000, currency: 'EUR' })).toBe('€10.00');
+-      expect(formatAmountInCents({ amountInCents: 1000, currency: 'JPY' })).toBe('¥10.00');
+-      expect(formatAmountInCents({ amountInCents: 1000, currency: 'GBP' })).toBe('£10.00');
+-    });
+-  });
+-});
+diff --git a/apps/papra-client/src/modules/shared/currency.ts b/apps/papra-client/src/modules/shared/currency.ts
+deleted file mode 100644
+index ac445f1..0000000
+--- a/apps/papra-client/src/modules/shared/currency.ts
++++ /dev/null
+@@ -1,14 +0,0 @@
+-export function formatAmountInCents({
+-  amountInCents,
+-  currency = 'USD',
+-}: {
+-  amountInCents: number;
+-  currency?: string;
+-}): string {
+-  return new Intl.NumberFormat('en-US', {
+-    style: 'currency',
+-    currency,
+-    minimumFractionDigits: 2,
+-    currencyDisplay: 'symbol',
+-  }).format(amountInCents / 100);
+-}
+diff --git a/apps/papra-client/src/modules/shared/functions/void.test.ts b/apps/papra-client/src/modules/shared/functions/void.test.ts
+index 8c9eb58..119641a 100644
+--- a/apps/papra-client/src/modules/shared/functions/void.test.ts
++++ b/apps/papra-client/src/modules/shared/functions/void.test.ts
+@@ -1,25 +1,7 @@
+ import { describe, expect, test } from 'vitest';
+-import { makeReturnVoid, makeReturnVoidAsync } from './void';
++import { makeReturnVoidAsync } from './void';
+ 
+ describe('void', () => {
+-  describe('makeReturnVoid', () => {
+-    test('given a function, when called, then it returns void and calls the original function with the same arguments', () => {
+-      const args: unknown[][] = [];
+-
+-      const fn = (a: number, b: number) => {
+-        args.push([a, b]);
+-        return a + b;
+-      };
+-
+-      const voidFn = makeReturnVoid(fn);
+-
+-      const result = voidFn(2, 3);
+-
+-      expect(result).toBeUndefined();
+-      expect(args).toEqual([[2, 3]]);
+-    });
+-  });
+-
+   describe('makeReturnVoidAsync', () => {
+     test('given an async function, when called, then it returns Promise<void> and calls the original function with the same arguments', async () => {
+       const args: unknown[][] = [];
+diff --git a/apps/papra-client/src/modules/shared/functions/void.ts b/apps/papra-client/src/modules/shared/functions/void.ts
+index 919bb14..327bf7f 100644
+--- a/apps/papra-client/src/modules/shared/functions/void.ts
++++ b/apps/papra-client/src/modules/shared/functions/void.ts
+@@ -1,11 +1,3 @@
+-export function makeReturnVoid<T extends (...args: any[]) => any>(
+-  fn: T,
+-): (...funcArgs: Parameters<T>) => void {
+-  return (...args: Parameters<T>): void => {
+-    fn(...args);
+-  };
+-}
+-
+ export function makeReturnVoidAsync<T extends (...args: any[]) => unknown>(
+   fn: T,
+ ): (...funcArgs: Parameters<T>) => Promise<void> {
+diff --git a/apps/papra-client/src/modules/shared/http/api-client.models.test.ts b/apps/papra-client/src/modules/shared/http/api-client.models.test.ts
+deleted file mode 100644
+index 1fca609..0000000
+--- a/apps/papra-client/src/modules/shared/http/api-client.models.test.ts
++++ /dev/null
+@@ -1,35 +0,0 @@
+-import { describe, expect, test } from 'vitest';
+-import { buildAuthHeader, shouldRefreshAuthTokens } from './api-client.models';
+-
+-describe('api-client models', () => {
+-  describe('buildAuthHeader', () => {
+-    test('given a auth token the autorization header is a standard bearer token', () => {
+-      expect(buildAuthHeader({ accessToken: 'foo' })).to.eql({ Authorization: 'Bearer foo' });
+-    });
+-
+-    test('if no auth token is provided, no headers are built', () => {
+-      expect(buildAuthHeader()).to.eql({});
+-      expect(buildAuthHeader({})).to.eql({});
+-      expect(buildAuthHeader({ accessToken: undefined })).to.eql({});
+-      expect(buildAuthHeader({ accessToken: null })).to.eql({});
+-    });
+-  });
+-
+-  describe('shouldRefreshAuthTokens', () => {
+-    test('the tokens should be refreshed if the api replies with a 401 status code', () => {
+-      expect(shouldRefreshAuthTokens({ error: { status: 401 } })).to.eql(true);
+-
+-      expect(shouldRefreshAuthTokens({ error: { status: 200 } })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: { status: 500 } })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: { status: 404 } })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: { status: 403 } })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: { status: undefined } })).to.eql(false);
+-
+-      expect(shouldRefreshAuthTokens({ error: undefined })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: null })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: {} })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: { foo: 'bar' } })).to.eql(false);
+-      expect(shouldRefreshAuthTokens({ error: 'foo' })).to.eql(false);
+-    });
+-  });
+-});
+diff --git a/apps/papra-client/src/modules/shared/http/api-client.models.ts b/apps/papra-client/src/modules/shared/http/api-client.models.ts
+deleted file mode 100644
+index d55c564..0000000
+--- a/apps/papra-client/src/modules/shared/http/api-client.models.ts
++++ /dev/null
+@@ -1,21 +0,0 @@
+-import { getErrorStatus } from '../utils/errors';
+-
+-export function shouldRefreshAuthTokens({ error }: { error: unknown }) {
+-  if (!error) {
+-    return false;
+-  }
+-
+-  return getErrorStatus(error) === 401;
+-}
+-
+-export function buildAuthHeader({
+-  accessToken,
+-}: { accessToken?: string | null | undefined } = {}): Record<string, string> {
+-  if (!accessToken) {
+-    return {};
+-  }
+-
+-  return {
+-    Authorization: `Bearer ${accessToken}`,
+-  };
+-}
+diff --git a/apps/papra-client/src/modules/shared/query/query-client.ts b/apps/papra-client/src/modules/shared/query/query-client.ts
+index 8b2b3d2..891b05e 100644
+--- a/apps/papra-client/src/modules/shared/query/query-client.ts
++++ b/apps/papra-client/src/modules/shared/query/query-client.ts
+@@ -16,7 +16,3 @@ export const queryClient = new QueryClient({
+     },
+   },
+ });
+-
+-export function clearQueryCache() {
+-  queryClient.clear();
+-}
+diff --git a/apps/papra-client/src/modules/shared/utils/array.test.ts b/apps/papra-client/src/modules/shared/utils/array.test.ts
+index d8b04c4..751f632 100644
+--- a/apps/papra-client/src/modules/shared/utils/array.test.ts
++++ b/apps/papra-client/src/modules/shared/utils/array.test.ts
+@@ -1,24 +1,7 @@
+ import { describe, expect, test } from 'vitest';
+-import { castArray, toArrayIf } from './array';
++import { toArrayIf } from './array';
+ 
+ describe('array', () => {
+-  describe('castArray', () => {
+-    test('wraps non-array values in an array', () => {
+-      expect(castArray(5)).toEqual([5]);
+-      expect(castArray('hello')).toEqual(['hello']);
+-      expect(castArray({ key: 'value' })).toEqual([{ key: 'value' }]);
+-    });
+-
+-    test('returns the same array if an array is provided', () => {
+-      expect(castArray([1, 2, 3])).toEqual([1, 2, 3]);
+-      expect(castArray(['a', 'b', 'c'])).toEqual(['a', 'b', 'c']);
+-      expect(castArray([])).toEqual([]);
+-
+-      const objArray = [{ key: 'value1' }, { key: 'value2' }];
+-      expect(castArray(objArray)).toEqual(objArray);
+-    });
+-  });
+-
+   describe('toArrayIf', () => {
+     test('simple helper to conditionally add stuff to an array', () => {
+       const array = [...toArrayIf(true, 'a'), ...toArrayIf(false, 'b'), ...toArrayIf(true, 'c')];
+diff --git a/apps/papra-client/src/modules/shared/utils/array.ts b/apps/papra-client/src/modules/shared/utils/array.ts
+index da6978e..0f9fbcd 100644
+--- a/apps/papra-client/src/modules/shared/utils/array.ts
++++ b/apps/papra-client/src/modules/shared/utils/array.ts
+@@ -1,7 +1,3 @@
+-export function castArray<T>(value: T | T[]): T[] {
+-  return Array.isArray(value) ? value : [value];
+-}
+-
+ /**
+  *  Returns an array containing the value if the condition is true, otherwise returns an empty array.
+  *  @example
+diff --git a/apps/papra-client/src/modules/ui/components/checkbox.tsx b/apps/papra-client/src/modules/ui/components/checkbox.tsx
+index 5311d61..39c5d2e 100644
+--- a/apps/papra-client/src/modules/ui/components/checkbox.tsx
++++ b/apps/papra-client/src/modules/ui/components/checkbox.tsx
+@@ -7,8 +7,6 @@ import { cn } from '@/modules/shared/style/cn';
+ 
+ export const CheckboxLabel = CheckboxPrimitive.Label;
+ export const Checkbox = CheckboxPrimitive;
+-export const CheckboxErrorMessage = CheckboxPrimitive.ErrorMessage;
+-export const CheckboxDescription = CheckboxPrimitive.Description;
+ 
+ type checkboxControlProps<T extends ValidComponent = 'div'> = VoidProps<
+   CheckboxControlProps<T> & {
+diff --git a/apps/papra-client/src/modules/ui/components/combobox.tsx b/apps/papra-client/src/modules/ui/components/combobox.tsx
+index 33ac539..c0cc3e4 100644
+--- a/apps/papra-client/src/modules/ui/components/combobox.tsx
++++ b/apps/papra-client/src/modules/ui/components/combobox.tsx
+@@ -11,10 +11,6 @@ import { splitProps } from 'solid-js';
+ import { cn } from '@/modules/shared/style/cn';
+ 
+ export const Combobox = ComboboxPrimitive;
+-export const ComboboxDescription = ComboboxPrimitive.Description;
+-export const ComboboxErrorMessage = ComboboxPrimitive.ErrorMessage;
+-export const ComboboxItemDescription = ComboboxPrimitive.ItemDescription;
+-export const ComboboxHiddenSelect = ComboboxPrimitive.HiddenSelect;
+ 
+ type comboboxInputProps<T extends ValidComponent = 'input'> = VoidProps<
+   ComboboxInputProps<T> & {
+diff --git a/apps/papra-client/src/modules/ui/components/command.tsx b/apps/papra-client/src/modules/ui/components/command.tsx
+index a798bda..8eaf2cf 100644
+--- a/apps/papra-client/src/modules/ui/components/command.tsx
++++ b/apps/papra-client/src/modules/ui/components/command.tsx
+@@ -8,7 +8,7 @@ import type {
+   CommandLoadingProps,
+   CommandRootProps,
+ } from 'cmdk-solid';
+-import type { ComponentProps, VoidProps } from 'solid-js';
++import type { VoidProps } from 'solid-js';
+ import { Command as CommandPrimitive } from 'cmdk-solid';
+ import { splitProps } from 'solid-js';
+ import { cn } from '@/modules/shared/style/cn';
+@@ -90,17 +90,6 @@ export function CommandItem(props: CommandItemProps) {
+   );
+ }
+ 
+-export function CommandShortcut(props: ComponentProps<'span'>) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return (
+-    <span
+-      class={cn('ml-auto text-xs tracking-widest text-muted-foreground', local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+-
+ export function CommandDialog(props: CommandDialogProps) {
+   const [local, rest] = splitProps(props, ['children']);
+ 
+@@ -134,9 +123,3 @@ export function CommandGroup(props: CommandGroupProps) {
+     />
+   );
+ }
+-
+-export function CommandSeparator(props: CommandEmptyProps) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return <CommandPrimitive.Separator class={cn('-mx-1 h-px bg-border', local.class)} {...rest} />;
+-}
+diff --git a/apps/papra-client/src/modules/ui/components/dropdown-menu.tsx b/apps/papra-client/src/modules/ui/components/dropdown-menu.tsx
+index f48f940..ceeaf9a 100644
+--- a/apps/papra-client/src/modules/ui/components/dropdown-menu.tsx
++++ b/apps/papra-client/src/modules/ui/components/dropdown-menu.tsx
+@@ -1,8 +1,6 @@
+ import type {
+-  DropdownMenuCheckboxItemProps,
+   DropdownMenuContentProps,
+   DropdownMenuGroupLabelProps,
+-  DropdownMenuItemLabelProps,
+   DropdownMenuItemProps,
+   DropdownMenuRadioItemProps,
+   DropdownMenuRootProps,
+@@ -10,7 +8,7 @@ import type {
+   DropdownMenuSubTriggerProps,
+ } from '@kobalte/core/dropdown-menu';
+ import type { PolymorphicProps } from '@kobalte/core/polymorphic';
+-import type { ComponentProps, ParentProps, ValidComponent } from 'solid-js';
++import type { ParentProps, ValidComponent } from 'solid-js';
+ import { DropdownMenu as DropdownMenuPrimitive } from '@kobalte/core/dropdown-menu';
+ import { mergeProps, splitProps } from 'solid-js';
+ import { cn } from '@/modules/shared/style/cn';
+@@ -89,25 +87,6 @@ export function DropdownMenuGroupLabel<T extends ValidComponent = 'span'>(
+   );
+ }
+ 
+-type dropdownMenuItemLabelProps<T extends ValidComponent = 'div'> =
+-  DropdownMenuItemLabelProps<T> & {
+-    class?: string;
+-  };
+-
+-export function DropdownMenuItemLabel<T extends ValidComponent = 'div'>(
+-  props: PolymorphicProps<T, dropdownMenuItemLabelProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as dropdownMenuItemLabelProps, ['class']);
+-
+-  return (
+-    <DropdownMenuPrimitive.ItemLabel
+-      as="div"
+-      class={cn('px-2 py-1.5 text-sm font-semibold', local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+-
+ type dropdownMenuSeparatorProps<T extends ValidComponent = 'hr'> = DropdownMenuSeparatorProps<T> & {
+   class?: string;
+ };
+@@ -125,12 +104,6 @@ export function DropdownMenuSeparator<T extends ValidComponent = 'hr'>(
+   );
+ }
+ 
+-export function DropdownMenuShortcut(props: ComponentProps<'span'>) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return <span class={cn('ml-auto text-xs tracking-widest opacity-60', local.class)} {...rest} />;
+-}
+-
+ type dropdownMenuSubTriggerProps<T extends ValidComponent = 'div'> = ParentProps<
+   DropdownMenuSubTriggerProps<T> & { class?: string }
+ >;
+@@ -193,41 +166,6 @@ export function DropdownMenuSubContent<T extends ValidComponent = 'div'>(
+   );
+ }
+ 
+-type dropdownMenuCheckboxItemProps<T extends ValidComponent = 'div'> = ParentProps<
+-  DropdownMenuCheckboxItemProps<T> & { class?: string }
+->;
+-
+-export function DropdownMenuCheckboxItem<T extends ValidComponent = 'div'>(
+-  props: PolymorphicProps<T, dropdownMenuCheckboxItemProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as dropdownMenuCheckboxItemProps, ['class', 'children']);
+-
+-  return (
+-    <DropdownMenuPrimitive.CheckboxItem
+-      class={cn(
+-        'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none transition-colors focus:(bg-accent text-accent-foreground) data-[disabled]:(pointer-events-none opacity-50)',
+-        local.class,
+-      )}
+-      {...rest}
+-    >
+-      <DropdownMenuPrimitive.ItemIndicator class="absolute left-2 inline-flex h-4 w-4 items-center justify-center">
+-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="h-4 w-4">
+-          <path
+-            fill="none"
+-            stroke="currentColor"
+-            stroke-linecap="round"
+-            stroke-linejoin="round"
+-            stroke-width="2"
+-            d="m5 12l5 5L20 7"
+-          />
+-          <title>Checkbox</title>
+-        </svg>
+-      </DropdownMenuPrimitive.ItemIndicator>
+-      {props.children}
+-    </DropdownMenuPrimitive.CheckboxItem>
+-  );
+-}
+-
+ type dropdownMenuRadioItemProps<T extends ValidComponent = 'div'> = ParentProps<
+   DropdownMenuRadioItemProps<T> & {
+     class?: string;
+diff --git a/apps/papra-client/src/modules/ui/components/number-field.tsx b/apps/papra-client/src/modules/ui/components/number-field.tsx
+index 2741d08..b58740e 100644
+--- a/apps/papra-client/src/modules/ui/components/number-field.tsx
++++ b/apps/papra-client/src/modules/ui/components/number-field.tsx
+@@ -1,7 +1,6 @@
+ import type {
+   NumberFieldDecrementTriggerProps,
+   NumberFieldDescriptionProps,
+-  NumberFieldErrorMessageProps,
+   NumberFieldIncrementTriggerProps,
+   NumberFieldInputProps,
+   NumberFieldLabelProps,
+@@ -14,8 +13,6 @@ import { splitProps } from 'solid-js';
+ import { cn } from '@/modules/shared/style/cn';
+ import { textfieldLabel } from './textfield';
+ 
+-export const NumberFieldHiddenInput = NumberFieldPrimitive.HiddenInput;
+-
+ type numberFieldLabelProps<T extends ValidComponent = 'div'> = NumberFieldLabelProps<T> & {
+   class?: string;
+ };
+@@ -49,22 +46,6 @@ export function NumberFieldDescription<T extends ValidComponent = 'div'>(
+   );
+ }
+ 
+-type numberFieldErrorMessageProps<T extends ValidComponent = 'div'> =
+-  NumberFieldErrorMessageProps<T> & { class?: string };
+-
+-export function NumberFieldErrorMessage<T extends ValidComponent = 'div'>(
+-  props: PolymorphicProps<T, numberFieldErrorMessageProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as numberFieldErrorMessageProps, ['class']);
+-
+-  return (
+-    <NumberFieldPrimitive.ErrorMessage
+-      class={cn(textfieldLabel({ error: true }), local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+-
+ type numberFieldProps<T extends ValidComponent = 'div'> = NumberFieldRootProps<T> & {
+   class?: string;
+ };
+diff --git a/apps/papra-client/src/modules/ui/components/otp-field.tsx b/apps/papra-client/src/modules/ui/components/otp-field.tsx
+index 343fc97..48bf5b8 100644
+--- a/apps/papra-client/src/modules/ui/components/otp-field.tsx
++++ b/apps/papra-client/src/modules/ui/components/otp-field.tsx
+@@ -6,8 +6,6 @@ import { Show, splitProps } from 'solid-js';
+ import { cn } from '@/modules/shared/style/cn';
+ 
+ export const REGEXP_ONLY_DIGITS = '^\\d*$';
+-export const REGEXP_ONLY_CHARS = '^[a-zA-Z]*$';
+-export const REGEXP_ONLY_DIGITS_AND_CHARS = '^[a-zA-Z0-9]*$';
+ 
+ type OTPFieldProps<T extends ValidComponent = 'div'> = RootProps<T> & { class?: string };
+ 
+@@ -61,23 +59,4 @@ const OTPFieldSlot: Component<ComponentProps<'div'> & { index: number }> = (prop
+   );
+ };
+ 
+-const OTPFieldSeparator: Component<ComponentProps<'div'>> = (props) => {
+-  return (
+-    <div {...props}>
+-      <svg
+-        xmlns="http://www.w3.org/2000/svg"
+-        viewBox="0 0 24 24"
+-        fill="none"
+-        stroke="currentColor"
+-        stroke-width="2"
+-        stroke-linecap="round"
+-        stroke-linejoin="round"
+-        class="size-6"
+-      >
+-        <circle cx="12.1" cy="12.1" r="1" />
+-      </svg>
+-    </div>
+-  );
+-};
+-
+-export { OTPField, OTPFieldGroup, OTPFieldInput, OTPFieldSeparator, OTPFieldSlot };
++export { OTPField, OTPFieldGroup, OTPFieldInput, OTPFieldSlot };
+diff --git a/apps/papra-client/src/modules/ui/components/popover.tsx b/apps/papra-client/src/modules/ui/components/popover.tsx
+index 346e963..5cfdd5c 100644
+--- a/apps/papra-client/src/modules/ui/components/popover.tsx
++++ b/apps/papra-client/src/modules/ui/components/popover.tsx
+@@ -6,8 +6,6 @@ import { mergeProps, splitProps } from 'solid-js';
+ import { cn } from '@/modules/shared/style/cn';
+ 
+ export const PopoverTrigger = PopoverPrimitive.Trigger;
+-export const PopoverTitle = PopoverPrimitive.Title;
+-export const PopoverDescription = PopoverPrimitive.Description;
+ 
+ export function Popover(props: PopoverRootProps) {
+   const merge = mergeProps<PopoverRootProps[]>(
+diff --git a/apps/papra-client/src/modules/ui/components/progress.tsx b/apps/papra-client/src/modules/ui/components/progress.tsx
+deleted file mode 100644
+index 2d9b71c..0000000
+--- a/apps/papra-client/src/modules/ui/components/progress.tsx
++++ /dev/null
+@@ -1,30 +0,0 @@
+-import type { PolymorphicProps } from '@kobalte/core/polymorphic';
+-import type { ProgressRootProps } from '@kobalte/core/progress';
+-import type { ParentProps, ValidComponent } from 'solid-js';
+-import { Progress as ProgressPrimitive } from '@kobalte/core/progress';
+-import { splitProps } from 'solid-js';
+-import { cn } from '@/modules/shared/style/cn';
+-
+-export const ProgressLabel = ProgressPrimitive.Label;
+-export const ProgressValueLabel = ProgressPrimitive.ValueLabel;
+-
+-type progressProps<T extends ValidComponent = 'div'> = ParentProps<
+-  ProgressRootProps<T> & {
+-    class?: string;
+-  }
+->;
+-
+-export function Progress<T extends ValidComponent = 'div'>(
+-  props: PolymorphicProps<T, progressProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as progressProps, ['class', 'children']);
+-
+-  return (
+-    <ProgressPrimitive class={cn('flex w-full flex-col gap-2', local.class)} {...rest}>
+-      {local.children}
+-      <ProgressPrimitive.Track class="h-2 overflow-hidden rounded-full bg-primary/20">
+-        <ProgressPrimitive.Fill class="h-full w-[--kb-progress-fill-width] bg-primary transition-all duration-500 ease-linear data-[progress=complete]:bg-primary" />
+-      </ProgressPrimitive.Track>
+-    </ProgressPrimitive>
+-  );
+-}
+diff --git a/apps/papra-client/src/modules/ui/components/select.tsx b/apps/papra-client/src/modules/ui/components/select.tsx
+index 0589e9e..3e0a94a 100644
+--- a/apps/papra-client/src/modules/ui/components/select.tsx
++++ b/apps/papra-client/src/modules/ui/components/select.tsx
+@@ -7,11 +7,6 @@ import { cn } from '@/modules/shared/style/cn';
+ 
+ export const Select = SelectPrimitive;
+ export const SelectValue = SelectPrimitive.Value;
+-export const SelectDescription = SelectPrimitive.Description;
+-export const SelectErrorMessage = SelectPrimitive.ErrorMessage;
+-export const SelectItemDescription = SelectPrimitive.ItemDescription;
+-export const SelectHiddenSelect = SelectPrimitive.HiddenSelect;
+-export const SelectSection = SelectPrimitive.Section;
+ 
+ type selectTriggerProps<T extends ValidComponent = 'button'> = ParentProps<
+   SelectTriggerProps<T> & { class?: string; caretIcon?: JSX.Element }
+diff --git a/apps/papra-client/src/modules/ui/components/sheet.tsx b/apps/papra-client/src/modules/ui/components/sheet.tsx
+index 93c1052..d64e4cb 100644
+--- a/apps/papra-client/src/modules/ui/components/sheet.tsx
++++ b/apps/papra-client/src/modules/ui/components/sheet.tsx
+@@ -1,11 +1,7 @@
+-import type {
+-  DialogContentProps,
+-  DialogDescriptionProps,
+-  DialogTitleProps,
+-} from '@kobalte/core/dialog';
++import type { DialogContentProps } from '@kobalte/core/dialog';
+ import type { PolymorphicProps } from '@kobalte/core/polymorphic';
+ import type { VariantProps } from 'class-variance-authority';
+-import type { ComponentProps, ParentProps, ValidComponent } from 'solid-js';
++import type { ParentProps, ValidComponent } from 'solid-js';
+ import { Dialog as DialogPrimitive } from '@kobalte/core/dialog';
+ import { cva } from 'class-variance-authority';
+ import { mergeProps, splitProps } from 'solid-js';
+@@ -63,56 +59,3 @@ export function SheetContent<T extends ValidComponent = 'div'>(
+     </DialogPrimitive.Portal>
+   );
+ }
+-
+-type sheetTitleProps<T extends ValidComponent = 'h2'> = DialogTitleProps<T> & {
+-  class?: string;
+-};
+-
+-export function SheetTitle<T extends ValidComponent = 'h2'>(
+-  props: PolymorphicProps<T, sheetTitleProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as sheetTitleProps, ['class']);
+-
+-  return (
+-    <DialogPrimitive.Title
+-      class={cn('text-lg font-semibold text-foreground', local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+-
+-type sheetDescriptionProps<T extends ValidComponent = 'p'> = DialogDescriptionProps<T> & {
+-  class?: string;
+-};
+-
+-export function SheetDescription<T extends ValidComponent = 'p'>(
+-  props: PolymorphicProps<T, sheetDescriptionProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as sheetDescriptionProps, ['class']);
+-
+-  return (
+-    <DialogPrimitive.Description
+-      class={cn('text-sm text-muted-foreground', local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+-
+-export function SheetHeader(props: ComponentProps<'div'>) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return (
+-    <div class={cn('flex flex-col space-y-2 text-center sm:text-left', local.class)} {...rest} />
+-  );
+-}
+-
+-export function SheetFooter(props: ComponentProps<'div'>) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return (
+-    <div
+-      class={cn('flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2', local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+diff --git a/apps/papra-client/src/modules/ui/components/switch.tsx b/apps/papra-client/src/modules/ui/components/switch.tsx
+index f0310ed..1f7eb30 100644
+--- a/apps/papra-client/src/modules/ui/components/switch.tsx
++++ b/apps/papra-client/src/modules/ui/components/switch.tsx
+@@ -7,7 +7,6 @@ import { cn } from '@/modules/shared/style/cn';
+ 
+ export const SwitchLabel = SwitchPrimitive.Label;
+ export const Switch = SwitchPrimitive;
+-export const SwitchErrorMessage = SwitchPrimitive.ErrorMessage;
+ export const SwitchDescription = SwitchPrimitive.Description;
+ 
+ type switchControlProps<T extends ValidComponent = 'input'> = ParentProps<
+diff --git a/apps/papra-client/src/modules/ui/components/table.tsx b/apps/papra-client/src/modules/ui/components/table.tsx
+index 6c743fc..58c9efe 100644
+--- a/apps/papra-client/src/modules/ui/components/table.tsx
++++ b/apps/papra-client/src/modules/ui/components/table.tsx
+@@ -24,14 +24,6 @@ export function TableBody(props: ComponentProps<'tbody'>) {
+   return <tbody class={cn('[&_tr:last-child]:border-0', local.class)} {...rest} />;
+ }
+ 
+-export function TableFooter(props: ComponentProps<'tfoot'>) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return (
+-    <tbody class={cn('bg-primary font-medium text-primary-foreground', local.class)} {...rest} />
+-  );
+-}
+-
+ export function TableRow(props: ComponentProps<'tr'>) {
+   const [local, rest] = splitProps(props, ['class']);
+ 
+@@ -70,9 +62,3 @@ export function TableCell(props: ComponentProps<'td'>) {
+     />
+   );
+ }
+-
+-export function TableCaption(props: ComponentProps<'caption'>) {
+-  const [local, rest] = splitProps(props, ['class']);
+-
+-  return <caption class={cn('mt-4 text-sm text-muted-foreground', local.class)} {...rest} />;
+-}
+diff --git a/apps/papra-client/src/modules/ui/components/toggle-group.tsx b/apps/papra-client/src/modules/ui/components/toggle-group.tsx
+deleted file mode 100644
+index dde3c65..0000000
+--- a/apps/papra-client/src/modules/ui/components/toggle-group.tsx
++++ /dev/null
+@@ -1,76 +0,0 @@
+-import type { PolymorphicProps } from '@kobalte/core/polymorphic';
+-import type { ToggleGroupItemProps, ToggleGroupRootProps } from '@kobalte/core/toggle-group';
+-import type { VariantProps } from 'class-variance-authority';
+-import type { Accessor, ParentProps, ValidComponent } from 'solid-js';
+-import { ToggleGroup as ToggleGroupPrimitive } from '@kobalte/core/toggle-group';
+-import { createContext, createMemo, splitProps, useContext } from 'solid-js';
+-import { cn } from '@/modules/shared/style/cn';
+-import { toggleVariants } from './toggle';
+-
+-const ToggleGroupContext = createContext<Accessor<VariantProps<typeof toggleVariants>>>();
+-
+-function useToggleGroup() {
+-  const context = useContext(ToggleGroupContext);
+-
+-  if (!context) {
+-    throw new Error('`useToggleGroup`: must be used within a `ToggleGroup` component');
+-  }
+-
+-  return context;
+-}
+-
+-type toggleGroupProps<T extends ValidComponent = 'div'> = ParentProps<
+-  ToggleGroupRootProps<T> &
+-    VariantProps<typeof toggleVariants> & {
+-      class?: string;
+-    }
+->;
+-
+-export function ToggleGroup<T extends ValidComponent = 'div'>(
+-  props: PolymorphicProps<T, toggleGroupProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as toggleGroupProps, [
+-    'class',
+-    'children',
+-    'size',
+-    'variant',
+-  ]);
+-
+-  const value = createMemo<VariantProps<typeof toggleVariants>>(() => ({
+-    size: local.size,
+-    variant: local.variant,
+-  }));
+-
+-  return (
+-    <ToggleGroupPrimitive
+-      class={cn('flex items-center justify-center gap-1', local.class)}
+-      {...rest}
+-    >
+-      <ToggleGroupContext.Provider value={value}>{local.children}</ToggleGroupContext.Provider>
+-    </ToggleGroupPrimitive>
+-  );
+-}
+-
+-type toggleGroupItemProps<T extends ValidComponent = 'button'> = ToggleGroupItemProps<T> & {
+-  class?: string;
+-};
+-
+-export function ToggleGroupItem<T extends ValidComponent = 'button'>(
+-  props: PolymorphicProps<T, toggleGroupItemProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as toggleGroupItemProps, ['class']);
+-  const context = useToggleGroup();
+-
+-  return (
+-    <ToggleGroupPrimitive.Item
+-      class={cn(
+-        toggleVariants({
+-          variant: context().variant,
+-          size: context().size,
+-        }),
+-        local.class,
+-      )}
+-      {...rest}
+-    />
+-  );
+-}
+diff --git a/apps/papra-client/src/modules/ui/components/toggle.tsx b/apps/papra-client/src/modules/ui/components/toggle.tsx
+deleted file mode 100644
+index dcbaca4..0000000
+--- a/apps/papra-client/src/modules/ui/components/toggle.tsx
++++ /dev/null
+@@ -1,48 +0,0 @@
+-import type { PolymorphicProps } from '@kobalte/core/polymorphic';
+-import type { ToggleButtonRootProps } from '@kobalte/core/toggle-button';
+-import type { VariantProps } from 'class-variance-authority';
+-import type { ValidComponent } from 'solid-js';
+-import { ToggleButton as ToggleButtonPrimitive } from '@kobalte/core/toggle-button';
+-import { cva } from 'class-variance-authority';
+-import { splitProps } from 'solid-js';
+-import { cn } from '@/modules/shared/style/cn';
+-
+-export const toggleVariants = cva(
+-  'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors transition-property-[box-shadow,color,background-color] hover:(bg-muted text-muted-foreground) focus-visible:(outline-none ring-1.5 ring-ring) disabled:(pointer-events-none opacity-50) data-[pressed]:(bg-accent text-accent-foreground) transition-shadow',
+-  {
+-    variants: {
+-      variant: {
+-        default: 'bg-transparent',
+-        outline:
+-          'border border-input bg-transparent shadow-sm hover:(bg-accent text-accent-foreground)',
+-      },
+-      size: {
+-        default: 'h-9 px-3',
+-        sm: 'h-8 px-2',
+-        lg: 'h-10 px-3',
+-      },
+-    },
+-    defaultVariants: {
+-      variant: 'default',
+-      size: 'default',
+-    },
+-  },
+-);
+-
+-type toggleButtonProps<T extends ValidComponent = 'button'> = ToggleButtonRootProps<T> &
+-  VariantProps<typeof toggleVariants> & {
+-    class?: string;
+-  };
+-
+-export function ToggleButton<T extends ValidComponent = 'button'>(
+-  props: PolymorphicProps<T, toggleButtonProps<T>>,
+-) {
+-  const [local, rest] = splitProps(props as toggleButtonProps, ['class', 'variant', 'size']);
+-
+-  return (
+-    <ToggleButtonPrimitive
+-      class={cn(toggleVariants({ variant: local.variant, size: local.size }), local.class)}
+-      {...rest}
+-    />
+-  );
+-}
+diff --git a/apps/papra-server/src/migrations/migrations.repository.ts b/apps/papra-server/src/migrations/migrations.repository.ts
+index 41e4d35..d49e9b9 100644
+--- a/apps/papra-server/src/migrations/migrations.repository.ts
++++ b/apps/papra-server/src/migrations/migrations.repository.ts
+@@ -39,7 +39,3 @@ export async function deleteMigration({
+ }) {
+   await db.delete(migrationsTable).where(eq(migrationsTable.name, migrationName));
+ }
+-
+-export async function deleteAllMigrations({ db }: { db: Database }) {
+-  await db.delete(migrationsTable);
+-}
+diff --git a/apps/papra-server/src/modules/ai/ai.type.ts b/apps/papra-server/src/modules/ai/ai.type.ts
+index dd13ac2..c40a30a 100644
+--- a/apps/papra-server/src/modules/ai/ai.type.ts
++++ b/apps/papra-server/src/modules/ai/ai.type.ts
+@@ -1,8 +1,3 @@
+-export type ModelConfig = {
+-  modelName: string;
+-  adapterId?: string;
+-};
+-
+ export type ModelUsage = {
+   inputTokens: number;
+   outputTokens: number;
+diff --git a/apps/papra-server/src/modules/app/auth/auth.models.ts b/apps/papra-server/src/modules/app/auth/auth.models.ts
+index 5a9c0ef..92d8965 100644
+--- a/apps/papra-server/src/modules/app/auth/auth.models.ts
++++ b/apps/papra-server/src/modules/app/auth/auth.models.ts
+@@ -25,12 +25,6 @@ export function getUser({ context }: { context: Context }) {
+   };
+ }
+ 
+-export function getSession({ context }: { context: Context }) {
+-  const session = context.get('session');
+-
+-  return { session };
+-}
+-
+ export function getTrustedOrigins({ config }: { config: Config }) {
+   const { clientBaseUrl } = getClientBaseUrl({ config });
+   const { trustedOrigins, trustedAppSchemes } = config.server;
+diff --git a/apps/papra-server/src/modules/app/graceful-shutdown/graceful-shutdown.services.ts b/apps/papra-server/src/modules/app/graceful-shutdown/graceful-shutdown.services.ts
+index 21c2d76..f9fe5f3 100644
+--- a/apps/papra-server/src/modules/app/graceful-shutdown/graceful-shutdown.services.ts
++++ b/apps/papra-server/src/modules/app/graceful-shutdown/graceful-shutdown.services.ts
+@@ -5,7 +5,6 @@ export type ShutdownHandlerConfig = {
+   id: string;
+   handler: () => void | Promise<void>;
+ };
+-export type ShutdownHandlerRegistration = (handlerConfig: ShutdownHandlerConfig) => void;
+ 
+ export type ShutdownServices = ReturnType<typeof createGracefulShutdownService>;
+ 
+diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts
+index c1cb013..1dd42b2 100644
+--- a/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts
++++ b/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts
+@@ -19,12 +19,6 @@ export const createCustomPropertyValueInvalidError = createErrorFactory({
+   statusCode: 400,
+ });
+ 
+-export const createCustomPropertyTypeChangeNotAllowedError = createErrorFactory({
+-  message: 'Changing the type of a custom property definition is not allowed.',
+-  code: 'custom_property_definition.type_change_not_allowed',
+-  statusCode: 400,
+-});
+-
+ export const createCustomPropertyDefinitionInvalidUpdateError = createErrorFactory({
+   message: 'The provided update data is invalid for this property type.',
+   code: 'custom_property_definition.invalid_update',
+diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts
+index b5126a6..26a5255 100644
+--- a/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts
++++ b/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts
+@@ -3,23 +3,9 @@ import type {
+   customPropertyDefinitionsTable,
+   documentCustomPropertyValuesTable,
+ } from './custom-properties.table';
+-import type { customPropertySelectOptionsTable } from './options/custom-properties-options.table';
+ 
+ export type CustomPropertyDefinition = Expand<typeof customPropertyDefinitionsTable.$inferSelect>;
+-export type DbInsertableCustomPropertyDefinition = Expand<
+-  typeof customPropertyDefinitionsTable.$inferInsert
+->;
+ 
+-export type CustomPropertySelectOption = Expand<
+-  typeof customPropertySelectOptionsTable.$inferSelect
+->;
+-export type DbInsertableCustomPropertySelectOption = Expand<
+-  typeof customPropertySelectOptionsTable.$inferInsert
+->;
+-
+-export type DocumentCustomPropertyValue = Expand<
+-  typeof documentCustomPropertyValuesTable.$inferSelect
+->;
+ export type DbInsertableDocumentCustomPropertyValue = Expand<
+   typeof documentCustomPropertyValuesTable.$inferInsert
+ >;
+diff --git a/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts b/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts
+index 28f2475..467b3e6 100644
+--- a/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts
++++ b/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts
+@@ -1,34 +1,11 @@
+ import type { CustomPropertyDefinition } from '../custom-properties.types';
+ import { describe, expect, test } from 'vitest';
+-import { createInMemoryDatabase } from '../../app/database/database.test-utils';
+-import { createServer } from '../../app/server';
+-import { createTestServerDependencies } from '../../app/server.test-utils';
+-import { overrideConfig } from '../../config/config.test-utils';
+-import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
+-
+-const USER_ID = 'usr_111111111111111111111111';
+-const ORG_ID = 'org_222222222222222222222222';
+-
+-async function setupApp() {
+-  const { db } = await createInMemoryDatabase({
+-    users: [{ id: USER_ID, email: 'user@example.com' }],
+-    organizations: [{ id: ORG_ID, name: 'Org 1' }],
+-    organizationMembers: [
+-      { organizationId: ORG_ID, userId: USER_ID, role: ORGANIZATION_ROLES.OWNER },
+-    ],
+-  });
+-
+-  const { app } = createServer(
+-    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
+-  );
+-
+-  return { db, app };
+-}
++import { ORG_ID, setupCustomPropertiesApp, USER_ID } from './custom-properties.e2e.test-utils';
+ 
+ describe('custom properties e2e', () => {
+   describe('property definitions', () => {
+     test('can create a property definition', async () => {
+-      const { app } = await setupApp();
++      const { app } = await setupCustomPropertiesApp();
+ 
+       const response = await app.request(
+         `/api/organizations/${ORG_ID}/custom-properties`,
+@@ -55,7 +32,7 @@ describe('custom properties e2e', () => {
+     });
+ 
+     test('can list property definitions for an organization', async () => {
+-      const { app } = await setupApp();
++      const { app } = await setupCustomPropertiesApp();
+ 
+       await app.request(
+         `/api/organizations/${ORG_ID}/custom-properties`,
+@@ -84,7 +61,7 @@ describe('custom properties e2e', () => {
+     });
+ 
+     test('can get a single property definition', async () => {
+-      const { app } = await setupApp();
++      const { app } = await setupCustomPropertiesApp();
+ 
+       const createResponse = await app.request(
+         `/api/organizations/${ORG_ID}/custom-properties`,
+@@ -113,7 +90,7 @@ describe('custom properties e2e', () => {
+     });
+ 
+     test('can update a property definition', async () => {
+-      const { app } = await setupApp();
++      const { app } = await setupCustomPropertiesApp();
+ 
+       const createResponse = await app.request(
+         `/api/organizations/${ORG_ID}/custom-properties`,
+@@ -148,7 +125,7 @@ describe('custom properties e2e', () => {
+     });
+ 
+     test('can delete a property definition', async () => {
+-      const { app } = await setupApp();
++      const { app } = await setupCustomPropertiesApp();
+ 
+       const createResponse = await app.request(
+         `/api/organizations/${ORG_ID}/custom-properties`,
+@@ -184,7 +161,7 @@ describe('custom properties e2e', () => {
+     });
+ 
+     test('two property definitions with the same key in the same organization are rejected', async () => {
+-      const { app } = await setupApp();
++      const { app } = await setupCustomPropertiesApp();
+ 
+       await app.request(
+         `/api/organizations/${ORG_ID}/custom-properties`,
+diff --git a/apps/papra-server/src/modules/custom-properties/e2e/custom-properties.e2e.test-utils.ts b/apps/papra-server/src/modules/custom-properties/e2e/custom-properties.e2e.test-utils.ts
+new file mode 100644
+index 0000000..b5f703d
+--- /dev/null
++++ b/apps/papra-server/src/modules/custom-properties/e2e/custom-properties.e2e.test-utils.ts
+@@ -0,0 +1,27 @@
++import { createInMemoryDatabase } from '../../app/database/database.test-utils';
++import { createServer } from '../../app/server';
++import { createTestServerDependencies } from '../../app/server.test-utils';
++import { overrideConfig } from '../../config/config.test-utils';
++import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
++
++export const USER_ID = 'usr_111111111111111111111111';
++export const ORG_ID = 'org_222222222222222222222222';
++
++export async function setupCustomPropertiesApp(
++  additionalSeed: Parameters<typeof createInMemoryDatabase>[0] = {},
++) {
++  const { db } = await createInMemoryDatabase({
++    users: [{ id: USER_ID, email: 'user@example.com' }],
++    organizations: [{ id: ORG_ID, name: 'Org 1' }],
++    organizationMembers: [
++      { organizationId: ORG_ID, userId: USER_ID, role: ORGANIZATION_ROLES.OWNER },
++    ],
++    ...additionalSeed,
++  });
++
++  const { app } = createServer(
++    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
++  );
++
++  return { db, app };
++}
+diff --git a/apps/papra-server/src/modules/custom-properties/e2e/documents-custom-properties.e2e.test.ts b/apps/papra-server/src/modules/custom-properties/e2e/documents-custom-properties.e2e.test.ts
+index e86e047..1fa25c8 100644
+--- a/apps/papra-server/src/modules/custom-properties/e2e/documents-custom-properties.e2e.test.ts
++++ b/apps/papra-server/src/modules/custom-properties/e2e/documents-custom-properties.e2e.test.ts
+@@ -1,14 +1,8 @@
+ import type { DocumentCustomPropertyForApi } from '../custom-properties.models';
+ import type { CustomPropertyDefinition } from '../custom-properties.types';
+ import { describe, expect, test } from 'vitest';
+-import { createInMemoryDatabase } from '../../app/database/database.test-utils';
+-import { createServer } from '../../app/server';
+-import { createTestServerDependencies } from '../../app/server.test-utils';
+-import { overrideConfig } from '../../config/config.test-utils';
+-import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
+-
+-const USER_ID = 'usr_111111111111111111111111';
+-const ORG_ID = 'org_222222222222222222222222';
++import { ORG_ID, setupCustomPropertiesApp, USER_ID } from './custom-properties.e2e.test-utils';
++
+ const DOC_ID = 'doc_333333333333333333333333';
+ 
+ const BASE_DOCUMENT = {
+@@ -21,22 +15,7 @@ const BASE_DOCUMENT = {
+   originalSha256Hash: 'hash',
+ };
+ 
+-async function setupApp() {
+-  const { db } = await createInMemoryDatabase({
+-    users: [{ id: USER_ID, email: 'user@example.com' }],
+-    organizations: [{ id: ORG_ID, name: 'Org 1' }],
+-    organizationMembers: [
+-      { organizationId: ORG_ID, userId: USER_ID, role: ORGANIZATION_ROLES.OWNER },
+-    ],
+-    documents: [BASE_DOCUMENT],
+-  });
+-
+-  const { app } = createServer(
+-    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
+-  );
+-
+-  return { db, app };
+-}
++const setupApp = async () => setupCustomPropertiesApp({ documents: [BASE_DOCUMENT] });
+ 
+ describe('custom properties e2e', () => {
+   describe('document custom property values', () => {
+diff --git a/apps/papra-server/src/modules/document-share-links/document-share-links.types.ts b/apps/papra-server/src/modules/document-share-links/document-share-links.types.ts
+index b9bddf2..2b3840b 100644
+--- a/apps/papra-server/src/modules/document-share-links/document-share-links.types.ts
++++ b/apps/papra-server/src/modules/document-share-links/document-share-links.types.ts
+@@ -3,5 +3,3 @@ import type { documentShareLinksTable } from './document-share-links.table';
+ 
+ export type DbInsertableShareLink = Expand<typeof documentShareLinksTable.$inferInsert>;
+ export type DbSelectableShareLink = Expand<typeof documentShareLinksTable.$inferSelect>;
+-
+-export type ShareLink = DbSelectableShareLink;
+diff --git a/apps/papra-server/src/modules/document-views/document-views.repository.ts b/apps/papra-server/src/modules/document-views/document-views.repository.ts
+index 7784ecf..d76a44e 100644
+--- a/apps/papra-server/src/modules/document-views/document-views.repository.ts
++++ b/apps/papra-server/src/modules/document-views/document-views.repository.ts
+@@ -6,8 +6,6 @@ import { omitUndefined } from '../shared/objects';
+ import { createDocumentViewAlreadyExistsError } from './document-views.errors';
+ import { documentViewsTable } from './document-views.table';
+ 
+-export type DocumentViewsRepository = ReturnType<typeof createDocumentViewsRepository>;
+-
+ export function createDocumentViewsRepository({ db }: { db: Database }) {
+   return injectArguments(
+     {
+diff --git a/apps/papra-server/src/modules/documents/document-search/database-fts5/database-fts5.repository.ts b/apps/papra-server/src/modules/documents/document-search/database-fts5/database-fts5.repository.ts
+index 5cceb1d..0af9b3f 100644
+--- a/apps/papra-server/src/modules/documents/document-search/database-fts5/database-fts5.repository.ts
++++ b/apps/papra-server/src/modules/documents/document-search/database-fts5/database-fts5.repository.ts
+@@ -12,8 +12,6 @@ import { makeSearchOrderByClauses, makeSearchWhereClause } from './database-fts5
+ import { documentsFtsTable } from './database-fts5.tables';
+ import { buildFts5ColumnMatchTerm } from './database-fts5.models';
+ 
+-export type DocumentSearchRepository = ReturnType<typeof createDocumentSearchRepository>;
+-
+ export function createDocumentSearchRepository({ db }: { db: Database }) {
+   return injectArguments(
+     {
+diff --git a/apps/papra-server/src/modules/documents/tasks/hard-delete-expired-documents.task.ts b/apps/papra-server/src/modules/documents/tasks/hard-delete-expired-documents.task.ts
+index 24129bc..148400f 100644
+--- a/apps/papra-server/src/modules/documents/tasks/hard-delete-expired-documents.task.ts
++++ b/apps/papra-server/src/modules/documents/tasks/hard-delete-expired-documents.task.ts
+@@ -6,6 +6,7 @@ import type { StorageService } from '../../storage/storage.services';
+ import { createLogger } from '../../shared/logger/logger';
+ import { createDocumentsRepository } from '../documents.repository';
+ import { deleteExpiredDocuments } from '../documents.usecases';
++import { registerPeriodicTask } from '../../tasks/tasks.usecases';
+ 
+ const logger = createLogger({ namespace: 'documents:tasks:hardDeleteExpiredDocuments' });
+ 
+@@ -25,8 +26,11 @@ export async function registerHardDeleteExpiredDocumentsTask({
+   const taskName = 'hard-delete-expired-documents';
+   const { cron, runOnStartup } = config.tasks.hardDeleteExpiredDocuments;
+ 
+-  taskServices.registerTask({
++  await registerPeriodicTask({
++    taskServices,
+     taskName,
++    cron,
++    runOnStartup,
+     handler: async () => {
+       const documentsRepository = createDocumentsRepository({ db });
+ 
+@@ -41,12 +45,5 @@ export async function registerHardDeleteExpiredDocumentsTask({
+     },
+   });
+ 
+-  await taskServices.schedulePeriodicJob({
+-    scheduleId: `periodic-${taskName}`,
+-    taskName,
+-    cron,
+-    immediate: runOnStartup,
+-  });
+-
+   logger.info({ taskName, cron, runOnStartup }, 'Hard delete expired documents task registered');
+ }
+diff --git a/apps/papra-server/src/modules/intake-emails/intake-emails.models.test.ts b/apps/papra-server/src/modules/intake-emails/intake-emails.models.test.ts
+index 8b508c6..d2aae12 100644
+--- a/apps/papra-server/src/modules/intake-emails/intake-emails.models.test.ts
++++ b/apps/papra-server/src/modules/intake-emails/intake-emails.models.test.ts
+@@ -1,21 +1,12 @@
+ import { describe, expect, test } from 'vitest';
+ import {
+   buildEmailAddress,
+-  getEmailUsername,
+   getIsFromAllowedOrigin,
+   getRecipientAddresses,
+   parseEmailAddress,
+ } from './intake-emails.models';
+ 
+ describe('intake-emails models', () => {
+-  describe('getEmailUsername', () => {
+-    test('the username is the whole part of the email address before the @', () => {
+-      expect(getEmailUsername({ email: 'foo@example.fr' })).to.eql({ username: 'foo' });
+-      expect(getEmailUsername({ email: 'foo+bar@example.fr' })).to.eql({ username: 'foo+bar' });
+-      expect(getEmailUsername({ email: undefined })).to.eql({ username: undefined });
+-    });
+-  });
+-
+   describe('getIsFromAllowedOrigin', () => {
+     test('an origin is allowed if it is in the list of the intake email allowed origins email address', () => {
+       expect(
+diff --git a/apps/papra-server/src/modules/intake-emails/intake-emails.models.ts b/apps/papra-server/src/modules/intake-emails/intake-emails.models.ts
+index 2adcde6..b2438d0 100644
+--- a/apps/papra-server/src/modules/intake-emails/intake-emails.models.ts
++++ b/apps/papra-server/src/modules/intake-emails/intake-emails.models.ts
+@@ -38,16 +38,6 @@ export function parseEmailAddress({ email }: { email: string }) {
+   return { username, domain, plusPart };
+ }
+ 
+-export function getEmailUsername({ email }: { email: string | undefined }) {
+-  if (isNil(email)) {
+-    return { username: undefined };
+-  }
+-
+-  return {
+-    username: email.split('@')[0],
+-  };
+-}
+-
+ export function getIsFromAllowedOrigin({
+   origin,
+   allowedOrigins,
+diff --git a/apps/papra-server/src/modules/kv-store/drivers/libsql/libsql.kv-store-driver.repository.ts b/apps/papra-server/src/modules/kv-store/drivers/libsql/libsql.kv-store-driver.repository.ts
+index cb74f65..115a64e 100644
+--- a/apps/papra-server/src/modules/kv-store/drivers/libsql/libsql.kv-store-driver.repository.ts
++++ b/apps/papra-server/src/modules/kv-store/drivers/libsql/libsql.kv-store-driver.repository.ts
+@@ -4,8 +4,6 @@ import { injectArguments } from '@corentinth/chisels';
+ import { and, eq, isNotNull, lte } from 'drizzle-orm';
+ import { kvStoreTable } from './libsql.kv-store-driver.table';
+ 
+-export type KvStoreRepository = ReturnType<typeof createKvStoreRepository>;
+-
+ export function createKvStoreRepository({ db }: { db: Database }) {
+   return injectArguments(
+     {
+diff --git a/apps/papra-server/src/modules/kv-store/tasks/purge-expired-kv-entries.task.ts b/apps/papra-server/src/modules/kv-store/tasks/purge-expired-kv-entries.task.ts
+index fd9b138..ae68dd4 100644
+--- a/apps/papra-server/src/modules/kv-store/tasks/purge-expired-kv-entries.task.ts
++++ b/apps/papra-server/src/modules/kv-store/tasks/purge-expired-kv-entries.task.ts
+@@ -3,6 +3,7 @@ import type { TaskServices } from '../../tasks/tasks.services';
+ import type { KvStore } from '../kv-store.types';
+ import { createLogger } from '../../shared/logger/logger';
+ import { isNil } from '../../shared/utils';
++import { registerPeriodicTask } from '../../tasks/tasks.usecases';
+ 
+ const logger = createLogger({ namespace: 'kv-store:tasks:purgeExpiredEntries' });
+ 
+@@ -28,8 +29,11 @@ export async function registerPurgeExpiredKvEntriesTask({
+     return;
+   }
+ 
+-  taskServices.registerTask({
++  await registerPeriodicTask({
++    taskServices,
+     taskName,
++    cron,
++    runOnStartup,
+     handler: async () => {
+       const { deletedCount } = await purgeExpired();
+ 
+@@ -37,12 +41,5 @@ export async function registerPurgeExpiredKvEntriesTask({
+     },
+   });
+ 
+-  await taskServices.schedulePeriodicJob({
+-    scheduleId: `periodic-${taskName}`,
+-    taskName,
+-    cron,
+-    immediate: runOnStartup,
+-  });
+-
+   logger.info({ taskName, cron, runOnStartup }, 'Purge expired kv-store entries task registered');
+ }
+diff --git a/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts b/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts
+index f39b38a..74189ca 100644
+--- a/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts
++++ b/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts
+@@ -1,6 +1 @@
+-import { createPrefixedIdRegex } from '../../shared/random/ids.constants.models';
+-
+ export const ORGANIZATION_SETTINGS_ID_PREFIX = 'org_set';
+-export const ORGANIZATION_SETTINGS_ID_REGEX = createPrefixedIdRegex({
+-  prefix: ORGANIZATION_SETTINGS_ID_PREFIX,
+-});
+diff --git a/apps/papra-server/src/modules/organizations/tasks/expire-invitations.task.ts b/apps/papra-server/src/modules/organizations/tasks/expire-invitations.task.ts
+index f3cd6d3..2bac8cb 100644
+--- a/apps/papra-server/src/modules/organizations/tasks/expire-invitations.task.ts
++++ b/apps/papra-server/src/modules/organizations/tasks/expire-invitations.task.ts
+@@ -3,6 +3,7 @@ import type { Config } from '../../config/config.types';
+ import type { TaskServices } from '../../tasks/tasks.services';
+ import { createLogger } from '../../shared/logger/logger';
+ import { createOrganizationsRepository } from '../organizations.repository';
++import { registerPeriodicTask } from '../../tasks/tasks.usecases';
+ 
+ const logger = createLogger({ namespace: 'organizations:tasks:expireInvitations' });
+ 
+@@ -18,8 +19,11 @@ export async function registerExpireInvitationsTask({
+   const taskName = 'expire-invitations';
+   const { cron, runOnStartup } = config.tasks.expireInvitations;
+ 
+-  taskServices.registerTask({
++  await registerPeriodicTask({
++    taskServices,
+     taskName,
++    cron,
++    runOnStartup,
+     handler: async () => {
+       const organizationsRepository = createOrganizationsRepository({ db });
+ 
+@@ -29,13 +33,6 @@ export async function registerExpireInvitationsTask({
+     },
+   });
+ 
+-  await taskServices.schedulePeriodicJob({
+-    scheduleId: `periodic-${taskName}`,
+-    taskName,
+-    cron,
+-    immediate: runOnStartup,
+-  });
+-
+   logger.info(
+     { taskName, cron, runOnStartup },
+     'Update expired pending invitations status task registered',
+diff --git a/apps/papra-server/src/modules/organizations/tasks/purge-expired-organizations.task.ts b/apps/papra-server/src/modules/organizations/tasks/purge-expired-organizations.task.ts
+index 644d029..30664e7 100644
+--- a/apps/papra-server/src/modules/organizations/tasks/purge-expired-organizations.task.ts
++++ b/apps/papra-server/src/modules/organizations/tasks/purge-expired-organizations.task.ts
+@@ -6,6 +6,7 @@ import { createDocumentsRepository } from '../../documents/documents.repository'
+ import { createLogger } from '../../shared/logger/logger';
+ import { createOrganizationsRepository } from '../organizations.repository';
+ import { purgeExpiredSoftDeletedOrganizations } from '../organizations.usecases';
++import { registerPeriodicTask } from '../../tasks/tasks.usecases';
+ 
+ const logger = createLogger({ namespace: 'organizations:tasks:purgeExpiredOrganizations' });
+ 
+@@ -23,8 +24,11 @@ export async function registerPurgeExpiredOrganizationsTask({
+   const taskName = 'purge-expired-organizations';
+   const { cron, runOnStartup } = config.tasks.purgeExpiredOrganizations;
+ 
+-  taskServices.registerTask({
++  await registerPeriodicTask({
++    taskServices,
+     taskName,
++    cron,
++    runOnStartup,
+     handler: async () => {
+       const organizationsRepository = createOrganizationsRepository({ db });
+       const documentsRepository = createDocumentsRepository({ db });
+@@ -44,12 +48,5 @@ export async function registerPurgeExpiredOrganizationsTask({
+     },
+   });
+ 
+-  await taskServices.schedulePeriodicJob({
+-    scheduleId: `periodic-${taskName}`,
+-    taskName,
+-    cron,
+-    immediate: runOnStartup,
+-  });
+-
+   logger.info({ taskName, cron, runOnStartup }, 'Purge expired organizations task registered');
+ }
+diff --git a/apps/papra-server/src/modules/plan-entitlements/tasks/reverify-plan-entitlements.task.ts b/apps/papra-server/src/modules/plan-entitlements/tasks/reverify-plan-entitlements.task.ts
+index 377fa84..2a0e2ad 100644
+--- a/apps/papra-server/src/modules/plan-entitlements/tasks/reverify-plan-entitlements.task.ts
++++ b/apps/papra-server/src/modules/plan-entitlements/tasks/reverify-plan-entitlements.task.ts
+@@ -6,6 +6,7 @@ import { createLogger } from '../../shared/logger/logger';
+ import { createUsersRepository } from '../../users/users.repository';
+ import { createPlanEntitlementsRepository } from '../plan-entitlements.repository';
+ import { reverifyUserClaimedPlanEntitlements } from '../plan-entitlements.usecases';
++import { registerPeriodicTask } from '../../tasks/tasks.usecases';
+ 
+ const logger = createLogger({ namespace: 'plan-entitlements:tasks:reverifyPlanEntitlements' });
+ 
+@@ -23,8 +24,11 @@ export async function registerReverifyPlanEntitlementsTask({
+   const taskName = 'reverify-plan-entitlements';
+   const { cron, runOnStartup } = config.tasks.reverifyPlanEntitlements;
+ 
+-  taskServices.registerTask({
++  await registerPeriodicTask({
++    taskServices,
+     taskName,
++    cron,
++    runOnStartup,
+     handler: async () => {
+       const usersRepository = createUsersRepository({ db });
+       const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
+@@ -39,12 +43,5 @@ export async function registerReverifyPlanEntitlementsTask({
+     },
+   });
+ 
+-  await taskServices.schedulePeriodicJob({
+-    scheduleId: `periodic-${taskName}`,
+-    taskName,
+-    cron,
+-    immediate: runOnStartup,
+-  });
+-
+   logger.info({ taskName, cron, runOnStartup }, 'Re-verify plan entitlements task registered');
+ }
+diff --git a/apps/papra-server/src/modules/roles/roles.repository.ts b/apps/papra-server/src/modules/roles/roles.repository.ts
+index d7c7b58..6988ac0 100644
+--- a/apps/papra-server/src/modules/roles/roles.repository.ts
++++ b/apps/papra-server/src/modules/roles/roles.repository.ts
+@@ -4,8 +4,6 @@ import { injectArguments } from '@corentinth/chisels';
+ import { and, eq } from 'drizzle-orm';
+ import { userRolesTable } from './roles.table';
+ 
+-export type RolesRepository = ReturnType<typeof createRolesRepository>;
+-
+ export function createRolesRepository({ db }: { db: Database }) {
+   return injectArguments(
+     {
+diff --git a/apps/papra-server/src/modules/shared/arrays/arrays.utils.test.ts b/apps/papra-server/src/modules/shared/arrays/arrays.utils.test.ts
+index 490eb51..f29296b 100644
+--- a/apps/papra-server/src/modules/shared/arrays/arrays.utils.test.ts
++++ b/apps/papra-server/src/modules/shared/arrays/arrays.utils.test.ts
+@@ -1,20 +1,7 @@
+ import { describe, expect, test } from 'vitest';
+-import { chunkArray, ensureNonEmptyArray, isNonEmptyArray } from './arrays.utils';
++import { chunkArray, isNonEmptyArray } from './arrays.utils';
+ 
+ describe('arrays.utils', () => {
+-  describe('ensureNonEmptyArray', () => {
+-    describe('helper mainly used for type inference', () => {
+-      test('throws an error if the array is nil or empty', () => {
+-        expect(() => ensureNonEmptyArray(undefined)).toThrow('Expected a non-empty array');
+-        expect(() => ensureNonEmptyArray([])).toThrow('Expected a non-empty array');
+-        expect(() => ensureNonEmptyArray(null)).toThrow('Expected a non-empty array');
+-
+-        expect(ensureNonEmptyArray([1, 2, 3])).toEqual([1, 2, 3]);
+-        expect(ensureNonEmptyArray(['a', 'b'])).toEqual(['a', 'b']);
+-      });
+-    });
+-  });
+-
+   describe('isNonEmptyArray', () => {
+     describe('helper mainly used for type inference', () => {
+       test('returns true if the array is non-empty and not nil', () => {
+diff --git a/apps/papra-server/src/modules/shared/arrays/arrays.utils.ts b/apps/papra-server/src/modules/shared/arrays/arrays.utils.ts
+index eb5e666..46c822e 100644
+--- a/apps/papra-server/src/modules/shared/arrays/arrays.utils.ts
++++ b/apps/papra-server/src/modules/shared/arrays/arrays.utils.ts
+@@ -1,14 +1,6 @@
+ import type { NonEmptyArray } from '../types';
+ import { isNil } from '../utils';
+ 
+-export function ensureNonEmptyArray<T>(array: T[] | undefined | null): NonEmptyArray<T> {
+-  if (!array || array.length === 0) {
+-    throw new Error('Expected a non-empty array');
+-  }
+-
+-  return array as NonEmptyArray<T>;
+-}
+-
+ export function isNonEmptyArray<T>(array: T[] | undefined | null): array is NonEmptyArray<T> {
+   return !isNil(array) && array.length > 0;
+ }
+diff --git a/apps/papra-server/src/modules/shared/files/file-names.ts b/apps/papra-server/src/modules/shared/files/file-names.ts
+index 3d9b563..58e8056 100644
+--- a/apps/papra-server/src/modules/shared/files/file-names.ts
++++ b/apps/papra-server/src/modules/shared/files/file-names.ts
+@@ -13,15 +13,3 @@ export function getExtension({ fileName }: { fileName: string }) {
+ 
+   return { extension };
+ }
+-
+-export function getFileNameWithoutExtension({ fileName }: { fileName: string }) {
+-  const parts = fileName.split('.');
+-
+-  if (parts.length === 1) {
+-    return fileName;
+-  }
+-
+-  const fileNameWithoutExtension = parts.slice(0, -1).join('.');
+-
+-  return { fileNameWithoutExtension };
+-}
+diff --git a/apps/papra-server/src/modules/shared/headers/headers.models.ts b/apps/papra-server/src/modules/shared/headers/headers.models.ts
+index 6d5a9eb..99b2455 100644
+--- a/apps/papra-server/src/modules/shared/headers/headers.models.ts
++++ b/apps/papra-server/src/modules/shared/headers/headers.models.ts
+@@ -5,18 +5,6 @@ export function getHeader({ context, name }: { context: Context; name: string })
+   return context.req.header(name);
+ }
+ 
+-export function getAuthorizationHeader({ context }: { context: Context }) {
+-  const authorizationHeader = getHeader({ context, name: 'Authorization' });
+-
+-  return { authorizationHeader };
+-}
+-
+-export function getImpersonatedUserIdFromHeader({ context }: { context: Context }) {
+-  const impersonatedUserId = getHeader({ context, name: 'x-user-id' });
+-
+-  return { impersonatedUserId };
+-}
+-
+ export function getContentLengthHeader({
+   headers,
+ }: {
+diff --git a/apps/papra-server/src/modules/shared/schemas/number.schemas.ts b/apps/papra-server/src/modules/shared/schemas/number.schemas.ts
+index 1eeec1c..54bbca0 100644
+--- a/apps/papra-server/src/modules/shared/schemas/number.schemas.ts
++++ b/apps/papra-server/src/modules/shared/schemas/number.schemas.ts
+@@ -1,16 +1,9 @@
+ import * as v from 'valibot';
+ 
+-export const integerSchema = v.pipe(v.number(), v.integer());
+-
+ export const positiveIntegerSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+ 
+ export const coercedNumberSchema = v.union([v.number(), v.pipe(v.string(), v.toNumber())]);
+ 
+-export const coercedIntegerSchema = v.union([
+-  integerSchema,
+-  v.pipe(v.string(), v.toNumber(), integerSchema),
+-]);
+-
+ export const coercedPositiveIntegerSchema = v.union([
+   positiveIntegerSchema,
+   v.pipe(v.string(), v.toNumber(), positiveIntegerSchema),
+diff --git a/apps/papra-server/src/modules/shared/types.ts b/apps/papra-server/src/modules/shared/types.ts
+index 41c058c..efa8fbd 100644
+--- a/apps/papra-server/src/modules/shared/types.ts
++++ b/apps/papra-server/src/modules/shared/types.ts
+@@ -5,11 +5,6 @@ export type ExtendNamedArguments<Method, NewArgs extends Record<string, unknown>
+ ) => infer Return
+   ? (args: Args & NewArgs) => Return
+   : never;
+-export type ExtendReturn<Method, NewReturn extends Record<string, unknown>> = Method extends (
+-  args: infer Args,
+-) => infer Return
+-  ? (args: Args) => Return & NewReturn
+-  : never;
+ export type ExtendReturnPromise<
+   Method,
+   NewReturn extends Record<string, unknown>,
+@@ -19,5 +14,3 @@ export type ExtendReturnPromise<
+ 
+ export type ArrayElement<ArrayType extends readonly unknown[]> =
+   ArrayType extends readonly (infer ElementType)[] ? ElementType : never;
+-
+-export type EmptyRecord = Record<string, never>;
+diff --git a/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/b2.storage-driver.int.test.ts b/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/b2.storage-driver.int.test.ts
+index fb40c17..8513dee 100644
+--- a/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/b2.storage-driver.int.test.ts
++++ b/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/b2.storage-driver.int.test.ts
+@@ -1,31 +1,9 @@
+-import { describe } from 'vitest';
+-import { runDriverTestSuites } from '../../drivers.test-suite';
+-import { s3StorageDriverFactory } from '../s3.storage-driver';
++import { runS3BucketTestSuite } from './s3-bucket.test-suite';
+ 
+-const endpoint = process.env.TEST_B2_ENDPOINT;
+-const bucketName = process.env.TEST_B2_BUCKET_NAME;
+-const accessKeyId = process.env.TEST_B2_ACCESS_KEY_ID;
+-const secretAccessKey = process.env.TEST_B2_SECRET_ACCESS_KEY;
+-
+-describe('s3 storage-driver', () => {
+-  describe.skipIf(!endpoint)('b2 bucket', () => {
+-    runDriverTestSuites({
+-      timeout: 40_000,
+-      createDriver: async () => {
+-        const driver = s3StorageDriverFactory({
+-          accessKeyId: accessKeyId!,
+-          secretAccessKey: secretAccessKey!,
+-          bucketName: bucketName!,
+-          region: 'auto',
+-          endpoint,
+-          forcePathStyle: true,
+-        });
+-
+-        return {
+-          driver,
+-          [Symbol.asyncDispose]: async () => {},
+-        };
+-      },
+-    });
+-  });
++runS3BucketTestSuite({
++  name: 'b2 bucket',
++  endpoint: process.env.TEST_B2_ENDPOINT,
++  bucketName: process.env.TEST_B2_BUCKET_NAME,
++  accessKeyId: process.env.TEST_B2_ACCESS_KEY_ID,
++  secretAccessKey: process.env.TEST_B2_SECRET_ACCESS_KEY,
+ });
+diff --git a/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/r2.storage-driver.int.test.ts b/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/r2.storage-driver.int.test.ts
+index 44dfe78..e640424 100644
+--- a/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/r2.storage-driver.int.test.ts
++++ b/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/r2.storage-driver.int.test.ts
+@@ -1,31 +1,9 @@
+-import { describe } from 'vitest';
+-import { runDriverTestSuites } from '../../drivers.test-suite';
+-import { s3StorageDriverFactory } from '../s3.storage-driver';
++import { runS3BucketTestSuite } from './s3-bucket.test-suite';
+ 
+-const endpoint = process.env.TEST_R2_ENDPOINT;
+-const bucketName = process.env.TEST_R2_BUCKET_NAME;
+-const accessKeyId = process.env.TEST_R2_ACCESS_KEY_ID;
+-const secretAccessKey = process.env.TEST_R2_SECRET_ACCESS_KEY;
+-
+-describe('s3 storage-driver', () => {
+-  describe.skipIf(!endpoint)('r2 bucket', () => {
+-    runDriverTestSuites({
+-      timeout: 40_000,
+-      createDriver: async () => {
+-        const driver = s3StorageDriverFactory({
+-          accessKeyId: accessKeyId!,
+-          secretAccessKey: secretAccessKey!,
+-          bucketName: bucketName!,
+-          region: 'auto',
+-          endpoint,
+-          forcePathStyle: true,
+-        });
+-
+-        return {
+-          driver,
+-          [Symbol.asyncDispose]: async () => {},
+-        };
+-      },
+-    });
+-  });
++runS3BucketTestSuite({
++  name: 'r2 bucket',
++  endpoint: process.env.TEST_R2_ENDPOINT,
++  bucketName: process.env.TEST_R2_BUCKET_NAME,
++  accessKeyId: process.env.TEST_R2_ACCESS_KEY_ID,
++  secretAccessKey: process.env.TEST_R2_SECRET_ACCESS_KEY,
+ });
+diff --git a/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/s3-bucket.test-suite.ts b/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/s3-bucket.test-suite.ts
+new file mode 100644
+index 0000000..cbfc8c3
+--- /dev/null
++++ b/apps/papra-server/src/modules/storage/drivers/s3/integrations-tests/s3-bucket.test-suite.ts
+@@ -0,0 +1,41 @@
++import { describe } from 'vitest';
++import { runDriverTestSuites } from '../../drivers.test-suite';
++import { s3StorageDriverFactory } from '../s3.storage-driver';
++
++// The suite is skipped when no endpoint is configured, the other values are then not needed
++export function runS3BucketTestSuite({
++  name,
++  endpoint,
++  bucketName,
++  accessKeyId,
++  secretAccessKey,
++}: {
++  name: string;
++  endpoint: string | undefined;
++  bucketName: string | undefined;
++  accessKeyId: string | undefined;
++  secretAccessKey: string | undefined;
++}) {
++  describe('s3 storage-driver', () => {
++    describe.skipIf(!endpoint)(name, () => {
++      runDriverTestSuites({
++        timeout: 40_000,
++        createDriver: async () => {
++          const driver = s3StorageDriverFactory({
++            accessKeyId: accessKeyId!,
++            secretAccessKey: secretAccessKey!,
++            bucketName: bucketName!,
++            region: 'auto',
++            endpoint,
++            forcePathStyle: true,
++          });
++
++          return {
++            driver,
++            [Symbol.asyncDispose]: async () => {},
++          };
++        },
++      });
++    });
++  });
++}
+diff --git a/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts b/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts
+index c3086ca..b41fe19 100644
+--- a/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts
++++ b/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts
+@@ -6,12 +6,6 @@ export const createOrganizationAlreadyHasSubscriptionError = createErrorFactory(
+   statusCode: 400,
+ });
+ 
+-export const createUserHasNoSubscriptionError = createErrorFactory({
+-  message: 'User does not have an active subscription',
+-  code: 'subscriptions.user_has_no_subscription',
+-  statusCode: 400,
+-});
+-
+ export const createInvalidWebhookPayloadError = createErrorFactory({
+   message: 'Invalid webhook payload',
+   code: 'subscriptions.invalid_webhook_payload',
+diff --git a/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts b/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts
+index 4941d57..8eb17e7 100644
+--- a/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts
++++ b/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts
+@@ -11,8 +11,6 @@ import type {
+ } from './tagging-rules.tables';
+ 
+ export type DbInsertableTaggingRule = typeof taggingRulesTable.$inferInsert;
+-export type DbInsertableTaggingRuleCondition = typeof taggingRuleConditionsTable.$inferInsert;
+-export type DbInsertableTaggingRuleAction = typeof taggingRuleActionsTable.$inferInsert;
+ 
+ export type TaggingRuleField = (typeof TAGGING_RULE_FIELDS)[keyof typeof TAGGING_RULE_FIELDS];
+ export type TaggingRuleOperator =
+diff --git a/apps/papra-server/src/modules/tags/tags.types.ts b/apps/papra-server/src/modules/tags/tags.types.ts
+index 7a6cf54..8206bf4 100644
+--- a/apps/papra-server/src/modules/tags/tags.types.ts
++++ b/apps/papra-server/src/modules/tags/tags.types.ts
+@@ -2,5 +2,3 @@ import type { Expand } from '@corentinth/chisels';
+ import type { tagsTable } from './tags.table';
+ 
+ export type Tag = Expand<typeof tagsTable.$inferSelect>;
+-
+-export type DbInsertableTag = Expand<typeof tagsTable.$inferInsert>;
+diff --git a/apps/papra-server/src/modules/tasks/tasks.usecases.ts b/apps/papra-server/src/modules/tasks/tasks.usecases.ts
+new file mode 100644
+index 0000000..732f601
+--- /dev/null
++++ b/apps/papra-server/src/modules/tasks/tasks.usecases.ts
+@@ -0,0 +1,24 @@
++import type { TaskServices } from './tasks.services';
++
++export async function registerPeriodicTask({
++  taskServices,
++  taskName,
++  cron,
++  runOnStartup,
++  handler,
++}: {
++  taskServices: TaskServices;
++  taskName: string;
++  cron: string;
++  runOnStartup: boolean;
++  handler: () => Promise<void>;
++}) {
++  taskServices.registerTask({ taskName, handler });
++
++  await taskServices.schedulePeriodicJob({
++    scheduleId: `periodic-${taskName}`,
++    taskName,
++    cron,
++    immediate: runOnStartup,
++  });
++}
+diff --git a/apps/papra-server/src/modules/users/users.errors.ts b/apps/papra-server/src/modules/users/users.errors.ts
+index 77aac50..5527cd9 100644
+--- a/apps/papra-server/src/modules/users/users.errors.ts
++++ b/apps/papra-server/src/modules/users/users.errors.ts
+@@ -12,18 +12,6 @@ export const createUserAlreadyExistsError = createErrorFactory({
+   statusCode: 400,
+ });
+ 
+-export const createCustomerIdNotFoundError = createErrorFactory({
+-  message: 'Customer ID not found',
+-  code: 'users.customer_id_not_found',
+-  statusCode: 404,
+-});
+-
+-export const createUserAccountCreationDisabledError = createErrorFactory({
+-  message: 'User account creation is disabled',
+-  code: 'users.create_account_disabled',
+-  statusCode: 403,
+-});
+-
+ export const createUserStillOwnsOrganizationsError = createErrorFactory({
+   message: 'User still owns organizations',
+   code: 'users.still_owns_organizations',
+diff --git a/apps/papra-server/src/modules/users/users.usecases.ts b/apps/papra-server/src/modules/users/users.usecases.ts
+index ec1c0b7..c4b56ed 100644
+--- a/apps/papra-server/src/modules/users/users.usecases.ts
++++ b/apps/papra-server/src/modules/users/users.usecases.ts
+@@ -1,20 +1,7 @@
+ import type { OrganizationsRepository } from '../organizations/organizations.repository';
+ import type { UsersRepository } from './users.repository';
+-import type { DbInsertableUser } from './users.types';
+ import { createUserStillOwnsOrganizationsError } from './users.errors';
+ 
+-export async function createUser({
+-  user: userPartials,
+-  usersRepository,
+-}: {
+-  user: DbInsertableUser;
+-  usersRepository: UsersRepository;
+-}) {
+-  const { user } = await usersRepository.createUser({ user: userPartials });
+-
+-  return { user };
+-}
+-
+ export async function deleteUser({
+   userId,
+   usersRepository,
+diff --git a/apps/papra-server/src/modules/webhooks/webhooks.types.ts b/apps/papra-server/src/modules/webhooks/webhooks.types.ts
+index ef7de5b..3a83b99 100644
+--- a/apps/papra-server/src/modules/webhooks/webhooks.types.ts
++++ b/apps/papra-server/src/modules/webhooks/webhooks.types.ts
+@@ -4,7 +4,6 @@ import type { webhookDeliveriesTable, webhookEventsTable, webhooksTable } from '
+ 
+ export type Webhook = typeof webhooksTable.$inferSelect;
+ export type WebhookEvent = typeof webhookEventsTable.$inferSelect;
+-export type WebhookDelivery = typeof webhookDeliveriesTable.$inferSelect;
+ export type WebhookDeliveryInsert = typeof webhookDeliveriesTable.$inferInsert;
+ 
+ export type WebhooksConfig = Config['webhooks'];
+diff --git a/apps/website/src/i18n/i18n.ts b/apps/website/src/i18n/i18n.ts
+index 192e5b4..13ae765 100644
+--- a/apps/website/src/i18n/i18n.ts
++++ b/apps/website/src/i18n/i18n.ts
+@@ -4,16 +4,6 @@ import { joinUrlPaths } from '@corentinth/chisels';
+ import { translations } from '../locales/index';
+ import { DEFAULT_LOCALE, LOCALES } from './i18n.constants';
+ 
+-export function getLocaleFromUrl(url: URL) {
+-  const [, lang] = url.pathname.split('/');
+-
+-  if (lang && (LOCALES as ReadonlyArray<string>).includes(lang)) {
+-    return lang;
+-  }
+-
+-  return DEFAULT_LOCALE;
+-}
+-
+ export function getTranslations({ locale }: { locale: string }): TranslationsDictionary {
+   const defaultTranslations = translations[DEFAULT_LOCALE] as TranslationsDictionary;
+ 
+diff --git a/packages/cli/src/commands/import/paperless/paperless.types.ts b/packages/cli/src/commands/import/paperless/paperless.types.ts
+index ebea495..b32b1ef 100644
+--- a/packages/cli/src/commands/import/paperless/paperless.types.ts
++++ b/packages/cli/src/commands/import/paperless/paperless.types.ts
+@@ -64,12 +64,3 @@ export type ImportPreview = {
+   correspondents: PaperlessCorrespondentItem[];
+   documentTypes: PaperlessDocumentTypeItem[];
+ };
+-
+-export type ImportResult = {
+-  success: boolean;
+-  documentsImported: number;
+-  documentsSkipped: number;
+-  documentsFailed: number;
+-  tagsCreated: number;
+-  errors: Array<{ fileName: string; error: string }>;
+-};

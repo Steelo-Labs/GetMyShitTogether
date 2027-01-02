@@ -1,0 +1,1023 @@
+diff --git a/Dockerfile b/Dockerfile
+index 3fbce20..44726b0 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -12,27 +12,13 @@ RUN apk update && \
+ 	# libffi-dev and rust are used for the cryptography package,
+ 	# which we indirectly rely on. Necessary for aarch64 support.
+ 
+-# MaxMind scans GitHub for exposed license keys and deactivates them. This
+-# (encoded) license key is intened to be public; it is not configured with any
+-# billing, and can only access MaxMind's public databases. These databases used
+-# to be available for download without authentication, but they are now auth
+-# gated. It is very important that the Shynet community have a simple,
+-# easily-pullable Docker image with all "batteries included." As a result, we
+-# intentionally "expose" this API key to the community. The "fix" is for MaxMind
+-# to offer these free, public datasets in a way that doesn't require an API key.
+-ARG MAXMIND_LICENSE_KEY_BASE64="Z2tySDgwX1htSEtmS3d4cDB1SnlMWTdmZ1hMMTQxNzRTQ2o5X21taw=="
+-
+-RUN echo $MAXMIND_LICENSE_KEY_BASE64 > .mmdb_key
+-
+ # Collect GeoIP Database
+ COPY assets/GeoLite2-ASN_20191224.tar.gz GeoLite2-ASN.tar.gz
+ COPY assets/GeoLite2-City_20191224.tar.gz GeoLite2-City.tar.gz
+-RUN apk add --no-cache curl && \
+-	tar -xvz -C /tmp < GeoLite2-ASN.tar.gz && \
++RUN tar -xvz -C /tmp < GeoLite2-ASN.tar.gz && \
+ 	tar -xvz -C /tmp < GeoLite2-City.tar.gz && \
+ 	mv /tmp/GeoLite2*/*.mmdb /etc && \
+-	rm GeoLite2-ASN.tar.gz GeoLite2-City.tar.gz && \
+-	apk --purge del curl
++	rm GeoLite2-ASN.tar.gz GeoLite2-City.tar.gz
+ 
+ # Move dependency files
+ COPY poetry.lock pyproject.toml ./
+diff --git a/shynet/a17t/templates/a17t/includes/field.html b/shynet/a17t/templates/a17t/includes/field.html
+index e7cb40b..e427908 100644
+--- a/shynet/a17t/templates/a17t/includes/field.html
++++ b/shynet/a17t/templates/a17t/includes/field.html
+@@ -2,7 +2,7 @@
+ 
+ <field role="field" class="block mb-4">
+     {% if field|is_checkbox %}
+-    <label class="switch {{ classes.label }}">
++    <label class="switch">
+         {{ field }}
+         <span>{{ field.label }}</span>
+     </label>
+diff --git a/shynet/a17t/templates/a17t/includes/formset.html b/shynet/a17t/templates/a17t/includes/formset.html
+deleted file mode 100644
+index 1627c59..0000000
+--- a/shynet/a17t/templates/a17t/includes/formset.html
++++ /dev/null
+@@ -1,4 +0,0 @@
+-{{ formset.management_form }}
+-{% for form in formset %}
+-  {% include "a17t/includes/form.html" with form=form %}
+-{% endfor %}
+diff --git a/shynet/a17t/templates/a17t/includes/page_links.html b/shynet/a17t/templates/a17t/includes/page_links.html
+new file mode 100644
+index 0000000..caabb09
+--- /dev/null
++++ b/shynet/a17t/templates/a17t/includes/page_links.html
+@@ -0,0 +1,7 @@
++{% for pnum in pages %}
++{% if page.number == pnum %}
++<li><a class="button field !low w-auto mx-1 text-white bg-neutral-700">{{ pnum }}</a></li>
++{% else %}
++<li><a class="button field !low bg-neutral-000 w-auto mx-1" href="?page={{ pnum }}&{{url_parameters}}">{{ pnum }}</a></li>
++{% endif %}
++{% endfor %}
+diff --git a/shynet/a17t/templates/a17t/includes/pagination.html b/shynet/a17t/templates/a17t/includes/pagination.html
+index 42ec23c..22d7135 100644
+--- a/shynet/a17t/templates/a17t/includes/pagination.html
++++ b/shynet/a17t/templates/a17t/includes/pagination.html
+@@ -14,34 +14,16 @@
+     </div>
+ 
+     <ul class="pagination-list w-full md:w-auto mb-2 flex">
+-        {% for pnum in begin %}
+-        {% if page.number == pnum %}
+-        <li><a class="button field !low w-auto mx-1 text-white bg-neutral-700">{{ pnum }}</a></li>
+-        {% else %}
+-        <li><a class="button field !low bg-neutral-000 w-auto mx-1" href="?page={{ pnum }}&{{url_parameters}}">{{ pnum }}</a></li>
+-        {% endif %}
+-        {% endfor %}
++        {% include 'a17t/includes/page_links.html' with pages=begin %}
+ 
+         {% if middle %}
+         <li><span class="pagination-ellipsis">&hellip;</span></li>
+-        {% for pnum in middle %}
+-        {% if page.number == pnum %}
+-        <li><a class="button field !low w-auto mx-1 text-white bg-neutral-700">{{ pnum }}</a></li>
+-        {% else %}
+-        <li><a class="button field !low bg-neutral-000 w-auto mx-1" href="?page={{ pnum }}&{{url_parameters}}">{{ pnum }}</a></li>
+-        {% endif %}
+-        {% endfor %}
++        {% include 'a17t/includes/page_links.html' with pages=middle %}
+         {% endif %}
+ 
+         {% if end %}
+         <li><span class="pagination-ellipsis">&hellip;</span></li>
+-        {% for pnum in end %}
+-        {% if page.number == pnum %}
+-        <li><a class="button field !low w-auto mx-1 text-white bg-neutral-700">{{ pnum }}</a></li>
+-        {% else %}
+-        <li><a class="button field !low bg-neutral-000 w-auto mx-1" href="?page={{ pnum }}&{{url_parameters}}">{{ pnum }}</a></li>
+-        {% endif %}
+-        {% endfor %}
++        {% include 'a17t/includes/page_links.html' with pages=end %}
+         {% endif %}
+     </ul>
+ </nav>
+\ No newline at end of file
+diff --git a/shynet/a17t/templatetags/a17t_tags.py b/shynet/a17t/templatetags/a17t_tags.py
+index d73f111..d8a8729 100644
+--- a/shynet/a17t/templatetags/a17t_tags.py
++++ b/shynet/a17t/templatetags/a17t_tags.py
+@@ -1,54 +1,27 @@
+ from django import forms, template
+ from django.forms import BoundField
+ from django.template.loader import get_template
+-from django.utils.safestring import mark_safe
+ 
+ register = template.Library()
+ 
+ 
+ @register.filter
+ def a17t(element):
+-    markup_classes = {"label": "", "value": "", "single_value": ""}
+-    return render(element, markup_classes)
+-
+-
+-@register.filter
+-def a17t_inline(element):
+-    markup_classes = {"label": "", "value": "", "single_value": ""}
+-    return render(element, markup_classes)
+-
+-
+-def render(element, markup_classes):
+     if isinstance(element, BoundField):
+         template = get_template("a17t/includes/field.html")
+-        context = {"field": element, "classes": markup_classes, "form": element.form}
++        context = {"field": element, "form": element.form}
+     else:
+-        has_management = getattr(element, "management_form", None)
+-        if has_management:
+-            template = get_template("a17t/includes/formset.html")
+-            context = {"formset": element, "classes": markup_classes}
+-        else:
+-            template = get_template("a17t/includes/form.html")
+-            context = {"form": element, "classes": markup_classes}
++        template = get_template("a17t/includes/form.html")
++        context = {"form": element}
+ 
+     return template.render(context)
+ 
+ 
+-@register.filter
+-def widget_type(field):
+-    return field.field.widget
+-
+-
+ @register.filter
+ def is_select(field):
+     return isinstance(field.field.widget, forms.Select)
+ 
+ 
+-@register.filter
+-def is_multiple_select(field):
+-    return isinstance(field.field.widget, forms.SelectMultiple)
+-
+-
+ @register.filter
+ def is_textarea(field):
+     return isinstance(field.field.widget, forms.Textarea)
+@@ -83,11 +56,6 @@ def is_radio(field):
+     return isinstance(field.field.widget, forms.RadioSelect)
+ 
+ 
+-@register.filter
+-def is_file(field):
+-    return isinstance(field.field.widget, forms.FileInput)
+-
+-
+ @register.filter
+ def add_class(field, css_class):
+     if len(field.errors) > 0:
+diff --git a/shynet/analytics/ingress_urls.py b/shynet/analytics/ingress_urls.py
+index f8b18e3..10a718b 100644
+--- a/shynet/analytics/ingress_urls.py
++++ b/shynet/analytics/ingress_urls.py
+@@ -1,5 +1,4 @@
+-from django.contrib import admin
+-from django.urls import include, path
++from django.urls import path
+ 
+ from .views import ingress
+ 
+diff --git a/shynet/analytics/models.py b/shynet/analytics/models.py
+index 2200c19..41ecf9b 100644
+--- a/shynet/analytics/models.py
++++ b/shynet/analytics/models.py
+@@ -1,15 +1,9 @@
+-import uuid
+-
+ from django.db import models
+ from django.shortcuts import reverse
+ from django.utils import timezone
+ from django.utils.translation import gettext_lazy as _
+ 
+-from core.models import Service, ACTIVE_USER_TIMEDELTA
+-
+-
+-def _default_uuid():
+-    return str(uuid.uuid4())
++from core.models import ACTIVE_USER_TIMEDELTA, Service, _default_uuid
+ 
+ 
+ class Session(models.Model):
+diff --git a/shynet/analytics/tasks.py b/shynet/analytics/tasks.py
+index 6e6510c..8902749 100644
+--- a/shynet/analytics/tasks.py
++++ b/shynet/analytics/tasks.py
+@@ -7,7 +7,6 @@ import user_agents
+ from celery import shared_task
+ from django.conf import settings
+ from django.core.cache import cache
+-from django.db.models import Q
+ from django.utils import timezone
+ 
+ from core.models import Service
+diff --git a/shynet/analytics/views/ingress.py b/shynet/analytics/views/ingress.py
+index 2855f58..e83363b 100644
+--- a/shynet/analytics/views/ingress.py
++++ b/shynet/analytics/views/ingress.py
+@@ -104,7 +104,6 @@ class PixelView(ValidateServiceOriginsMixin, View):
+         )
+         resp = HttpResponse(data, content_type="image/gif")
+         resp["Cache-Control"] = "no-cache, no-store, must-revalidate"
+-        resp["Access-Control-Allow-Origin"] = "*"
+         return resp
+ 
+ 
+diff --git a/shynet/api/admin.py b/shynet/api/admin.py
+deleted file mode 100644
+index d3c1eff..0000000
+--- a/shynet/api/admin.py
++++ /dev/null
+@@ -1 +0,0 @@
+-# from django.contrib import admin
+diff --git a/shynet/api/migrations/__init__.py b/shynet/api/migrations/__init__.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/shynet/api/models.py b/shynet/api/models.py
+deleted file mode 100644
+index 24e1689..0000000
+--- a/shynet/api/models.py
++++ /dev/null
+@@ -1 +0,0 @@
+-# from django.db import models
+diff --git a/shynet/api/views.py b/shynet/api/views.py
+index 9af2816..739b86b 100644
+--- a/shynet/api/views.py
++++ b/shynet/api/views.py
+@@ -1,6 +1,5 @@
+ from http import HTTPStatus
+ 
+-from django.db.models import Q
+ from django.db.models.query import QuerySet
+ from django.http import JsonResponse
+ from django.views.generic import View
+@@ -13,7 +12,7 @@ from .mixins import ApiTokenRequiredMixin
+ 
+ class DashboardApiView(ApiTokenRequiredMixin, DateRangeMixin, View):
+     def get(self, request, *args, **kwargs):
+-        services = Service.objects.filter(Q(owner=request.user) | Q(collaborators__in=[request.user])).distinct()
++        services = Service.accessible_by(request.user)
+ 
+         uuid_ = request.GET.get("uuid")
+         if uuid_ and is_valid_uuid(uuid_):
+diff --git a/shynet/core/apps.py b/shynet/core/apps.py
+index eec0a86..5ef1d60 100644
+--- a/shynet/core/apps.py
++++ b/shynet/core/apps.py
+@@ -3,6 +3,3 @@ from django.apps import AppConfig
+ 
+ class CoreConfig(AppConfig):
+     name = "core"
+-
+-    # def ready(self):
+-    #     import core.rules
+diff --git a/shynet/core/management/commands/demo.py b/shynet/core/management/commands/demo.py
+index b93d265..5d1cbe7 100644
+--- a/shynet/core/management/commands/demo.py
++++ b/shynet/core/management/commands/demo.py
+@@ -1,18 +1,9 @@
+-import traceback
+-from django.utils.timezone import now
+-from django.utils.timezone import timedelta
++from django.utils.timezone import now, timedelta
+ import random
+-import uuid
+ 
+-from django.conf import settings
+-from django.contrib.sites.models import Site
+-from django.core.management.base import BaseCommand, CommandError
+-from django.utils.crypto import get_random_string
+-import user_agents
+-from logging import info
++from django.core.management.base import BaseCommand
+ 
+ from core.models import User, Service
+-from analytics.models import Session, Hit
+ from analytics.tasks import ingress_request
+ 
+ LOCATIONS = [
+diff --git a/shynet/core/management/commands/registeradmin.py b/shynet/core/management/commands/registeradmin.py
+index d92c0b4..8b4d9da 100644
+--- a/shynet/core/management/commands/registeradmin.py
++++ b/shynet/core/management/commands/registeradmin.py
+@@ -1,9 +1,6 @@
+-import traceback
+ import uuid
+ 
+-from django.conf import settings
+-from django.contrib.sites.models import Site
+-from django.core.management.base import BaseCommand, CommandError
++from django.core.management.base import BaseCommand
+ from django.utils.crypto import get_random_string
+ 
+ from core.models import User
+diff --git a/shynet/core/management/commands/startup_checks.py b/shynet/core/management/commands/startup_checks.py
+index d32842d..8af454f 100644
+--- a/shynet/core/management/commands/startup_checks.py
++++ b/shynet/core/management/commands/startup_checks.py
+@@ -1,13 +1,8 @@
+-import traceback
+-import uuid
+-
+-from django.conf import settings
+ from django.contrib.sites.models import Site
+ from django.core.exceptions import ImproperlyConfigured
+-from django.core.management.base import BaseCommand, CommandError
++from django.core.management.base import BaseCommand
+ from django.db import DEFAULT_DB_ALIAS, connections
+-from django.db.utils import ConnectionHandler, OperationalError
+-from django.utils.crypto import get_random_string
++from django.db.utils import OperationalError
+ 
+ from core.models import User
+ 
+diff --git a/shynet/core/management/commands/whitelabel.py b/shynet/core/management/commands/whitelabel.py
+index 69b6961..af6af2c 100644
+--- a/shynet/core/management/commands/whitelabel.py
++++ b/shynet/core/management/commands/whitelabel.py
+@@ -1,12 +1,6 @@
+-import traceback
+-import uuid
+-
+ from django.conf import settings
+ from django.contrib.sites.models import Site
+-from django.core.management.base import BaseCommand, CommandError
+-from django.utils.crypto import get_random_string
+-
+-from core.models import User
++from django.core.management.base import BaseCommand
+ 
+ 
+ class Command(BaseCommand):
+diff --git a/shynet/core/models.py b/shynet/core/models.py
+index 2ae9d32..6d660b4 100644
+--- a/shynet/core/models.py
++++ b/shynet/core/models.py
+@@ -50,6 +50,14 @@ def _default_api_token():
+     return token_urlsafe(32)
+ 
+ 
++def _count_by(queryset, field):
++    return (
++        queryset.values(field)
++        .annotate(count=models.Count(field))
++        .order_by("-count")[:RESULTS_LIMIT]
++    )
++
++
+ class User(AbstractUser):
+     username = models.TextField(default=_default_uuid, unique=True)
+     email = models.EmailField(unique=True)
+@@ -115,6 +123,12 @@ class Service(models.Model):
+     def __str__(self):
+         return self.name
+ 
++    @classmethod
++    def accessible_by(cls, user):
++        return cls.objects.filter(
++            models.Q(owner=user) | models.Q(collaborators__in=[user])
++        ).distinct()
++
+     def get_ignored_networks(self):
+         return _parse_network_list(self.ignored_ips)
+ 
+@@ -174,53 +188,20 @@ class Service(models.Model):
+         bounces = sessions.filter(is_bounce=True)
+         bounce_count = bounces.count()
+ 
+-        locations = (
+-            hits.values("location")
+-            .annotate(count=models.Count("location"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
++        locations = _count_by(hits, "location")
+ 
+         referrer_ignore = self.get_ignored_referrer_regex()
+         referrers = [
+             referrer
+-            for referrer in (
+-                hits.filter(initial=True)
+-                .values("referrer")
+-                .annotate(count=models.Count("referrer"))
+-                .order_by("-count")[:RESULTS_LIMIT]
+-            )
++            for referrer in _count_by(hits.filter(initial=True), "referrer")
+             if not referrer_ignore.match(referrer["referrer"])
+         ]
+ 
+-        countries = (
+-            sessions.values("country")
+-            .annotate(count=models.Count("country"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        operating_systems = (
+-            sessions.values("os")
+-            .annotate(count=models.Count("os"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        browsers = (
+-            sessions.values("browser")
+-            .annotate(count=models.Count("browser"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        device_types = (
+-            sessions.values("device_type")
+-            .annotate(count=models.Count("device_type"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        devices = (
+-            sessions.values("device")
+-            .annotate(count=models.Count("device"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
++        countries = _count_by(sessions, "country")
++        operating_systems = _count_by(sessions, "os")
++        browsers = _count_by(sessions, "browser")
++        device_types = _count_by(sessions, "device_type")
++        devices = _count_by(sessions, "device")
+ 
+         avg_load_time = hits.aggregate(load_time__avg=models.Avg("load_time"))[
+             "load_time__avg"
+@@ -280,61 +261,39 @@ class Service(models.Model):
+         if (end_time - start_time).days < 3:
+             chart_tooltip_format = "MM/dd HH:mm"
+             chart_granularity = "hourly"
+-            sessions_per_hour = (
+-                sessions.annotate(hour=TruncHour("start_time"))
+-                .values("hour")
+-                .annotate(count=models.Count("uuid"))
+-                .order_by("hour")
+-            )
+-            chart_data = {
+-                k["hour"]: {"sessions": k["count"], "hits": 0}
+-                for k in sessions_per_hour
+-            }
+-            hits_per_hour = (
+-                hits.annotate(hour=TruncHour("start_time"))
+-                .values("hour")
+-                .annotate(count=models.Count("id"))
+-                .order_by("hour")
+-            )
+-            for k in hits_per_hour:
+-                if k["hour"] not in chart_data:
+-                    chart_data[k["hour"]] = {"hits": k["count"], "sessions": 0}
+-                else:
+-                    chart_data[k["hour"]]["hits"] = k["count"]
+-
++            trunc = TruncHour
++            current_period = tz_now
+             hours_range = range(int((end_time - start_time).total_seconds() / 3600) + 1)
+-            for hour_offset in hours_range:
+-                hour = start_time + timezone.timedelta(hours=hour_offset)
+-                if hour not in chart_data and hour <= tz_now:
+-                    chart_data[hour] = {"sessions": 0, "hits": 0}
++            periods = [
++                start_time + timezone.timedelta(hours=hour_offset)
++                for hour_offset in hours_range
++            ]
+         else:
+             chart_tooltip_format = "MMM d"
+             chart_granularity = "daily"
+-            sessions_per_day = (
+-                sessions.annotate(date=TruncDate("start_time"))
+-                .values("date")
+-                .annotate(count=models.Count("uuid"))
+-                .order_by("date")
+-            )
+-            chart_data = {
+-                k["date"]: {"sessions": k["count"], "hits": 0} for k in sessions_per_day
+-            }
+-            hits_per_day = (
+-                hits.annotate(date=TruncDate("start_time"))
+-                .values("date")
+-                .annotate(count=models.Count("id"))
+-                .order_by("date")
++            trunc = TruncDate
++            current_period = tz_now.date()
++            periods = [
++                (start_time + timezone.timedelta(days=day_offset)).date()
++                for day_offset in range((end_time - start_time).days + 1)
++            ]
++
++        chart_data = {}
++        for key, queryset in (("sessions", sessions), ("hits", hits)):
++            counts = (
++                queryset.annotate(period=trunc("start_time"))
++                .values("period")
++                .annotate(count=models.Count("pk"))
++                .order_by("period")
+             )
+-            for k in hits_per_day:
+-                if k["date"] not in chart_data:
+-                    chart_data[k["date"]] = {"hits": k["count"], "sessions": 0}
+-                else:
+-                    chart_data[k["date"]]["hits"] = k["count"]
+-
+-            for day_offset in range((end_time - start_time).days + 1):
+-                day = (start_time + timezone.timedelta(days=day_offset)).date()
+-                if day not in chart_data and day <= tz_now.date():
+-                    chart_data[day] = {"sessions": 0, "hits": 0}
++            for row in counts:
++                chart_data.setdefault(row["period"], {"sessions": 0, "hits": 0})[
++                    key
++                ] = row["count"]
++
++        for period in periods:
++            if period not in chart_data and period <= current_period:
++                chart_data[period] = {"sessions": 0, "hits": 0}
+ 
+         chart_data = sorted(chart_data.items(), key=lambda k: k[0])
+         chart_data = {
+diff --git a/shynet/core/tests/__init__.py b/shynet/core/tests/__init__.py
+deleted file mode 100644
+index 8b13789..0000000
+--- a/shynet/core/tests/__init__.py
++++ /dev/null
+@@ -1 +0,0 @@
+-
+diff --git a/shynet/core/urls.py b/shynet/core/urls.py
+index 56bbdcd..6d1148d 100644
+--- a/shynet/core/urls.py
++++ b/shynet/core/urls.py
+@@ -1,9 +1,6 @@
+-from django.contrib import admin
+-from django.urls import include, path, reverse_lazy
++from django.urls import path, reverse_lazy
+ from django.views.generic import RedirectView
+ 
+-from . import views
+-
+ urlpatterns = [
+     path(
+         "", RedirectView.as_view(url=reverse_lazy("dashboard:dashboard")), name="index"
+diff --git a/shynet/core/views.py b/shynet/core/views.py
+deleted file mode 100644
+index b1bed71..0000000
+--- a/shynet/core/views.py
++++ /dev/null
+@@ -1,5 +0,0 @@
+-from django.views.generic import TemplateView
+-
+-
+-class IndexView(TemplateView):
+-    template_name = "dashboard/pages/index.html"
+diff --git a/shynet/dashboard/forms.py b/shynet/dashboard/forms.py
+index d8fc249..a154595 100644
+--- a/shynet/dashboard/forms.py
++++ b/shynet/dashboard/forms.py
+@@ -6,6 +6,9 @@ from django.utils.translation import gettext_lazy as _
+ from core.models import Service, User
+ 
+ 
++YES_NO_CHOICES = [(True, _("Yes")), (False, _("No"))]
++
++
+ class ServiceForm(forms.ModelForm):
+     class Meta:
+         model = Service
+@@ -25,15 +28,8 @@ class ServiceForm(forms.ModelForm):
+             "name": forms.TextInput(),
+             "origins": forms.TextInput(),
+             "ignored_ips": forms.TextInput(),
+-            "respect_dnt": forms.RadioSelect(
+-                choices=[(True, _("Yes")), (False, _("No"))]
+-            ),
+-            "collect_ips": forms.RadioSelect(
+-                choices=[(True, _("Yes")), (False, _("No"))]
+-            ),
+-            "ignore_robots": forms.RadioSelect(
+-                choices=[(True, _("Yes")), (False, _("No"))]
+-            ),
++            "respect_dnt": forms.RadioSelect(choices=YES_NO_CHOICES),
++            "ignore_robots": forms.RadioSelect(choices=YES_NO_CHOICES),
+             "hide_referrer_regex": forms.TextInput(),
+             "script_inject": forms.Textarea(attrs={"class": "font-mono", "rows": 5}),
+         }
+@@ -74,7 +70,7 @@ class ServiceForm(forms.ModelForm):
+         else _(
+             "Should individual IP addresses be collected? IP metadata (location, host, etc) will still be collected."
+         ),
+-        widget=forms.RadioSelect(choices=[(True, _("Yes")), (False, _("No"))]),
++        widget=forms.RadioSelect(choices=YES_NO_CHOICES),
+         initial=False if settings.BLOCK_ALL_IPS else True,
+         required=False,
+         disabled=settings.BLOCK_ALL_IPS,
+diff --git a/shynet/dashboard/tasks.py b/shynet/dashboard/tasks.py
+deleted file mode 100644
+index 057f27c..0000000
+--- a/shynet/dashboard/tasks.py
++++ /dev/null
+@@ -1,16 +0,0 @@
+-from celery import shared_task
+-from django.core import mail
+-from django.conf import settings
+-import html2text
+-
+-
+-@shared_task
+-def send_email(to: [str], subject: str, content: str, from_email: str = None):
+-    text_content = html2text.html2text(content)
+-    mail.send_mail(
+-        subject,
+-        text_content,
+-        from_email or settings.DEFAULT_FROM_EMAIL,
+-        to,
+-        html_message=content,
+-    )
+diff --git a/shynet/dashboard/templates/base.html b/shynet/dashboard/templates/base.html
+index 7d66ad1..63f81d5 100644
+--- a/shynet/dashboard/templates/base.html
++++ b/shynet/dashboard/templates/base.html
+@@ -85,7 +85,7 @@
+ 
+         {% if user.is_superuser %}
+         {% url 'admin:index' as url %}
+-        {% include 'dashboard/includes/sidebar_portal.html' with label="Admin" disable_turbolinks=True url=url %}
++        {% include 'dashboard/includes/sidebar_portal.html' with label="Admin" url=url %}
+         {% endif %}
+ 
+         {% url 'account_email' as url %}
+@@ -100,7 +100,8 @@
+         {% else %}
+ 
+         {% url 'account_login' as url %}
+-        {% include 'dashboard/includes/sidebar_portal.html' with label="Log In" url=url %}
++        {% trans 'Log In' as log_in %}
++        {% include 'dashboard/includes/sidebar_portal.html' with label=log_in url=url %}
+ 
+         {% url 'account_signup' as url %}
+         {% include 'dashboard/includes/sidebar_portal.html' with label="Sign Up" url=url %}
+diff --git a/shynet/dashboard/templates/dashboard/includes/count_cell.html b/shynet/dashboard/templates/dashboard/includes/count_cell.html
+new file mode 100644
+index 0000000..c45e6df
+--- /dev/null
++++ b/shynet/dashboard/templates/dashboard/includes/count_cell.html
+@@ -0,0 +1,9 @@
++{% load humanize helpers %}
++<td>
++    <div class="flex justify-end items-center">
++        {{count|intcomma}}
++        <span class="text-xs rf min-w-48">
++            ({{count|percent:total}})
++        </span>
++    </div>
++</td>
+diff --git a/shynet/dashboard/templates/dashboard/includes/sidebar_portal.html b/shynet/dashboard/templates/dashboard/includes/sidebar_portal.html
+index 8875e79..73ceb08 100644
+--- a/shynet/dashboard/templates/dashboard/includes/sidebar_portal.html
++++ b/shynet/dashboard/templates/dashboard/includes/sidebar_portal.html
+@@ -2,5 +2,5 @@
+ 
+ <div>
+     <a class="portal !low {% if request.get_full_path|startswith:url %}~urge active bg-neutral-100{% endif %} flex items-center" title="{% trans label %}"
+-        {% if disable_turbolinks %}data-turbolinks="false"{% endif %} href="{{url}}">{{icon}} <span class="truncate">{% trans label %}</span></a>
++        href="{{url}}">{{icon}} <span class="truncate">{% trans label %}</span></a>
+ </div>
+\ No newline at end of file
+diff --git a/shynet/dashboard/templates/dashboard/pages/index.html b/shynet/dashboard/templates/dashboard/pages/index.html
+deleted file mode 100644
+index f7ddd9b..0000000
+--- a/shynet/dashboard/templates/dashboard/pages/index.html
++++ /dev/null
+@@ -1,10 +0,0 @@
+-{% extends "base.html" %}
+-{% load i18n %}
+-
+-{% block content %}
+-<section class="content">
+-    <h2>{{request.site.name}} {% trans 'Analytics' %}</h2>
+-    <p>{{request.site.name}} uses Shynet. Eventually, more information about Shynet will be available here.</p>
+-    <a href="{% url 'account_login' %}" class="button ~urge !high">{% trans 'Log In' %}</a>
+-</section>
+-{% endblock %}
+\ No newline at end of file
+diff --git a/shynet/dashboard/templates/dashboard/pages/service.html b/shynet/dashboard/templates/dashboard/pages/service.html
+index a7998d4..23c1b81 100644
+--- a/shynet/dashboard/templates/dashboard/pages/service.html
++++ b/shynet/dashboard/templates/dashboard/pages/service.html
+@@ -119,14 +119,7 @@
+                             {{location.location|default:"Unknown"|urldisplay}}
+                         </div>
+                     </td>
+-                    <td>
+-                        <div class="flex justify-end items-center">
+-                            {{location.count|intcomma}}
+-                            <span class="text-xs rf min-w-48">
+-                                ({{location.count|percent:stats.hit_count}})
+-                            </span>
+-                        </div>
+-                    </td>
++                    {% include 'dashboard/includes/count_cell.html' with count=location.count total=stats.hit_count %}
+                 </tr>
+                 {% empty %}
+                 <tr>
+@@ -173,14 +166,7 @@
+                             <span class="flex-none {{country.country|flag_class}}"></span> <span class="truncate">{{country.country|country_name}}</span>
+                         </div>
+                     </td>
+-                    <td>
+-                        <div class="flex justify-end items-center">
+-                            {{country.count|intcomma}}
+-                            <span class="text-xs rf min-w-48">
+-                                ({{country.count|percent:stats.session_count}})
+-                            </span>
+-                        </div>
+-                    </td>
++                    {% include 'dashboard/includes/count_cell.html' with count=country.count total=stats.session_count %}
+                 </tr>
+                 {% empty %}
+                 <tr>
+@@ -207,14 +193,7 @@
+                             {{referrer.referrer|default:"Direct"|urldisplay}}
+                         </div>
+                     </td>
+-                    <td>
+-                        <div class="flex justify-end items-center">
+-                            {{referrer.count|intcomma}}
+-                            <span class="text-xs rf min-w-48">
+-                                ({{referrer.count|percent:stats.session_count}})
+-                            </span>
+-                        </div>
+-                    </td>
++                    {% include 'dashboard/includes/count_cell.html' with count=referrer.count total=stats.session_count %}
+                 </tr>
+                 {% empty %}
+                 <tr>
+@@ -241,14 +220,7 @@
+                             {{os.os|iconify}}<span class="truncate">{{os.os|default:"Unknown"}}</span>
+                         </div>
+                     </td>
+-                    <td>
+-                        <div class="flex justify-end items-center">
+-                            {{os.count|intcomma}}
+-                            <span class="text-xs rf min-w-48">
+-                                ({{os.count|percent:stats.session_count}})
+-                            </span>
+-                        </div>
+-                    </td>
++                    {% include 'dashboard/includes/count_cell.html' with count=os.count total=stats.session_count %}
+                 </tr>
+                 {% empty %}
+                 <tr>
+@@ -276,14 +248,7 @@
+                             {{browser.browser|iconify}}<span class="truncate">{{browser.browser|default:"Unknown"}}</span>
+                         </div>
+                     </td>
+-                    <td>
+-                        <div class="flex justify-end items-center">
+-                            {{browser.count|intcomma}}
+-                            <span class="text-xs rf min-w-48">
+-                                ({{browser.count|percent:stats.session_count}})
+-                            </span>
+-                        </div>
+-                    </td>
++                    {% include 'dashboard/includes/count_cell.html' with count=browser.count total=stats.session_count %}
+                 </tr>
+                 {% empty %}
+                 <tr>
+@@ -310,14 +275,7 @@
+                             <span class="truncate">{{device_type.device_type|default:"Unknown"|title}}</span>
+                         </div>
+                     </td>
+-                    <td>
+-                        <div class="flex justify-end items-center">
+-                            {{device_type.count|intcomma}}
+-                            <span class="text-xs rf min-w-48">
+-                                ({{device_type.count|percent:stats.session_count}})
+-                            </span>
+-                        </div>
+-                    </td>
++                    {% include 'dashboard/includes/count_cell.html' with count=device_type.count total=stats.session_count %}
+                 </tr>
+                 {% empty %}
+                 <tr>
+diff --git a/shynet/dashboard/templates/dashboard/pages/service_location_list.html b/shynet/dashboard/templates/dashboard/pages/service_location_list.html
+index f338060..05a82e8 100644
+--- a/shynet/dashboard/templates/dashboard/pages/service_location_list.html
++++ b/shynet/dashboard/templates/dashboard/pages/service_location_list.html
+@@ -26,14 +26,7 @@
+                         {{location.location|default:"Unknown"|urldisplay}}
+                     </div>
+                 </td>
+-                <td>
+-                    <div class="flex justify-end items-center">
+-                        {{location.count|intcomma}}
+-                        <span class="text-xs rf min-w-48">
+-                            ({{location.count|percent:hit_count}})
+-                        </span>
+-                    </div>
+-                </td>
++                {% include 'dashboard/includes/count_cell.html' with count=location.count total=hit_count %}
+             </tr>
+             {% empty %}
+             <tr>
+diff --git a/shynet/dashboard/tests/tests_dashboard_views.py b/shynet/dashboard/tests/tests_dashboard_views.py
+index d1da48c..a2f4a92 100644
+--- a/shynet/dashboard/tests/tests_dashboard_views.py
++++ b/shynet/dashboard/tests/tests_dashboard_views.py
+@@ -12,9 +12,6 @@ class QuestionModelTests(TestCase):
+         self.factory = RequestFactory()
+         self.user = UserFactory()
+ 
+-    def tearDown(self):
+-        pass
+-
+     def tests_unauthenticated_dashboard_view(self):
+         """
+         GIVEN: Unauthenticated user
+diff --git a/shynet/dashboard/views.py b/shynet/dashboard/views.py
+index 60b18c0..7e27683 100644
+--- a/shynet/dashboard/views.py
++++ b/shynet/dashboard/views.py
+@@ -2,7 +2,7 @@ from django.conf import settings
+ from django.contrib.auth.mixins import LoginRequiredMixin
+ from django.contrib.messages.views import SuccessMessageMixin
+ from django.core.cache import cache
+-from django.db.models import Q, Count
++from django.db.models import Count
+ from django.shortcuts import get_object_or_404, reverse, redirect
+ from django.views.generic import (
+     CreateView,
+@@ -27,9 +27,7 @@ class DashboardView(LoginRequiredMixin, DateRangeMixin, ListView):
+     paginate_by = settings.DASHBOARD_PAGE_SIZE
+ 
+     def get_queryset(self):
+-        return Service.objects.filter(
+-            Q(owner=self.request.user) | Q(collaborators__in=[self.request.user])
+-        ).distinct()
++        return Service.accessible_by(self.request.user)
+ 
+     def get_context_data(self, **kwargs):
+         data = super().get_context_data(**kwargs)
+@@ -52,9 +50,6 @@ class ServiceCreateView(LoginRequiredMixin, PermissionRequiredMixin, CreateView)
+         form.instance.owner = self.request.user
+         return super().form_valid(form)
+ 
+-    def get_success_url(self):
+-        return reverse("dashboard:service", kwargs={"pk": self.object.uuid})
+-
+ 
+ class ServiceView(
+     LoginRequiredMixin, PermissionRequiredMixin, DateRangeMixin, DetailView
+@@ -85,9 +80,6 @@ class ServiceUpdateView(
+     permission_required = "core.change_service"
+     success_message = "Your changes were saved successfully."
+ 
+-    def get_success_url(self):
+-        return reverse("dashboard:service", kwargs={"pk": self.object.uuid})
+-
+     def form_valid(self, *args, **kwargs):
+         resp = super().form_valid(*args, **kwargs)
+         cache.set(
+@@ -117,23 +109,22 @@ class ServiceDeleteView(
+         return reverse("dashboard:dashboard")
+ 
+ 
+-class ServiceSessionsListView(
++class ServiceRecordsListView(
+     LoginRequiredMixin, PermissionRequiredMixin, DateRangeMixin, ListView
+ ):
+-    model = Session
+-    template_name = "dashboard/pages/service_session_list.html"
+-    paginate_by = 20
++    """Base list of a service's sessions or hits within the selected date range."""
++
+     permission_required = "core.view_service"
+ 
+     def get_object(self):
+         return get_object_or_404(Service, pk=self.kwargs.get("pk"))
+ 
+     def get_queryset(self):
+-        return Session.objects.filter(
++        return self.model.objects.filter(
+             service=self.get_object(),
+             start_time__lt=self.get_end_date(),
+             start_time__gt=self.get_start_date(),
+-        ).order_by("-start_time")
++        )
+ 
+     def get_context_data(self, **kwargs):
+         data = super().get_context_data(**kwargs)
+@@ -141,23 +132,22 @@ class ServiceSessionsListView(
+         return data
+ 
+ 
+-class ServiceLocationsListView(
+-    LoginRequiredMixin, PermissionRequiredMixin, DateRangeMixin, ListView
+-):
++class ServiceSessionsListView(ServiceRecordsListView):
++    model = Session
++    template_name = "dashboard/pages/service_session_list.html"
++    paginate_by = 20
++
++    def get_queryset(self):
++        return super().get_queryset().order_by("-start_time")
++
++
++class ServiceLocationsListView(ServiceRecordsListView):
+     model = Hit
+     template_name = "dashboard/pages/service_location_list.html"
+     paginate_by = RESULTS_LIMIT
+-    permission_required = "core.view_service"
+-
+-    def get_object(self):
+-        return get_object_or_404(Service, pk=self.kwargs.get("pk"))
+ 
+     def get_queryset(self):
+-        hits = Hit.objects.filter(
+-            service=self.get_object(),
+-            start_time__lt=self.get_end_date(),
+-            start_time__gt=self.get_start_date(),
+-        )
++        hits = super().get_queryset()
+         self.hit_count = hits.count()
+ 
+         return (
+@@ -166,7 +156,6 @@ class ServiceLocationsListView(
+ 
+     def get_context_data(self, **kwargs):
+         data = super().get_context_data(**kwargs)
+-        data["object"] = self.get_object()
+         data["hit_count"] = self.hit_count
+         return data
+ 
+diff --git a/shynet/shynet/settings.py b/shynet/shynet/settings.py
+index 4c78270..f7c9b8f 100644
+--- a/shynet/shynet/settings.py
++++ b/shynet/shynet/settings.py
+@@ -12,8 +12,6 @@ import os
+ 
+ from dotenv import load_dotenv
+ 
+-# import module sys to get the type of exception
+-import sys
+ import urllib.parse as urlparse
+ 
+ # Messages
+@@ -130,13 +128,8 @@ else:
+ 
+ # Solution to removal of Heroku DB Injection
+ if "DATABASE_URL" in os.environ:
+-    if "DATABASES" not in locals():
+-        DATABASES = {}
+     url = urlparse.urlparse(os.environ["DATABASE_URL"])
+ 
+-    # Ensure default database exists.
+-    DATABASES["default"] = DATABASES.get("default", {})
+-
+     # Update with environment configuration.
+     DATABASES["default"].update(
+         {
+@@ -174,13 +167,8 @@ LOGGING = {
+     "version": 1,
+     "disable_existing_loggers": False,
+     "formatters": {
+-        "verbose": {
+-            "format": "{levelname} {asctime} {module} {process:d} {thread:d} {message}",
+-            "style": "{",
+-        },
+         "simple": {"format": "{levelname} {message}", "style": "{"},
+     },
+-    "filters": {"require_debug_true": {"()": "django.utils.log.RequireDebugTrue"}},
+     "handlers": {
+         "console": {
+             "level": "INFO",
+@@ -255,7 +243,6 @@ ACCOUNT_EMAIL_REQUIRED = True
+ ACCOUNT_UNIQUE_EMAIL = True
+ ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+ ACCOUNT_USERNAME_REQUIRED = False
+-ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+ ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
+ ACCOUNT_USER_DISPLAY = lambda k: k.email
+ ACCOUNT_SIGNUPS_ENABLED = os.getenv("ACCOUNT_SIGNUPS_ENABLED", "False") == "True"
+@@ -319,8 +306,6 @@ NPM_FILE_PATTERNS = {
+         os.path.join("dist", "css", "litepicker.css"),
+         os.path.join("dist", "plugins", "ranges.js"),
+     ],
+-    "turbolinks": [os.path.join("dist", "turbolinks.js")],
+-    "stimulus": [os.path.join("dist", "stimulus.umd.js")],
+     "inter-ui": [os.path.join("Inter (web)", "*")],
+     "@fortawesome": [os.path.join("fontawesome-free", "js", "all.min.js")],
+     "datamaps": [os.path.join("dist", "datamaps.world.min.js")],

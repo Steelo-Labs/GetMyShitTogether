@@ -1,0 +1,46 @@
+name: checks
+# The own checks of 3 public projects, before and after a clean-up. Only on this branch.
+on:
+  push:
+    branches: [checks]
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [before, X, Y]
+        project: [papra, shynet, pinry]
+        include:
+          - {project: papra, repo: papra-hq/papra, ref: 8475d32791d0bc3bb5f45c8da9daf164d6ff3c0c, node: 26.15.1, python: "3.12"}
+          - {project: shynet, repo: milesmcc/shynet, ref: ca35caba3af2b888acc990b99152c500a1c44461, node: "18", python: "3.9"}
+          - {project: pinry, repo: pinry/pinry, ref: 888704e7360863e94ae4af1a54ce3917068c3713, node: "18", python: "3.12"}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      db:
+        image: postgres:12.3-alpine
+        env: {POSTGRES_USER: shynet_db_user, POSTGRES_PASSWORD: shynet_db_user_password, POSTGRES_DB: shynet_db}
+        ports: ["5432:5432"]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, repository: "${{ matrix.repo }}", ref: "${{ matrix.ref }}", path: project}
+      - if: matrix.what != 'before'
+        run: git -C project apply --whitespace=nowarn "$PWD/patches/${{ matrix.project }}-${{ matrix.what }}.patch"
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "${{ matrix.node }}"}
+      - if: matrix.project == 'papra'
+        run: npm install -g pnpm@12.4.2
+      - if: matrix.project == 'pinry'
+        run: npm install -g pnpm@9
+      - if: matrix.project == 'shynet'
+        run: pip install poetry==1.2.2
+      - run: bash run.sh ${{ matrix.project }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "${{ matrix.project }}-${{ matrix.what }}", path: out/}

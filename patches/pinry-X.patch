@@ -1,0 +1,2267 @@
+diff --git a/.dockerignore b/.dockerignore
+index 69bce54..5e0e087 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -26,7 +26,6 @@ db.sqlite3
+ 
+ # misc conf
+ .flake8
+-.travis.yml
+ 
+ # vscode
+ .vscode
+diff --git a/core/admin.py b/core/admin.py
+index d6ab11f..b9b89fb 100644
+--- a/core/admin.py
++++ b/core/admin.py
+@@ -3,9 +3,5 @@ from django.contrib import admin
+ from .models import Pin, Board
+ 
+ 
+-class PinAdmin(admin.ModelAdmin):
+-    pass
+-
+-
+-admin.site.register(Pin, PinAdmin)
++admin.site.register(Pin)
+ admin.site.register(Board)
+diff --git a/core/context_processors.py b/core/context_processors.py
+deleted file mode 100644
+index dd633b0..0000000
+--- a/core/context_processors.py
++++ /dev/null
+@@ -1,7 +0,0 @@
+-from django.conf import settings
+-
+-
+-def template_settings(request):
+-    return {
+-        'API_LIMIT_PER_PAGE': settings.API_LIMIT_PER_PAGE,
+-    }
+diff --git a/core/models.py b/core/models.py
+index a220d2b..25bf074 100644
+--- a/core/models.py
++++ b/core/models.py
+@@ -139,9 +139,6 @@ class Pin(models.Model):
+     def tag_list(self):
+         return self.tags.all()
+ 
+-    def __unicode__(self):
+-        return '%s - %s' % (self.submitter, self.published)
+-
+ 
+ def user_may_pin_image(user, image):
+     """Whether ``user`` may attach the existing ``image`` to a new pin."""
+diff --git a/core/permissions.py b/core/permissions.py
+index b46750c..335018e 100644
+--- a/core/permissions.py
++++ b/core/permissions.py
+@@ -32,24 +32,3 @@ class OwnerOnlyIfPrivate(permissions.BasePermission):
+         if getattr(obj, "private"):
+             return request.user == getattr(obj, self.__owner_field_name)
+         return True
+-
+-
+-class OwnerOnly(permissions.IsAuthenticatedOrReadOnly):
+-
+-    def has_permission(self, request, view):
+-        return request.user.is_authenticated()
+-
+-    def has_object_permission(self, request, view, obj):
+-        return obj.owner == request.user
+-
+-
+-class SuperUserOnly(permissions.BasePermission):
+-    """
+-    The request is authenticated as a user, or is a read-only request.
+-    """
+-
+-    def has_permission(self, request, view):
+-        return request.user.is_superuser
+-
+-    def has_object_permission(self, request, view, obj):
+-        return request.user.is_superuser
+diff --git a/core/serializers.py b/core/serializers.py
+index 3d50303..1914eff 100644
+--- a/core/serializers.py
++++ b/core/serializers.py
+@@ -21,20 +21,19 @@ from users.models import User
+ logger = logging.getLogger(__name__)
+ 
+ 
+-def filter_private_pin(request, query):
++def _exclude_private(request, query):
++    """Hide the private pins or boards of everyone but the current user."""
+     if request.user.is_authenticated:
+-        query = query.exclude(~Q(submitter=request.user), private=True)
+-    else:
+-        query = query.exclude(private=True)
+-    return query.select_related('image', 'submitter')
++        return query.exclude(~Q(submitter=request.user), private=True)
++    return query.exclude(private=True)
++
++
++def filter_private_pin(request, query):
++    return _exclude_private(request, query).select_related('image', 'submitter')
+ 
+ 
+ def filter_private_board(request, query):
+-    if request.user.is_authenticated:
+-        query = query.exclude(~Q(submitter=request.user), private=True)
+-    else:
+-        query = query.exclude(private=True)
+-    return query
++    return _exclude_private(request, query)
+ 
+ 
+ class ThumbnailSerializer(serializers.HyperlinkedModelSerializer):
+@@ -75,10 +74,6 @@ class ImageSerializer(serializers.ModelSerializer):
+ 
+ 
+ class TagSerializer(serializers.SlugRelatedField):
+-    class Meta:
+-        model = Tag
+-        fields = ("name",)
+-
+     queryset = Tag.objects.all()
+ 
+     def __init__(self, **kwargs):
+diff --git a/core/templatetags/__init__.py b/core/templatetags/__init__.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/core/templatetags/bootstrap_field.py b/core/templatetags/bootstrap_field.py
+deleted file mode 100644
+index e4c46f1..0000000
+--- a/core/templatetags/bootstrap_field.py
++++ /dev/null
+@@ -1,11 +0,0 @@
+-from django.template import Library
+-
+-register = Library()
+-
+-
+-@register.filter(name='bootstrap_field')
+-def bootstrap_field(field, class_attr):
+-    return field.as_widget(attrs={
+-        'placeholder': field.label,
+-        'class': class_attr
+-    })
+diff --git a/core/tests/helpers.py b/core/tests/helpers.py
+index f5fa344..3eecf8a 100644
+--- a/core/tests/helpers.py
++++ b/core/tests/helpers.py
+@@ -2,8 +2,6 @@ from django.conf import settings
+ from django.core.files.images import ImageFile
+ from django_images.models import Thumbnail
+ 
+-from taggit.models import Tag
+-
+ from core.models import Pin, Image
+ from users.models import User
+ 
+@@ -23,13 +21,6 @@ def create_user(username):
+     return user
+ 
+ 
+-def create_tag(name):
+-    return Tag.objects.get_or_create(
+-        name='tag_{}'.format(name),
+-        slug='tag_{}'.format(name),
+-    )
+-
+-
+ def create_image():
+     image = Image.objects.create(image=ImageFile(open(TEST_IMAGE_PATH, 'rb')))
+     Thumbnail.objects.get_or_create_at_sizes(image, settings.IMAGE_SIZES.keys())
+diff --git a/core/utils.py b/core/utils.py
+index 1a486db..2347807 100644
+--- a/core/utils.py
++++ b/core/utils.py
+@@ -1,17 +1,6 @@
+-import hashlib
+-import os
++from django_images.utils import hashed_path
+ 
+ 
++# Migrations and the IMAGE_PATH setting refer to this function by name.
+ def upload_path(instance, filename, **kwargs):
+-    hasher = hashlib.md5()
+-    for chunk in instance.image.chunks():
+-        hasher.update(chunk)
+-    hash = hasher.hexdigest()
+-    base, ext = os.path.splitext(filename)
+-    return '%(first)s/%(second)s/%(hash)s/%(base)s%(ext)s' % {
+-        'first': hash[0],
+-        'second': hash[1],
+-        'hash': hash,
+-        'base': base,
+-        'ext': ext,
+-    }
++    return hashed_path(instance, filename)
+diff --git a/core/views.py b/core/views.py
+index 4fb0fe2..6f17d5f 100644
+--- a/core/views.py
++++ b/core/views.py
+@@ -16,9 +16,6 @@ class ImageViewSet(mixins.CreateModelMixin, GenericViewSet):
+     queryset = Image.objects.all()
+     serializer_class = api.ImageSerializer
+ 
+-    def create(self, request, *args, **kwargs):
+-        return super(ImageViewSet, self).create(request, *args, **kwargs)
+-
+     def perform_create(self, serializer):
+         serializer.save(owner=self.request.user)
+ 
+diff --git a/django_images/models.py b/django_images/models.py
+index 95f2269..806e4e1 100644
+--- a/django_images/models.py
++++ b/django_images/models.py
+@@ -1,4 +1,3 @@
+-import hashlib
+ import os.path
+ 
+ from django.conf import settings
+@@ -16,20 +15,9 @@ from .settings import IMAGE_SIZES, IMAGE_PATH, IMAGE_AUTO_DELETE
+ 
+ def hashed_upload_to(instance, filename, **kwargs):
+     image_type = 'original' if isinstance(instance, Image) else 'thumbnail'
+-    prefix = 'image/%s/by-md5/' % (image_type,)
+-    hasher = hashlib.md5()
+-    for chunk in instance.image.chunks():
+-        hasher.update(chunk)
+-    hash_ = hasher.hexdigest()
+-    base, ext = os.path.splitext(filename)
+-    return '%(prefix)s%(first)s/%(second)s/%(hash)s/%(base)s%(ext)s' % {
+-        'prefix': prefix,
+-        'first': hash_[0],
+-        'second': hash_[1],
+-        'hash': hash_,
+-        'base': base,
+-        'ext': ext,
+-    }
++    return 'image/%s/by-md5/%s' % (
++        image_type, utils.hashed_path(instance, filename),
++    )
+ 
+ 
+ if IMAGE_PATH is None:
+diff --git a/django_images/tests.py b/django_images/tests.py
+index 4f4cbe6..ef97ac8 100644
+--- a/django_images/tests.py
++++ b/django_images/tests.py
+@@ -11,13 +11,20 @@ from django_images.utils import scale_and_crop_single
+ from PIL import Image as PILImage
+ 
+ 
++def create_qrcode():
++    image_obj = BytesIO()
++    qrcode.make('https://mirumee.com/').save(image_obj)
++    return image_obj
++
++
++def create_image():
++    return Image.objects.create(width=370, height=370,
++                                image=ImageFile(create_qrcode(), '01.png'))
++
++
+ class ImageModelTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = create_image()
+ 
+     def test_get_by_size(self):
+         size = list(settings.IMAGE_SIZES.keys())[0]
+@@ -36,11 +43,7 @@ class ImageModelTest(TestCase):
+ 
+ class ThumbnailManagerModelTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = create_image()
+         self.size = list(settings.IMAGE_SIZES.keys())[0]
+ 
+     def test_unknown_size(self):
+@@ -60,11 +63,7 @@ class ThumbnailManagerModelTest(TestCase):
+ 
+ class ThumbnailModelTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = create_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -75,11 +74,7 @@ class ThumbnailModelTest(TestCase):
+ 
+ class PostSaveSignalOriginalChangedTestCase(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = create_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -92,11 +87,7 @@ class PostSaveSignalOriginalChangedTestCase(TestCase):
+ 
+ class PostDeleteSignalDeleteImageFileTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = create_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -126,11 +117,7 @@ class PostDeleteSignalDeleteImageFileTest(TestCase):
+ 
+ class AtSizeTemplateTagTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = create_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -142,10 +129,7 @@ class AtSizeTemplateTagTest(TestCase):
+ 
+ class UtilsScaleAndDropTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = PILImage.open(image_obj)
++        self.image = PILImage.open(create_qrcode())
+ 
+     def test_change_size(self):
+         new_size = (10, 10)
+diff --git a/django_images/utils.py b/django_images/utils.py
+index 5b27657..06fb12e 100644
+--- a/django_images/utils.py
++++ b/django_images/utils.py
+@@ -1,9 +1,27 @@
++import hashlib
++import os.path
+ from contextlib import contextmanager
+ from io import BytesIO
+ import PIL
+ from PIL import Image
+ 
+ 
++def hashed_path(instance, filename):
++    """Return a storage path derived from the MD5 of the instance's image."""
++    hasher = hashlib.md5()
++    for chunk in instance.image.chunks():
++        hasher.update(chunk)
++    hash_ = hasher.hexdigest()
++    base, ext = os.path.splitext(filename)
++    return '%(first)s/%(second)s/%(hash)s/%(base)s%(ext)s' % {
++        'first': hash_[0],
++        'second': hash_[1],
++        'hash': hash_,
++        'base': base,
++        'ext': ext,
++    }
++
++
+ @contextmanager
+ def open_django_file(field_file):
+     field_file.open()
+diff --git a/docker/pip.conf b/docker/pip.conf
+deleted file mode 100644
+index 8b1cd03..0000000
+--- a/docker/pip.conf
++++ /dev/null
+@@ -1,3 +0,0 @@
+-[global]
+-  index-url = https://pypi.doubanio.com/simple
+-  trusted-host = pypi.doubanio.com
+diff --git a/docker/start_docker.sh b/docker/start_docker.sh
+index 7e7386b..867d060 100755
+--- a/docker/start_docker.sh
++++ b/docker/start_docker.sh
+@@ -1,8 +1,6 @@
+ #!/bin/bash
+ 
+ DATA_PATH=${1}
+-HERE="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
+-SETTINGS_PATH="${HERE}/pinry/local_settings.py"
+ 
+ if [ "${DATA_PATH}" = "" ]
+ then
+diff --git a/docker/tests/http_status_code.sh b/docker/tests/http_status_code.sh
+deleted file mode 100644
+index 6295288..0000000
+--- a/docker/tests/http_status_code.sh
++++ /dev/null
+@@ -1,42 +0,0 @@
+-#!/bin/bash
+-
+-set -e
+-
+-usage() {
+-  cat <<EOL
+-USAGE: $(basename $0) url
+-OPTIONS:
+-  -h, --help
+-EOL
+-    exit 1
+-}
+-
+-main() {
+-    local argc=0
+-    local argv=()
+-
+-    while [ $# -gt 0 ]; do
+-        case $1 in
+-            -h|--help)
+-                usage
+-                ;;
+-            *)
+-                argc=`expr $argc + 1`
+-                argv+=($1)
+-                ;;
+-        esac
+-  
+-        shift
+-    done
+-
+-    if [ $argc -lt 1 ]; then
+-        echo "Too few arguments"
+-        exit 1
+-    fi
+-
+-    url=${argv[0]}
+-    http_status_code=`curl -s -w "%{http_code}" -o /dev/null $url`
+-    echo $http_status_code
+-}
+-
+-main $*
+diff --git a/docker/tests/test.sh b/docker/tests/test.sh
+deleted file mode 100644
+index b0a7e0d..0000000
+--- a/docker/tests/test.sh
++++ /dev/null
+@@ -1,53 +0,0 @@
+-#!/bin/bash
+-
+-set -e
+-
+-home_url="http://localhost:$HOST_PORT/"
+-new_registration_url="http://localhost:$HOST_PORT/register/"
+-admin_login_url="http://localhost:$HOST_PORT/admin/login/"
+-
+-echo "Starting container."
+-
+-$TRAVIS_BUILD_DIR/bootstrap.sh
+-$TRAVIS_BUILD_DIR/start_docker.sh ${MOUNT_DIR}
+-
+-
+-sleep 10
+-
+-# Get status codes
+-status_code_of_home=`$TRAVIS_BUILD_DIR/tests/http_status_code.sh $home_url`
+-status_code_of_new_registration=`$TRAVIS_BUILD_DIR/tests/http_status_code.sh $new_registration_url`
+-status_code_of_admin_login=`$TRAVIS_BUILD_DIR/tests/http_status_code.sh $admin_login_url`
+-
+-exit_error () {
+-    echo ${1}
+-    exit 1
+-}
+-
+-assert_equal () {
+-    [ ${1} = ${2} ] || exit_error "${1} != ${2}, exit now"
+-}
+-
+-# enable command echo
+-set -o xtrace
+-
+-# Check status codes
+-case $1 in
+-  private)
+-    assert_equal "$status_code_of_home" "302"
+-    assert_equal "$status_code_of_new_registration" "302"
+-    assert_equal "$status_code_of_admin_login" "302"
+-    exit 0
+-    ;;
+-  allow_new_registrations)
+-    assert_equal "$status_code_of_home" "200"
+-    assert_equal "$status_code_of_new_registration" "200"
+-    assert_equal "$status_code_of_admin_login" "200"
+-    exit 0
+-    ;;
+-  *)
+-    echo "$0 $1: invalid option."
+-    exit 1
+-esac
+-
+-exit 1
+diff --git a/pinry-spa/src/assets/logo-light.png b/pinry-spa/src/assets/logo-light.png
+deleted file mode 100644
+index e5302cb5a0eb7b444459e815d9dba8b1365f4cef..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 34029
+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
+My85}Sb4q9e0N&_<s{jB1
+
+diff --git a/pinry-spa/src/components/BoardEdit.vue b/pinry-spa/src/components/BoardEdit.vue
+index eb7b61b..bcf59b0 100644
+--- a/pinry-spa/src/components/BoardEdit.vue
++++ b/pinry-spa/src/components/BoardEdit.vue
+@@ -6,42 +6,22 @@
+           <p class="modal-card-title">{{ $t(UIMeta.title) }}</p>
+         </header>
+         <section class="modal-card-body">
+-          <div v-if="!isEdit">
++          <div>
+             <b-field v-bind:label="$t('nameLabel')"
+-                       :type="createModel.form.name.type"
+-                       :message="createModel.form.name.error">
++                       :type="model.form.name.type"
++                       :message="model.form.name.error">
+                 <b-input
+                   type="text"
+-                  v-model="createModel.form.name.value"
++                  v-model="model.form.name.value"
+                   v-bind:placeholder="$t('boardNamePlaceholder')"
+                   maxlength="128"
+                   >
+                 </b-input>
+             </b-field>
+             <b-field v-bind:label="$t('privacyOptionLabel')"
+-                       :type="createModel.form.private.type"
+-                       :message="createModel.form.private.error">
+-                <b-checkbox v-model="createModel.form.private.value">
+-                    {{ $t("isPrivateCheckbox") }}
+-                </b-checkbox>
+-              </b-field>
+-          </div>
+-          <div v-if="isEdit">
+-            <b-field v-bind:label="$t('nameLabel')"
+-                       :type="editModel.form.name.type"
+-                       :message="editModel.form.name.error">
+-                <b-input
+-                  type="text"
+-                  v-model="editModel.form.name.value"
+-                  v-bind:placeholder="$t('boardNamePlaceholder')"
+-                  maxlength="128"
+-                  >
+-                </b-input>
+-            </b-field>
+-            <b-field v-bind:label="$t('privacyOptionLabel')"
+-                       :type="editModel.form.private.type"
+-                       :message="editModel.form.private.error">
+-                <b-checkbox v-model="editModel.form.private.value">
++                       :type="model.form.private.type"
++                       :message="model.form.private.error">
++                <b-checkbox v-model="model.form.private.value">
+                     {{ $t("isPrivateCheckbox") }}
+                 </b-checkbox>
+               </b-field>
+@@ -75,14 +55,11 @@ const fields = ['name', 'private'];
+ export default {
+   name: 'BoardEditModal',
+   data() {
+-    const createModel = ModelForm.fromFields(fields);
+-    const editModel = ModelForm.fromFields(fields);
+     return {
+       UIMeta: {
+         title: 'BoardCreateTitle',
+       },
+-      createModel,
+-      editModel,
++      model: ModelForm.fromFields(fields),
+     };
+   },
+   props: {
+@@ -100,9 +77,9 @@ export default {
+   created() {
+     if (this.isEdit) {
+       this.UIMeta.title = 'BoardEditTitle';
+-      this.editModel.assignToForm(this.board);
++      this.model.assignToForm(this.board);
+     } else {
+-      this.createModel.form.private.value = false;
++      this.model.form.private.value = false;
+     }
+   },
+   methods: {
+@@ -110,7 +87,7 @@ export default {
+       const self = this;
+       const promise = API.Board.saveChanges(
+         this.board.id,
+-        this.editModel.asData(),
++        this.model.asData(),
+       );
+       promise.then(
+         (resp) => {
+@@ -118,15 +95,15 @@ export default {
+           self.$parent.close();
+         },
+         (error) => {
+-          self.editModel.markFieldsAsDanger(error.response.data);
++          self.model.markFieldsAsDanger(error.response.data);
+         },
+       );
+     },
+     createBoard() {
+       const self = this;
+       const promise = API.Board.create(
+-        this.createModel.form.name.value,
+-        this.createModel.form.private.value,
++        this.model.form.name.value,
++        this.model.form.private.value,
+       );
+       promise.then(
+         (resp) => {
+@@ -135,7 +112,7 @@ export default {
+           self.$parent.close();
+         },
+         (resp) => {
+-          self.createModel.markFieldsAsDanger(resp.data);
++          self.model.markFieldsAsDanger(resp.data);
+         },
+       );
+     },
+diff --git a/pinry-spa/src/components/Boards.vue b/pinry-spa/src/components/Boards.vue
+index d89373a..cb8e9a0 100644
+--- a/pinry-spa/src/components/Boards.vue
++++ b/pinry-spa/src/components/Boards.vue
+@@ -59,7 +59,7 @@ import API from './api';
+ import pinHandler from './utils/PinHandler';
+ import loadingSpinner from './loadingSpinner.vue';
+ import noMore from './noMore.vue';
+-import scroll from './utils/scroll';
++import blockList from './utils/blockList';
+ import placeholder from '../assets/pinry-placeholder.jpg';
+ import BoardEditorUI from './editors/BoardEditUI.vue';
+ import bus from './utils/bus';
+@@ -111,6 +111,7 @@ function initialData() {
+ 
+ export default {
+   name: 'boards',
++  mixins: [blockList],
+   components: {
+     loadingSpinner,
+     noMore,
+@@ -124,24 +125,6 @@ export default {
+     },
+   },
+   methods: {
+-    initialize() {
+-      this.initializeMeta();
+-      this.fetchMore(true);
+-    },
+-    initializeMeta() {
+-      const self = this;
+-      API.User.fetchUserInfo().then(
+-        (user) => {
+-          if (user === null) {
+-            self.editorMeta.user.loggedIn = false;
+-            self.editorMeta.user.meta = {};
+-          } else {
+-            self.editorMeta.user.meta = user;
+-            self.editorMeta.user.loggedIn = true;
+-          }
+-        },
+-      );
+-    },
+     reset() {
+       const data = initialData();
+       Object.entries(data).forEach(
+@@ -161,23 +144,6 @@ export default {
+       }
+       return this.currentEditBoard === board.id;
+     },
+-    onPinImageLoaded(itemId) {
+-      this.blocksMap[itemId].class = {
+-        'image-loaded': true,
+-      };
+-      this.blocksMap[itemId].style.height = 'auto';
+-    },
+-    registerScrollEvent() {
+-      const self = this;
+-      scroll.bindScroll2Bottom(
+-        () => {
+-          if (self.status.loading || !self.status.hasNext) {
+-            return;
+-          }
+-          self.fetchMore();
+-        },
+-      );
+-    },
+     buildBlocks(results) {
+       const blocks = [];
+       results.forEach(
+@@ -190,17 +156,6 @@ export default {
+       );
+       return blocks;
+     },
+-    shouldFetchMore(created) {
+-      if (!created) {
+-        if (this.status.loading) {
+-          return false;
+-        }
+-        if (!this.status.hasNext) {
+-          return false;
+-        }
+-      }
+-      return true;
+-    },
+     fetchMore(created) {
+       if (!this.shouldFetchMore(created)) {
+         return;
+@@ -220,21 +175,7 @@ export default {
+         return;
+       }
+       this.status.loading = true;
+-      promise.then(
+-        (resp) => {
+-          const { results, next } = resp.data;
+-          let newBlocks = this.buildBlocks(results);
+-          newBlocks.forEach(
+-            (item) => { this.blocksMap[item.id] = item; },
+-          );
+-          newBlocks = this.blocks.concat(newBlocks);
+-          this.blocks = newBlocks;
+-          this.status.offset = newBlocks.length;
+-          this.status.hasNext = !(next === null);
+-          this.status.loading = false;
+-        },
+-        () => { this.status.loading = false; },
+-      );
++      this.appendBlocksFrom(promise);
+     },
+   },
+   created() {
+@@ -260,8 +201,6 @@ export default {
+ 
+ /* card */
+ $pin-footer-position-fix: -6px;
+-$avatar-width: 30px;
+-$avatar-height: 30px;
+ @import './utils/fonts';
+ @import './utils/loader.scss';
+ 
+diff --git a/pinry-spa/src/components/PHeader.vue b/pinry-spa/src/components/PHeader.vue
+index 20415f3..a43dfe2 100644
+--- a/pinry-spa/src/components/PHeader.vue
++++ b/pinry-spa/src/components/PHeader.vue
+@@ -215,7 +215,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<style scoped>
+-
+-</style>
+diff --git a/pinry-spa/src/components/Pins.vue b/pinry-spa/src/components/Pins.vue
+index be5822e..233cdca 100644
+--- a/pinry-spa/src/components/Pins.vue
++++ b/pinry-spa/src/components/Pins.vue
+@@ -81,7 +81,7 @@ import pinHandler from './utils/PinHandler';
+ import PinPreview from './PinPreview.vue';
+ import loadingSpinner from './loadingSpinner.vue';
+ import noMore from './noMore.vue';
+-import scroll from './utils/scroll';
++import blockList from './utils/blockList';
+ import bus from './utils/bus';
+ import EditorUI from './editors/PinEditorUI.vue';
+ import niceLinks from './utils/niceLinks';
+@@ -91,7 +91,6 @@ function createImageItem(pin) {
+   const image = {};
+   image.url = pinHandler.escapeUrl(pin.image.thumbnail.image);
+   image.id = pin.id;
+-  image.owner_id = pin.submitter.id;
+   image.private = pin.private;
+   image.description = pin.description;
+   image.tags = pin.tags;
+@@ -100,7 +99,6 @@ function createImageItem(pin) {
+   image.large_image_url = pinHandler.escapeUrl(pin.image.image);
+   image.original_image_url = pin.url;
+   image.referer = pin.referer;
+-  image.orgianl_width = pin.image.width;
+   image.style = {
+     width: `${pin.image.thumbnail.width}px`,
+     height: `${pin.image.thumbnail.height}px`,
+@@ -131,6 +129,7 @@ function initialData() {
+ 
+ export default {
+   name: 'pins',
++  mixins: [blockList],
+   components: {
+     loadingSpinner,
+     noMore,
+@@ -169,23 +168,6 @@ export default {
+     hideEditButtons() {
+       this.editorMeta.currentEditId = null;
+     },
+-    onPinImageLoaded(itemId) {
+-      this.blocksMap[itemId].class = {
+-        'image-loaded': true,
+-      };
+-      this.blocksMap[itemId].style.height = 'auto';
+-    },
+-    registerScrollEvent() {
+-      const self = this;
+-      scroll.bindScroll2Bottom(
+-        () => {
+-          if (self.status.loading || !self.status.hasNext) {
+-            return;
+-          }
+-          self.fetchMore();
+-        },
+-      );
+-    },
+     buildBlocks(results) {
+       const blocks = [];
+       results.forEach(
+@@ -211,35 +193,6 @@ export default {
+         },
+       );
+     },
+-    shouldFetchMore(created) {
+-      if (!created) {
+-        if (this.status.loading) {
+-          return false;
+-        }
+-        if (!this.status.hasNext) {
+-          return false;
+-        }
+-      }
+-      return true;
+-    },
+-    initialize() {
+-      this.initializeMeta();
+-      this.fetchMore(true);
+-    },
+-    initializeMeta() {
+-      const self = this;
+-      API.User.fetchUserInfo().then(
+-        (user) => {
+-          if (user === null) {
+-            self.editorMeta.user.loggedIn = false;
+-            self.editorMeta.user.meta = {};
+-          } else {
+-            self.editorMeta.user.meta = user;
+-            self.editorMeta.user.loggedIn = true;
+-          }
+-        },
+-      );
+-    },
+     reset() {
+       const data = initialData();
+       Object.entries(data).forEach(
+@@ -273,21 +226,7 @@ export default {
+       } else {
+         promise = API.fetchPins(this.status.offset);
+       }
+-      promise.then(
+-        (resp) => {
+-          const { results, next } = resp.data;
+-          let newBlocks = this.buildBlocks(results);
+-          newBlocks.forEach(
+-            (item) => { this.blocksMap[item.id] = item; },
+-          );
+-          newBlocks = this.blocks.concat(newBlocks);
+-          this.blocks = newBlocks;
+-          this.status.offset = newBlocks.length;
+-          this.status.hasNext = !(next === null);
+-          this.status.loading = false;
+-        },
+-        () => { this.status.loading = false; },
+-      );
++      this.appendBlocksFrom(promise);
+     },
+     niceLinks,
+     safeUrl,
+diff --git a/pinry-spa/src/components/UserProfileCard.vue b/pinry-spa/src/components/UserProfileCard.vue
+index 59c2cb6..32dc387 100644
+--- a/pinry-spa/src/components/UserProfileCard.vue
++++ b/pinry-spa/src/components/UserProfileCard.vue
+@@ -135,7 +135,6 @@ export default {
+           } else {
+             self.user.avatar = `//gravatar.com/avatar/${user.gravatar}`;
+             self.user.username = user.username;
+-            self.user.meta = user;
+           }
+         },
+       );
+diff --git a/pinry-spa/src/components/api.js b/pinry-spa/src/components/api.js
+index 3db9755..c4379cb 100644
+--- a/pinry-spa/src/components/api.js
++++ b/pinry-spa/src/components/api.js
+@@ -31,10 +31,6 @@ const Board = {
+     const url = `${API_PREFIX}boards-auto-complete/?submitter__username=${username}`;
+     return axios.get(url);
+   },
+-  fetchSiteFullList() {
+-    const url = `${API_PREFIX}boards-auto-complete/`;
+-    return axios.get(url);
+-  },
+   fetchListWhichContains(text, offset = 0, limit = 50) {
+     const prefix = `${API_PREFIX}boards/?search=${text}`;
+     const url = `${prefix}&offset=${offset}&limit=${limit}`;
+@@ -75,12 +71,6 @@ const Pin = {
+       jsonData,
+     );
+   },
+-  createFromURL(jsonData) {
+-    return this.create(jsonData);
+-  },
+-  createFromUploaded(jsonData) {
+-    return this.create(jsonData);
+-  },
+   uploadImage(fileObject) {
+     const url = `${API_PREFIX}images/`;
+     const data = new FormData();
+diff --git a/pinry-spa/src/components/editors/PinEditorUI.vue b/pinry-spa/src/components/editors/PinEditorUI.vue
+index 9c6a944..b8d7969 100644
+--- a/pinry-spa/src/components/editors/PinEditorUI.vue
++++ b/pinry-spa/src/components/editors/PinEditorUI.vue
+@@ -62,7 +62,6 @@ export default {
+       return this.pin.author === this.currentUsername;
+     },
+     inOwnedBoard() {
+-      console.log(this.currentBoard, this.currentUsername);
+       return (
+         Object.values(this.currentBoard).length !== 0
+         && this.currentBoard.submitter.username === this.currentUsername
+diff --git a/pinry-spa/src/components/pin_edit/Add2Board.vue b/pinry-spa/src/components/pin_edit/Add2Board.vue
+index 0d33136..01c2353 100644
+--- a/pinry-spa/src/components/pin_edit/Add2Board.vue
++++ b/pinry-spa/src/components/pin_edit/Add2Board.vue
+@@ -36,21 +36,17 @@
+ import API from '../api';
+ import FileUpload from './FileUpload.vue';
+ import FilterSelect from './FilterSelect.vue';
++import boardSelect from '../utils/boardSelect';
+ 
+ 
+ export default {
+   name: 'Add2Board',
++  mixins: [boardSelect],
+   props: ['pin', 'username'],
+   components: {
+     FileUpload,
+     FilterSelect,
+   },
+-  data() {
+-    return {
+-      boardOptions: [],
+-      boardIds: [],
+-    };
+-  },
+   created() {
+     this.fetchBoardList();
+   },
+@@ -81,26 +77,6 @@ export default {
+         );
+       }
+     },
+-    onSelectBoard(boardIds) {
+-      this.boardIds = boardIds;
+-    },
+-    fetchBoardList() {
+-      API.Board.fetchFullList(this.username).then(
+-        (resp) => {
+-          const boardOptions = [];
+-          resp.data.forEach(
+-            (board) => {
+-              const boardOption = { name: board.name, value: board.id };
+-              boardOptions.push(boardOption);
+-            },
+-          );
+-          this.boardOptions = boardOptions;
+-        },
+-        () => {
+-          console.log('Error occurs while fetch board full list');
+-        },
+-      );
+-    },
+   },
+ };
+ </script>
+diff --git a/pinry-spa/src/components/pin_edit/PinCreateModal.vue b/pinry-spa/src/components/pin_edit/PinCreateModal.vue
+index d6438d9..ddf874e 100644
+--- a/pinry-spa/src/components/pin_edit/PinCreateModal.vue
++++ b/pinry-spa/src/components/pin_edit/PinCreateModal.vue
+@@ -108,6 +108,7 @@ import axios from 'axios';
+ import API from '../api';
+ import FileUpload from './FileUpload.vue';
+ import FilterSelect from './FilterSelect.vue';
++import boardSelect from '../utils/boardSelect';
+ import bus from '../utils/bus';
+ import ModelForm from '../utils/ModelForm';
+ import Loading from '../utils/Loading';
+@@ -123,6 +124,7 @@ const fields = ['url', 'referer', 'description', 'tags', 'private'];
+ 
+ export default {
+   name: 'PinCreateModal',
++  mixins: [boardSelect],
+   props: {
+     fromUrl: {
+       type: Object,
+@@ -154,8 +156,6 @@ export default {
+       formUpload: {
+         imageId: null,
+       },
+-      boardId: null,
+-      boardOptions: [],
+       tagOptions: [],
+       editorMeta: {
+         title: 'NewPinTitle',
+@@ -202,26 +202,6 @@ export default {
+       );
+       this.editorMeta.filteredTagOptions = filteredTagOptions;
+     },
+-    fetchBoardList() {
+-      API.Board.fetchFullList(this.username).then(
+-        (resp) => {
+-          const boardOptions = [];
+-          resp.data.forEach(
+-            (board) => {
+-              const boardOption = { name: board.name, value: board.id };
+-              boardOptions.push(boardOption);
+-            },
+-          );
+-          this.boardOptions = boardOptions;
+-        },
+-        () => {
+-          console.log('Error occurs while fetch board full list');
+-        },
+-      );
+-    },
+-    onSelectBoard(boardIds) {
+-      this.boardIds = boardIds;
+-    },
+     onUploadProcessing() {
+       this.disableUrlField = true;
+     },
+@@ -251,13 +231,13 @@ export default {
+       }
+       if (this.formUpload.imageId === null) {
+         const data = this.pinModel.asDataByFields(fields);
+-        promise = API.Pin.createFromURL(data);
++        promise = API.Pin.create(data);
+       } else {
+         const data = this.pinModel.asDataByFields(
+           ['referer', 'description', 'tags', 'private'],
+         );
+         data.image_by_id = this.formUpload.imageId;
+-        promise = API.Pin.createFromUploaded(data);
++        promise = API.Pin.create(data);
+       }
+       promise.then(
+         (resp) => {
+@@ -268,14 +248,12 @@ export default {
+             loading.close();
+           }
+           bus.bus.$emit(bus.events.refreshPin);
+-          if (self.boardIds) {
+-            // FIXME(winkidney): Should handle error for add-to board
+-            self.boardIds.forEach(
+-              (boardId) => {
+-                promises.push(API.Board.addToBoard(boardId, [resp.data.id]));
+-              },
+-            );
+-          }
++          // FIXME(winkidney): Should handle error for add-to board
++          self.boardIds.forEach(
++            (boardId) => {
++              promises.push(API.Board.addToBoard(boardId, [resp.data.id]));
++            },
++          );
+           if (promises.length > 0) {
+             axios.all(promises).then(done);
+           } else {
+diff --git a/pinry-spa/src/components/user/profile.vue b/pinry-spa/src/components/user/profile.vue
+index 5625a86..72ebb25 100644
+--- a/pinry-spa/src/components/user/profile.vue
++++ b/pinry-spa/src/components/user/profile.vue
+@@ -22,9 +22,6 @@
+ export default {
+   name: 'profile',
+   props: ['token'],
+-  data() {
+-    return {};
+-  },
+ };
+ </script>
+ 
+diff --git a/pinry-spa/src/components/utils/ModelForm.js b/pinry-spa/src/components/utils/ModelForm.js
+index ae9115d..23b12d7 100644
+--- a/pinry-spa/src/components/utils/ModelForm.js
++++ b/pinry-spa/src/components/utils/ModelForm.js
+@@ -95,7 +95,5 @@ function fromFields(fields) {
+ }
+ 
+ export default {
+-  createFormModel,
+-  FormHelper,
+   fromFields,
+ };
+diff --git a/pinry-spa/src/components/utils/blockList.js b/pinry-spa/src/components/utils/blockList.js
+new file mode 100644
+index 0000000..aab843f
+--- /dev/null
++++ b/pinry-spa/src/components/utils/blockList.js
+@@ -0,0 +1,73 @@
++import API from '../api';
++import scroll from './scroll';
++
++// Shared by Pins and Boards: an endless list of blocks loaded page by page.
++// The component provides the data (blocks, blocksMap, status, editorMeta)
++// and the methods fetchMore and buildBlocks.
++export default {
++  methods: {
++    initialize() {
++      this.initializeMeta();
++      this.fetchMore(true);
++    },
++    initializeMeta() {
++      const self = this;
++      API.User.fetchUserInfo().then(
++        (user) => {
++          if (user === null) {
++            self.editorMeta.user.loggedIn = false;
++            self.editorMeta.user.meta = {};
++          } else {
++            self.editorMeta.user.meta = user;
++            self.editorMeta.user.loggedIn = true;
++          }
++        },
++      );
++    },
++    onPinImageLoaded(itemId) {
++      this.blocksMap[itemId].class = {
++        'image-loaded': true,
++      };
++      this.blocksMap[itemId].style.height = 'auto';
++    },
++    registerScrollEvent() {
++      const self = this;
++      scroll.bindScroll2Bottom(
++        () => {
++          if (self.status.loading || !self.status.hasNext) {
++            return;
++          }
++          self.fetchMore();
++        },
++      );
++    },
++    shouldFetchMore(created) {
++      if (!created) {
++        if (this.status.loading) {
++          return false;
++        }
++        if (!this.status.hasNext) {
++          return false;
++        }
++      }
++      return true;
++    },
++    appendBlocksFrom(promise) {
++      promise.then(
++        (resp) => {
++          const { results, next } = resp.data;
++          let newBlocks = this.buildBlocks(results);
++          newBlocks.forEach(
++            (item) => { this.blocksMap[item.id] = item; },
++          );
++          newBlocks = this.blocks.concat(newBlocks);
++          this.blocks = newBlocks;
++          this.status.offset = newBlocks.length;
++          this.status.hasNext = !(next === null);
++          this.status.loading = false;
++        },
++        () => { this.status.loading = false; },
++      );
++    },
++  },
++};
+diff --git a/pinry-spa/src/components/utils/boardSelect.js b/pinry-spa/src/components/utils/boardSelect.js
+new file mode 100644
+index 0000000..2b1254d
+--- /dev/null
++++ b/pinry-spa/src/components/utils/boardSelect.js
+@@ -0,0 +1,29 @@
++import API from '../api';
++
++// Shared by the modals that let the user choose boards with FilterSelect.
++// The component provides the "username" prop.
++export default {
++  data() {
++    return {
++      boardOptions: [],
++      boardIds: [],
++    };
++  },
++  methods: {
++    fetchBoardList() {
++      API.Board.fetchFullList(this.username).then(
++        (resp) => {
++          this.boardOptions = resp.data.map(
++            board => ({ name: board.name, value: board.id }),
++          );
++        },
++        () => {
++          console.log('Error occurs while fetch board full list');
++        },
++      );
++    },
++    onSelectBoard(boardIds) {
++      this.boardIds = boardIds;
++    },
++  },
++};
+diff --git a/pinry-spa/src/components/utils/browser.js b/pinry-spa/src/components/utils/browser.js
+index 396fced..629b192 100644
+--- a/pinry-spa/src/components/utils/browser.js
++++ b/pinry-spa/src/components/utils/browser.js
+@@ -7,9 +7,6 @@ const utils = {
+       html.offsetHeight,
+     );
+   },
+-  getWindowHeight() {
+-    return window.innerHeight;
+-  },
+ };
+ 
+ export default utils;
+diff --git a/pinry-spa/src/views/Boards4User.vue b/pinry-spa/src/views/Boards4User.vue
+index fd51e78..058ee1c 100644
+--- a/pinry-spa/src/views/Boards4User.vue
++++ b/pinry-spa/src/views/Boards4User.vue
+@@ -37,7 +37,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Home.vue b/pinry-spa/src/views/Home.vue
+index 654df02..523b944 100644
+--- a/pinry-spa/src/views/Home.vue
++++ b/pinry-spa/src/views/Home.vue
+@@ -17,7 +17,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/PageNotFound.vue b/pinry-spa/src/views/PageNotFound.vue
+index 13ccb13..e2457d4 100644
+--- a/pinry-spa/src/views/PageNotFound.vue
++++ b/pinry-spa/src/views/PageNotFound.vue
+@@ -25,11 +25,6 @@ export default {
+ *{
+     transition: all 0.6s;
+ }
+-body{
+-    font-family: 'Lato', sans-serif;
+-    color: #888;
+-    margin: 0;
+-}
+ #main{
+     display: table;
+     width: 100%;
+diff --git a/pinry-spa/src/views/PinCreate.vue b/pinry-spa/src/views/PinCreate.vue
+index 6531830..b9c6eff 100644
+--- a/pinry-spa/src/views/PinCreate.vue
++++ b/pinry-spa/src/views/PinCreate.vue
+@@ -57,7 +57,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<style scoped>
+-
+-</style>
+diff --git a/pinry-spa/src/views/Pins4Board.vue b/pinry-spa/src/views/Pins4Board.vue
+index 1e0b8fd..093c232 100644
+--- a/pinry-spa/src/views/Pins4Board.vue
++++ b/pinry-spa/src/views/Pins4Board.vue
+@@ -34,7 +34,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Pins4Id.vue b/pinry-spa/src/views/Pins4Id.vue
+index 856f0ae..fe5f430 100644
+--- a/pinry-spa/src/views/Pins4Id.vue
++++ b/pinry-spa/src/views/Pins4Id.vue
+@@ -34,7 +34,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Pins4Tag.vue b/pinry-spa/src/views/Pins4Tag.vue
+index 45bf9c4..76a8b3a 100644
+--- a/pinry-spa/src/views/Pins4Tag.vue
++++ b/pinry-spa/src/views/Pins4Tag.vue
+@@ -34,7 +34,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Pins4User.vue b/pinry-spa/src/views/Pins4User.vue
+index 9066537..14ef872 100644
+--- a/pinry-spa/src/views/Pins4User.vue
++++ b/pinry-spa/src/views/Pins4User.vue
+@@ -37,7 +37,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Profile4User.vue b/pinry-spa/src/views/Profile4User.vue
+index a6ae95e..029a132 100644
+--- a/pinry-spa/src/views/Profile4User.vue
++++ b/pinry-spa/src/views/Profile4User.vue
+@@ -54,7 +54,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Search.vue b/pinry-spa/src/views/Search.vue
+index 7f409c3..f8cd5fc 100644
+--- a/pinry-spa/src/views/Search.vue
++++ b/pinry-spa/src/views/Search.vue
+@@ -27,7 +27,6 @@ export default {
+     Boards,
+     SearchPanel,
+   },
+-  created() {},
+   methods: {
+     doSearch(args) {
+       this.pinFilters = null;
+@@ -41,7 +40,3 @@ export default {
+   },
+ };
+ </script>
+-
+-<!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry/settings/base.py b/pinry/settings/base.py
+index bfe8a4e..df180bf 100644
+--- a/pinry/settings/base.py
++++ b/pinry/settings/base.py
+@@ -52,7 +52,6 @@ TEMPLATES = [
+                 'django.template.context_processors.request',
+                 'django.contrib.auth.context_processors.auth',
+                 'django.contrib.messages.context_processors.messages',
+-                'core.context_processors.template_settings',
+             ],
+         },
+     },
+diff --git a/pinry/urls.py b/pinry/urls.py
+index 3d2fe28..b0ea053 100644
+--- a/pinry/urls.py
++++ b/pinry/urls.py
+@@ -8,9 +8,6 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+ from core.views import drf_router
+ 
+ 
+-admin.autodiscover()
+-
+-
+ urlpatterns = [
+     # drf api
+     path('api/v2/', include(drf_router.urls)),
+diff --git a/pinry_plugins/admin.py b/pinry_plugins/admin.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/pinry_plugins/builder/_loader.py b/pinry_plugins/builder/_loader.py
+index 6972af5..b367239 100644
+--- a/pinry_plugins/builder/_loader.py
++++ b/pinry_plugins/builder/_loader.py
+@@ -18,49 +18,36 @@ def _load_plugins():
+         _plugin_instances.append(plugin_cls())
+ 
+ 
+-@receiver(models.signals.pre_save, sender=Image)
+-def process_image_pre_creation(sender, instance: Image, **kwargs):
++def _call_plugins(method_name, instance, **kwargs):
+     # FIXME(winkidney): May have issue on determining if it
+     #  is created or not
+     if instance.pk is not None:
+         return
+     for plugin in _plugin_instances:
+-        process_fn = getattr(plugin, "process_image_pre_creation", None)
++        process_fn = getattr(plugin, method_name, None)
+         if process_fn is None:
+             continue
+         try:
+-            process_fn(
+-                django_settings=settings,
+-                image_instance=instance,
+-            )
++            process_fn(django_settings=settings, **kwargs)
+         except Exception:
+             logging.exception(
+-                "Error occurs while trying to access plugin's pin_pre_save "
+-                "for plugin %s" % plugin
++                "Error occurs while trying to access plugin's %s "
++                "for plugin %s" % (method_name, plugin)
+             )
+ 
+ 
++@receiver(models.signals.pre_save, sender=Image)
++def process_image_pre_creation(sender, instance: Image, **kwargs):
++    _call_plugins(
++        "process_image_pre_creation", instance, image_instance=instance,
++    )
++
++
+ @receiver(models.signals.pre_save, sender=Thumbnail)
+ def process_thumbnail_pre_creation(sender, instance: Thumbnail, **kwargs):
+-    # FIXME(winkidney): May have issue on determining if it
+-    #  is created or not
+-    if instance.pk is not None:
+-        return
+-
+-    for plugin in _plugin_instances:
+-        process_fn = getattr(plugin, "process_thumbnail_pre_creation", None)
+-        if process_fn is None:
+-            continue
+-        try:
+-            process_fn(
+-                django_settings=settings,
+-                thumbnail_instance=instance,
+-            )
+-        except Exception:
+-            logging.exception(
+-                "Error occurs while trying to access plugin's process_thumbnail_pre_creation "
+-                "for plugin %s" % plugin
+-            )
++    _call_plugins(
++        "process_thumbnail_pre_creation", instance, thumbnail_instance=instance,
++    )
+ 
+ 
+ def init():
+diff --git a/pinry_plugins/migrations/__init__.py b/pinry_plugins/migrations/__init__.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/pinry_plugins/models.py b/pinry_plugins/models.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/pinry_plugins/tests.py b/pinry_plugins/tests.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/pinry_plugins/views.py b/pinry_plugins/views.py
+deleted file mode 100644
+index e69de29..0000000
+diff --git a/users/forms.py b/users/forms.py
+deleted file mode 100644
+index d88bee2..0000000
+--- a/users/forms.py
++++ /dev/null
+@@ -1,42 +0,0 @@
+-from django import forms
+-from django.utils.translation import gettext_lazy as _
+-from django.contrib.auth.models import User
+-
+-
+-class UserCreationForm(forms.ModelForm):
+-    """
+-    A form that creates a user, with no privileges, from the given username,
+-    email, and password.
+-    """
+-    error_messages = {
+-        'duplicate_username': _("A user with that username already exists."),
+-    }
+-    username = forms.RegexField(
+-        label=_("Username"), max_length=30,
+-        regex=r'^[\w\-.]+$'
+-    )
+-    password = forms.CharField(
+-        label=_("Password"),
+-        widget=forms.PasswordInput
+-    )
+-
+-    class Meta:
+-        model = User
+-        fields = ("username", "email")
+-
+-    def clean_username(self):
+-        # Since User.username is unique, this check is redundant,
+-        # but it sets a nicer error message than the ORM. See #13147.
+-        username = self.cleaned_data["username"]
+-        try:
+-            User._default_manager.get(username=username)
+-        except User.DoesNotExist:
+-            return username
+-        raise forms.ValidationError(self.error_messages['duplicate_username'])
+-
+-    def save(self, commit=True):
+-        user = super(UserCreationForm, self).save(commit=False)
+-        user.set_password(self.cleaned_data["password"])
+-        if commit:
+-            user.save()
+-        return user
+diff --git a/users/serializers.py b/users/serializers.py
+index 894c883..91ef9b5 100644
+--- a/users/serializers.py
++++ b/users/serializers.py
+@@ -8,21 +8,6 @@ from rest_framework.exceptions import ValidationError
+ from users.models import User, create_token_if_necessary
+ 
+ 
+-class PublicUserSerializer(serializers.HyperlinkedModelSerializer):
+-    class Meta:
+-        model = User
+-        fields = (
+-            'username',
+-            'gravatar',
+-            settings.DRF_URL_FIELD_NAME,
+-        )
+-        extra_kwargs = {
+-            settings.DRF_URL_FIELD_NAME: {
+-                "view_name": "public-users:user-detail",
+-            },
+-        }
+-
+-
+ class UserSerializer(serializers.HyperlinkedModelSerializer):
+     class Meta:
+         model = User
+diff --git a/users/tests.py b/users/tests.py
+index 24532a2..b89f036 100644
+--- a/users/tests.py
++++ b/users/tests.py
+@@ -1,7 +1,6 @@
+ from django.test import Client, TestCase
+ from django.test.utils import override_settings
+ 
+-import mock
+ from django.urls import reverse
+ from rest_framework.reverse import reverse as drf_reverse
+ 
+@@ -9,11 +8,6 @@ from .auth.backends import CombinedAuthBackend
+ from .models import User
+ 
+ 
+-def mock_requests_get(url, headers=None):
+-    response = mock.Mock(content=open('docs/src/imgs/logo-dark.png', 'rb').read())
+-    return response
+-
+-
+ class CombinedAuthBackendTest(TestCase):
+     def setUp(self):
+         self.backend = CombinedAuthBackend()
+diff --git a/users/views.py b/users/views.py
+index 6ea8e0a..03a1b73 100644
+--- a/users/views.py
++++ b/users/views.py
+@@ -5,8 +5,6 @@ from django.contrib import messages
+ from django.contrib.auth import authenticate, login, logout
+ from django.contrib.auth.decorators import login_required
+ from django.http import HttpResponseRedirect, HttpResponseBadRequest, HttpResponse
+-from django.urls import reverse
+-from django.utils.functional import lazy
+ from django_filters.rest_framework import DjangoFilterBackend
+ from rest_framework import mixins, routers
+ from rest_framework.permissions import BasePermission
+@@ -17,10 +15,6 @@ from core.serializers import UserSerializer
+ from users.models import User
+ 
+ 
+-def reverse_lazy(name=None, *args):
+-    return lazy(reverse, str)(name, args=args)
+-
+-
+ class PublicUserViewSet(
+     mixins.RetrieveModelMixin,
+     mixins.ListModelMixin,
