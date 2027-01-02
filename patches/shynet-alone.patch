@@ -1,0 +1,21 @@
+diff --git a/shynet/core/urls.py b/shynet/core/urls.py
+--- a/shynet/core/urls.py
++++ b/shynet/core/urls.py
+@@ -2,7 +2,6 @@
+ from django.urls import include, path, reverse_lazy
+ from django.views.generic import RedirectView
+ 
+-from . import views
+ 
+ urlpatterns = [
+     path(
+diff --git a/shynet/core/views.py b/shynet/core/views.py
+deleted file mode 100644
+--- a/shynet/core/views.py
++++ /dev/null
+@@ -1,5 +0,0 @@
+-from django.views.generic import TemplateView
+-
+-
+-class IndexView(TemplateView):
+-    template_name = "dashboard/pages/index.html"

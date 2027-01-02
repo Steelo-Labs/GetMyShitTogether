@@ -1,0 +1,203 @@
+diff --git a/core/permissions.py b/core/permissions.py
+--- a/core/permissions.py
++++ b/core/permissions.py
+@@ -32,24 +32,3 @@
+         if getattr(obj, "private"):
+             return request.user == getattr(obj, self.__owner_field_name)
+         return True
+-
+-
+-class OwnerOnly(permissions.IsAuthenticatedOrReadOnly):
+-
+-    def has_permission(self, request, view):
+-        return request.user.is_authenticated()
+-
+-    def has_object_permission(self, request, view, obj):
+-        return obj.owner == request.user
+-
+-
+-class SuperUserOnly(permissions.BasePermission):
+-    """
+-    The request is authenticated as a user, or is a read-only request.
+-    """
+-
+-    def has_permission(self, request, view):
+-        return request.user.is_superuser
+-
+-    def has_object_permission(self, request, view, obj):
+-        return request.user.is_superuser
+diff --git a/pinry/settings/local_settings.example.py b/pinry/settings/local_settings.example.py
+--- a/pinry/settings/local_settings.example.py
++++ b/pinry/settings/local_settings.example.py
+@@ -1,21 +1,6 @@
+-import os
+-
+-
+-# Please don't change following settings unless you know what you are doing
+-STATIC_ROOT = '/data/static'
+-
+-MEDIA_ROOT = os.path.join(STATIC_ROOT, 'media')
+-
+ # SECURITY WARNING: keep the secret key used in production secret!
+ # Or just write your own secret-key here instead of using a env-variable
+ SECRET_KEY = "secret_key_place_holder"
+-
+-# SECURITY WARNING: don't run with debug turned on in production!
+-DEBUG = False
+-TEMPLATE_DEBUG = DEBUG
+-
+-# SECURITY WARNING: use your actual domain name in production!
+-ALLOWED_HOSTS = ['*']
+ 
+ # Only needed if login fails with "403 Forbidden" behind an HTTPS proxy that
+ # does not send the X-Forwarded-Proto header: list the public address of Pinry.
+@@ -24,33 +9,10 @@
+ # Database
+ # https://docs.djangoproject.com/en/1.10/ref/settings/#databases
+ 
+-DATABASES = {
+-    'default': {
+-        'ENGINE': 'django.db.backends.sqlite3',
+-        'NAME': '/data/production.db',
+-    }
+-}
+-
+-# Allow users to register by themselves
+-ALLOW_NEW_REGISTRATIONS = True
+-
+-# Delete image files once you remove your pin
+-IMAGE_AUTO_DELETE = True
+-
+ # Networks the server may download pin images from, besides the public
+ # internet. Private, loopback and link-local addresses are refused by default.
+ # IMAGE_FETCH_ALLOWED_NETWORKS = ["192.168.1.0/24"]
+ 
+-# thumbnail size control
+-IMAGE_SIZES = {
+-    'thumbnail': {'size': [240, 0]},
+-    'standard': {'size': [600, 0]},
+-    'square': {'crop': True, 'size': [125, 125]},
+-}
+-
+-# Whether people can view pins without login
+-PUBLIC = True
+-
+ ENABLED_PLUGINS = [
+     'pinry_plugins.batteries.plugin_example.Plugin',
+ ]
+diff --git a/users/forms.py b/users/forms.py
+deleted file mode 100644
+--- a/users/forms.py
++++ /dev/null
+@@ -1,42 +0,0 @@
+-from django import forms
+-from django.utils.translation import gettext_lazy as _
+-from django.contrib.auth.models import User
+-
+-
+-class UserCreationForm(forms.ModelForm):
+-    """
+-    A form that creates a user, with no privileges, from the given username,
+-    email, and password.
+-    """
+-    error_messages = {
+-        'duplicate_username': _("A user with that username already exists."),
+-    }
+-    username = forms.RegexField(
+-        label=_("Username"), max_length=30,
+-        regex=r'^[\w\-.]+$'
+-    )
+-    password = forms.CharField(
+-        label=_("Password"),
+-        widget=forms.PasswordInput
+-    )
+-
+-    class Meta:
+-        model = User
+-        fields = ("username", "email")
+-
+-    def clean_username(self):
+-        # Since User.username is unique, this check is redundant,
+-        # but it sets a nicer error message than the ORM. See #13147.
+-        username = self.cleaned_data["username"]
+-        try:
+-            User._default_manager.get(username=username)
+-        except User.DoesNotExist:
+-            return username
+-        raise forms.ValidationError(self.error_messages['duplicate_username'])
+-
+-    def save(self, commit=True):
+-        user = super(UserCreationForm, self).save(commit=False)
+-        user.set_password(self.cleaned_data["password"])
+-        if commit:
+-            user.save()
+-        return user
+diff --git a/users/serializers.py b/users/serializers.py
+--- a/users/serializers.py
++++ b/users/serializers.py
+@@ -6,21 +6,6 @@
+ from rest_framework.exceptions import ValidationError
+ 
+ from users.models import User, create_token_if_necessary
+-
+-
+-class PublicUserSerializer(serializers.HyperlinkedModelSerializer):
+-    class Meta:
+-        model = User
+-        fields = (
+-            'username',
+-            'gravatar',
+-            settings.DRF_URL_FIELD_NAME,
+-        )
+-        extra_kwargs = {
+-            settings.DRF_URL_FIELD_NAME: {
+-                "view_name": "public-users:user-detail",
+-            },
+-        }
+ 
+ 
+ class UserSerializer(serializers.HyperlinkedModelSerializer):
+diff --git a/users/tests.py b/users/tests.py
+--- a/users/tests.py
++++ b/users/tests.py
+@@ -1,17 +1,11 @@
+ from django.test import Client, TestCase
+ from django.test.utils import override_settings
+ 
+-import mock
+ from django.urls import reverse
+ from rest_framework.reverse import reverse as drf_reverse
+ 
+ from .auth.backends import CombinedAuthBackend
+ from .models import User
+-
+-
+-def mock_requests_get(url, headers=None):
+-    response = mock.Mock(content=open('docs/src/imgs/logo-dark.png', 'rb').read())
+-    return response
+ 
+ 
+ class CombinedAuthBackendTest(TestCase):
+diff --git a/users/views.py b/users/views.py
+--- a/users/views.py
++++ b/users/views.py
+@@ -5,8 +5,6 @@
+ from django.contrib.auth import authenticate, login, logout
+ from django.contrib.auth.decorators import login_required
+ from django.http import HttpResponseRedirect, HttpResponseBadRequest, HttpResponse
+-from django.urls import reverse
+-from django.utils.functional import lazy
+ from django_filters.rest_framework import DjangoFilterBackend
+ from rest_framework import mixins, routers
+ from rest_framework.permissions import BasePermission
+@@ -15,10 +13,6 @@
+ 
+ from core.serializers import UserSerializer
+ from users.models import User
+-
+-
+-def reverse_lazy(name=None, *args):
+-    return lazy(reverse, str)(name, args=args)
+ 
+ 
+ class PublicUserViewSet(
