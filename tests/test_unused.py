@@ -135,6 +135,11 @@ PY = {"manage.py": "import garden.settings\n", "garden/__init__.py": ""}
             "src/users.ts": "export class Users {}\n",
         },
         {
+            "src/index.ts": "import { AppModule } from './app';\nstart(AppModule);\n",
+            "src/app.ts": "import { Users } from './users'\n@Module({\n  providers: [Users],\n})\nexport class AppModule {}\n",
+            "src/users.ts": "export class Users {}\n",
+        },
+        {
             "src/index.ts": "import { Beds } from './beds';\nstart(Beds);\n",
             "src/beds.ts": "import { help } from './help';\nexport class Beds {\n  @Get()\n  async findAll() { return help(); }\n  @Get('x')\n  create() {}\n}\n",
             "src/help.ts": "export function help() {}\n",

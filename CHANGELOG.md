@@ -1,5 +1,9 @@
 # Change log
 
+## 0.9.1, 2 January 2027
+
+- **Code in use that was called unused,** in TypeScript without semicolons: a name that stands only in a mark such as `@Component({ imports: [Logo] })`, right after a line without a `;`, was not seen. Projects with Angular or Nest had this most, also in 0.9.0 and before. Did you take something out because gmst called it unused, in such a project? Look at it again.
+
 ## 0.9.0, 1 January 2027
 
 - **`gmst check`**: what does the change in this folder leave behind? New code that nothing uses, old code that nothing uses any more since this change, and what was here already. It sees what is not committed yet, so an agent can ask before it says that it is done. It ends with 1 when there is something to mend.
