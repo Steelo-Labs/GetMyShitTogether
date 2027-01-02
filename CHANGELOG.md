@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-- **`gmst patch`: one patch for the whole repository.** It takes out all that nobody uses, as far as that is sure, the Python imports that their file does not use, empty files and style blocks, and what a Django page loads and does not use. It makes one of what is there more than once too: the same function in several files, and lines that a Python file repeats with a name or a value changed. gmst writes the patch and changes nothing: you put it in place, and run your tests. It says what it left out, and why.
+- **`gmst patch`: one patch for the whole repository.** It takes out all that nobody uses, as far as that is sure, the Python imports that their file does not use, empty files and style blocks, and what a Django page loads and does not use. It makes one of what is there more than once too: the same function in several files, and lines that a file of Python, JavaScript or TypeScript repeats with a name or a value changed, such as how each test begins. gmst writes the patch and changes nothing: you put it in place, and run your tests. It says what it left out, and why.
 - **A patch leaves fewer ends behind:** the types and styles that only the removed code used go with it, a file that has nothing left in it goes too, and so does a text for people that nothing shows any more, in every language.
 - **Unused files that were missed:** one app with Expo Router kept every folder named `app` in the repository from being looked at, and a file loaded from `./words/` kept every other folder named `words`.
 - **`gmst fix` leaves a Python function where it is when a test puts something else in place of a name that it uses**, as in `patch("garden.beds.fetch")`: after the merge the test would not reach it.

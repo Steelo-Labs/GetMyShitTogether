@@ -319,6 +319,9 @@ class Names:
             x in ("const", "let", "var")
             and last not in ("as", "<", ",")
             and (self.is_name(i + 1) or after in ("{", "["))
+            or x == "using"
+            and self.is_name(i + 1)
+            and self.word(i + 2) in ("=", ":")
         ):
             j, holds = i + 1, self.around(i)
             while True:

@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 
-from . import drop, ends, fix, git, job, keep, once, shape, tools, unused, work
+from . import drop, ends, fix, git, job, keep, once, once_js, shape, tools, unused, work
 from .steps import many
 
 # Files that are loaded for what they bring in, or that others ask for names that nobody can see.
@@ -264,13 +264,26 @@ def _merged(
         texts.update({p: t.replace("\r\n", "\n") for p, t in f["texts"].items()} | f["added"])
         out.append({"name": f["name"], "to": f["keep"], "at": at, "saves": f["saves"]})
     left = [{"name": x["name"], "at": _were(v, texts, x["at"]), "why": x["why"]} for x in plan["edges"]]
+    v.ready(tuple(shape.JS))
     for f in v.uses().files:
-        if f.ext != ".py" or f.made or work.aside(f.path) or tools._aside(f.path) or stays(f.path, ""):
+        if (
+            f.ext != ".py"
+            and f.ext not in shape.JS
+            or f.made
+            or f.path.endswith(".d.ts")
+            or work.aside(f.path)
+            or tools._aside(f.path)
+            or stays(f.path, "")
+        ):
             continue
         text = texts.get(f.path, v.text(f.path) if f.path in v.files else None)
         if text is None:
             continue
-        after, done = once.merge(text, lambda name, path=f.path: stays(path, name))
+
+        def kept(name: str, path: str = f.path) -> bool:
+            return stays(path, name)
+
+        after, done = once.merge(text, kept) if f.ext == ".py" else once_js.merge(text, f.ext, kept)
         try:
             if done:
                 drop._now(v, texts, f.path)
@@ -482,7 +495,7 @@ def text(got: dict, file: str) -> str:
     if merged:
         out += [
             "",
-            "What was there more than once, and is one now. gmst made up each name that begins with _, so give it a better one:",
+            "What was there more than once, and is one now. gmst made up the names of those that it wrote, such as setUp or one that begins with _, so give them better ones:",
         ]
         for x in merged:
             places = ", ".join(f"{p}:{n}" for p, n in x["at"][:6]) + (", …" if len(x["at"]) > 6 else "")
