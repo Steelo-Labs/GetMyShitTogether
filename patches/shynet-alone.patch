@@ -92,6 +92,82 @@ diff --git a/shynet/core/management/commands/whitelabel.py b/shynet/core/managem
  
  
  class Command(BaseCommand):
+diff --git a/shynet/core/models.py b/shynet/core/models.py
+--- a/shynet/core/models.py
++++ b/shynet/core/models.py
+@@ -57,6 +57,14 @@
+ 
+     def __str__(self):
+         return self.email
++
++
++def _values_annotate(source, name):
++    return (
++        source.values(name)
++        .annotate(count=models.Count(name))
++        .order_by("-count")[:RESULTS_LIMIT]
++    )
+ 
+ 
+ class Service(models.Model):
+@@ -174,11 +182,7 @@
+         bounces = sessions.filter(is_bounce=True)
+         bounce_count = bounces.count()
+ 
+-        locations = (
+-            hits.values("location")
+-            .annotate(count=models.Count("location"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
++        locations = _values_annotate(hits, "location")
+ 
+         referrer_ignore = self.get_ignored_referrer_regex()
+         referrers = [
+@@ -192,35 +196,15 @@
+             if not referrer_ignore.match(referrer["referrer"])
+         ]
+ 
+-        countries = (
+-            sessions.values("country")
+-            .annotate(count=models.Count("country"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        operating_systems = (
+-            sessions.values("os")
+-            .annotate(count=models.Count("os"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        browsers = (
+-            sessions.values("browser")
+-            .annotate(count=models.Count("browser"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        device_types = (
+-            sessions.values("device_type")
+-            .annotate(count=models.Count("device_type"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
+-
+-        devices = (
+-            sessions.values("device")
+-            .annotate(count=models.Count("device"))
+-            .order_by("-count")[:RESULTS_LIMIT]
+-        )
++        countries = _values_annotate(sessions, "country")
++
++        operating_systems = _values_annotate(sessions, "os")
++
++        browsers = _values_annotate(sessions, "browser")
++
++        device_types = _values_annotate(sessions, "device_type")
++
++        devices = _values_annotate(sessions, "device")
+ 
+         avg_load_time = hits.aggregate(load_time__avg=models.Avg("load_time"))[
+             "load_time__avg"
 diff --git a/shynet/core/urls.py b/shynet/core/urls.py
 --- a/shynet/core/urls.py
 +++ b/shynet/core/urls.py

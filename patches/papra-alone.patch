@@ -1404,6 +1404,70 @@ diff --git a/apps/papra-server/src/modules/documents/document-search/database-ft
  
  export function createDocumentSearchRepository({ db }: { db: Database }) {
    return injectArguments(
+diff --git a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/helpers/get-date-value.ts b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/helpers/get-date-value.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/helpers/get-date-value.ts
+@@ -0,0 +1,7 @@
++export function getDateValue({ value, now }: { value: string; now: Date }): Date {
++  if (value === 'now') {
++    return now;
++  }
++
++  return new Date(value);
++}
+diff --git a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.custom-properties.ts b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.custom-properties.ts
+--- a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.custom-properties.ts
++++ b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.custom-properties.ts
+@@ -15,6 +15,7 @@
+   createUnsupportedOperatorQueryResult,
+   getSqlOperator,
+ } from './query-builder.models';
++import { getDateValue } from './helpers/get-date-value';
+ 
+ export type CustomPropertyDefinition = typeof customPropertyDefinitionsTable.$inferSelect;
+ export type CustomPropertyDefinitionsByKey = Record<string, CustomPropertyDefinition>;
+@@ -146,14 +147,6 @@
+     ),
+     issues: [],
+   };
+-}
+-
+-function getDateValue({ value, now }: { value: string; now: Date }): Date {
+-  if (value === 'now') {
+-    return now;
+-  }
+-
+-  return new Date(value);
+ }
+ 
+ function handleDatePropertyFilter({
+diff --git a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts
+--- a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts
++++ b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts
+@@ -28,6 +28,7 @@
+   formatFts5QueryValue,
+   getSqlOperator,
+ } from './query-builder.models';
++import { getDateValue } from './helpers/get-date-value';
+ 
+ export function handleEmptyExpression(): QueryResult {
+   return {
+@@ -289,14 +290,6 @@
+     ),
+     issues: [],
+   };
+-}
+-
+-function getDateValue({ value, now }: { value: string; now: Date }): Date {
+-  if (value === 'now') {
+-    return now;
+-  }
+-
+-  return new Date(value);
+ }
+ 
+ export function handleDocumentDateFilter({
 diff --git a/apps/papra-server/src/modules/documents/documents.services.ts b/apps/papra-server/src/modules/documents/documents.services.ts
 deleted file mode 100644
 --- a/apps/papra-server/src/modules/documents/documents.services.ts
@@ -1711,3 +1775,73 @@ diff --git a/packages/cli/src/commands/import/paperless/paperless.types.ts b/pac
 -  tagsCreated: number;
 -  errors: Array<{ fileName: string; error: string }>;
 -};
+diff --git a/packages/lecture/src/extractors/helpers/as-array.ts b/packages/lecture/src/extractors/helpers/as-array.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/lecture/src/extractors/helpers/as-array.ts
+@@ -0,0 +1,9 @@
++export function asArray(value: unknown): unknown[] {
++  if (Array.isArray(value)) {
++    return value;
++  }
++  if (value != null) {
++    return [value];
++  }
++  return [];
++}
+diff --git a/packages/lecture/src/extractors/ods.extractor.ts b/packages/lecture/src/extractors/ods.extractor.ts
+--- a/packages/lecture/src/extractors/ods.extractor.ts
++++ b/packages/lecture/src/extractors/ods.extractor.ts
+@@ -2,6 +2,7 @@
+ import { defineTextExtractor } from '../extractors.models';
+ import { getFileContentFromArchive } from '../utils/archive';
+ import { stringify } from '@papra/std';
++import { asArray } from './helpers/as-array';
+ 
+ type XmlNode = Record<string, unknown>;
+ 
+@@ -10,16 +11,6 @@
+     return value as XmlNode;
+   }
+   return undefined;
+-}
+-
+-function asArray(value: unknown): unknown[] {
+-  if (Array.isArray(value)) {
+-    return value;
+-  }
+-  if (value != null) {
+-    return [value];
+-  }
+-  return [];
+ }
+ 
+ // Recursively extract all text content from a parsed XML node,
+diff --git a/packages/lecture/src/extractors/xlsx.extractor.ts b/packages/lecture/src/extractors/xlsx.extractor.ts
+--- a/packages/lecture/src/extractors/xlsx.extractor.ts
++++ b/packages/lecture/src/extractors/xlsx.extractor.ts
+@@ -2,6 +2,7 @@
+ import JSZip from 'jszip';
+ import { defineTextExtractor } from '../extractors.models';
+ import { stringify } from '@papra/std';
++import { asArray } from './helpers/as-array';
+ 
+ type XmlNode = Record<string, unknown>;
+ 
+@@ -10,16 +11,6 @@
+     return value as XmlNode;
+   }
+   return undefined;
+-}
+-
+-function asArray(value: unknown): unknown[] {
+-  if (Array.isArray(value)) {
+-    return value;
+-  }
+-  if (value != null) {
+-    return [value];
+-  }
+-  return [];
+ }
+ 
+ // <t> elements can have attributes (e.g. xml:space="preserve"), in which case

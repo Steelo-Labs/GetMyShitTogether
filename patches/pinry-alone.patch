@@ -26,6 +26,97 @@ diff --git a/core/permissions.py b/core/permissions.py
 -
 -    def has_object_permission(self, request, view, obj):
 -        return request.user.is_superuser
+diff --git a/django_images/tests.py b/django_images/tests.py
+--- a/django_images/tests.py
++++ b/django_images/tests.py
+@@ -11,13 +11,17 @@
+ from PIL import Image as PILImage
+ 
+ 
++def _make_image():
++    image_obj = BytesIO()
++    qrcode_obj = qrcode.make('https://mirumee.com/')
++    qrcode_obj.save(image_obj)
++    return Image.objects.create(width=370, height=370,
++                                image=ImageFile(image_obj, '01.png'))
++
++
+ class ImageModelTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = _make_image()
+ 
+     def test_get_by_size(self):
+         size = list(settings.IMAGE_SIZES.keys())[0]
+@@ -36,11 +40,7 @@
+ 
+ class ThumbnailManagerModelTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = _make_image()
+         self.size = list(settings.IMAGE_SIZES.keys())[0]
+ 
+     def test_unknown_size(self):
+@@ -60,11 +60,7 @@
+ 
+ class ThumbnailModelTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = _make_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -75,11 +71,7 @@
+ 
+ class PostSaveSignalOriginalChangedTestCase(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = _make_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -92,11 +84,7 @@
+ 
+ class PostDeleteSignalDeleteImageFileTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = _make_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
+@@ -126,11 +114,7 @@
+ 
+ class AtSizeTemplateTagTest(TestCase):
+     def setUp(self):
+-        image_obj = BytesIO()
+-        qrcode_obj = qrcode.make('https://mirumee.com/')
+-        qrcode_obj.save(image_obj)
+-        self.image = Image.objects.create(width=370, height=370,
+-                                          image=ImageFile(image_obj, '01.png'))
++        self.image = _make_image()
+         size = list(settings.IMAGE_SIZES.keys())[0]
+         self.thumb = Thumbnail.objects.get_or_create_at_sizes(self.image, [size])[0]
+ 
 diff --git a/pinry-spa/src/components/PHeader.vue b/pinry-spa/src/components/PHeader.vue
 --- a/pinry-spa/src/components/PHeader.vue
 +++ b/pinry-spa/src/components/PHeader.vue
@@ -221,6 +312,55 @@ diff --git a/users/tests.py b/users/tests.py
  
  
  class CombinedAuthBackendTest(TestCase):
+@@ -35,33 +29,27 @@
+         self.assertIsNone(self.backend.authenticate(username='wrong-username', password='wrong-password'))
+ 
+ 
++def _make_response(client):
++    data = {
++        'username': 'jdoe',
++        'email': 'jdoe@example.com',
++        'password': 'password',
++        'password_repeat': 'password',
++    }
++    return client.post(
++        reverse('users:user-list'),
++        data=data,
++    )
++
++
+ class CreateUserTest(TestCase):
+     def test_create_post(self):
+-        data = {
+-            'username': 'jdoe',
+-            'email': 'jdoe@example.com',
+-            'password': 'password',
+-            'password_repeat': 'password',
+-        }
+-        response = self.client.post(
+-            reverse('users:user-list'),
+-            data=data,
+-        )
++        response = _make_response(self.client)
+         self.assertEqual(response.status_code, 201)
+ 
+     @override_settings(ALLOW_NEW_REGISTRATIONS=False)
+     def test_create_post_not_allowed(self):
+-        data = {
+-            'username': 'jdoe',
+-            'email': 'jdoe@example.com',
+-            'password': 'password',
+-            'password_repeat': 'password',
+-
+-        }
+-        response = self.client.post(
+-            reverse('users:user-list'),
+-            data=data,
+-        )
++        response = _make_response(self.client)
+         self.assertEqual(response.status_code, 401)
+ 
+ 
 diff --git a/users/views.py b/users/views.py
 --- a/users/views.py
 +++ b/users/views.py
