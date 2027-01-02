@@ -231,8 +231,37 @@ class _File:
             return False
         return self.lines[first - 1][: self.w.at[a] - self.text.rfind("\n", 0, self.w.at[a]) - 1].isspace()
 
+    @cached_property
+    def away(self) -> set[str]:
+        """What is handed over to run somewhere else: page.evaluate(collect), executeScript({ func: collect })"""
+        out = set()
+        for i, x in enumerate(self.words):
+            o = i + 1
+            if _ELSEWHERE.fullmatch(x) and self.names.word(o) == "<":  # evaluate<string>(…)
+                o = self.names.angle(o) + 1
+            if _ELSEWHERE.fullmatch(x) and self.names.word(o) == "(" and o in self.names.mate:
+                out |= self.roots(o, self.names.mate[o])
+        return out
+
+    def _head(self, o: int) -> set[str]:
+        """The words before this {, back to where what it belongs to begins."""
+        out, k = set(), o - 1
+        while k > self.names.inside[o] and self.words[k] not in (";", "{"):
+            out.add(self.words[k])
+            if self.names.ends(k):
+                break
+            k = self.w.mate[k] - 1 if self.words[k] in (")", "]", "}") and self.w.mate.get(k, k) < k else k - 1
+        return out
+
+    def odd(self, i: int) -> bool:
+        """new.target, and a return with its value on the next line, which gives nothing back."""
+        x, after = self.words[i], self.names.word(i + 1)
+        if x == "return":
+            return after not in (";", "}", "") and self.w.line(i + 1) > self.w.line(i)
+        return x == "target" and [*self.words[max(0, i - 2) : i]] == ["new", "."]
+
     def clear(self, i: int) -> bool:
-        """Do all brackets around this end where their lines say so? A word such as don't, on a page that is drawn, can hide one."""
+        """Do all brackets around this end where their lines say so? A word such as don't, on a page that is drawn, can hide one. And does it run here?"""
         while (i := self.names.inside[i]) >= 0:
             a, b = (self.lines[self.w.line(x) - 1] for x in (i, self.names.mate[i]))
             if len(a) - len(a.lstrip()) != len(b) - len(b.lstrip()):
@@ -244,6 +273,8 @@ class _File:
                 return False
             if self.words[i] == "{" and self.words[i + 1] == '"':
                 return False  # "use server", "worklet"
+            if self.words[i] == "{" and self.away and self._function(i) and self.away & self._head(i):
+                return False
         return True
 
     def inner(self, i: int, a: int) -> bool:
@@ -310,6 +341,7 @@ class _Part:
         self.says = tuple(f.said[i][1] for i in range(a, b + 1))
         self.made: list[str] = []
         self.fixed: set[str] = set()  # const a = "one": TypeScript knows more of it than that it is a text
+        self.grows: set[str] = set()  # const a = []: TypeScript sees what it holds by what is put in later
         self.waits = False
         self.throws = (
             f.words[some[-1][0]] == "throw"
@@ -327,6 +359,8 @@ class _Part:
             return False
         for i in range(self.a, self.b + 1):
             x, last, after = f.words[i], n.word(i - 1), n.word(i + 1)
+            if f.odd(i):
+                return False
             if x == '"':
                 if "\n" in f.w.says[i] or f.text[f.w.at[i]] == "/" and last in ("+", "}", ")"):
                     return False  # its lines would move, or it is no pattern
@@ -370,12 +404,28 @@ class _Part:
                     j += 1
                 if x == "let":
                     self.fixed |= {"let " + y[0] for y in n.binds[before:]}
-                elif b - a <= 4 and n.word(a + 2) == "=" and self.f.said[a + 3][1]:
-                    self.fixed.add(n.word(a + 1))
+                elif self._is_one_of_some(a, b):
+                    self.fixed |= {y[0] for y in n.binds[before:]}
+                self.grows |= {y[0] for y in n.binds[before:] if self._is_empty(y[0], a, b)}
             self.made = [y[0] for y in n.binds]
         finally:
             n.binds = keep
         return len(set(self.made)) == len(self.made)
+
+    def _is_one_of_some(self, a: int, b: int) -> bool:
+        """const mode = dark ? "dark" : "light": is its value a text, a number or a yes that is written there?"""
+        f, n, i = self.f, self.f.names, a
+        while i <= b:
+            last = n.word(i - 1)
+            if f.said[i][1] and last in ("=", "?", ":", "|", "&", "("):
+                return True
+            own = f.words[i] == "(" and last in ("=", "?", ":", "|", "&", "(")  # and not what is handed to a call
+            i = i + 1 if own or i not in n.mate else n.mate[i] + 1
+        return False
+
+    def _is_empty(self, name: str, a: int, b: int) -> bool:
+        words = self.f.words
+        return any(words[i : i + 4] == [name, "=", "[", "]"] for i in range(a, b - 2))
 
     def needs(self) -> list[str] | None:
         """The names of the function around it that it uses, or None when those cannot be handed over."""
@@ -430,6 +480,8 @@ class _Plan:
             return
         self.needs, self.used = needs[0], used
         self.back = [x for x in p.made if any(x in u for u in used)]
+        if self.f.ts and {*self.back} & p.grows:
+            return
         if self._asks() and len({x.says for x in some}) > 1:
             return  # what a test expects belongs in the test, where it can be read
         if not self._holes() or len(self.give) > HOLES or len(self.give) + len(self.needs) > GIVEN:

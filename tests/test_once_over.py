@@ -146,3 +146,36 @@ def test_the_body_of_a_function_with_a_type_is_looked_at_too():
         ".ts",
     )
     assert [f.w.line(a) for a, _ in f.blocks()] == [5]
+
+
+def test_a_function_that_is_handed_to_a_listener_stays(tmp_path):
+    """With one function for both files, the one that stops to listen would take away the listener of the other."""
+    go = "  function go(e) {\n    water('go');\n    water(e.type);\n    if (e.type === 'press') {\n      water(1);\n      water(2);\n      water(3);\n      water(4);\n    }\n  }\n"
+    text = "export function NAME(x) {\n" + go + "  x.addEventListener('press', go);\n"
+    text += "  return () => x.removeEventListener('press', go);\n}\n"
+    beds, pots = TAKE + text.replace("NAME", "bed"), TAKE + text.replace("NAME", "pot")
+    main = "import { bed } from './garden/beds.mjs';\nimport { pot } from './garden/pots.mjs';\nimport { log } from './garden/water.mjs';\n"
+    main += "const x = new EventTarget();\nconst stop = bed(x);\npot(x);\nx.dispatchEvent(new Event('press'));\nstop();\nx.dispatchEvent(new Event('press'));\nconsole.log(log.length);\n"
+    got, _ = same(tmp_path, garden(beds, pots, {"src/index.mjs": main}))
+    assert not got["merged"]
+
+
+def test_a_function_that_is_only_called_or_used_at_once_goes(tmp_path):
+    text = f"export function NAME(x) {{\n{TIDY}\n  return [[x, 1], [2, x]].map(tidy);\n}}\n"
+    got, _ = same(tmp_path, garden(TAKE + text.replace("NAME", "bed"), TAKE + text.replace("NAME", "pot")))
+    assert [x["name"] for x in got["merged"]] == ["tidy"]
+
+
+def test_shared_lines_always_get_a_file_of_their_own(tmp_path):
+    """A file in shared/ loads more than these lines need, and a test may put something else in its place."""
+    beds = f"{TAKE}import './shared/first.mjs';\n\nexport function bed(x) {{\n{ROWS}\n  return [x];\n}}\n".replace(
+        "'./", "'../"
+    ).replace("../shared/", "./")
+    pots = f"{TAKE}export function pot(x) {{\n{ROWS}\n  return x;\n}}\n"
+    files = garden("export { bed } from './shared/all.mjs';\n", pots) | {
+        "src/garden/shared/all.mjs": beds,
+        "src/garden/shared/first.mjs": "import { water } from '../water.mjs';\nwater('first');\n",
+    }
+    got, now = same(tmp_path, files)
+    [one] = got["merged"]
+    assert one["to"] not in files and "shared/all" not in now["src/garden/pots.mjs"]

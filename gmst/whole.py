@@ -337,7 +337,16 @@ def _over_files(
                 out |= {x["key"] for x in made if path in {p for p, _ in x["at"]}}
         if not made:
             return None
-        plan = fix.plan(v.repo, v.commit, most=200, product=True, cancelled=cancelled, texts=texts | new, seen=code)
+        plan = fix.plan(
+            v.repo,
+            v.commit,
+            most=200,
+            product=True,
+            cancelled=cancelled,
+            texts=texts | new,
+            seen=code,
+            apart={x["name"] for x in made},
+        )
         got = {f["name"]: f for f in plan["fixes"]}
         bad = {
             x["key"]

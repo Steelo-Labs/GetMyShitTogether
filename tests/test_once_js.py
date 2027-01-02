@@ -435,3 +435,52 @@ def test_what_is_said_of_the_whole_file_stays_on_top(first):
 def test_a_file_that_is_no_module_gets_no_new_name():
     """Every script of a page sees it."""
     assert once_js.merge(twice("function NAME() {\n  LINES\n}"), ".js")[1] == []
+
+
+_STEPS = "".join(f"  water({n}, a);\n" for n in range(9))
+_END = "  water('end');\n" * 4
+
+
+def _twice_in(body, after, ext=".ts"):
+    text = "import { water } from './water';\n\n"
+    for name in ("bed", "pot"):
+        text += f"export function {name}() {{\n{body}{after.replace('NAME', name)}}}\n\n"
+    return once_js.merge(text, ext)
+
+
+def test_a_list_that_gets_its_type_later_stays():
+    body = "  const a = 1;\n" + _STEPS + "  const out = [];\n" + _END
+    after = "  out.push('NAME');\n  return out;\n"
+    assert "return { out }" not in _twice_in(body, after)[0]
+    assert "return { out }" in _twice_in(body, after, ".js")[0]
+    assert "return { out }" in _twice_in(body.replace("const out", "const out: string[]"), after)[0]
+
+
+@pytest.mark.parametrize("value", ["water(0) ? 'dark' : 'light'", "(water(0) ? 1 : 2)", "water(0) || 'light'"])
+def test_one_of_some_words_stays_one_of_them(value):
+    """{ mode } alone says string, and what takes only 'dark' or 'light' would not take it any more."""
+    text, done = _twice_in(
+        f"  const a = 1;\n{_STEPS}  const mode = {value};\n{_END}", "  return paint(mode, 'NAME');\n"
+    )
+    assert done and "return { mode } as const;" in text, text
+    text, done = _twice_in(
+        f"  const a = 1;\n{_STEPS}  const mode = water('x');\n{_END}", "  return paint(mode, 'NAME');\n"
+    )
+    assert done and "return { mode };" in text, text
+
+
+@pytest.mark.parametrize(
+    "call", ["page.evaluate(NAME)", "page.evaluate<number>(NAME, 1)", "run.executeScript({ func: NAME })"]
+)
+@pytest.mark.parametrize("head", ["function NAME() {", "const NAME = () => {"])
+def test_what_runs_in_a_page_keeps_all_that_it_needs(head, call):
+    text = "import { water, page, run } from './water';\n\n"
+    for name in ("bed", "pot"):
+        text += f"{head}\n  const a = 1;\n{_STEPS}{_END}  return '{name}';\n}}\n\n{call}\n\n".replace("NAME", name)
+    assert not once_js.merge(text, ".ts")[1]
+    assert once_js.merge(text.replace("evaluate", "call").replace("executeScript", "call"), ".ts")[1]
+
+
+@pytest.mark.parametrize("line", ["water(new.target);", "const f = () => {\n    return\n    a\n  };\n  water(f);"])
+def test_new_target_and_a_return_that_gives_nothing_stay(line):
+    assert _twice_in(f"  const a = 1;\n{_STEPS}  {line}\n{_END}", "  return 'NAME';\n")[0].count(line) == 2

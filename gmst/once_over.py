@@ -82,6 +82,22 @@ def _flat(p: once_js._Part) -> str:
     return "\n".join(x.removeprefix(inset) if x.strip() else "" for x in rows)
 
 
+_AT_ONCE = {"map", "filter", "forEach", "some", "every", "find", "findIndex", "flatMap", "reduce", "sort"}
+
+
+def _is_only_called(f: once_js._File, name: str) -> bool:
+    """Is it called wherever it is named? Two functions that say the same are still two: off("press", go) takes away the one of somebody else, when both files have one and the same."""
+    return all(
+        f.names.word(i + 1) == "("
+        and f.names.word(i - 1) != "new"
+        or f.words[i - 1] == "("
+        and f.words[i - 2] in _AT_ONCE
+        and f.words[i - 3] == "."
+        for i, x in enumerate(f.words)
+        if x == name and _speaks(f, i) and i not in f.names.bound
+    )
+
+
 def _can_go_up(p: once_js._Part) -> bool:
     """Is this function inside of another one the same thing at the top of its file?"""
     f, n, name = p.f, p.f.names, _named(p)
@@ -89,6 +105,8 @@ def _can_go_up(p: once_js._Part) -> bool:
         return False
     for i in range(p.a, p.b + 1):
         x, last, after = f.words[i], n.word(i - 1), n.word(i + 1)
+        if f.odd(i):
+            return False
         if x == '"':
             if "\n" in f.w.says[i] or f.text[f.w.at[i]] == "/" and last in ("+", "}", ")"):
                 return False
@@ -110,7 +128,7 @@ def _can_go_up(p: once_js._Part) -> bool:
     if above or any(once_js._TOOLS.search(x) for x in notes):
         return False  # what is said above it would stay behind
     p.made = [name]
-    if p.needs() != []:
+    if p.needs() != [] or not _is_only_called(f, name):
         return False
     # Only the function around it may know the name, and no other thing may be called so
     return all(p.block[0] <= i <= p.block[1] for i, x in enumerate(f.words) if x == name and _speaks(f, i)) or _twice(
