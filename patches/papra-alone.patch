@@ -2759,7 +2759,7 @@ diff --git a/apps/papra-server/src/modules/app/auth/e2e/email-verification.e2e.t
 +
 +  const { app } = createServer(createTestServerDependencies({ db, config, auth }));
 +
-+  return { mockEmailsServices, auth, app };
++  return { mockEmailsServices, app };
 +}
 +
  describe('email verification e2e', () => {
@@ -2784,7 +2784,7 @@ diff --git a/apps/papra-server/src/modules/app/auth/e2e/email-verification.e2e.t
 -        });
 -
 -        const { app } = createServer(createTestServerDependencies({ db, config, auth }));
-+        const { mockEmailsServices, auth, app } = await setUp(true);
++        const { mockEmailsServices, app } = await setUp(true);
  
          const response = await app.request('/api/auth/sign-up/email', {
            method: 'POST',
@@ -2810,7 +2810,7 @@ diff --git a/apps/papra-server/src/modules/app/auth/e2e/email-verification.e2e.t
 -        });
 -
 -        const { app } = createServer(createTestServerDependencies({ db, config, auth }));
-+        const { mockEmailsServices, auth, app } = await setUp(true);
++        const { mockEmailsServices, app } = await setUp(true);
  
          // First, sign up
          await app.request('/api/auth/sign-up/email', {
@@ -2836,7 +2836,7 @@ diff --git a/apps/papra-server/src/modules/app/auth/e2e/email-verification.e2e.t
 -        });
 -
 -        const { app } = createServer(createTestServerDependencies({ db, config, auth }));
-+        const { mockEmailsServices, auth, app } = await setUp(false);
++        const { mockEmailsServices, app } = await setUp(false);
  
          const response = await app.request('/api/auth/sign-up/email', {
            method: 'POST',
@@ -2862,7 +2862,7 @@ diff --git a/apps/papra-server/src/modules/app/auth/e2e/email-verification.e2e.t
 -        });
 -
 -        const { app } = createServer(createTestServerDependencies({ db, config, auth }));
-+        const { mockEmailsServices, auth, app } = await setUp(false);
++        const { mockEmailsServices, app } = await setUp(false);
  
          // Sign up
          await app.request('/api/auth/sign-up/email', {
@@ -4897,97 +4897,6 @@ diff --git a/apps/papra-server/src/modules/documents/document-search/database-ft
  }
  
  function handleDatePropertyFilter({
-diff --git a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.test.ts b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.test.ts
---- a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.test.ts
-+++ b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.test.ts
-@@ -17,6 +17,15 @@
-   handleUnsupportedExpression,
- } from './query-builder';
- 
-+function setUp(value: string, operator: string) {
-+  const { sqlQuery, issues } = handleCreatedFilter({
-+    expression: { type: 'filter', field: 'created', value, operator },
-+    now: new Date('2025-06-15'),
-+  });
-+
-+  return { sqlQuery, issues };
-+}
-+
- describe('query-builder', async () => {
-   const { db } = await createInMemoryDatabase();
- 
-@@ -120,10 +129,7 @@
- 
-   describe('handleCreatedFilter', () => {
-     test('supports equality operator for date filtering', () => {
--      const { sqlQuery, issues } = handleCreatedFilter({
--        expression: { type: 'filter', field: 'created', value: '2024-01-15', operator: '=' },
--        now: new Date('2025-06-15'),
--      });
-+      const { sqlQuery, issues } = setUp('2024-01-15', '=');
- 
-       expect(issues).to.eql([]);
- 
-@@ -134,10 +140,7 @@
-     });
- 
-     test('supports greater than operator for date filtering', () => {
--      const { sqlQuery, issues } = handleCreatedFilter({
--        expression: { type: 'filter', field: 'created', value: '2024-01-15', operator: '>' },
--        now: new Date('2025-06-15'),
--      });
-+      const { sqlQuery, issues } = setUp('2024-01-15', '>');
- 
-       expect(issues).to.eql([]);
- 
-@@ -148,10 +151,7 @@
-     });
- 
-     test('supports greater than or equal operator for date filtering', () => {
--      const { sqlQuery, issues } = handleCreatedFilter({
--        expression: { type: 'filter', field: 'created', value: '2024-01-15', operator: '>=' },
--        now: new Date('2025-06-15'),
--      });
-+      const { sqlQuery, issues } = setUp('2024-01-15', '>=');
- 
-       expect(issues).to.eql([]);
- 
-@@ -162,10 +162,7 @@
-     });
- 
-     test('supports less than operator for date filtering', () => {
--      const { sqlQuery, issues } = handleCreatedFilter({
--        expression: { type: 'filter', field: 'created', value: '2024-01-15', operator: '<' },
--        now: new Date('2025-06-15'),
--      });
-+      const { sqlQuery, issues } = setUp('2024-01-15', '<');
- 
-       expect(issues).to.eql([]);
- 
-@@ -176,10 +173,7 @@
-     });
- 
-     test('supports less than or equal operator for date filtering', () => {
--      const { sqlQuery, issues } = handleCreatedFilter({
--        expression: { type: 'filter', field: 'created', value: '2024-01-15', operator: '<=' },
--        now: new Date('2025-06-15'),
--      });
-+      const { sqlQuery, issues } = setUp('2024-01-15', '<=');
- 
-       expect(issues).to.eql([]);
- 
-@@ -190,10 +184,7 @@
-     });
- 
-     test('returns an error for invalid date format', () => {
--      const { sqlQuery, issues } = handleCreatedFilter({
--        expression: { type: 'filter', field: 'created', value: 'not-a-date', operator: '=' },
--        now: new Date('2025-06-15'),
--      });
-+      const { sqlQuery, issues } = setUp('not-a-date', '=');
- 
-       expect(issues).to.eql([
-         {
 diff --git a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts
 --- a/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts
 +++ b/apps/papra-server/src/modules/documents/document-search/database-fts5/query-builder/query-builder.ts
@@ -6733,11 +6642,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.r
 diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts b/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts
 --- a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts
 +++ b/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts
-@@ -16,6 +16,93 @@
+@@ -16,6 +16,88 @@
    reverifyUserClaimedPlanEntitlements,
  } from './plan-entitlements.usecases';
  
-+async function setUp(source: 'admin' | 'user-claim', text: string, text2: string) {
++async function makeDb(source: 'admin' | 'user-claim', text: string, text2: string) {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 +    planEntitlements: [
@@ -6752,12 +6661,8 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 +      },
 +    ],
 +  });
-+  const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
 +
-+  const usersRepository = createUsersRepository({ db });
-+  const planEntitlementsRepository = createPlanEntitlementsRepository({ db, clock });
-+
-+  return { clock, usersRepository, planEntitlementsRepository };
++  return { db };
 +}
 +
 +async function makePlanEntitlementsRepository() {
@@ -6783,7 +6688,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 +  return { planEntitlementsRepository };
 +}
 +
-+async function setUpClock(source: 'admin' | 'user-claim', text: string, text2: string) {
++async function makeDb2(source: 'admin' | 'user-claim', text: string, text2: string) {
 +  const { db } = await createInMemoryDatabase({
 +    users: [
 +      { id: 'usr_1', email: 'user-1@example.com' },
@@ -6808,12 +6713,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 +      },
 +    ],
 +  });
-+  const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
 +
-+  return { db, clock };
++  return { db };
 +}
 +
-+async function setUpPlanEntitlementsRepository() {
++async function setUp() {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 +  });
@@ -6827,7 +6731,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
  describe('plan-entitlements usecases', () => {
    describe('grantUserPlanEntitlement', () => {
      test('when the user is eligible, the entitlement is created and marked as verified', async () => {
-@@ -46,12 +133,7 @@
+@@ -46,12 +128,7 @@
      });
  
      test('when the user is not eligible, a not-eligible error is raised and no entitlement is created', async () => {
@@ -6837,11 +6741,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -
 -      const usersRepository = createUsersRepository({ db });
 -      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUpPlanEntitlementsRepository();
++      const { usersRepository, planEntitlementsRepository } = await setUp();
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({ verifyEligibility: async () => false }),
        });
-@@ -103,12 +185,7 @@
+@@ -103,12 +180,7 @@
      });
  
      test('when no driver exists for the entitlement type, an unknown-type error is raised', async () => {
@@ -6851,11 +6755,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -
 -      const usersRepository = createUsersRepository({ db });
 -      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUpPlanEntitlementsRepository();
++      const { usersRepository, planEntitlementsRepository } = await setUp();
        const planEntitlementDefinitionRegistry = createEmptyTestPlanEntitlementRegistry();
  
        await expect(
-@@ -154,12 +231,7 @@
+@@ -154,12 +226,7 @@
      });
  
      test('when new claims are disabled for the driver, a claims-not-enabled error is raised and no entitlement is created', async () => {
@@ -6865,11 +6769,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -
 -      const usersRepository = createUsersRepository({ db });
 -      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUpPlanEntitlementsRepository();
++      const { usersRepository, planEntitlementsRepository } = await setUp();
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({
            getIsEnabledForNewClaims: async () => false,
-@@ -183,12 +255,7 @@
+@@ -183,12 +250,7 @@
      });
  
      test('when the user is not eligible, a not-eligible error is raised', async () => {
@@ -6879,11 +6783,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -
 -      const usersRepository = createUsersRepository({ db });
 -      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUpPlanEntitlementsRepository();
++      const { usersRepository, planEntitlementsRepository } = await setUp();
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({ verifyEligibility: async () => false }),
        });
-@@ -244,24 +311,7 @@
+@@ -244,20 +306,7 @@
      });
  
      test('when the user has an expired entitlement of the same type, it is re-activated in place instead of raising an already-exists error', async () => {
@@ -6901,15 +6805,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db, clock });
-+      const { clock, usersRepository, planEntitlementsRepository } = await setUp('admin', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z');
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({
-           claimValidityDuration: { hours: 10 * 24 },
-@@ -292,24 +342,7 @@
++      const { db } = await makeDb('admin', '2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -292,20 +341,7 @@
  
    describe('reverifyUserClaimedPlanEntitlements', () => {
      test('active user-claimed entitlements of still-eligible users get their expiration rolled forward and verification date updated', async () => {
@@ -6927,15 +6827,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db, clock });
-+      const { clock, usersRepository, planEntitlementsRepository } = await setUp('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({
-           verifyEligibility: async () => true,
-@@ -333,24 +366,7 @@
++      const { db } = await makeDb('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -333,20 +369,7 @@
      });
  
      test('entitlements of no-longer-eligible users get their expiration capped to the grace period', async () => {
@@ -6953,15 +6849,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db, clock });
-+      const { clock, usersRepository, planEntitlementsRepository } = await setUp('user-claim', '2026-05-01T00:00:00Z', '2026-07-10T00:00:00Z');
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({
-           verifyEligibility: async () => false,
-@@ -374,24 +390,7 @@
++      const { db } = await makeDb('user-claim', '2026-05-01T00:00:00Z', '2026-07-10T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -374,20 +397,7 @@
      });
  
      test('the ineligibility grace period never extends an entitlement that already expires sooner', async () => {
@@ -6979,15 +6871,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db, clock });
-+      const { clock, usersRepository, planEntitlementsRepository } = await setUp('user-claim', '2026-05-01T00:00:00Z', '2026-06-03T00:00:00Z');
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({
-           verifyEligibility: async () => false,
-@@ -415,24 +414,7 @@
++      const { db } = await makeDb('user-claim', '2026-05-01T00:00:00Z', '2026-06-03T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -415,20 +425,7 @@
      });
  
      test('when the eligibility verification fails, the entitlement is left untouched to be retried on the next run', async () => {
@@ -7005,15 +6893,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db, clock });
-+      const { clock, usersRepository, planEntitlementsRepository } = await setUp('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({
-           verifyEligibility: async () => {
-@@ -457,31 +439,7 @@
++      const { db } = await makeDb('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -457,30 +454,7 @@
      });
  
      test('admin-granted and already-expired entitlements are not re-verified', async () => {
@@ -7041,12 +6925,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
-+      const { db, clock } = await setUpClock('admin', '2026-04-01T00:00:00Z', '2026-05-01T00:00:00Z');
++      const { db } = await makeDb2('admin', '2026-04-01T00:00:00Z', '2026-05-01T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const verifiedUserIds: string[] = [];
-       const usersRepository = createUsersRepository({ db });
-@@ -506,31 +464,7 @@
+@@ -506,30 +480,7 @@
      });
  
      test('a failure while re-verifying one entitlement does not prevent the re-verification of the others', async () => {
@@ -7074,12 +6957,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
--      const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
-+      const { db, clock } = await setUpClock('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
++      const { db } = await makeDb2('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const baseUsersRepository = createUsersRepository({ db });
-       const usersRepository = {
-@@ -569,24 +503,7 @@
+@@ -569,24 +520,7 @@
  
    describe('resolveOrganizationEntitlementCouponId', () => {
      test('when the organization owner has an active entitlement whose driver defines a subscription discount coupon, the coupon id is resolved', async () => {
@@ -7105,7 +6987,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({ subscriptionDiscountCouponId: 'coupon-1' }),
        });
-@@ -601,24 +518,7 @@
+@@ -601,24 +535,7 @@
      });
  
      test('when the entitlement driver does not define a subscription discount coupon, no coupon id is resolved', async () => {
@@ -7131,7 +7013,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({ subscriptionDiscountCouponId: undefined }),
        });
-@@ -656,24 +556,7 @@
+@@ -656,24 +573,7 @@
      });
  
      test('when no driver exists for the entitlement type, no coupon id is resolved', async () => {
@@ -7417,85 +7299,6 @@ diff --git a/apps/papra-server/src/modules/shared/types.ts b/apps/papra-server/s
    ArrayType extends readonly (infer ElementType)[] ? ElementType : never;
 -
 -export type EmptyRecord = Record<string, never>;
-diff --git a/apps/papra-server/src/modules/storage/drivers/fs/fs.storage-driver.int.test.ts b/apps/papra-server/src/modules/storage/drivers/fs/fs.storage-driver.int.test.ts
---- a/apps/papra-server/src/modules/storage/drivers/fs/fs.storage-driver.int.test.ts
-+++ b/apps/papra-server/src/modules/storage/drivers/fs/fs.storage-driver.int.test.ts
-@@ -9,6 +9,21 @@
- } from '../../storage.errors';
- import { runDriverTestSuites } from '../drivers.test-suite';
- import { fsStorageDriverFactory } from './fs.storage-driver';
-+
-+async function setUp() {
-+  const { tmpDirectoryPath } = tmpDirectory;
-+
-+  const fsStorageDriver = fsStorageDriverFactory({ root: tmpDirectoryPath });
-+
-+  await fsStorageDriver.saveFile({
-+    fileStream: createReadableStream({ content: 'lorem ipsum' }),
-+    fileName: 'text-file.txt',
-+    mimeType: 'text/plain',
-+    storageKey: 'org_1/text-file.txt',
-+  });
-+
-+  return { tmpDirectoryPath, fsStorageDriver };
-+}
- 
- describe('storage driver', () => {
-   describe('fsStorageDriver', async () => {
-@@ -52,16 +67,7 @@
- 
-       test('an error is raised if the file already exists', async () => {
-         await using tmpDirectory = await createDisposableTmpDirectory();
--        const { tmpDirectoryPath } = tmpDirectory;
--
--        const fsStorageDriver = fsStorageDriverFactory({ root: tmpDirectoryPath });
--
--        await fsStorageDriver.saveFile({
--          fileStream: createReadableStream({ content: 'lorem ipsum' }),
--          fileName: 'text-file.txt',
--          mimeType: 'text/plain',
--          storageKey: 'org_1/text-file.txt',
--        });
-+        const { fsStorageDriver } = await setUp();
- 
-         await expect(
-           fsStorageDriver.saveFile({
-@@ -77,16 +83,7 @@
-     describe('getFileStream', () => {
-       test('get a readable stream of a stored file', async () => {
-         await using tmpDirectory = await createDisposableTmpDirectory();
--        const { tmpDirectoryPath } = tmpDirectory;
--
--        const fsStorageDriver = fsStorageDriverFactory({ root: tmpDirectoryPath });
--
--        await fsStorageDriver.saveFile({
--          fileStream: createReadableStream({ content: 'lorem ipsum' }),
--          fileName: 'text-file.txt',
--          mimeType: 'text/plain',
--          storageKey: 'org_1/text-file.txt',
--        });
-+        const { fsStorageDriver } = await setUp();
- 
-         const { fileStream } = await fsStorageDriver.getFileStream({
-           storageKey: 'org_1/text-file.txt',
-@@ -115,16 +112,7 @@
-     describe('deleteFile', () => {
-       test('deletes a stored file', async () => {
-         await using tmpDirectory = await createDisposableTmpDirectory();
--        const { tmpDirectoryPath } = tmpDirectory;
--
--        const fsStorageDriver = fsStorageDriverFactory({ root: tmpDirectoryPath });
--
--        await fsStorageDriver.saveFile({
--          fileStream: createReadableStream({ content: 'lorem ipsum' }),
--          fileName: 'text-file.txt',
--          mimeType: 'text/plain',
--          storageKey: 'org_1/text-file.txt',
--        });
-+        const { tmpDirectoryPath, fsStorageDriver } = await setUp();
- 
-         const fileInitiallyExists = await fs.promises
-           .access(path.join(tmpDirectoryPath, 'org_1/text-file.txt'), fs.constants.F_OK)
 diff --git a/apps/papra-server/src/modules/tagging-rules/tagging-rules.repository.test.ts b/apps/papra-server/src/modules/tagging-rules/tagging-rules.repository.test.ts
 --- a/apps/papra-server/src/modules/tagging-rules/tagging-rules.repository.test.ts
 +++ b/apps/papra-server/src/modules/tagging-rules/tagging-rules.repository.test.ts
