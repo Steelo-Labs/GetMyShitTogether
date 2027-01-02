@@ -25,7 +25,7 @@ from collections.abc import Callable
 from . import crew, git, keep, meaning, shape, tools, unused, work
 from .scan import Cancelled, Progress
 
-ORDER = 24  # goes up when what is kept has another shape
+ORDER = 25  # goes up when what is kept has another shape
 ARCHIVES = {"archive", "archives", "_archive", "_archives", "deprecated"}
 NEAR = 240  # how many the words pick, and how many the language model
 BOTH = 0.05  # how much the words of the question count next to what it means

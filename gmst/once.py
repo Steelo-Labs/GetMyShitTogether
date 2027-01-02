@@ -14,7 +14,7 @@ import re
 import textwrap
 import tokenize
 import warnings
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from itertools import islice
 
@@ -92,6 +92,24 @@ def _bound(some: list[ast.AST]) -> set[str]:
     return out
 
 
+class _Seen:
+    """What lies in a statement, a function or an expression. It is asked for again with each part that the statement is in, so it stays with it."""
+
+    def __init__(self, x: ast.AST):
+        self.all = [*ast.walk(x)]
+        self.made = _bound(self.all)
+        self.says = Counter(
+            y.id if isinstance(y, ast.Name) else y.arg for y in self.all if isinstance(y, (ast.Name, ast.arg))
+        )
+        self.wide = {n for y in self.all if isinstance(y, (ast.Global, ast.Nonlocal)) for n in y.names}
+
+
+def _seen(x: ast.AST) -> _Seen:
+    if not hasattr(x, "_seen"):
+        x._seen = _Seen(x)
+    return x._seen
+
+
 class Part:
     """One place: some statements one after another, or one expression."""
 
@@ -113,9 +131,8 @@ class Part:
         self.maybe: set[int] = set()  # those that are not always asked for, or only after something was called
         self._called = False
         self._eaten: set[int] = set()
-        inner = [y for n in nodes for y in ast.walk(n)]
-        self.inside = {id(y) for y in inner}
-        self.made = _bound([y for y in inner if y is not self.target])
+        self.made = set().union(*(_seen(n).made for n in nodes[:-1]))
+        self.made |= _bound([y for y in _seen(last).all if y is not self.target]) if self.target else _seen(last).made
         raises = isinstance(nodes[0], ast.Raise) or not self.value and self.before == "" and isinstance(last, ast.Raise)
         self.form = "" if raises else self._form()  # who reads the code has to see that it ends there
 
@@ -197,17 +214,13 @@ class Part:
     def can_move(self, lines: list[str]) -> bool:
         """Does nobody around it see a difference when it is in a function of its own?"""
         own = self.target.id if isinstance(self.target, ast.Name) else ""
-        if own and any(isinstance(y, ast.Name) and y.id == own and y is not self.target for y in self._all()):
+        here, around = [_seen(n).says for n in self.nodes], _seen(self.of)
+        if own and (own in self.made or sum(x[own] for x in here) > 1):
             return False  # size = size + 1
-        if own in self.made:
+        if any(around.says[n] > sum(x[n] for x in here) for n in self.made):
+            return False  # read again, or had something in it before
+        if around.wide & (self.made | {own}):
             return False
-        for y in ast.walk(self.of):
-            if id(y) in self.inside:
-                continue
-            if getattr(y, "id", getattr(y, "arg", "")) in self.made and isinstance(y, (ast.Name, ast.arg)):
-                return False  # read again, or had something in it before
-            if isinstance(y, (ast.Global, ast.Nonlocal)) and (self.made | {own}) & set(y.names):
-                return False
         if self.value:
             return True
         if self._ends_with_it():
@@ -235,7 +248,7 @@ class Part:
 
     def _all(self) -> Iterator[ast.AST]:
         for n in self.nodes:
-            yield from ast.walk(n)
+            yield from _seen(n).all
 
     def around(self) -> set[str]:
         """The names that the function around it makes itself."""
@@ -307,9 +320,27 @@ def _looks(tree: ast.Module) -> tuple[dict[int, int], dict[int, int]]:
 
 
 def _parts(tree: ast.Module) -> Iterator[Part]:
-    """All that could be one of several, in the functions of this file."""
-    of_, many = _looks(tree)
+    """All that could be one of several, in the functions of this file. A part takes time to make, so it is made only when enough others have its rough look."""
     firm, loose = _firm(tree)
+    groups: dict[tuple, list[int]] = defaultdict(list)
+    places = [*_places(tree)]
+    for look, nodes, *_ in places:
+        groups[look].append(nodes[-1].end_lineno - nodes[0].lineno + 1)
+    enough = {look for look, lines in groups.items() if _could_save(lines)}
+    for look, nodes, of, top in places:
+        if look in enough:
+            yield Part(nodes, of, top, firm, loose)
+
+
+def _could_save(lines: list[int]) -> bool:
+    """One of them stays, and a call stands where each was."""
+    return sum(lines) - min(lines) - len(lines) >= LEAST
+
+
+def _places(tree: ast.Module) -> Iterator[tuple[tuple, list[ast.AST], ast.AST, ast.AST]]:
+    """Each of them: its rough look, the statements or the expression, the function around it, and what that lies in on top."""
+    of_, many = _looks(tree)
+    runs: dict[tuple, int] = {}  # a number for each row of looks
 
     def one_of_several(x: ast.AST) -> bool:
         return many[of_[id(x)]] > 1
@@ -332,11 +363,13 @@ def _parts(tree: ast.Module) -> Iterator[Part]:
                 if isinstance(some[0], ast.stmt):
                     said = isinstance(some[0], ast.Expr) and isinstance(some[0].value, ast.Constant)
                     for a in range(said, len(some)):
+                        row = -1
                         for b in range(a + 1, min(len(some), a + LONGEST) + 1):
                             if not one_of_several(some[b - 1]):
                                 break
+                            row = runs.setdefault((row, of_[id(some[b - 1])]), len(runs))
                             if some[b - 1].end_lineno > some[a].lineno:
-                                yield Part(some[a:b], of, top, firm, loose)
+                                yield ("row", row), some[a:b], of, top
                 else:
                     for y in some:
                         if (
@@ -344,7 +377,7 @@ def _parts(tree: ast.Module) -> Iterator[Part]:
                             and y.end_lineno - y.lineno >= 2
                             and one_of_several(y)
                         ):
-                            yield Part([y], of, top, firm, loose)
+                            yield ("value", of_[id(y)]), [y], of, top
 
 
 class Plan:
@@ -519,7 +552,7 @@ def _best(text: str, stays: Callable[[str], bool]) -> tuple[Plan | None, list[st
             if p.form and not stays(getattr(p.top, "name", "")):
                 groups[p.form].append(p)
         for some in groups.values():
-            if sum(p.lines for p in some) - min(p.lines for p in some) - len(some) < LEAST:
+            if not _could_save([p.lines for p in some]):
                 continue
             some = _apart([p for p in some if p.can_move(lines)])
             if len(some) < 2 or len({p.notes(notes) for p in some}) > 1:

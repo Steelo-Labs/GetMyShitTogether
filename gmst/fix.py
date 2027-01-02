@@ -32,6 +32,11 @@ _IMPORT = re.compile(
     r"import\b[ \t]*+([^'\";()=]*)(?<![\w$])from\s*+(['\"])([^'\"\n]+)\2[ \t]*+(;?)[ \t]*+(?=//|$)", re.M
 )
 _LOADS = re.compile(r"import[ \t]*+(['\"])[^'\"\n]+\1[ \t]*+;?[ \t]*+(?=//|$)", re.M)
+_ONLY_LOADS = re.compile(r"^\s*import\s*['\"]", re.M)
+# element.addEventListener("press", go), bus.off(go), signal.connect(go), handlers.add(go)
+_HANDED = re.compile(
+    r"\b(?:\w*[lL]istener|on|off|once|\w*[sS]ubscribe|connect|disconnect|\w*_listener|\w*_handler|add|delete|discard)\s*\(([^()]*)\)"
+)
 _MOCKED = re.compile(r"\b(?:vi|jest)\s*\.\s*(?:mock|doMock|hoisted|unstable_mockModule|setMock)\s*(?:<[^()\n]*>)?\s*\(")
 _OWN_PLACE = re.compile(
     r"__dirname|__filename|__file__|__name__|__doc__|__package__|__spec__|__loader__|__path__|__builtins__|\bimport\.meta\b|\brequire\s*\(|\bimport\s*\(|\bglobals\(\)|\blocals\(\)|\b(?:sys\._getframe|inspect)\b|['\"`]\.\.?/|\barguments\b|\bthis\b"
@@ -226,8 +231,9 @@ class Repo:
         progress: Progress,
         cancelled: Callable[[], bool],
         texts: dict[str, str | None] | None = None,
+        seen: dict[tuple[str, str], Code] | None = None,
     ):
-        texts = texts or {}
+        texts, self.seen = texts or {}, {} if seen is None else seen
         self.said: set[str] | None = None
         every = [
             (p, b, os.path.splitext(p)[1].lower(), size)
@@ -270,7 +276,9 @@ class Repo:
                 self.put(path, texts.get(path, text))
 
     def put(self, path: str, text: str) -> None:
-        self.code[path] = c = Code(path, text)
+        if (path, text) not in self.seen:
+            self.seen[path, text] = Code(path, text)
+        self.code[path] = c = self.seen[path, text]
         if path in self.at:
             self.known.files[self.at[path]] = c.file
         else:
@@ -302,14 +310,31 @@ class Repo:
                 todo += fresh
         return seen
 
+    def does_more(self, path: str, others: set[str]) -> bool:
+        """Does this file, or what it loads, load a file only for what it does, as import "server-only" says? One of the others that brings it in would do that too, and then."""
+        here = [c for p in self.reach([path]) if (c := self.code.get(p)) and not c.py and _ONLY_LOADS.search(c.text)]
+        return bool(here) and any({c.path for c in here} - self.reach([p]) for p in others - {path})
+
+    def is_mocked(self, path: str, others: set[str]) -> bool:
+        """Does a test that loads one of the others put something else in place of this file?"""
+        return any(
+            _MOCKED.search(c.text) and _mocks(self, c, path)
+            for c in self.code.values()
+            if not c.py and c.path not in others and work.role(c.path) == "test"
+        )
+
     def pack(self, path: str) -> str:
-        """The nearest folder above it that is a project of its own."""
-        d = posixpath.dirname(path)
-        while d and not any(
-            posixpath.join(d, n) in self.there for n in ("package.json", "tsconfig.json", "pyproject.toml", "setup.py")
-        ):
-            d = posixpath.dirname(d)
-        return d
+        return pack(path, self.there)
+
+
+def pack(path: str, there) -> str:
+    """The nearest folder above it that is a project of its own."""
+    d = posixpath.dirname(path)
+    while d and not any(
+        posixpath.join(d, n) in there for n in ("package.json", "tsconfig.json", "pyproject.toml", "setup.py")
+    ):
+        d = posixpath.dirname(d)
+    return d
 
 
 # ---- the plan ----
@@ -325,15 +350,18 @@ def plan(
     cancelled: Callable[[], bool] = lambda: False,
     only: set[str] | None = None,
     texts: dict[str, str | None] | None = None,
+    seen: dict[tuple[str, str], Code] | None = None,
+    apart: set[str] | frozenset[str] = frozenset(),
 ) -> dict:
-    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan. texts: what some files have become already, None for one that is gone"""
-    here, stays = Repo(repo, at, product, progress, cancelled, texts), keep.read(repo, at)
+    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan. texts: what some files have become already, None for one that is gone.
+    seen: for who asks more than once, the files that were taken apart already. apart: functions that always get a file of their own"""
+    here, stays = Repo(repo, at, product, progress, cancelled, texts, seen), keep.read(repo, at)
     fixes: list[dict] = []
     while True:
         if cancelled():
             raise Cancelled
         progress(stage="Looking for functions that were written again", done=len(fixes), total=most)
-        some, edges = _round(here, stays, drop, only)
+        some, edges = _round(here, stays, drop, only, apart)
         if not some or len(fixes) >= most:
             return {"fixes": fixes, "edges": edges, "more": len(some)}
         touched: set[str] = (
@@ -354,7 +382,11 @@ ORDER = {"test": 0, "tool": 1, "product": 2}
 
 
 def _round(
-    here: Repo, stays: list[dict], drop: set[str] | frozenset, only: set[str] | None
+    here: Repo,
+    stays: list[dict],
+    drop: set[str] | frozenset,
+    only: set[str] | None,
+    apart: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[list[dict], list[dict]]:
     """What can be merged now, the test helpers first, and what cannot."""
     groups: dict[tuple, list[tuple[Code, unused.Piece]]] = defaultdict(list)
@@ -385,7 +417,7 @@ def _round(
             try:
                 if of["id"] in drop:
                     raise Leave("was tried, and the tests did not pass with it")
-                one = _merge(here, of | {"raw": raw}, some)
+                one = _merge(here, of | {"raw": raw}, some, name in apart)
                 if only is None or of["id"] in only:
                     fixes.append(one)
             except Leave as e:
@@ -404,7 +436,7 @@ def _round(
     return fixes, edges
 
 
-def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict:
+def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]], apart: bool = False) -> dict:
     """Where the one to keep goes, or Leave."""
     raw, name, py = f["raw"], f["name"], copies[0][0].py
     if m := _OWN_PLACE.search(raw):
@@ -426,6 +458,10 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
             raise Leave(f"is what a file gives by default: {c.path}")
         if c.odd:
             raise Leave(f"is in a file that {c.odd}: {c.path}")
+        if _HANDED.search(c.text) and any(
+            re.search(rf"(?<![\w$.]){re.escape(name)}(?![\w$]|\s*[(:=])", x) for x in _given(c)
+        ):
+            raise Leave(f"is handed to something that tells two functions apart, such as a listener: {c.path}")
         if keeps.search(c.text):
             raise Leave(f"has something of its own that it keeps: {c.path}")
         if not py and not c.takes and not c.file.gives and not any(q.offered for q in c.file.pieces):
@@ -458,9 +494,11 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
 
     def able(c: Code) -> bool:
         return (
-            not (c.titled or c.file.main or c.file.side or c.path.endswith("__init__.py"))
+            not apart
+            and not (c.titled or c.file.main or c.file.side or c.path.endswith("__init__.py"))
             and not here.reach([c.path]) & (paths - {c.path})
             and (not py or all(_module(here, x, c.path) for x in paths - {c.path}))
+            and (py or not here.does_more(c.path, paths) and not here.is_mocked(c.path, paths))
         )
 
     good = sorted(
@@ -485,6 +523,11 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
     ):
         raise Leave("brings in something by its place next to it")
     return f | {"keep": to, "new": True, "copies": sorted(paths)}
+
+
+def _given(c: Code) -> list[str]:
+    """What stands in the brackets of the calls that keep a function, or look for the same one again."""
+    return [m[1] for m in _HANDED.finditer(c.text)]
 
 
 def _spot(c: Code, where: str) -> str:

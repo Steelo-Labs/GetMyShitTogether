@@ -730,3 +730,46 @@ def test_the_fixed_javascript_runs(tmp_path):
         timeout=60,
     )
     assert got.returncode == 0, got.stdout
+
+
+GO = "function go(e) {\n  water('go');\n  water(e.type);\n  water(e.target);\n  water(e.time);\n}\n"
+
+
+@pytest.mark.parametrize(
+    "use", ["x.addEventListener('press', go);", "x.off('press', go);", "const all = new Set();\nall.add(go);"]
+)
+def test_a_function_that_is_kept_by_something_stays_two(tmp_path, use):
+    """Two listeners that say the same are two. With one for both, one file would take away that of the other."""
+    head = "import { water, x } from './water.js';\n\n"
+    files = {f"src/garden/{n}.js": f"{head}{GO}\nexport function {n}() {{\n  {use}\n}}\n" for n in ("bed", "pot")}
+    got = planned(
+        tmp_path, files | {"src/garden/water.js": "export const water = () => 1;\nexport const x = 1;\n"}, product=True
+    )
+    assert not got["fixes"] and "tells two functions apart" in got["edges"][0]["why"]
+
+
+def test_python_does_not_hand_one_function_to_a_signal_twice(tmp_path):
+    text = "from garden.water import water, signal\n\n\ndef go(e):\n    water(1, e)\n    water(2, e)\n    water(3, e)\n    return water(4, e)\n\n\nsignal.connect(go)\n"
+    files = {f"garden/{n}.py": text for n in ("bed", "pot", "__init__")} | {
+        "garden/water.py": "water = signal = None\n"
+    }
+    assert not planned(tmp_path, files, product=True)["fixes"]
+
+
+@pytest.mark.parametrize("more", ["first", "mock"])
+def test_a_file_that_does_more_or_that_a_test_mocks_is_not_brought_in(tmp_path, more):
+    files = {
+        "src/garden/shared/a.ts": "import { water } from '../water';\n"
+        + "import './first';\n" * (more == "first")
+        + "\nexport "
+        + GO,
+        "src/garden/shared/first.ts": "import { water } from '../water';\nwater(0);\n",
+        "src/garden/water.ts": "export const water = (x: unknown) => x;\n",
+        "src/garden/b.ts": "import { water } from './water';\n\n" + GO + "\nexport const b = () => go(1);\n",
+    }
+    if more == "mock":
+        files["src/garden/b.test.ts"] = (
+            "import { vi, it } from 'vitest';\nimport { b } from './b';\nvi.mock('./shared/a', () => ({ other: 1 }));\nit('b', () => b());\n"
+        )
+    [f] = planned(tmp_path, files, product=True)["fixes"]
+    assert f["new"] and f["keep"] not in files

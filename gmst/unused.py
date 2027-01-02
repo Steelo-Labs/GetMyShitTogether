@@ -615,6 +615,7 @@ def _statements(w: shape.Words, a: int, b: int, dart: bool) -> list[tuple[int, i
         ):  # nobody wrote a ; here
             out.append((start, i))
             start, value = i, False
+            marks = _marks(words, mate, i, b)[0] if x == "@" else i
         value = value or x in ("=", "=>")
         if (
             x == "<" and not dart and not value and (past := _angle(words, i, b))
