@@ -348,13 +348,9 @@ def functions(text: str, ext: str, words: list[str], lines: array) -> list[tuple
     """(name, first line, last line, its words with the names of variables taken out)."""
     found = []
     if ext == ".py":
-        try:
-            import warnings
+        from . import shape  # that one needs this one
 
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                tree = ast.parse(text)
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
+        if not (tree := shape.tree(text)):
             return []
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

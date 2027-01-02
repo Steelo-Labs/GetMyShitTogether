@@ -1155,6 +1155,9 @@ def _check(a, line) -> int:
         return _hook(a.hook)
     if not (own := _one(a.repo)):
         return 2
+    if a.ahead:
+        left.ahead(own)
+        return 0
     got = left.look(own, a.against, line)
     line.end()
     if a.json:
@@ -1175,20 +1178,22 @@ def _check(a, line) -> int:
 
 SETUP = """For Claude Code, in .claude/settings.json of your project (or ~/.claude/settings.json, for all of them):
 
-  {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 600}]}]}}
+  {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "gmst check --ahead || exit 0", "async": true}]}],
+             "Stop": [{"hooks": [{"type": "command", "command": "gmst check --hook claude || exit 0", "timeout": 600}]}]}}
 
-When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
+When a session begins, gmst starts to read the repository on the side, and nobody waits for it. When the agent is about to stop, it gets what its change left behind, each thing once, and goes on to mend it.
 When gmst fails, is not there or takes too long, the agent stops as usual. To take it out again, delete that line.
 On Windows without Git Bash, leave out ` || exit 0`: an older PowerShell does not know it, and would start nothing.
-In a repository of thousands of files, run `gmst check` once yourself first: the first look reads everything, and after that only what changed.
 
-For Codex, the same in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks. On Windows, leave out ` || exit 0` there too.
+For Codex, the part with "Stop" in .codex/hooks.json of your project, with --hook codex. Codex asks you to trust it first: /hooks. On Windows, leave out ` || exit 0` there too.
 
 For Cursor, in .cursor/hooks.json of your project:
 
   {"version": 1, "hooks": {"stop": [{"command": "gmst check --hook cursor", "timeout": 600}]}}
 
 It looks at the first folder of your workspace.
+
+With Codex and Cursor, run `gmst check` once yourself first in a repository of thousands of files: the first look reads everything, and after that only what changed.
 
 For any other agent, in AGENTS.md:
 
