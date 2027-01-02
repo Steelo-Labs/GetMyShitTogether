@@ -1,3 +1,97 @@
+diff --git a/shynet/a17t/templatetags/a17t_tags.py b/shynet/a17t/templatetags/a17t_tags.py
+--- a/shynet/a17t/templatetags/a17t_tags.py
++++ b/shynet/a17t/templatetags/a17t_tags.py
+@@ -1,7 +1,6 @@
+ from django import forms, template
+ from django.forms import BoundField
+ from django.template.loader import get_template
+-from django.utils.safestring import mark_safe
+ 
+ register = template.Library()
+ 
+diff --git a/shynet/analytics/ingress_urls.py b/shynet/analytics/ingress_urls.py
+--- a/shynet/analytics/ingress_urls.py
++++ b/shynet/analytics/ingress_urls.py
+@@ -1,5 +1,4 @@
+-from django.contrib import admin
+-from django.urls import include, path
++from django.urls import path
+ 
+ from .views import ingress
+ 
+diff --git a/shynet/core/management/commands/demo.py b/shynet/core/management/commands/demo.py
+--- a/shynet/core/management/commands/demo.py
++++ b/shynet/core/management/commands/demo.py
+@@ -1,18 +1,13 @@
+-import traceback
+ from django.utils.timezone import now
+ from django.utils.timezone import timedelta
+ import random
+ import uuid
+ 
+-from django.conf import settings
+-from django.contrib.sites.models import Site
+-from django.core.management.base import BaseCommand, CommandError
+-from django.utils.crypto import get_random_string
++from django.core.management.base import BaseCommand
+ import user_agents
+ from logging import info
+ 
+ from core.models import User, Service
+-from analytics.models import Session, Hit
+ from analytics.tasks import ingress_request
+ 
+ LOCATIONS = [
+diff --git a/shynet/core/management/commands/registeradmin.py b/shynet/core/management/commands/registeradmin.py
+--- a/shynet/core/management/commands/registeradmin.py
++++ b/shynet/core/management/commands/registeradmin.py
+@@ -1,9 +1,6 @@
+-import traceback
+ import uuid
+ 
+-from django.conf import settings
+-from django.contrib.sites.models import Site
+-from django.core.management.base import BaseCommand, CommandError
++from django.core.management.base import BaseCommand
+ from django.utils.crypto import get_random_string
+ 
+ from core.models import User
+diff --git a/shynet/core/management/commands/startup_checks.py b/shynet/core/management/commands/startup_checks.py
+--- a/shynet/core/management/commands/startup_checks.py
++++ b/shynet/core/management/commands/startup_checks.py
+@@ -1,13 +1,9 @@
+-import traceback
+-import uuid
+ 
+-from django.conf import settings
+ from django.contrib.sites.models import Site
+ from django.core.exceptions import ImproperlyConfigured
+-from django.core.management.base import BaseCommand, CommandError
++from django.core.management.base import BaseCommand
+ from django.db import DEFAULT_DB_ALIAS, connections
+-from django.db.utils import ConnectionHandler, OperationalError
+-from django.utils.crypto import get_random_string
++from django.db.utils import OperationalError
+ 
+ from core.models import User
+ 
+diff --git a/shynet/core/management/commands/whitelabel.py b/shynet/core/management/commands/whitelabel.py
+--- a/shynet/core/management/commands/whitelabel.py
++++ b/shynet/core/management/commands/whitelabel.py
+@@ -1,12 +1,8 @@
+-import traceback
+-import uuid
+ 
+ from django.conf import settings
+ from django.contrib.sites.models import Site
+-from django.core.management.base import BaseCommand, CommandError
+-from django.utils.crypto import get_random_string
++from django.core.management.base import BaseCommand
+ 
+-from core.models import User
+ 
+ 
+ class Command(BaseCommand):
 diff --git a/shynet/core/urls.py b/shynet/core/urls.py
 --- a/shynet/core/urls.py
 +++ b/shynet/core/urls.py
@@ -19,3 +113,15 @@ deleted file mode 100644
 -
 -class IndexView(TemplateView):
 -    template_name = "dashboard/pages/index.html"
+diff --git a/shynet/dashboard/forms.py b/shynet/dashboard/forms.py
+--- a/shynet/dashboard/forms.py
++++ b/shynet/dashboard/forms.py
+@@ -3,7 +3,7 @@
+ from django.conf import settings
+ from django.utils.translation import gettext_lazy as _
+ 
+-from core.models import Service, User
++from core.models import Service
+ 
+ 
+ class ServiceForm(forms.ModelForm):
