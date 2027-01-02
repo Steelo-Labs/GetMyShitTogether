@@ -260,6 +260,7 @@ def test_typescript_is_handed_nothing_without_a_type():
         ("vi.mock('./make');", ("", "")),
         ("await using a = make();", ("", "")),
         ("make(somewhere);", ("", "")),
+        ("make(require('./WHAT'));", ("a", "b")),
         ("const a = useState('WHAT');", ("a", "b")),
         ("const a = React.useState('WHAT');", ("a", "b")),
         ("make(3); // WHAT", ("why", "another reason")),

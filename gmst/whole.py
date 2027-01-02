@@ -16,7 +16,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 
-from . import drop, ends, fix, git, job, keep, once, once_js, shape, tools, unused, work
+from . import drop, ends, fix, git, job, keep, once, once_js, once_page, shape, tools, unused, work
 from .steps import many
 
 # Files that are loaded for what they bring in, or that others ask for names that nobody can see.
@@ -294,7 +294,27 @@ def _merged(
             out.append({"name": x["name"], "to": f.path, "at": at, "saves": x["saves"]})
         if done:
             texts[f.path] = after
+    new, done = _pages(v, texts, stays)
+    for x in done:
+        out.append({"name": "a page", "to": x["name"], "at": _were(v, texts, x["at"]), "saves": x["saves"]})
+    texts.update(new)
     return out, left
+
+
+def _pages(v: drop.Version, texts: dict[str, str | None], stays: drop.Stays) -> tuple[dict[str, str], list[dict]]:
+    """The pages of Django, when this is a project with Django."""
+    if not any("django" in where for f in v.uses().files if f.ext == ".py" for where in f.takes):
+        return {}, []
+    pages = {
+        p: texts.get(p, t)
+        for p, _, t in v.every(lambda p, e: e == ".html" and not work.aside(p) and not tools._aside(p))
+    }
+    tags = {
+        posixpath.splitext(posixpath.basename(f.path))[0]: v.text(f.path)
+        for f in v.uses().files
+        if f.ext == ".py" and "/templatetags/" in f"/{f.path}"
+    }
+    return once_page.merge({p: t for p, t in pages.items() if t is not None}, tags, lambda path: stays(path, ""))
 
 
 def _were(v: drop.Version, texts: dict[str, str | None], at: list[list]) -> list[list]:

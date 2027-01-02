@@ -45,12 +45,13 @@ _TOOLS = re.compile(r"eslint|@ts-|prettier|biome|istanbul|v8 ignore|c8 ignore|@v
 _MODULE = re.compile(
     r"^(?:import|export)\b|\brequire\s*\(|\bmodule\.exports\b", re.M
 )  # in any other one, a new name is one for the whole page
+_FILES = {"require", "URL", "resolve", "importActual", "requireActual", "glob"}
 _HOOK = re.compile(r"use[A-Z]\w*")
 # What is written in the ( ) of these runs somewhere else, in a page or before the file, and sees nothing of it
 _ELSEWHERE = re.compile(
     r"evaluate\w*|\$+eval|addInitScript|waitForFunction|execute\w*|(?:do)?[mM]ock|hoisted|worklet|runOn\w+|toString|inject"
 )
-_FREE = re.compile(r"[\s\d/.@]")  # a text like this one is seldom one of a few words that a type names
+_FREE = re.compile(r"[\s\d/@]")  # a text like this one is seldom one of a few words that a type names
 _KINDS = {"true": "boolean", "false": "boolean"}
 
 
@@ -359,6 +360,8 @@ class _Plan:
                 or last in ("as", "<", "case", "from")
             ):
                 return False  # a name of something, or a type
+            if last == "(" and words[i - 2] in _FILES:
+                return False  # what puts the files together reads it there
             if "|" in (last, after) and not (words[i - 2] == last or words[i + 2] == after) or after in {">", "]"}:
                 return False
             if row not in self.give:
@@ -378,9 +381,9 @@ class _Plan:
             return "boolean"
         if row[0][0].isdigit():
             return " | ".join(some) if len(some) < 4 else "number"
-        if any(_FREE.search(x[1:-1]) for x in some):
-            return "string"
-        return " | ".join(some) if len(some) < 5 else ""
+        if len(some) < 5 and not any(" " in x for x in some):
+            return " | ".join(some)
+        return "string" if any(_FREE.search(x[1:-1]) for x in some) else ""
 
     def _title(self, taken: set[str]) -> str:
         if self.parts[0].throws:
