@@ -11,13 +11,13 @@ from concurrent.futures.process import BrokenProcessPool
 from .scan import Cancelled
 
 MOST = 8  # more of them wait for the disk, and the computer has other work too
-WORTH = 1_500_000  # bytes of code. With less than this one is done before the others have begun
+WORTH = 4_000_000  # bytes of code. With less than this one is done before the others have begun: in the download each of them takes a second to start
 PART = 24  # files at a time
 
 
 def hands(size: int) -> int:
     """How many processes are worth it for this many bytes. 1: do it here."""
-    return 1 if size < WORTH else min(MOST, max(1, (os.cpu_count() or 1) - 1), 1 + size // (WORTH // 2))
+    return 1 if size < WORTH else min(MOST, max(1, (os.cpu_count() or 1) - 1), 1 + size // (WORTH // 4))
 
 
 def share(

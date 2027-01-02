@@ -81,9 +81,9 @@ jobs:
           python -c "
           from pathlib import Path
           Path('src').mkdir()
-          for n in range(400):
-              Path(f'src/bed{n}.ts').write_text(f'export function dig{n}(x: number): number {{\n  return x + {n};\n}}\n' + f'// row {n}\n' * 500)
-          Path('src/index.ts').write_text(''.join(f'import {{ dig{n} }} from \"./bed{n}\";\ndig{n}(1);\n' for n in range(400)))
+          for n in range(500):
+              Path(f'src/bed{n}.ts').write_text(f'export function dig{n}(x: number): number {{\n  return x + {n};\n}}\n' + f'// row {n}\n' * 900)
+          Path('src/index.ts').write_text(''.join(f'import {{ dig{n} }} from \"./bed{n}\";\ndig{n}(1);\n' for n in range(500)))
           "
           git add . && git -c user.name=a -c user.email=a@b.c commit -qm "Many beds"
           printf 'export function hoe(x: number): number {\n  return x * 2;\n}\n' >> src/bed7.ts
