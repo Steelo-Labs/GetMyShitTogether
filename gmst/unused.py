@@ -1794,6 +1794,20 @@ class Repo:
         f = self.files[i]
         return f.ext != ".dart" and (f.side or any(p.marked and p.kind == "value" for p in f.pieces))
 
+    def for_others(self, path: str) -> bool:
+        """Is this file in a package that others install?"""
+        return any(not at or path.startswith(f"{at}/") for at in self.shared)
+
+    def leaves(self, i: int) -> bool:
+        """Does loading this file leave something behind elsewhere? A class can be put on a list by what it is made from, a function by its mark."""
+        f = self.files[i]
+        if self.acts(i) or f.ext != ".py":
+            return self.acts(i)
+        folder, name = posixpath.split(f.path)
+        if "manage.py" in self.by_name and (name == "models.py" or posixpath.basename(folder) == "models"):
+            return False  # Django loads these by itself
+        return any(p.of < 0 and (p.marked or p.does == 2 or p.kind == "class" and p.found == 2) for p in f.pieces)
+
     def above(self, i: int) -> list[int]:
         """The files that a program can begin with and that load this one, itself too when nothing loads it."""
         if not self.over:

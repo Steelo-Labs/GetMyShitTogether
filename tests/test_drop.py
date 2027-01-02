@@ -488,3 +488,44 @@ def test_a_text_that_somebody_may_still_ask_for_stays(tmp_path, more):
     _, got, now = gone(tmp_path, files)
     assert "mow = " not in now["src/beds.ts"]
     assert "beds.mow.title" in now["src/en.ts"] and "beds.mow.title" in now["locales/nl.json"]
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"src/more.ts": "import { t } from './t';\nexport const one = (x: string) => t(`${x}.title`);\none('a');\n"},
+        {"src/more.ts": "import { t } from './t';\nexport const one = (x: string) => t('beds.' + x);\none('a');\n"},
+        {"src/more.ts": "import { t } from './t';\nt('beds.mow.title.long');\n"},
+        {
+            "package.json": '{\n  "name": "garden",\n  "main": "src/index.ts",\n  "needs": {\n    "beds.mow.title": "1"\n  }\n}\n'
+        },
+        {"locales/fr.json": '{\n  "beds": "x",\n  "beds.mow.title": "a", "b": "c"\n}\n'},  # two in a line
+    ],
+)
+def test_a_text_stays_when_its_key_can_be_made_or_its_list_is_not_certain(tmp_path, more):
+    files = START | WORDS | more
+    files["src/index.ts"] += "import './more';\n" if "src/more.ts" in more else ""
+    _, got, now = gone(tmp_path, files)
+    assert "mow = " not in now["src/beds.ts"] and not got["texts"]
+    assert all(now[p] == files[p] for p in files if p.startswith("locales/") or p in ("src/en.ts", "package.json"))
+
+
+def test_a_text_for_one_and_for_many_stays(tmp_path):
+    files = {p: t.replace("beds.mow.title", "beds.mow.title_one") for p, t in (START | WORDS).items()}
+    _, got, now = gone(tmp_path, files)
+    assert "mow = " not in now["src/beds.ts"] and now["locales/nl.json"] == files["locales/nl.json"]
+
+
+def test_the_last_text_of_a_list_goes_and_the_list_can_still_be_read(tmp_path):
+    files = START | WORDS | {"locales/nl.json": '{\n  "beds.title": "Perken",\n\n  "beds.mow.title": "Maaien"\n}\n'}
+    _, got, now = gone(tmp_path, files)
+    assert json.loads(now["locales/nl.json"]) == {"beds.title": "Perken"} and got["texts"] == [["beds.mow.title", 2]]
+
+
+def test_what_a_list_hands_on_under_another_name_stays(tmp_path):
+    files = START | {
+        "src/index.ts": "import { water, type Deep } from './beds';\nexport const at: Deep = water();\n",
+        "src/beds.ts": "type Props = { deep: number };\n\nexport function water() {}\n\nexport function mow(p: Props) { return p; }\n\nexport { Props as Deep };\n",
+    }
+    _, got, now = gone(tmp_path, files)
+    assert "type Props" in now["src/beds.ts"]

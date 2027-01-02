@@ -15,7 +15,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 
-from . import drop, ends, git, job, keep, shape, tools, unused
+from . import drop, ends, git, job, keep, shape, tools, unused, work
 from .steps import many
 
 # Files that are loaded for what they bring in, or that others ask for names that nobody can see.
@@ -37,32 +37,42 @@ def look(
         raise ValueError(f"There is no version “{version}” in {repo}.")
     v = drop.Version(repo, at)
     uses = v.uses(progress, cancelled)
-    stays = keep.read(repo, at)
+    kept = keep.read(repo, at)
+
+    def stays(path: str, name: str) -> bool:
+        return keep.why(kept, path, name) is not None
+
     found = [
         x
         for x in uses.look()
         if x["by"] == "nobody"
-        and all(keep.why(stays, p, n) is None for p, n in [(x["path"], x["name"]), *((w[0], w[2]) for w in x["with"])])
+        and not any(stays(p, n) for p, n in [(x["path"], x["name"]), *((w[0], w[2]) for w in x["with"])])
     ]
+    unsure = [x for x in found if _may_do_more(v, x)]
+    found = [x for x in found if x not in unsure]
     progress(stage="Making the patch", done=0, total=0)
     brought: list[list] = []
     small: list[list] = []
 
-    def more(texts: dict[str, str | None]) -> None:
-        brought.extend(_imports(v, texts))
-        small.extend(x for x in _small(v, texts) if keep.why(stays, x[0], "") is None)
+    def more(texts: dict[str, str | None], gone: ends.Gone) -> None:
+        said = _said(v)
+        brought.extend(_imports(v, texts, gone, said, stays))
+        small.extend(_small(v, texts, said, stays))
 
-    got = drop.draft(v, [x | {"also": len(x["with"])} for x in found], more)
+    got = drop.draft(v, [x | {"also": len(x["with"])} for x in found], more, stays)
     return {
         "repo": repo,
         "commit": at,
         "patch": got["patch"],
         "files": got["files"],
         "done": [_short(found[i]) for i in got["in"]],
+        "along": got["along"],
+        "texts": got["texts"],
         "imports": brought,
         "small": small,
         "look": [_short(found[i]) for i in got["calls"]],
-        "left": [[*_short(found[i]), why] for i, why in got["out"]],
+        "left": [[*_short(found[i]), why] for i, why in got["out"]]
+        + [[*_short(x), "a call makes it, and that may do more than give a value"] for x in unsure],
         "tests": job._tests(repo, at),
         "lines": Counter(
             line[:1]
@@ -77,10 +87,58 @@ def _short(x: dict) -> list:
     return [x["path"], x["line"], x["name"]]
 
 
+def _may_do_more(v: drop.Version, x: dict) -> bool:
+    """const off = bus.on("mow", …): nobody uses off, and yet somebody listens from then on."""
+    uses = v.uses()
+    for path, line, name in [_short(x), *(w[:3] for w in x["with"])]:
+        f = uses.files[uses.at[path]]
+        if f.ext in shape.JS and any(
+            p.kind == "value"
+            and p.line == line
+            and p.name == name
+            and not drop.is_only_made(drop.lines_of(v.text(path), p), f.ext)
+            for p in f.pieces
+        ):
+            return True
+    return False
+
+
+# ---- what settings and texts ask for by name ----
+
+_DOTTED = re.compile(r"(?<![\w.])[A-Za-z_]\w{0,80}(?:[.:][A-Za-z_]\w{0,80}){1,12}")
+_QUOTED = re.compile(r"['\"]([A-Za-z_]\w{0,80}(?:[.:][A-Za-z_]\w{0,80}){0,12})['\"]")
+_LISTS = re.compile(r"(?:^|[/.-])lock(?:\b|$)|\.(?:lock|sum|po|pot|svg|css|scss|less|csv|tsv|map|snap)$", re.I)
+
+
+def _said(v: drop.Version) -> dict:
+    """two: each two names that stand together in a setting, a script, a page or a text in Python, such as garden.cli:main. one: (file, word) for each single word between quotes in a test that loads this file"""
+    out: dict = {"two": set(), "one": set()}
+
+    uses = v.uses()
+    tests = {f.path: uses.loads(i) for i, f in enumerate(uses.files) if f.role == "test" and f.ext == ".py"}
+    for path, ext, text in v.every(lambda p, e: (e == ".py" or e not in unused.READS) and not _LISTS.search(p)):
+        for one in {m[1] for m in _QUOTED.finditer(text)} if ext == ".py" else set(_DOTTED.findall(text)):
+            names = re.split(r"[.:]", one)
+            out["two"].update(zip(names, names[1:]))
+            if len(names) == 1:
+                out["one"].update((j, one) for j in tests.get(path, ()))
+    return out
+
+
 # ---- Python: names that are brought in, and that nothing in the file says ----
 
+# A name that is brought in for what loading it does: from sklearn.experimental import enable_halving_search_cv
+_DOES = re.compile(
+    r"(?:^|[._])(?:enable|patch|install|regist|setup|init|load|activate|plugin|experimental|auto|hook|signals?|handlers?|compat|mpl_toolkits|future|builtins|unsloth|comet_ml|ddtrace)",
+    re.I,
+)
+_LOUD = {"readline", "rlcompleter", "antigravity", "this", "site", "sitecustomize", "__future__"}
+_WHOLE_FILE = re.compile(r"^\s*#\s*(?:ruff|flake8)\s*:\s*noqa", re.M | re.I)
 
-def _imports(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
+
+def _imports(
+    v: drop.Version, texts: dict[str, str | None], gone: ends.Gone, said: dict, stays: drop.Stays
+) -> list[list]:
     """Takes them out of the texts. An import can do something by itself, so only those that do not, as far as anybody can see."""
     uses, out = v.uses(), []
     asked = _asked(uses)
@@ -91,50 +149,51 @@ def _imports(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
         if text is None or _FOR_OTHERS.search(posixpath.basename(f.path)) or i in asked["all"] or "__all__" in text:
             continue
         top = shape.tree(text)
-        if top is None:
+        if top is None or _WHOLE_FILE.search(text) or drop.hands_on(top):
             continue
-        lines, gone = text.split("\n"), []
+        lines = text.split("\n")
         # Only what stands on top, and not in an if or a try: there it can be a question whether something is there.
         mine = {
-            (x.lineno, a.asname or a.name)
+            (x.lineno, a.asname or a.name): kind
             for x in top.body
             if isinstance(x, (ast.Import, ast.ImportFrom))
             and not _QUIET.search("\n".join(lines[x.lineno - 1 : x.end_lineno]))
             for a in x.names
-            if _is_idle(uses, i, x, a, lines, asked)
+            if not stays(f.path, a.asname or a.name) and (kind := _is_idle(uses, i, x, a, lines, asked["one"], said))
         }
-        if not mine:
-            continue
-
-        def dead(x, a) -> bool:
-            return (x.lineno, a.asname or a.name) in mine
-
-        after, _ = ends.python(text, dead)
-        left = shape.tree(after)
-        if after == text or left is None:
-            continue
         try:
             drop._now(v, texts, f.path)
         except drop._Out:
             continue
-        here = {a.asname or a.name for x in left.body if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names}
-        gone = sorted(n for _, n in mine if n not in here)
-        texts[f.path] = after
-        out += [[f.path, n] for n in gone]
+        # A file from here may do something when it is loaded, or what it loads: then it has to be loaded in another way too.
+        for some in (set(mine), {x for x, kind in mine.items() if kind == "other"}):
+            after, _ = ends.python(text, lambda x, a: (x.lineno, a.asname or a.name) in some)
+            after = after if text.startswith("\n") else after.lstrip("\n")
+            left = shape.tree(after)
+            if after == text or left is None:
+                break
+            then = gone.copy()
+            if then.quiet(unused.read(f.path, after, ".py")):
+                continue
+            gone._loads = then._loads
+            here = {
+                a.asname or a.name for x in left.body if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names
+            }
+            texts[f.path] = after
+            out += [[f.path, n] for n in sorted(n for _, n in some if n not in here)]
+            break
     return out
 
 
 def _asked(uses: unused.Repo) -> dict:
-    """What other files ask of a file by name: all: everything of it, (file, name), and the end of every text that looks like garden.beds.cut, for a test that puts something in its place."""
-    out: dict = {"all": set(), "one": set(), "said": set()}
+    """What other files ask of a file by name: all: everything of it, one: (file, name)."""
+    out: dict = {"all": set(), "one": set()}
     for f in uses.files:
         if f.ext != ".py":
             continue
         for where, names in f.gives:
             to = uses.means(f, where)
             out["all" if names is None else "one"].update(to if names is None else ((j, n) for j in to for n in names))
-        for p in (f.top, *f.pieces):
-            out["said"].update(tuple(says.split(".")[-2:]) for says in p.says if "." in says)
         loads = [j for where in set(f.takes) for j in uses.means(f, where)]
         parts = set().union(*(p.parts for p in (f.top, *f.pieces)))
         out["one"].update((j, n) for j in loads for n in parts)  # beds.cut, where cut is from tools
@@ -142,39 +201,51 @@ def _asked(uses: unused.Repo) -> dict:
 
 
 def _is_idle(
-    uses: unused.Repo, i: int, x: ast.Import | ast.ImportFrom, a: ast.alias, lines: list[str], asked: dict
-) -> bool:
+    uses: unused.Repo,
+    i: int,
+    x: ast.Import | ast.ImportFrom,
+    a: ast.alias,
+    lines: list[str],
+    asked: set[tuple[int, str]],
+    said: dict,
+) -> str:
+    """Can this import go? "here": yes, when what it loads from this repository does nothing. "other": yes. Empty: no."""
     f = uses.files[i]
     name = a.asname or a.name.split(".")[0]
     stem = posixpath.basename(f.path)[:-3]
-    if a.name in ("*", a.asname) or (i, name) in asked["one"] or (stem, name) in asked["said"]:
-        return False
+    if a.name in ("*", a.asname) or (i, name) in asked or (stem, name) in said["two"] or (i, name) in said["one"]:
+        return ""
     if re.search(rf"\b{re.escape(name)}\b", "\n".join([*lines[: x.lineno - 1], *lines[x.end_lineno :]])):
-        return False  # also in a remark or a text: a type can stand there
+        return ""  # also in a remark or a text: a type can stand there
     if sum(1 for b in x.names if (b.asname or b.name.split(".")[0]) == name) > 1:
-        return False
-    base = (
-        "." * getattr(x, "level", 0) + (getattr(x, "module", None) or "") if isinstance(x, ast.ImportFrom) else a.name
-    )
-    if base == "__future__":
-        return False
-    if base.split(".")[0] in sys.stdlib_module_names:
-        return True
+        return ""
     if isinstance(x, ast.Import):
-        return False  # import garden.signals: nobody says the name, and it may be there for what it does
-    if f.role == "test":
-        return False  # a test can need a name that it only brings in: pytest finds its helpers that way
+        # import garden.signals: nobody says the name, and it may be there for what it does. import importlib.util: another file may live on that
+        plain = a.name in sys.stdlib_module_names and a.name not in _LOUD or a.name == "os.path"
+        return "other" if plain and not uses.means(f, a.name) else ""
+    base = "." * x.level + (x.module or "")
     whole = f"{base}{'' if base.endswith('.') else '.'}{a.name}"
-    if set(uses.means(f, whole)) - set(uses.means(f, base)):
-        return False  # that is a file, and it is loaded by this
-    mine = uses.means(f, base)
-    return not any(uses.acts(j) for j in mine) if mine else not base.startswith(".")
+    if mine := uses.means(f, base):
+        if f.role == "test" or uses.for_others(f.path):
+            return (
+                ""  # pytest finds its helpers that way, and somebody who installs a package can ask for any name in it
+            )
+        return "" if set(uses.means(f, whole)) - set(mine) else "here"  # a file of its own is loaded by this
+    if x.level or uses.means(f, whole) or base.split(".")[0] in _LOUD:
+        return ""
+    if base.split(".")[0] in sys.stdlib_module_names:
+        return "other"
+    return "" if f.role == "test" or _DOES.search(whole) else "other"
 
 
 # ---- what is empty, and pages ----
 
-_STYLE = re.compile(r"\n*^<style(?![^>]*\bsrc\b)[^>]*>\s*</style>[ \t]*(?:\n|\Z)", re.M)
-_LOAD = re.compile(r"\{%-?\s*load\s+([\w. ]+?)\s*-?%\}[ \t]*\n?")
+_STYLE = re.compile(r"^<style(?![^>]{0,500}\bsrc\b)[^>]{0,500}>\s{0,500}</style>[ \t]{0,99}(?:\n|\Z)", re.M)
+_LOAD = re.compile(r"\{%-?\s{0,20}load\s{1,20}(\w[\w. ]{0,300}?)\s{0,20}-?%\}([ \t]{0,99}\n)?")
+# Names that Django puts together by itself: garden/bed_list.html for a list of beds, 404.html, registration/login.html
+_BY_NAME = re.compile(
+    r"_(?:list|detail|form|confirm_delete|archive\w*)\.html$|(?:^|/)\d{3}\.html$|^(?:registration|admin|account|socialaccount|flatpages|sitemap)\b"
+)
 _PAGE = re.compile(r"['\"]([\w./-]{1,200}\.(?:html|txt|jinja2?))['\"]")
 _TAGS = {  # Django: what one of these gives to a page. Of another one gmst does not know all names
     "static": {"static", "get_static_prefix", "get_media_prefix"},
@@ -185,7 +256,7 @@ _TAGS = {  # Django: what one of these gives to a page. Of another one gmst does
 }
 
 
-def _small(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
+def _small(v: drop.Version, texts: dict[str, str | None], said: dict, stays: drop.Stays) -> list[list]:
     """Takes them out of the texts: [[path, what]]"""
     uses, out = v.uses(), []
     brought = {
@@ -194,20 +265,24 @@ def _small(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
     shown = _shown(v, texts)
     for path, ext, text in v.every(lambda _, e: e in (".py", ".vue", ".svelte", ".html")):
         after, what = texts.get(path, text), ""
-        if after is None or re.search(r"[\"\\\x00-\x1f]", path):
+        if after is None or stays(path, ""):
             continue
         if ext == ".py":
             i = uses.at.get(path)
+            folder, file = posixpath.split(path)
             if (
-                posixpath.basename(path) != "__init__.py"
+                file not in ("__init__.py", "conftest.py")
                 and not text.strip()
+                and f"{folder}/__init__.py" in v.files
+                and (file == "tests.py" or work.role(path) == "product")
+                and (posixpath.basename(folder), file[:-3]) not in said["two"]
                 and i is not None
                 and i not in brought
                 and not uses._is_named(path)
             ):
                 after, what = None, "the file, which is empty"
         elif ext != ".html":
-            after, n = _STYLE.subn("\n", after)
+            after, n = _unstyled(after)
             what = "a style block with nothing in it" if n else ""
         elif path in shown:
             after, what = None, "the page, which only that code showed"
@@ -216,7 +291,7 @@ def _small(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
             what = f"load {' '.join(gone)}" if gone else ""
         if what:
             try:
-                drop._now(v, {}, path)
+                drop._now(v, texts, path)
             except drop._Out:
                 continue
             texts[path] = after
@@ -230,35 +305,72 @@ def _shown(v: drop.Version, texts: dict[str, str | None]) -> set[str]:
     for path, now in texts.items():
         if path.endswith(".py"):
             said |= {m[1] for m in _PAGE.finditer(v.text(path))} - {m[1] for m in _PAGE.finditer(now or "")}
-    pages = {x: [p for p in v.files if p.endswith(f"/templates/{x}") or p == f"templates/{x}"] for x in said}
+    pages = {
+        x: [p for p in v.files if p.endswith(f"/templates/{x}") or p == f"templates/{x}"]
+        for x in said
+        if not _BY_NAME.search(x)
+    }
     pages = {x: some[0] for x, some in pages.items() if len(some) == 1}
     # A list of translations says where each text came from, and that is no use.
-    for path, _, text in v.every(lambda _, e: e not in (".po", ".pot")) if pages else ():
+    for path, ext, text in v.every(lambda _, e: e not in (".po", ".pot")) if pages else ():
         text = texts.get(path, text) or ""
+        made = drop.holes(text) if ext in unused.READS | unused.PAGES else ()
         for x in [
             x
             for x in pages
-            if x in text or path != pages[x] and re.search(rf"[\"'/]{re.escape(posixpath.basename(x))}[\"']", text)
+            if x in text
+            or path != pages[x]
+            and re.search(rf"[\"'/]{re.escape(posixpath.basename(x))}[\"']", text)
+            or any(x.startswith(a) and x.endswith(b) for a, b in made)
         ]:
             del pages[x]
     return set(pages.values())
 
 
+def _unstyled(text: str) -> tuple[str, int]:
+    out, at, n = "", 0, 0
+    for m in _STYLE.finditer(text):
+        above = text[at : m.start()].rstrip("\n")
+        out, at, n = out + above + ("\n" if above else ""), m.end(), n + 1
+    return out + text[at:], n
+
+
+def _words(text: str) -> set[str]:
+    """What stands in the {% … %} and {{ … }} of a page."""
+    out: set[str] = set()
+    at, ends_at = 0, {"%": 0, "{": 0}
+    while (at := text.find("{", at)) >= 0:
+        kind = text[at + 1 : at + 2]
+        if kind not in ends_at:
+            at += 1
+            continue
+        end = text.find("%}" if kind == "%" else "}}", at + 2)
+        if end < 0:  # no more of these: look only for the other kind
+            del ends_at[kind]
+            at += 2
+            continue
+        out.update(re.findall(r"\w+", text[at + 2 : end]))
+        at = end
+    return out
+
+
 def _unloaded(text: str) -> tuple[str, list[str]]:
     gone: list[str] = []
-    for m in reversed(list(_LOAD.finditer(text))):
+    words = _words(_LOAD.sub("", text))
+
+    def without(m: re.Match) -> str:
         names = m[1].split()
-        if "from" in names:
-            continue
-        rest = text[: m.start()] + text[m.end() :]
-        words = set(re.findall(r"\w+", " ".join(re.findall(r"\{[%{].*?[%}]\}", rest, re.S))))
         idle = [x for x in names if x in _TAGS and not _TAGS[x] & words]
-        if not idle:
-            continue
-        gone += idle
+        if "from" in names or not idle:
+            return m[0]
+        gone.extend(idle)
         left = [x for x in names if x not in idle]
-        text = text[: m.start()] + (m[0].replace(m[1], " ".join(left)) if left else "") + text[m.end() :]
-    return text, sorted(gone)
+        if left:
+            return m[0].replace(m[1], " ".join(left))
+        return "" if text[max(0, m.start() - 1) : m.start()] in ("", "\n") else m[2] or ""
+
+    after = _LOAD.sub(without, text)
+    return after, sorted(gone)
 
 
 # ---- in words ----
@@ -291,11 +403,18 @@ def text(got: dict, file: str) -> str:
     by: dict[str, list[str]] = {}
     for path, _, name in done:
         by.setdefault(path, []).append(name or "the whole file")
+    for path, name in got["along"]:
+        by.setdefault(path, []).append(
+            f"{name}, which only that used" if name else "then the whole file, as nothing is left in it"
+        )
     for path, name in brought:
         by.setdefault(path, []).append(f"import {name}")
     for path, name in small:
         by.setdefault(path, []).append(name)
     out += [f"  {path}: {', '.join(some)}" for path, some in sorted(by.items())]
+    if got["texts"]:
+        out += ["", "Texts that only this code showed, out of every list of translations:"]
+        out += [f"  {key} (in {many(n, 'file')})" for key, n in got["texts"]]
     if got["look"]:
         out += ["", "Look at these: a call makes them when their file is loaded. Does it do more than give a value?"]
         out += [f"  {path}:{line} {name}" for path, line, name in got["look"]]

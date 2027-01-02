@@ -104,7 +104,7 @@ class Gone:
         i = self.uses.at[f.path]
         lost, self._loads[i] = self.uses.loads(i), {j for where in f.takes for j in self.uses.means(f, where)}
         lost = lost - self._loads[i]
-        acts = {j for j in _reach(lost, self.uses.loads) if self.uses.acts(j)} - self.files
+        acts = {j for j in _reach(lost, self.uses.loads) if self.uses.leaves(j)} - self.files
         if not acts or f.ext == ".dart":
             return ""
         above = self.uses.above(i)
