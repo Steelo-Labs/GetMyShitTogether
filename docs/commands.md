@@ -34,7 +34,7 @@ gmst tools --look C:\code  make that list, or make it again
 gmst context "what to change"  inside a repository: where this change goes, with the code, who uses it and its tests
 gmst try                   runs small functions with the same input: which give the same answers, however they are written
 gmst before "retry a call"  inside a repository: is it here already? Use it, merge first, look first, or build it
-gmst patch                 one patch that takes out all that nobody uses, as far as that is sure; you put it in place and run your tests
+gmst patch                 one patch that takes out all that nobody uses and makes one of what is there twice, as far as that is sure; you put it in place and run your tests
 gmst compare               is it cleaner now? The same counts before and after your branch, or for any two versions
 gmst compare --public      how does it stand beside public projects? One line for each count, and what to begin with
 gmst new                   what your branch adds that is here already. --check makes a check fail

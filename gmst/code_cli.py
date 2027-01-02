@@ -1105,7 +1105,7 @@ def _patch(a, line) -> int:
     """All that can go without a question, in one patch."""
     if not (own := _one(a.repo)):
         return 2
-    got = whole.look(own, "HEAD", line)
+    got = whole.look(own, "HEAD", line, merge=not a.no_merge)
     line.end()
     file = a.file or os.path.relpath(whole.name(os.getcwd()))
     if got["patch"]:

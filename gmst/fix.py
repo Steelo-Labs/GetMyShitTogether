@@ -211,11 +211,29 @@ def _outside(c: Code, name: str, raw: str) -> set[str]:
     return out - {name}
 
 
+_DOTTED = re.compile(r"['\"]([\w.]{1,200}\.\w{1,100})['\"]")
+_SWAPPED = re.compile(r"(?:\bpatch\.object|\bsetattr)\(\s{0,99}[\w.]{1,200}\s{0,99},\s{0,99}['\"](\w{1,100})['\"]")
+
+
 class Repo:
     """The code of one version, and what it would be after some fixes."""
 
-    def __init__(self, repo: str, at: str, product: bool, progress: Progress, cancelled: Callable[[], bool]):
-        every = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in git.files(repo, at)]
+    def __init__(
+        self,
+        repo: str,
+        at: str,
+        product: bool,
+        progress: Progress,
+        cancelled: Callable[[], bool],
+        texts: dict[str, str | None] | None = None,
+    ):
+        texts = texts or {}
+        self.said: set[str] | None = None
+        every = [
+            (p, b, os.path.splitext(p)[1].lower(), size)
+            for p, b, size in git.files(repo, at)
+            if texts.get(p, "") is not None
+        ]
         want = [
             (p, b, e)
             for p, b, e, size in every
@@ -249,7 +267,7 @@ class Repo:
                     self.modern[posixpath.dirname(path)] = bool(re.search(r'"type"\s*:\s*"module"', text))
             elif not path.endswith(".d.ts") and not work.SAYS_MADE.search(text[:600]):
                 self.ends[path] = bool(windows)
-                self.put(path, text)
+                self.put(path, texts.get(path, text))
 
     def put(self, path: str, text: str) -> None:
         self.code[path] = c = Code(path, text)
@@ -263,6 +281,15 @@ class Repo:
     def places(self, path: str, where: str) -> list[str]:
         self.known.know()
         return [self.known.files[j].path for j in self.known.place(self.at[path], where)]
+
+    def replaced(self, path: str, name: str) -> bool:
+        """Does a test say "garden.beds.fetch" for this name in this file, or patch.object(beds, "fetch")? It would not reach the one that stays."""
+        if self.said is None:
+            some = [c.text for c in self.code.values() if c.py and work.role(c.path) == "test"]
+            self.said = {m[1] for t in some for m in _DOTTED.finditer(t)}
+            self.said |= {f".{m[1]}" for t in some for m in _SWAPPED.finditer(t)}
+        parts = posixpath.splitext(path)[0].removesuffix("/__init__").split("/")
+        return f".{name}" in self.said or any(x.endswith(f"{parts[-1]}.{name}") for x in self.said)
 
     def reach(self, some: list[str]) -> set[str]:
         """All that is loaded with these files."""
@@ -297,9 +324,10 @@ def plan(
     progress: Progress = lambda **_: None,
     cancelled: Callable[[], bool] = lambda: False,
     only: set[str] | None = None,
+    texts: dict[str, str | None] | None = None,
 ) -> dict:
-    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan."""
-    here, stays = Repo(repo, at, product, progress, cancelled), keep.read(repo, at)
+    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan. texts: what some files have become already, None for one that is gone"""
+    here, stays = Repo(repo, at, product, progress, cancelled, texts), keep.read(repo, at)
     fixes: list[dict] = []
     while True:
         if cancelled():
@@ -420,6 +448,8 @@ def _merge(here: Repo, f: dict, copies: list[tuple[Code, unused.Piece]]) -> dict
                 )
             elif not (hasattr(builtins, n) if py else n in names.EVERYWHERE):
                 raise Leave(f"uses {n}, and it cannot tell where that comes from")
+            if py and here.replaced(c.path, n):
+                raise Leave(f"uses {n}, and a test puts something else in its place: {c.path}")
         if needs is not None and mine != needs:
             odd = next(n for n in sorted(mine.keys() | needs.keys()) if mine.get(n) != needs.get(n))
             raise Leave(f"has the same text everywhere, but {odd} is not the same thing in each file")

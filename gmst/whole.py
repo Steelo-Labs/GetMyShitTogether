@@ -7,6 +7,7 @@ for whoever puts the patch in place is to run the tests of the project, which gm
 from __future__ import annotations
 
 import ast
+import difflib
 import os
 import posixpath
 import re
@@ -15,13 +16,14 @@ import time
 from collections import Counter
 from collections.abc import Callable
 
-from . import drop, ends, git, job, keep, shape, tools, unused, work
+from . import drop, ends, fix, git, job, keep, once, shape, tools, unused, work
 from .steps import many
 
 # Files that are loaded for what they bring in, or that others ask for names that nobody can see.
 _FOR_OTHERS = re.compile(
     r"^(?:__init__|conftest|settings\w*|\w*_settings|urls|models|admin|apps|signals|tasks|celery\w*|[wa]sgi)\.py$", re.I
 )
+MOST = 20  # copies that have to stay, in words
 _QUIET = re.compile(r"#\s*(?:noqa|type:|pylint|pyright|ruff|isort|nopycln|pragma)", re.I)
 
 
@@ -30,6 +32,7 @@ def look(
     version: str = "HEAD",
     progress: Callable[..., None] = lambda **_: None,
     cancelled: Callable[[], bool] = lambda: False,
+    merge: bool = True,
 ) -> dict:
     began = time.monotonic()
     at = git.commit(repo, version)
@@ -49,11 +52,20 @@ def look(
     progress(stage="Making the patch", done=0, total=0)
     brought: list[list] = []
     small: list[list] = []
+    merged: list[dict] = []
+    copies: list[dict] = []
+
+    v.ready(".py")
 
     def more(texts: dict[str, str | None], gone: ends.Gone) -> None:
         said = _said(v)
         brought.extend(_imports(v, texts, gone, said, stays))
         small.extend(_small(v, texts, said, stays))
+        if merge:
+            progress(stage="Looking for what is there twice", done=0, total=0)
+            one, more_than_once = _merged(v, texts, stays, cancelled)
+            merged.extend(one)
+            copies.extend(more_than_once)
 
     got = drop.draft(v, [x | {"also": len(x["with"])} for x in found], more, stays)
     return {
@@ -66,6 +78,9 @@ def look(
         "texts": got["texts"],
         "imports": brought,
         "small": small,
+        "merged": merged,
+        "copies": copies,
+        "merge": merge,
         "look": [_short(found[i]) for i in got["calls"]],
         "left": [[*_short(found[i]), why] for i, why in got["out"]]
         + [[*_short(x), "a call makes it, and that may do more than give a value"] for x in unsure],
@@ -234,6 +249,54 @@ def _is_idle(
     return "" if f.role == "test" or _DOES.search(whole) else "other"
 
 
+# ---- what is there more than once ----
+
+
+def _merged(
+    v: drop.Version, texts: dict[str, str | None], stays: drop.Stays, cancelled: Callable[[], bool]
+) -> tuple[list[dict], list[dict]]:
+    """Takes the copies out of the texts: [{"name", "to": where it is now, "at": [[path, line]] of each place as it was, "saves"}], and those that
+    have to stay: [{"name", "at", "why"}]"""
+    out = []
+    plan = fix.plan(v.repo, v.commit, most=200, product=True, cancelled=cancelled, texts=texts)
+    for f in plan["fixes"]:
+        at = _were(v, texts, f["at"])
+        texts.update({p: t.replace("\r\n", "\n") for p, t in f["texts"].items()} | f["added"])
+        out.append({"name": f["name"], "to": f["keep"], "at": at, "saves": f["saves"]})
+    left = [{"name": x["name"], "at": _were(v, texts, x["at"]), "why": x["why"]} for x in plan["edges"]]
+    for f in v.uses().files:
+        if f.ext != ".py" or f.made or work.aside(f.path) or tools._aside(f.path) or stays(f.path, ""):
+            continue
+        text = texts.get(f.path, v.text(f.path) if f.path in v.files else None)
+        if text is None:
+            continue
+        after, done = once.merge(text, lambda name, path=f.path: stays(path, name))
+        try:
+            if done:
+                drop._now(v, texts, f.path)
+        except drop._Out:
+            continue
+        for x in done:
+            at = _were(v, texts, [[f.path, n] for n in x["at"]])
+            out.append({"name": x["name"], "to": f.path, "at": at, "saves": x["saves"]})
+        if done:
+            texts[f.path] = after
+    return out, left
+
+
+def _were(v: drop.Version, texts: dict[str, str | None], at: list[list]) -> list[list]:
+    """The same places in the files as they are in this version, before anything was taken out."""
+    out = []
+    for path, line in at:
+        now = texts.get(path)
+        if now is not None and path in v.files and now != (then := v.text(path).replace("\r\n", "\n")):
+            same = difflib.SequenceMatcher(None, now.split("\n"), then.split("\n"), autojunk=False)
+            last = [b for b in same.get_matching_blocks() if b.size and b.a < line][-1:]
+            line = last[0].b + min(line - last[0].a, last[0].size) if last else 1
+        out.append([path, line])
+    return out
+
+
 # ---- what is empty, and pages ----
 
 _STYLE = re.compile(r"^<style(?![^>]{0,500}\bsrc\b)[^>]{0,500}>\s{0,500}</style>[ \t]{0,99}(?:\n|\Z)", re.M)
@@ -385,6 +448,9 @@ def text(got: dict, file: str) -> str:
         else []
     )
     kinds += [many(len(small), "small thing", "small things")] if small else []
+    merged = got["merged"]
+    if merged:
+        kinds.append(many(len(merged), "thing that was there more than once", "things that were there more than once"))
     out = [
         f"{file}: {', '.join(kinds)}, in {many(got['files'], 'file')}. {got['lines']['-']:,} lines go, {got['lines']['+']:,} come. Made in {got['seconds']} seconds.",
         "",
@@ -413,12 +479,27 @@ def text(got: dict, file: str) -> str:
     if got["texts"]:
         out += ["", "Texts that only this code showed, out of every list of translations:"]
         out += [f"  {key} (in {many(n, 'file')})" for key, n in got["texts"]]
+    if merged:
+        out += [
+            "",
+            "What was there more than once, and is one now. gmst made up each name that begins with _, so give it a better one:",
+        ]
+        for x in merged:
+            places = ", ".join(f"{p}:{n}" for p, n in x["at"][:6]) + (", …" if len(x["at"]) > 6 else "")
+            out.append(f"  {x['name']} in {x['to']}, for {len(x['at'])} places: {places}")
     if got["look"]:
         out += ["", "Look at these: a call makes them when their file is loaded. Does it do more than give a value?"]
         out += [f"  {path}:{line} {name}" for path, line, name in got["look"]]
     if left:
         out += ["", "Nobody uses these either. They are not in the patch:", *left]
-    out += ["", "Not in it: what only tests use, and code that is there twice. gmst first . has those."]
+    if stay := got["copies"]:
+        out += ["", "These are there more than once, and stay so:"]
+        for x in stay[:MOST]:
+            places = ", ".join(f"{p}:{n}" for p, n in x["at"][:3]) + (", …" if len(x["at"]) > 3 else "")
+            out.append(f"  {x['name']} ({places}): {x['why']}")
+        out += [f"  And {len(stay) - MOST} more."] * (len(stay) > MOST)
+    what = "copies that are not quite the same" if got["merge"] else "code that is there more than once"
+    out += ["", f"Not in it: what only tests use, and {what}. gmst first . has those."]
     return "\n".join(out) + "\n"
 
 
