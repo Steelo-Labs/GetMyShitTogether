@@ -1425,6 +1425,7 @@ class Repo:
         self.packs: dict[str, str] = {}  # name of a package: its folder
         self.begins: set[str] = set()  # files that a package says it begins with
         self.needs: set[str] = set()  # packages that it takes from elsewhere
+        self.by_place: list[str] = []  # the folders of the packages where each file in “app” is a page
         self.commands: set[str] = set()  # functions of Python that a project offers as a command
         self.library: set[str] = set()  # folders of Dart packages that others can bring in
         self.shared: set[str] = set()  # folders of packages that are made for others to install
@@ -1622,7 +1623,10 @@ class Repo:
             self.begins.update(
                 posixpath.normpath(posixpath.join(folder, x)) for x in re.findall(r'"([^"\n]*\.[cm]?[jt]sx?)"', text)
             )
-            self.needs.update(re.findall(r'"([@\w./-]+)"\s*:\s*"', text))
+            needs = re.findall(r'"([@\w./-]+)"\s*:\s*"', text)
+            self.needs.update(needs)
+            if "expo-router" in needs:
+                self.by_place.append(f"{folder}/" if folder else "")
         elif name == "build.yaml":  # Dart: which functions make code
             self.commands.update(
                 n for m in re.finditer(r"builder_factories:\s*\[([^\]]*)\]", text) for n in _WORD.findall(m[1])
@@ -2217,8 +2221,7 @@ class Repo:
             or self._answers(above)
             or name.startswith("root.")
             and above[-1:] == ["app"]
-            or "app" in above
-            and "expo-router" in self.needs
+            or any(f.path.startswith(x) and "app" in f.path[len(x) :].split("/")[:-1] for x in self.by_place)
         )
 
     def _answers(self, above: list[str]) -> bool:
@@ -2238,6 +2241,7 @@ class Repo:
         folder, name = posixpath.split(f.path)
         if not hasattr(self, "loaders"):  # only a few do that
             self.loaders = [(by, posixpath.dirname(by.path)) for by in self.files if by.loads and by.role != "test"]
+            self.folders = {posixpath.dirname(x.path) for x in self.files}
         for by, here in self.loaders:
             for says in by.loads if by is not f and (by.ext == ".py") == (f.ext == ".py") else ():
                 own = not says or says[0] == "."
@@ -2249,6 +2253,11 @@ class Repo:
                 if by.ext == ".py" and says[-1:] == "." and start:  # “garden.plugs.” + name
                     above, start = [*above, start], ""
                 where = "/".join(above)
+                at = posixpath.normpath(posixpath.join(here, *says.split("/")[:-1]))
+                if by.ext != ".py" and where and own and at in self.folders:  # from this file on, so there and nowhere else
+                    if name.startswith(start) and f"{folder}/".startswith(f"{at}/"):
+                        return by.path
+                    continue
                 if name.startswith(start) and (
                     f"/{folder}".endswith(f"/{where}")
                     or by.ext == ".py"  # f"garden.beds.{one}.plan": the plan.py in each folder there
