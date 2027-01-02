@@ -56,6 +56,18 @@ _NEVER |= {
 _WORDS = set(
     "in not and or is as by with only True False None count forloop block reversed silent asvar noop trimmed context".split()
 )
+# The tags that read a name as what it stands for, where a name that is not there does the same as an empty text
+_READS = {"for", "if", "elif", "with", "include", "url", "static", "firstof"}
+_AT_ONCE = {
+    "with",
+    "autoescape",
+    "spaceless",
+    "filter",
+    "localize",
+    "language",
+    "timezone",
+    "localtime",
+}  # what stands in these is always drawn
 # What Django brings along, as far as that says which {% load %} a part needs
 KNOWN = {
     "static": {"static", "get_static_prefix", "get_media_prefix"},
@@ -67,6 +79,16 @@ KNOWN = {
     "humanize": set("apnumber intcomma intword naturalday naturaltime ordinal".split()),
     "cache": {"cache"},
 }
+
+
+def _free(tag: str, text: str) -> bool:
+    """Can another name stand here? Not in {% cache 500 beds %} or {% autoescape off %}, which mean the word, nor in {% if bed is None %}."""
+    if tag not in ("if", "elif"):
+        return not tag or tag in _READS
+    text = re.sub(r"\"[^\"]+\"|'[^']+'", "1", text)
+    if re.search(r"\b(?:is|in|None|True|False)\b|[\"']|\|(?!\s*length\b)", text):
+        return False
+    return all(a[0].isdigit() or b[0].isdigit() for a, b in re.findall(r"(\S+)\s+[=!<>]=\s+(?=(\S+))", text))
 
 
 class _Page:
@@ -81,6 +103,9 @@ class _Page:
         self.loads = {w for m in re.finditer(r"\{%-?\s*load\s+([^%]+?)\s*-?%\}", text) for w in m[1].split()}
         self.odd = bool(re.search(r"\{%-?\s*load\s[^%]*\sfrom\s", text))
         self.names: list[list[tuple[int, int, str]]] = [[] for _ in self.lines]  # in each line: from, to, the name
+        # For each of those: whether another name can stand there, and the line of the {% if %} or so without which nobody reads it
+        self.about: list[list[tuple[bool, int]]] = [[] for _ in self.lines]
+        open_: list[tuple[str, int]] = []
         self.does: list[list[tuple[str, str]]] = [
             [] for _ in self.lines
         ]  # in each line: what begins, ends or stands there
@@ -97,11 +122,20 @@ class _Page:
                 if re.search(r"\sas\s+\w+\s*-?$", m[2]) and m[1] not in ("for", "with", "include"):
                     found.append((m.start(), n, "sets", re.search(r"(\w+)\s*-?$", m[2])[1]))
             group = 2 if m[1] else 3
+            if (m[1] or "").startswith("end"):
+                while open_ and open_.pop()[0] != m[1][3:]:
+                    pass
             if m[group] and "\n" not in m[0]:
+                free, asked = _free(m[1] or "", m[group]), max((at for _, at in open_), default=-1)
                 for x in _NAME.finditer(m[group]):
                     if x[1] and x[1].split(".")[0] not in _WORDS:
                         a = m.start(group) + x.start(1) - starts[n]
                         self.names[n].append((a, a + len(x[1]), x[1]))
+                        self.about[n].append((free, asked))
+                        if m[1] in ("if", "elif", "firstof"):
+                            asked = n  # {% if bed.photo and bed.photo.url %}
+            if m[1] and m[1] not in _AT_ONCE and self._kind(m[1]) == "begins":
+                open_.append((m[1], n))
         for m in _MARK.finditer(plain):
             n = self._on(starts, m.start())
             self.joined.update(range(n, n + m[0].count("\n")))
@@ -163,6 +197,7 @@ class _Part:
     def __init__(self, page: _Page, a: int, b: int):
         self.page, self.a, self.b = page, a, b
         self.names = [x for n in range(a, b + 1) for x in page.names[n]]
+        self.about = [(free, asked >= a) for n in range(a, b + 1) for free, asked in page.about[n]]
         text = "\n".join(page.lines[a : b + 1])
         self.binds = {
             w for m in re.finditer(r"\{%-?\s*for\s+([\w\s,]+?)\s+in\s", text) for w in re.split(r"[\s,]+", m[1])
@@ -176,6 +211,8 @@ class _Part:
         rest = "\n".join([*self.page.lines[: self.a], *self.page.lines[self.b + 1 :]])
         if "block.super" in text or re.search(r"include\s+['\"]\.", text):
             return False
+        if self.sets and re.search(r"\{%-?\s*include\b", rest):
+            return False  # that page can read it too
         return not any(re.search(rf"\b{x}\b", rest) for x in self.sets)
 
 
@@ -200,22 +237,26 @@ class _Plan:
         taken = {x[2].split(".")[0] for q in some for x in q.names} | {x for q in some for x in q.binds | q.sets}
         spots = [(n, a, b) for n in range(p.a, p.b + 1) for a, b, _ in p.page.names[n]]
         bound: dict[str, tuple] = {}
-        for (n, a, b), row in zip(spots, zip(*([x[2] for x in q.names] for q in some))):
-            own = [x.split(".")[0] in q.binds | q.sets for x, q in zip(row, some)]
+        rows_ = [*zip(*([x[2] for x in q.names] for q in some))]
+        whole = self._whole(rows_)
+        if whole is None:
+            return
+        for (n, a, b), row, (free, _) in zip(spots, rows_, p.about):
+            first, rest = tuple(x.split(".")[0] for x in row), {x.partition(".")[2] for x in row}
+            if len(set(row)) > 1 and not free:
+                return
+            own = [x in q.binds | q.sets for x, q in zip(first, some)]
             if any(own):  # a name that the part makes itself: each place can call it as it likes
-                first = tuple(x.split(".")[0] for x in row)
-                if (
-                    not all(own)
-                    or len({x.partition(".")[2] for x in row}) > 1
-                    or bound.setdefault(first[0], first) != first
-                ):
+                if not all(own) or len(rest) > 1 or bound.setdefault(first[0], first) != first:
                     return
                 continue
             if len(set(row)) == 1:
                 continue
-            if row not in self.give:
-                self.give[row] = _name(row, p.page.lines[n][:a], taken | {*self.give.values()})
-            where.append((n, a, b, self.give[row]))
+            key, more = (first, "".join(f".{x}" for x in rest if x)) if first in whole and len(rest) == 1 else (row, "")
+            if key not in self.give:
+                names_ = taken | {*self.give.values()}
+                self.give[key] = _name(("item",) if key in whole else key, p.page.lines[n][:a], names_)
+            where.append((n, a, b, self.give[key] + more))
         if len(self.give) > HOLES:
             return
         rows = {n: p.page.lines[n] for n in range(p.a, p.b + 1)}
@@ -224,6 +265,21 @@ class _Plan:
         inset = re.match(r"\s*", rows[p.a])[0]
         self.rows = [x.removeprefix(inset) for x in rows.values()]
         self.saves = sum(q.b - q.a for q in some) - len(self.rows)
+
+    def _whole(self, rows: list[tuple[str, ...]]) -> set[tuple] | None:
+        """What is handed over whole, as bed and not as bed.photo.url: that may be an error for a bed without a photo, and who includes a page reads all
+        that it hands over. None when that is not possible."""
+        out = set()
+        for row, (_, asked) in zip(rows, self.parts[0].about):
+            if not asked or len(set(row)) == 1 or not any("." in x for x in row):
+                continue
+            first = tuple(x.split(".")[0] for x in row)
+            if all(x in q.binds | q.sets for x, q in zip(first, self.parts)):
+                continue
+            if len({x.partition(".")[2] for x in row}) > 1:
+                return None
+            out.add(first)
+        return out
 
 
 def _root(path: str) -> str:

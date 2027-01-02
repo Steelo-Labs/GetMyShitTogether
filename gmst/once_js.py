@@ -51,6 +51,17 @@ _HOOK = re.compile(r"use[A-Z]\w*")
 _ELSEWHERE = re.compile(
     r"evaluate\w*|\$+eval|addInitScript|waitForFunction|execute\w*|(?:do)?[mM]ock|hoisted|worklet|runOn\w+|toString|inject"
 )
+# n = 1, n += 1, n ??= 1, n++, and not n == 1, n => 1 or n <= 1
+_SETS = re.compile(r"\s*(?:(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>])|\+\+|--)")
+_ASSERTS = re.compile(r"assert|invariant|ensure|must|guard|verify|require", re.I)
+# What these take goes by what the first text says, and for one of two texts there is often no way at all
+_MANY_WAYS = {"on", "once", "off", "addListener", "removeListener", "prependListener", "emit", "spyOn"}
+# A comment that is for the whole file, and has to stay the first thing in it
+_HEAD = re.compile(
+    r"^///|@(?:jest|vitest|jsx|ts-(?:no)?check|flow|file|license|preserve|format|deno|babel)|eslint-(?:disable(?!-)|enable|env)|copyright|licen[cs]e",
+    re.I,
+)
+_TAKEN = set("implements interface let package private protected public static yield enum await eval arguments".split())
 _FREE = re.compile(r"[\s\d/@]")  # a text like this one is seldom one of a few words that a type names
 _KINDS = {"true": "boolean", "false": "boolean"}
 
@@ -72,21 +83,66 @@ class _File:
         self.notes = defaultdict(list)
         for a, b in self.w.notes:
             self.notes[self.w.on(a)].append(text[a:b].strip())
-        self.changed = {
-            x
-            for i, x in enumerate(self.words)
-            if self.names.is_name(i)
-            and (
-                self.names.word(i + 1) == "="
-                and self.names.word(i - 1) not in ("const", "let", "type", "{", ",", "<")
-                or self.names.word(i + 1) in ("+", "-", "*", "/", "|", "&", "?")
-                and "=" in (self.names.word(i + 2), self.names.word(i + 3))
-                or self.names.word(i + 1) in ("+", "-")
-                and self.names.word(i + 2) == self.names.word(i + 1)
-                or self.names.word(i - 1) in ("+", "-")
-                and self.names.word(i - 2) == self.names.word(i - 1)
-            )
+        self.alone = {}  # for each line on which a comment ends that has its lines for itself: where that begins, and what it says
+        for a, b in self.w.notes:
+            if not text[text.rfind("\n", 0, a) + 1 : a].strip():
+                self.alone[self.w.on(b - 1)] = self.w.on(a), text[a:b]
+        self.changed = self._changed()
+        made = [self.words[i + 1] for i, x in enumerate(self.words[:-1]) if x == "function"]
+        self.many = {x for x in made if made.count(x) > 1} | _MANY_WAYS
+
+    def _gets(self, i: int) -> bool:
+        """Does what stands here get another value?"""
+        return bool(_SETS.match(self.text, self.w.at[i] + len(self.words[i])))
+
+    def _changed(self) -> set[str]:
+        """The names that get another value after they are made, as far as the words say: n = 1, n += 1, n++, [n] = …, ({ n } = …), for (n of …)"""
+        n, out = self.names, set()
+        for i, x in enumerate(self.words):
+            if x in ("}", "]") and (o := self.w.mate.get(i, i)) < i:
+                whole = not (
+                    x == "]" and o and (n.is_name(o - 1) or self.words[o - 1] in (")", "]"))
+                )  # a[n] = 1 leaves n as it is
+                if whole and (self._gets(i) or n.word(i + 1) in ("of", "in")):
+                    out |= {self.words[k] for k in range(o, i) if n.is_name(k) and k not in n.bound}
+            if not n.is_name(i) or i in n.bound or i in n.keys or n.word(i - 1) == "." and n.word(i - 2) != ".":
+                continue
+            at = self.w.at[i]
+            loop = n.word(i - 1) == "(" and n.word(i - 2) in ("for", "await") and n.word(i + 1) in ("of", "in")
+            if loop or self._gets(i) or re.search(r"(?:\+\+|--)\s*$", self.text[max(0, at - 9) : at]):
+                out.add(x)
+        return out
+
+    def roots(self, a: int, b: int) -> set[str]:
+        """The names that are read from here to there: of bed.size only bed."""
+        n = self.names
+        return {
+            self.words[i]
+            for i in range(a, b)
+            if n.is_name(i) and i not in n.keys and not (n.word(i - 1) == "." and n.word(i - 2) != ".")
         }
+
+    @cached_property
+    def learns(self) -> list[tuple[int, int, set[str]]]:
+        """(place, bracket around it, names): where TypeScript learns more of a name than its type says, which a function of its own would not know."""
+        n, out = self.names, []
+        says = {m[1] for m in re.finditer(r"(\w+)\s*(?:<[^>]*>\s*)?\([^()]*\)\s*:\s*asserts\b", self.text)}
+        for i, x in enumerate(self.words):
+            if x in ("if", "while", "switch") or (x in says or _ASSERTS.search(x)) and n.word(i - 1) != "function":
+                if n.word(i + 1) == "(" and i + 1 in n.mate:
+                    some = {
+                        self.words[k]
+                        for k in range(i + 2, n.mate[i + 1])
+                        if self.words[k + 1] != "(" and self.words[k] in self.roots(k, k + 1)
+                    }
+                    out.append((i, n.inside[i], some))
+            elif n.is_name(i) and i not in n.bound and i not in n.keys and n.word(i - 1) != ".":
+                k = i
+                while n.word(k + 1) == "." and n.is_name(k + 2):
+                    k += 2
+                if self._gets(k):
+                    out.append((i, n.inside[i], {x}))
+        return out
 
     @cached_property
     def strange(self) -> set[str]:
@@ -107,7 +163,10 @@ class _File:
                 return '"', quote + self.w.says[i] + quote
             return f"`{self.w.says[i]}" if quote != "/" else f"/{self.text[at : self._next(i)].strip()}", ""
         if x[0].isdigit():
-            return "0", x
+            small = re.search(
+                r"\d\.?[eE][-+]\d*$", self.text[max(0, at - 30) : at + len(x)]
+            )  # 1e-5 is three words here
+            return ("0", x) if not small and not re.fullmatch(r"[\d_.]+[eE]", x) else (x, "")
         return (x, "") if x not in _KINDS else ("?", x)
 
     def _next(self, i: int) -> int:
@@ -200,7 +259,35 @@ class _File:
         last = self.words[o - 1]
         if last == ")" and o - 1 in self.w.mate:
             return self.words[self.w.mate[o - 1] - 1] not in _TURNS | {"switch", "with", "await"}
-        return last == "=>"
+        if last == "=>":
+            return True
+        if not (self.names.is_name(o - 1) or last in (">", "]", "}", "void", "null")):
+            return False
+        k, out = o - 1, self.names.inside[o]  # go(): Promise<void> {
+        while k > out and self.words[k] not in (";", "="):
+            if self.words[k] == ":":
+                return self.words[k - 1] == ")"
+            k = self.w.mate[k] - 1 if self.words[k] in (")", "]", "}") and self.w.mate.get(k, k) < k else k - 1
+        return False
+
+    def hidden(self, a: int, b: int, made: list[str]) -> bool:
+        """Would TypeScript know less of a name when what stands from a to b went to a function of its own?"""
+        n, around, i = self.names, {-1}, a
+        end = len(self.words)
+        while (i := n.inside[i]) >= 0:
+            if end == len(self.words) and self.words[i] == "{" and self._function(i):
+                end = n.mate[i]
+            around.add(i)
+        mine, here = self.roots(a, b + 1), n.inside[a]
+        for i, o, some in self.learns:
+            if i < a and o in around and some & mine:
+                return True
+            if a <= i <= b and o == here:
+                for k in range(b + 1, end):
+                    if self.words[k] in some and self.words[k] in self.roots(k, k + 1):
+                        if self.words[k] not in made or n.word(k + 1) in (".", "[", "?", "!"):
+                            return True
+        return False
 
 
 class _Part:
@@ -251,7 +338,8 @@ class _Part:
             if x in ("type", "function") and not f.inner(i, self.a) and (n.is_name(i + 1) or after == "*"):
                 return False
         rest = [x for n_ in range(self.first, self.last + 1) for x in f.notes.get(n_, ())]
-        return not any(_TOOLS.search(x) for x in rest)
+        rest.append(f.alone.get(self.first - 1, (0, ""))[1])  # // @ts-expect-error is for the line below it
+        return not any(_TOOLS.search(x) for x in rest) and not (f.ts and f.hidden(self.a, self.b, self.made))
 
     def _declared(self) -> bool:
         """The names that these statements make for what comes after them."""
@@ -364,6 +452,9 @@ class _Plan:
                 return False  # what puts the files together reads it there
             if "|" in (last, after) and not (words[i - 2] == last or words[i + 2] == after) or after in {">", "]"}:
                 return False
+            o = self.f.names.inside[i]
+            if self.f.ts and words[o] == "(" and words[o - 1] in self.f.many:
+                return False
             if row not in self.give:
                 if not (kind := self._kind(row)):
                     return False
@@ -441,27 +532,39 @@ class _Plan:
             rows[p.first - 1 : p.last] = [f"{inset}{f'const {{ {", ".join(mine)} }} = ' if mine else ''}{call}"]
             was[p.first - 1 : p.last] = [was[p.first - 1]]
         at = f.w.line(self._top(self.parts[0].a)) - 1
-        while at and re.match(r"//|/?\*|@", rows[at - 1].lstrip()):
-            at -= 1
+        while at and (note := f.alone.get(at)) and not (note[0] == 1 and _HEAD.search(note[1])):
+            at = note[0] - 1
         new = [*self.text.split("\n"), ""]
         rows[at:at] = new
         was[at:at] = [was[at]] * len(new)
         return "\n".join(rows), was
 
     def _top(self, i: int) -> int:
-        """Where the statement of the file begins that this lies in."""
-        n = self.f.names
+        """Where the statement of the file begins that this lies in, with its decorators and all the types of one function."""
+        n, words, mate = self.f.names, self.f.words, self.f.w.mate
         while n.inside[i] >= 0:
             i = n.inside[i]
         while i and self.f.words[i - 1] != ";" and not n.ends(i):
             k = i - 1
-            i = self.f.w.mate[k] if self.f.words[k] in (")", "]", "}") and self.f.w.mate.get(k, k) < k else k
+            i = mate[k] if words[k] in (")", "]", "}") and mate.get(k, k) < k else k
+        while i:  # @Comp({ … }) above it
+            k = i - 1
+            k = mate[k] - 1 if words[k] == ")" and mate.get(k, k) < k else k
+            while n.is_name(k) and n.word(k - 1) == ".":
+                k -= 2
+            if not n.is_name(k) or n.word(k - 1) != "@":
+                break
+            i = k - 1
+        named = next((k + 1 for k in range(i, min(i + 4, len(words) - 1)) if words[k] == "function"), 0)
+        for k in range(1, i) if named else ():
+            if words[k] == words[named] and words[k - 1] == "function" and n.inside[k] < 0:
+                return self._top(k)
         return i
 
 
 def _free(name: str, taken: set[str]) -> str:
     n, one = 1, name
-    while one in taken or one in names.EVERYWHERE or one in names._WORDS:
+    while one in taken or one in names.EVERYWHERE | _TAKEN | names._WORDS:
         n += 1
         one = f"{name}{n}"
     return one

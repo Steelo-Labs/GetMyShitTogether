@@ -168,6 +168,48 @@ RUNS = {
         "one(0)\ntwo(1)\n",
         True,
     ),
+    **{
+        f"what it has gets another value: {way}": (
+            "",
+            "function NAME(n) {\n  log.push('WHAT');\n  "
+            + way
+            + "\n  const up = n + 1;\n  LINES\n  log.push(up, n);\n}",
+            ("a", "b"),
+            "one(7);\ntwo(8);\n",
+            None,
+        )
+        for way in (
+            "if (n > 5) {\n    n = 5;\n  }",
+            "[n] = [3];",
+            "({ n } = { n: 4 });",
+            "for (n of [1, 2]);",
+            "n %= 4;",
+            "n >>= 1;",
+            "n ??= 2;",
+            "--n;",
+        )
+    },
+    "words that no name can be": (
+        "",
+        "function NAME() {\n  log.push({ public: WHAT });\n  LINES\n}",
+        ("true", "false"),
+        "one();\ntwo();\n",
+        True,
+    ),
+    "very small numbers": (
+        "",
+        "function NAME() {\n  log.push({ r: WHAT });\n  LINES\n}",
+        ("1e-5", "1e-7"),
+        "one();\ntwo();\n",
+        None,
+    ),
+    "words above it that look like code": (
+        "/*\n  Checks one thing.\n  And says so.\n*/",
+        "function NAME() {\n  log.push(1);\n  LINES\n}",
+        ("", ""),
+        "one();\ntwo();\n",
+        True,
+    ),
 }
 
 
@@ -313,6 +355,81 @@ def test_lines_named_are_those_of_the_text_as_it_was_and_what_somebody_keeps_sta
     assert sorted(n for x in done for n in x["at"]) == [n + 2 for n, x in enumerate(lines) if x.startswith("function ")]
     assert len(after.split("\n")) == len(lines) - sum(x["saves"] for x in done)
     assert not once_js.merge(text, ".ts", lambda name: True)[1]
+
+
+LET = "let bed: Bed | undefined;\nexport const plant = (x?: Bed) => {\n  bed = x;\n};\n"
+
+
+@pytest.mark.parametrize(
+    "first, line, last",
+    [
+        ("if (!bed) return;", "make(bed.size);", "return WHAT;"),
+        ("", "if (!bed) {\n    throw new Error('none');\n  }", "return [bed.size, WHAT];"),
+        ("", "bed = { size: 1 };", "return [bed.size, WHAT];"),
+        ("", "assertIt(bed);", "return [bed.size, WHAT];"),
+        (
+            "",
+            "const got = make();\n  if (!got.bed) {\n    throw new Error('none');\n  }",
+            "return [got.bed.size, WHAT];",
+        ),
+    ],
+)
+def test_what_typescript_learned_of_a_name_is_not_lost(first, line, last):
+    """In a function of its own it is a Bed or nothing again."""
+    text = TS + LET + twice(f"function NAME() {{\n  {first}\n  make(WHAT);\n  {line}\n  LINES\n  {last}\n}}", "1", "2")
+    after, done = once_js.merge(text, ".ts")
+    assert done and after.count(line) == 2, after
+
+
+@pytest.mark.parametrize(
+    "head, line, what",
+    [
+        ("", "// @ts-expect-error not a number\n  make('x');", ("", "")),
+        ("", "// eslint-disable-next-line no-console\n  make('x');", ("", "")),
+        ("function pick(x: 'a'): 1;\nfunction pick(x: 'b'): 2;\nfunction pick(x: string) {}\n", "pick('WHAT');", "ab"),
+        ("", "make.on('WHAT', log);", ("open", "shut")),
+    ],
+)
+def test_typescript_says_no_more_than_before(head, line, what):
+    text = TS + head + twice(f"function NAME() {{\n  {line}\n  LINES\n}}", *what)
+    after, _ = once_js.merge(text, ".ts")
+    assert sum(after.count(line.replace("WHAT", x)) for x in set(what)) == 2, after
+
+
+def test_what_waits_in_a_part_does_not_make_the_whole_wait():
+    text = TS + twice(
+        "function NAME() {\n  const a = {\n    async go(): Promise<Map<string, {}>> {\n      await make();\n    },\n  };\n  LINES\n}"
+    )
+    after, done = once_js.merge(text, ".ts")
+    assert done and "async function" not in after and "await make" in after, after
+
+
+BODY = "  go(x?: string) {\n" + LINES + "\n  }\n"
+
+
+@pytest.mark.parametrize(
+    "above, what",
+    [
+        ("@Garden({\n  size: 1,\n})\n", "export class One {\n" + BODY + BODY.replace("go", "went") + "}\n"),
+        ("@Garden\n@bed.Of(1)\n", "export class One {\n" + BODY + BODY.replace("go", "went") + "}\n"),
+        (
+            "// Waters it\nexport function go(x: string): void;\nexport function go(x: number): void;\n",
+            f"export function go(x: unknown) {{\n  if (x) {{\n{LINES}\n  }} else {{\n{LINES}\n  }}\n}}\n",
+        ),
+        ("/*\n  Two lines\n  of words\n*/\n", twice("function NAME() {\n  LINES\n}")),
+    ],
+)
+def test_the_new_function_stands_above_all_that_belongs_together(above, what):
+    after, done = once_js.merge(TS + above + what, ".ts")
+    assert done and after.startswith(TS + "function pushSteps() {"), after
+    assert above + what.split("\n")[0] in after
+
+
+@pytest.mark.parametrize("first", ["/** @jest-environment jsdom */", "// @ts-nocheck", "/* eslint-disable */"])
+def test_what_is_said_of_the_whole_file_stays_on_top(first):
+    text = f"{first}\n" + twice("export function NAME() {\n  LINES\n}").replace("log.", "console.log.")
+    after, done = once_js.merge(text, ".ts")
+    assert done and after.startswith(f"{first}\nfunction "), after
 
 
 def test_a_file_that_is_no_module_gets_no_new_name():

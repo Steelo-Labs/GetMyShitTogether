@@ -108,6 +108,7 @@ class Names:
         self.binds: list[
             tuple[str, int, int, bool]
         ] = []  # name, from which word to which it holds, and whether it is a var
+        self.bound: set[int] = set()  # the words where a name is made, and not only said
         self.keys: set[int] = set()  # words that only name a part of something: { a: 1 }
         self.inside: list[int] = []  # for each word: the bracket that it is in, or -1
         open_: list[int] = []
@@ -185,6 +186,7 @@ class Names:
     def bind(self, i: int, holds: tuple[int, int], var: bool = False) -> None:
         if self.is_name(i):
             self.binds.append((self.words[i], *holds, var))
+            self.bound.add(i)
 
     def pattern(self, i: int, holds: tuple[int, int], var: bool = False) -> int:
         """a, [a, b] or { a, b: c, ...d }. Gives the place after it."""
