@@ -63,6 +63,21 @@ def test_any_part_of_a_photo_is_found_whatever_its_shape(drive, seed):
 
 
 @needs
+@pytest.mark.parametrize("moved, found", [(0, True), (3, True), (40, False)])
+def test_a_part_that_was_laid_a_little_off_is_still_found(monkeypatch, moved, found):
+    """With few corners in common the lay is a pixel or two off on some computers."""
+    whole, real = scene(12), points._arranged
+
+    def off(a, b):
+        n, lay = real(a, b)
+        lay[:, 2] += moved
+        return n, lay
+
+    monkeypatch.setattr(points, "_arranged", off)
+    assert bool(lies(whole.crop((220, 140, 740, 500)), whole)) is found
+
+
+@needs
 def test_a_part_of_the_next_shot_is_not_the_same_photo(drive):
     """Two shots of one moment share nearly all of what is in them. Only the ball moved."""
 
