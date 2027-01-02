@@ -338,46 +338,6 @@ deleted file mode 100644
 -    </Animated.ScrollView>
 -  );
 -}
-diff --git a/apps/mobile/src/modules/ui/theme.constants.ts b/apps/mobile/src/modules/ui/theme.constants.ts
---- a/apps/mobile/src/modules/ui/theme.constants.ts
-+++ b/apps/mobile/src/modules/ui/theme.constants.ts
-@@ -3,7 +3,6 @@
-  * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
-  */
- 
--import { Platform } from 'react-native';
- 
- const lightColors = {
-   foreground: '#1c1a16',
-@@ -37,28 +36,3 @@
-   light: lightColors,
-   dark: darkColors,
- };
--
--export const Fonts = Platform.select({
--  ios: {
--    /** iOS `UIFontDescriptorSystemDesignDefault` */
--    sans: 'system-ui',
--    /** iOS `UIFontDescriptorSystemDesignSerif` */
--    serif: 'ui-serif',
--    /** iOS `UIFontDescriptorSystemDesignRounded` */
--    rounded: 'ui-rounded',
--    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
--    mono: 'ui-monospace',
--  },
--  default: {
--    sans: 'normal',
--    serif: 'serif',
--    rounded: 'normal',
--    mono: 'monospace',
--  },
--  web: {
--    sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
--    serif: "Georgia, 'Times New Roman', serif",
--    rounded: "'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif",
--    mono: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
--  },
--});
 diff --git a/apps/papra-client/src/locales/ca.dictionary.ts b/apps/papra-client/src/locales/ca.dictionary.ts
 --- a/apps/papra-client/src/locales/ca.dictionary.ts
 +++ b/apps/papra-client/src/locales/ca.dictionary.ts
@@ -1384,22 +1344,6 @@ diff --git a/apps/papra-server/src/modules/app/graceful-shutdown/graceful-shutdo
  
  export type ShutdownServices = ReturnType<typeof createGracefulShutdownService>;
  
-diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts
---- a/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts
-+++ b/apps/papra-server/src/modules/custom-properties/custom-properties.errors.ts
-@@ -16,12 +16,6 @@
- export const createCustomPropertyValueInvalidError = createErrorFactory({
-   message: 'The provided value is invalid for this property type.',
-   code: 'custom_property_value.invalid',
--  statusCode: 400,
--});
--
--export const createCustomPropertyTypeChangeNotAllowedError = createErrorFactory({
--  message: 'Changing the type of a custom property definition is not allowed.',
--  code: 'custom_property_definition.type_change_not_allowed',
-   statusCode: 400,
- });
- 
 diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts
 --- a/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts
 +++ b/apps/papra-server/src/modules/custom-properties/custom-properties.types.ts
@@ -1484,16 +1428,6 @@ diff --git a/apps/papra-server/src/modules/kv-store/drivers/libsql/libsql.kv-sto
  
  export function createKvStoreRepository({ db }: { db: Database }) {
    return injectArguments(
-diff --git a/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts b/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts
---- a/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts
-+++ b/apps/papra-server/src/modules/organizations/organization-settings/organization-settings.constants.ts
-@@ -1,6 +1 @@
--import { createPrefixedIdRegex } from '../../shared/random/ids.constants.models';
--
- export const ORGANIZATION_SETTINGS_ID_PREFIX = 'org_set';
--export const ORGANIZATION_SETTINGS_ID_REGEX = createPrefixedIdRegex({
--  prefix: ORGANIZATION_SETTINGS_ID_PREFIX,
--});
 diff --git a/apps/papra-server/src/modules/roles/roles.repository.ts b/apps/papra-server/src/modules/roles/roles.repository.ts
 --- a/apps/papra-server/src/modules/roles/roles.repository.ts
 +++ b/apps/papra-server/src/modules/roles/roles.repository.ts
@@ -1686,22 +1620,6 @@ diff --git a/apps/papra-server/src/modules/shared/types.ts b/apps/papra-server/s
    ArrayType extends readonly (infer ElementType)[] ? ElementType : never;
 -
 -export type EmptyRecord = Record<string, never>;
-diff --git a/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts b/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts
---- a/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts
-+++ b/apps/papra-server/src/modules/subscriptions/subscriptions.errors.ts
-@@ -3,12 +3,6 @@
- export const createOrganizationAlreadyHasSubscriptionError = createErrorFactory({
-   message: 'Organization already has an active subscription',
-   code: 'subscriptions.organization_already_has_subscription',
--  statusCode: 400,
--});
--
--export const createUserHasNoSubscriptionError = createErrorFactory({
--  message: 'User does not have an active subscription',
--  code: 'subscriptions.user_has_no_subscription',
-   statusCode: 400,
- });
- 
 diff --git a/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts b/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts
 --- a/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts
 +++ b/apps/papra-server/src/modules/tagging-rules/tagging-rules.types.ts
@@ -1723,28 +1641,6 @@ diff --git a/apps/papra-server/src/modules/tags/tags.types.ts b/apps/papra-serve
  export type Tag = Expand<typeof tagsTable.$inferSelect>;
 -
 -export type DbInsertableTag = Expand<typeof tagsTable.$inferInsert>;
-diff --git a/apps/papra-server/src/modules/users/users.errors.ts b/apps/papra-server/src/modules/users/users.errors.ts
---- a/apps/papra-server/src/modules/users/users.errors.ts
-+++ b/apps/papra-server/src/modules/users/users.errors.ts
-@@ -12,18 +12,6 @@
-   statusCode: 400,
- });
- 
--export const createCustomerIdNotFoundError = createErrorFactory({
--  message: 'Customer ID not found',
--  code: 'users.customer_id_not_found',
--  statusCode: 404,
--});
--
--export const createUserAccountCreationDisabledError = createErrorFactory({
--  message: 'User account creation is disabled',
--  code: 'users.create_account_disabled',
--  statusCode: 403,
--});
--
- export const createUserStillOwnsOrganizationsError = createErrorFactory({
-   message: 'User still owns organizations',
-   code: 'users.still_owns_organizations',
 diff --git a/apps/papra-server/src/modules/users/users.usecases.ts b/apps/papra-server/src/modules/users/users.usecases.ts
 --- a/apps/papra-server/src/modules/users/users.usecases.ts
 +++ b/apps/papra-server/src/modules/users/users.usecases.ts

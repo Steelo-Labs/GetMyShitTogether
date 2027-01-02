@@ -59,10 +59,10 @@ diff --git a/shynet/core/management/commands/registeradmin.py b/shynet/core/mana
 diff --git a/shynet/core/management/commands/startup_checks.py b/shynet/core/management/commands/startup_checks.py
 --- a/shynet/core/management/commands/startup_checks.py
 +++ b/shynet/core/management/commands/startup_checks.py
-@@ -1,13 +1,9 @@
+@@ -1,13 +1,8 @@
 -import traceback
 -import uuid
- 
+-
 -from django.conf import settings
  from django.contrib.sites.models import Site
  from django.core.exceptions import ImproperlyConfigured
@@ -78,10 +78,10 @@ diff --git a/shynet/core/management/commands/startup_checks.py b/shynet/core/man
 diff --git a/shynet/core/management/commands/whitelabel.py b/shynet/core/management/commands/whitelabel.py
 --- a/shynet/core/management/commands/whitelabel.py
 +++ b/shynet/core/management/commands/whitelabel.py
-@@ -1,12 +1,8 @@
+@@ -1,12 +1,7 @@
 -import traceback
 -import uuid
- 
+-
  from django.conf import settings
  from django.contrib.sites.models import Site
 -from django.core.management.base import BaseCommand, CommandError
