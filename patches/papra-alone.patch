@@ -1496,15 +1496,17 @@ diff --git a/apps/papra-server/src/migrations/migrations.repository.ts b/apps/pa
 -export async function deleteAllMigrations({ db }: { db: Database }) {
 -  await db.delete(migrationsTable);
 -}
-diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts b/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts
---- a/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts
-+++ b/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts
-@@ -3,6 +3,81 @@
- import { createServer } from '../../../app/server';
- import { createTestServerDependencies } from '../../../app/server.test-utils';
- import { overrideConfig } from '../../../config/config.test-utils';
+diff --git a/apps/papra-server/src/modules/admin/helpers/make-app2.ts b/apps/papra-server/src/modules/admin/helpers/make-app2.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/admin/helpers/make-app2.ts
+@@ -0,0 +1,17 @@
++import { createInMemoryDatabase } from '../../app/database/database.test-utils';
++import { createServer } from '../../app/server';
++import { createTestServerDependencies } from '../../app/server.test-utils';
++import { overrideConfig } from '../../config/config.test-utils';
 +
-+async function makeResponse(text: string) {
++export async function makeApp2() {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' }],
 +    userRoles: [{ userId: 'usr_admin', role: 'admin' }],
@@ -1514,16 +1516,18 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 +    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 +  );
 +
-+  const response = await app.request(
-+    text,
-+    { method: 'GET' },
-+    { loggedInUserId: 'usr_admin' },
-+  );
-+
-+  return { response };
++  return { app };
 +}
+diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts b/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts
+--- a/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts
++++ b/apps/papra-server/src/modules/admin/organizations/e2e/organizations.e2e.test.ts
+@@ -3,6 +3,63 @@
+ import { createServer } from '../../../app/server';
+ import { createTestServerDependencies } from '../../../app/server.test-utils';
+ import { overrideConfig } from '../../../config/config.test-utils';
++import { makeApp2 } from '../../helpers/make-app2';
 +
-+async function makeResponse2(text: string) {
++async function makeResponse(text: string) {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_regular', email: 'user@example.com' }],
 +    organizations: [{ id: 'org_123456789012345678901234', name: 'Test Organization' }],
@@ -1542,7 +1546,7 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 +  return { response };
 +}
 +
-+async function makeResponse3(text: '/api/admin/organizations/org_123456789012345678901234/members' | '/api/admin/organizations/org_123456789012345678901234/intake-emails' | '/api/admin/organizations/org_123456789012345678901234/webhooks' | '/api/admin/organizations/org_123456789012345678901234/stats') {
++async function makeResponse2(text: '/api/admin/organizations/org_123456789012345678901234/members' | '/api/admin/organizations/org_123456789012345678901234/intake-emails' | '/api/admin/organizations/org_123456789012345678901234/webhooks' | '/api/admin/organizations/org_123456789012345678901234/stats') {
 +  const { db } = await createInMemoryDatabase({
 +    organizations: [{ id: 'org_123456789012345678901234', name: 'Test Organization' }],
 +  });
@@ -1559,7 +1563,7 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 +  return { response };
 +}
 +
-+async function makeResponse4(text: '/api/admin/organizations/org_123456789012345678901234' | '/api/admin/organizations/org_123456789012345678901234/stats') {
++async function makeResponse3(text: '/api/admin/organizations/org_123456789012345678901234' | '/api/admin/organizations/org_123456789012345678901234/stats') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' }],
 +    userRoles: [{ userId: 'usr_admin', role: 'admin' }],
@@ -1581,7 +1585,7 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
  
  describe('admin organizations routes - permission protection', () => {
    describe('get /api/admin/organizations', () => {
-@@ -135,21 +210,7 @@
+@@ -135,21 +192,7 @@
  
    describe('get /api/admin/organizations/:organizationId', () => {
      test('when the user has the VIEW_USERS permission, the request succeeds and returns organization basic info', async () => {
@@ -1600,11 +1604,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        { method: 'GET' },
 -        { loggedInUserId: 'usr_admin' },
 -      );
-+      const { response } = await makeResponse4('/api/admin/organizations/org_123456789012345678901234');
++      const { response } = await makeResponse3('/api/admin/organizations/org_123456789012345678901234');
  
        expect(response.status).to.eql(200);
        const body = (await response.json()) as { organization: { id: string; name: string } };
-@@ -158,39 +219,13 @@
+@@ -158,14 +201,7 @@
      });
  
      test('when the organization does not exist, a 404 error is returned', async () => {
@@ -1616,15 +1620,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/organizations/org_999999999999999999999999',
--        { method: 'GET' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse('/api/admin/organizations/org_999999999999999999999999');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/organizations/org_999999999999999999999999',
+@@ -177,20 +213,7 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -1642,11 +1642,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        { method: 'GET' },
 -        { loggedInUserId: 'usr_regular' },
 -      );
-+      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234');
++      const { response } = await makeResponse('/api/admin/organizations/org_123456789012345678901234');
  
        expect(response.status).to.eql(401);
        expect(await response.json()).to.eql({
-@@ -256,56 +291,19 @@
+@@ -256,14 +279,7 @@
      });
  
      test('when the organization does not exist, a 404 error is returned', async () => {
@@ -1658,15 +1658,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/organizations/org_999999999999999999999999/members',
--        { method: 'GET' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse('/api/admin/organizations/org_999999999999999999999999/members');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/organizations/org_999999999999999999999999/members',
+@@ -275,37 +291,13 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -1701,17 +1697,17 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        '/api/admin/organizations/org_123456789012345678901234/members',
 -        { method: 'GET' },
 -      );
++      const { response } = await makeResponse('/api/admin/organizations/org_123456789012345678901234/members');
++
++      expect(response.status).to.eql(401);
++    });
++
++    test('when the user is not authenticated, a 401 error is returned', async () => {
 +      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234/members');
-+
-+      expect(response.status).to.eql(401);
-+    });
-+
-+    test('when the user is not authenticated, a 401 error is returned', async () => {
-+      const { response } = await makeResponse3('/api/admin/organizations/org_123456789012345678901234/members');
  
        expect(response.status).to.eql(401);
      });
-@@ -345,56 +343,19 @@
+@@ -345,14 +337,7 @@
      });
  
      test('when the organization does not exist, a 404 error is returned', async () => {
@@ -1723,15 +1719,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/organizations/org_999999999999999999999999/intake-emails',
--        { method: 'GET' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse('/api/admin/organizations/org_999999999999999999999999/intake-emails');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/organizations/org_999999999999999999999999/intake-emails',
+@@ -364,37 +349,13 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -1766,17 +1758,17 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        '/api/admin/organizations/org_123456789012345678901234/intake-emails',
 -        { method: 'GET' },
 -      );
++      const { response } = await makeResponse('/api/admin/organizations/org_123456789012345678901234/intake-emails');
++
++      expect(response.status).to.eql(401);
++    });
++
++    test('when the user is not authenticated, a 401 error is returned', async () => {
 +      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234/intake-emails');
-+
-+      expect(response.status).to.eql(401);
-+    });
-+
-+    test('when the user is not authenticated, a 401 error is returned', async () => {
-+      const { response } = await makeResponse3('/api/admin/organizations/org_123456789012345678901234/intake-emails');
  
        expect(response.status).to.eql(401);
      });
-@@ -435,56 +396,19 @@
+@@ -435,14 +396,7 @@
      });
  
      test('when the organization does not exist, a 404 error is returned', async () => {
@@ -1788,15 +1780,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/organizations/org_999999999999999999999999/webhooks',
--        { method: 'GET' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse('/api/admin/organizations/org_999999999999999999999999/webhooks');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/organizations/org_999999999999999999999999/webhooks',
+@@ -454,37 +408,13 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -1831,17 +1819,17 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        '/api/admin/organizations/org_123456789012345678901234/webhooks',
 -        { method: 'GET' },
 -      );
-+      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234/webhooks');
++      const { response } = await makeResponse('/api/admin/organizations/org_123456789012345678901234/webhooks');
 +
 +      expect(response.status).to.eql(401);
 +    });
 +
 +    test('when the user is not authenticated, a 401 error is returned', async () => {
-+      const { response } = await makeResponse3('/api/admin/organizations/org_123456789012345678901234/webhooks');
++      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234/webhooks');
  
        expect(response.status).to.eql(401);
      });
-@@ -492,21 +416,7 @@
+@@ -492,21 +422,7 @@
  
    describe('get /api/admin/organizations/:organizationId/stats', () => {
      test('when the user has the VIEW_USERS permission, the request succeeds and returns stats', async () => {
@@ -1860,11 +1848,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        { method: 'GET' },
 -        { loggedInUserId: 'usr_admin' },
 -      );
-+      const { response } = await makeResponse4('/api/admin/organizations/org_123456789012345678901234/stats');
++      const { response } = await makeResponse3('/api/admin/organizations/org_123456789012345678901234/stats');
  
        expect(response.status).to.eql(200);
        const body = (await response.json()) as {
-@@ -517,56 +427,19 @@
+@@ -517,14 +433,7 @@
      });
  
      test('when the organization does not exist, a 404 error is returned', async () => {
@@ -1876,15 +1864,11 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/organizations/org_999999999999999999999999/stats',
--        { method: 'GET' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse('/api/admin/organizations/org_999999999999999999999999/stats');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/organizations/org_999999999999999999999999/stats',
+@@ -536,37 +445,13 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -1919,13 +1903,13 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/e2e/organizations
 -        '/api/admin/organizations/org_123456789012345678901234/stats',
 -        { method: 'GET' },
 -      );
-+      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234/stats');
++      const { response } = await makeResponse('/api/admin/organizations/org_123456789012345678901234/stats');
 +
 +      expect(response.status).to.eql(401);
 +    });
 +
 +    test('when the user is not authenticated, a 401 error is returned', async () => {
-+      const { response } = await makeResponse3('/api/admin/organizations/org_123456789012345678901234/stats');
++      const { response } = await makeResponse2('/api/admin/organizations/org_123456789012345678901234/stats');
  
        expect(response.status).to.eql(401);
      });
@@ -2147,14 +2131,39 @@ diff --git a/apps/papra-server/src/modules/admin/organizations/organizations.use
      const softDeleteOrganization = buildAdminSoftDeleteOrganization({
        organizationsRepository: createOrganizationsRepository({ db }),
        subscriptionsRepository: createSubscriptionsRepository({ db }),
-diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts b/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts
---- a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts
-+++ b/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts
-@@ -10,17 +10,50 @@
-   createTestPlanEntitlementRegistry,
- } from '../../../plan-entitlements/plan-entitlements.test-utils';
- 
-+async function setUp() {
+diff --git a/apps/papra-server/src/modules/admin/users/e2e/helpers/set-up-app.ts b/apps/papra-server/src/modules/admin/users/e2e/helpers/set-up-app.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/admin/users/e2e/helpers/set-up-app.ts
+@@ -0,0 +1,20 @@
++import { createInMemoryDatabase } from '../../../../app/database/database.test-utils';
++import { createServer } from '../../../../app/server';
++import { createTestServerDependencies } from '../../../../app/server.test-utils';
++import { overrideConfig } from '../../../../config/config.test-utils';
++
++export async function setUpApp() {
++  const targetUserId = 'usr_123456789012345678901234';
++  const { db } = await createInMemoryDatabase({
++    users: [
++      { id: 'usr_regular', email: 'user@example.com' },
++      { id: targetUserId, email: 'target@example.com' },
++    ],
++  });
++
++  const { app } = createServer(
++    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
++  );
++
++  return { targetUserId, db, app } as const;
++}
+diff --git a/apps/papra-server/src/modules/admin/users/e2e/helpers/set-up-db.ts b/apps/papra-server/src/modules/admin/users/e2e/helpers/set-up-db.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/admin/users/e2e/helpers/set-up-db.ts
+@@ -0,0 +1,14 @@
++import { createInMemoryDatabase } from '../../../../app/database/database.test-utils';
++
++export async function setUpDb() {
 +  const targetUserId = 'usr_123456789012345678901234';
 +  const { db } = await createInMemoryDatabase({
 +    users: [
@@ -2166,8 +2175,18 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 +
 +  return { targetUserId, db } as const;
 +}
+diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts b/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts
+--- a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts
++++ b/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e.test.ts
+@@ -9,18 +9,41 @@
+   createTestPlanEntitlementDriver,
+   createTestPlanEntitlementRegistry,
+ } from '../../../plan-entitlements/plan-entitlements.test-utils';
++import { makeApp2 } from '../../helpers/make-app2';
++import { setUpApp } from './helpers/set-up-app';
++import { setUpDb } from './helpers/set-up-db';
 +
-+async function setUpApp() {
++async function setUp() {
 +  const targetUserId = 'usr_123456789012345678901234';
 +  const planEntitlementId = 'pla_ent_aaaaaaaaaaaaaaaaaaaaaaaa';
 +  const { db } = await createInMemoryDatabase({
@@ -2193,7 +2212,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 +
 +  return { targetUserId, planEntitlementId, db, app } as const;
 +}
-+
+ 
  describe('admin user plan entitlements routes', () => {
    describe('post /api/admin/users/:userId/plan-entitlements', () => {
      test('when the user has the MANAGE_PLAN_ENTITLEMENTS permission, the entitlement is granted with the admin source', async () => {
@@ -2205,11 +2224,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 -        ],
 -        userRoles: [{ userId: 'usr_admin', role: 'admin' }],
 -      });
-+      const { targetUserId, db } = await setUp();
++      const { targetUserId, db } = await setUpDb();
  
        const { app } = createServer(
          createTestServerDependencies({
-@@ -56,14 +89,7 @@
+@@ -56,14 +79,7 @@
      });
  
      test('when the user is not eligible for the entitlement, a 400 error is returned and no entitlement is created', async () => {
@@ -2221,11 +2240,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 -        ],
 -        userRoles: [{ userId: 'usr_admin', role: 'admin' }],
 -      });
-+      const { targetUserId, db } = await setUp();
++      const { targetUserId, db } = await setUpDb();
  
        const { app } = createServer(
          createTestServerDependencies({
-@@ -183,14 +209,7 @@
+@@ -183,14 +199,7 @@
      });
  
      test('when the entitlement type is unknown, a 400 error is returned', async () => {
@@ -2237,11 +2256,46 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 -        ],
 -        userRoles: [{ userId: 'usr_admin', role: 'admin' }],
 -      });
-+      const { targetUserId, db } = await setUp();
++      const { targetUserId, db } = await setUpDb();
  
        const { app } = createServer(
          createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
-@@ -282,28 +301,7 @@
+@@ -210,14 +219,7 @@
+     });
+ 
+     test('when the target user does not exist, a 404 error is returned', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' }],
+-        userRoles: [{ userId: 'usr_admin', role: 'admin' }],
+-      });
+-
+-      const { app } = createServer(
+-        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
+-      );
++      const { app } = await makeApp2();
+ 
+       const response = await app.request(
+         '/api/admin/users/usr_999999999999999999999999/plan-entitlements',
+@@ -233,17 +235,7 @@
+     });
+ 
+     test('when the user does not have the MANAGE_PLAN_ENTITLEMENTS permission, a 401 error is returned and no entitlement is created', async () => {
+-      const targetUserId = 'usr_123456789012345678901234';
+-      const { db } = await createInMemoryDatabase({
+-        users: [
+-          { id: 'usr_regular', email: 'user@example.com' },
+-          { id: targetUserId, email: 'target@example.com' },
+-        ],
+-      });
+-
+-      const { app } = createServer(
+-        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
+-      );
++      const { targetUserId, db, app } = await setUpApp();
+ 
+       const response = await app.request(
+         `/api/admin/users/${targetUserId}/plan-entitlements`,
+@@ -282,28 +274,7 @@
  
    describe('delete /api/admin/users/:userId/plan-entitlements/:planEntitlementId', () => {
      test('when the user has the MANAGE_PLAN_ENTITLEMENTS permission, the entitlement is deleted', async () => {
@@ -2267,11 +2321,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
-+      const { targetUserId, planEntitlementId, db, app } = await setUpApp();
++      const { targetUserId, planEntitlementId, db, app } = await setUp();
  
        const response = await app.request(
          `/api/admin/users/${targetUserId}/plan-entitlements/${planEntitlementId}`,
-@@ -362,14 +360,7 @@
+@@ -362,14 +333,7 @@
      });
  
      test('when the entitlement does not exist, a 404 error is returned', async () => {
@@ -2283,11 +2337,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 -        ],
 -        userRoles: [{ userId: 'usr_admin', role: 'admin' }],
 -      });
-+      const { targetUserId, db } = await setUp();
++      const { targetUserId, db } = await setUpDb();
  
        const { app } = createServer(
          createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
-@@ -422,28 +413,7 @@
+@@ -422,28 +386,7 @@
  
    describe('get /api/admin/users/:userId', () => {
      test('the user detail response includes the plan entitlements and the available entitlement types', async () => {
@@ -2313,17 +2367,21 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/plan-entitlements.e2e
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
-+      const { targetUserId, planEntitlementId, app } = await setUpApp();
++      const { targetUserId, planEntitlementId, app } = await setUp();
  
        const response = await app.request(
          `/api/admin/users/${targetUserId}`,
 diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts
 --- a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts
 +++ b/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts
-@@ -7,26 +7,85 @@
+@@ -6,27 +6,48 @@
+ import { overrideConfig } from '../../../config/config.test-utils';
  import { ORGANIZATION_ROLES } from '../../../organizations/organizations.constants';
  import { usersTable } from '../../../users/users.table';
- 
++import { makeApp2 } from '../../helpers/make-app2';
++import { setUpApp } from './helpers/set-up-app';
++import { setUpDb } from './helpers/set-up-db';
++
 +async function makeResponse(id: 'usr_regular' | 'usr_abcdefghijklmnopqrstuvwx', text: '/api/admin/users' | '/api/admin/users?search=admin' | '/api/admin/users?search=usr_abcdefghijklmnopqrstuvwx') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [
@@ -2346,47 +2404,6 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 +  return { response };
 +}
 +
-+async function setUp(method: 'GET' | 'DELETE') {
-+  const targetUserId = 'usr_123456789012345678901234';
-+  const { db } = await createInMemoryDatabase({
-+    users: [
-+      { id: 'usr_regular', email: 'user@example.com' },
-+      { id: targetUserId, email: 'target@example.com' },
-+    ],
-+  });
-+
-+  const { app } = createServer(
-+    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
-+  );
-+
-+  const response = await app.request(
-+    `/api/admin/users/${targetUserId}`,
-+    { method },
-+    { loggedInUserId: 'usr_regular' },
-+  );
-+
-+  return { targetUserId, db, response } as const;
-+}
-+
-+async function makeResponse2(method: 'GET' | 'DELETE') {
-+  const { db } = await createInMemoryDatabase({
-+    users: [{ id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' }],
-+    userRoles: [{ userId: 'usr_admin', role: 'admin' }],
-+  });
-+
-+  const { app } = createServer(
-+    createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
-+  );
-+
-+  const response = await app.request(
-+    '/api/admin/users/usr_999999999999999999999999',
-+    { method },
-+    { loggedInUserId: 'usr_admin' },
-+  );
-+
-+  return { response };
-+}
-+
 +async function makeApp(id: 'usr_regular' | 'usr_target', email: 'user@example.com' | 'target@example.com') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id, email }],
@@ -2398,7 +2415,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 +
 +  return { app };
 +}
-+
+ 
  describe('admin users routes - permission protection', () => {
    describe('get /api/admin/users', () => {
      test('when the user has the VIEW_USERS permission, the request succeeds', async () => {
@@ -2423,7 +2440,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
  
        expect(response.status).to.eql(200);
        const body = (await response.json()) as { users: unknown; totalCount: number };
-@@ -35,23 +94,7 @@
+@@ -35,23 +56,7 @@
      });
  
      test('when using search parameter, it filters by email', async () => {
@@ -2448,7 +2465,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
  
        expect(response.status).to.eql(200);
        const body = (await response.json()) as { users: { email: string }[]; totalCount: number };
-@@ -60,23 +103,7 @@
+@@ -60,23 +65,7 @@
      });
  
      test('when using search parameter with user ID, it returns exact match', async () => {
@@ -2473,7 +2490,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
  
        expect(response.status).to.eql(200);
        const body = (await response.json()) as { users: { id: string }[]; totalCount: number };
-@@ -85,13 +112,7 @@
+@@ -85,13 +74,7 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -2488,7 +2505,7 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
  
        const response = await app.request(
          '/api/admin/users',
-@@ -164,42 +185,13 @@
+@@ -164,14 +147,7 @@
      });
  
      test('when the user does not exist, a 404 error is returned', async () => {
@@ -2500,15 +2517,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/users/usr_999999999999999999999999',
--        { method: 'GET' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse2('GET');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/users/usr_999999999999999999999999',
+@@ -183,17 +159,7 @@
      });
  
      test('when the user does not have the VIEW_USERS permission, a 401 error is returned', async () => {
@@ -2523,17 +2536,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        `/api/admin/users/${targetUserId}`,
--        { method: 'GET' },
--        { loggedInUserId: 'usr_regular' },
--      );
-+      const { response } = await setUp('GET');
++      const { targetUserId, app } = await setUpApp();
  
-       expect(response.status).to.eql(401);
-       expect(await response.json()).to.eql({
-@@ -211,13 +203,7 @@
+       const response = await app.request(
+         `/api/admin/users/${targetUserId}`,
+@@ -211,13 +177,7 @@
      });
  
      test('when the user is not authenticated, a 401 error is returned', async () => {
@@ -2548,7 +2555,23 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
  
        const response = await app.request('/api/admin/users/usr_target', { method: 'GET' });
  
-@@ -324,42 +310,13 @@
+@@ -233,14 +193,7 @@
+ 
+   describe('delete /api/admin/users/:userId', () => {
+     test('when the user has the DELETE_USERS permission and the target has no owned organizations, the user is deleted', async () => {
+-      const targetUserId = 'usr_123456789012345678901234';
+-      const { db } = await createInMemoryDatabase({
+-        users: [
+-          { id: 'usr_admin', email: 'admin@example.com', name: 'Admin User' },
+-          { id: targetUserId, email: 'target@example.com', name: 'Target User' },
+-        ],
+-        userRoles: [{ userId: 'usr_admin', role: 'admin' }],
+-      });
++      const { targetUserId, db } = await setUpDb();
+ 
+       const { app } = createServer(
+         createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
+@@ -324,14 +277,7 @@
      });
  
      test('when the target user does not exist, a 404 error is returned', async () => {
@@ -2560,15 +2583,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        '/api/admin/users/usr_999999999999999999999999',
--        { method: 'DELETE' },
--        { loggedInUserId: 'usr_admin' },
--      );
-+      const { response } = await makeResponse2('DELETE');
++      const { app } = await makeApp2();
  
-       expect(response.status).to.eql(404);
+       const response = await app.request(
+         '/api/admin/users/usr_999999999999999999999999',
+@@ -343,17 +289,7 @@
      });
  
      test('when the user does not have the DELETE_USERS permission, a 401 error is returned', async () => {
@@ -2583,17 +2602,11 @@ diff --git a/apps/papra-server/src/modules/admin/users/e2e/users.e2e.test.ts b/a
 -      const { app } = createServer(
 -        createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }),
 -      );
--
--      const response = await app.request(
--        `/api/admin/users/${targetUserId}`,
--        { method: 'DELETE' },
--        { loggedInUserId: 'usr_regular' },
--      );
-+      const { targetUserId, db, response } = await setUp('DELETE');
++      const { targetUserId, db, app } = await setUpApp();
  
-       expect(response.status).to.eql(401);
-       expect(await response.json()).to.eql({
-@@ -374,13 +331,7 @@
+       const response = await app.request(
+         `/api/admin/users/${targetUserId}`,
+@@ -374,13 +310,7 @@
      });
  
      test('when the user is not authenticated, a 401 error is returned', async () => {
@@ -2620,41 +2633,59 @@ diff --git a/apps/papra-server/src/modules/ai/ai.type.ts b/apps/papra-server/src
  export type ModelUsage = {
    inputTokens: number;
    outputTokens: number;
+diff --git a/apps/papra-server/src/modules/api-keys/e2e/create-document-with-api-key.e2e.test.ts b/apps/papra-server/src/modules/api-keys/e2e/create-document-with-api-key.e2e.test.ts
+--- a/apps/papra-server/src/modules/api-keys/e2e/create-document-with-api-key.e2e.test.ts
++++ b/apps/papra-server/src/modules/api-keys/e2e/create-document-with-api-key.e2e.test.ts
+@@ -1,36 +1,10 @@
+ import type { Document } from '../../documents/documents.types';
+ import { describe, expect, test } from 'vitest';
+-import { createInMemoryDatabase } from '../../app/database/database.test-utils';
+-import { createServer } from '../../app/server';
+-import { createTestServerDependencies } from '../../app/server.test-utils';
+-import { overrideConfig } from '../../config/config.test-utils';
+-import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
++import { makeApp } from '../../shared/make-app';
+ 
+ describe('api-key e2e', () => {
+   test('one can create a document using an api key', async () => {
+-    const { db } = await createInMemoryDatabase({
+-      users: [{ id: 'usr_111111111111111111111111', email: 'user@example.com' }],
+-      organizations: [{ id: 'org_222222222222222222222222', name: 'Org 1' }],
+-      organizationMembers: [
+-        {
+-          organizationId: 'org_222222222222222222222222',
+-          userId: 'usr_111111111111111111111111',
+-          role: ORGANIZATION_ROLES.OWNER,
+-        },
+-      ],
+-    });
+-
+-    const { app } = createServer(
+-      createTestServerDependencies({
+-        db,
+-        config: overrideConfig({
+-          env: 'test',
+-          documentsStorage: {
+-            driver: 'in-memory',
+-          },
+-        }),
+-      }),
+-    );
++    const { app } = await makeApp();
+ 
+     const createApiKeyResponse = await app.request(
+       '/api/api-keys',
 diff --git a/apps/papra-server/src/modules/api-keys/e2e/current-api-key.e2e.test.ts b/apps/papra-server/src/modules/api-keys/e2e/current-api-key.e2e.test.ts
 --- a/apps/papra-server/src/modules/api-keys/e2e/current-api-key.e2e.test.ts
 +++ b/apps/papra-server/src/modules/api-keys/e2e/current-api-key.e2e.test.ts
-@@ -6,32 +6,38 @@
- import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
+@@ -3,35 +3,13 @@
+ import { createServer } from '../../app/server';
+ import { createTestServerDependencies } from '../../app/server.test-utils';
+ import { overrideConfig } from '../../config/config.test-utils';
+-import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
  import { API_KEY_ID_PREFIX, API_KEY_TOKEN_LENGTH } from '../api-keys.constants';
++import { makeApp } from '../../shared/make-app';
  
-+async function makeApp() {
-+  const { db } = await createInMemoryDatabase({
-+    users: [{ id: 'usr_111111111111111111111111', email: 'user@example.com' }],
-+    organizations: [{ id: 'org_222222222222222222222222', name: 'Org 1' }],
-+    organizationMembers: [
-+      {
-+        organizationId: 'org_222222222222222222222222',
-+        userId: 'usr_111111111111111111111111',
-+        role: ORGANIZATION_ROLES.OWNER,
-+      },
-+    ],
-+  });
-+
-+  const { app } = createServer(
-+    createTestServerDependencies({
-+      db,
-+      config: overrideConfig({
-+        env: 'test',
-+        documentsStorage: {
-+          driver: 'in-memory',
-+        },
-+      }),
-+    }),
-+  );
-+
-+  return { app };
-+}
-+
  describe('api-key e2e', () => {
    describe('get /api/api-keys/current', () => {
      test('when using an api key, one can request the /api/api-keys/current route to check that the api key is valid', async () => {
@@ -2685,7 +2716,7 @@ diff --git a/apps/papra-server/src/modules/api-keys/e2e/current-api-key.e2e.test
  
        const createApiKeyResponse = await app.request(
          '/api/api-keys',
-@@ -73,29 +79,7 @@
+@@ -73,29 +51,7 @@
      });
  
      test('when not using an api key, requesting the /api/api-keys/current route returns an error', async () => {
@@ -3034,35 +3065,14 @@ diff --git a/apps/papra-server/src/modules/app/middlewares/timeout.middleware.te
 diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.repository.test.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.repository.test.ts
 --- a/apps/papra-server/src/modules/custom-properties/custom-properties.repository.test.ts
 +++ b/apps/papra-server/src/modules/custom-properties/custom-properties.repository.test.ts
-@@ -4,29 +4,35 @@
+@@ -1,30 +1,13 @@
+ import { describe, expect, test } from 'vitest';
+-import { createInMemoryDatabase } from '../app/database/database.test-utils';
+ import { CUSTOM_PROPERTY_TYPES } from './custom-properties.constants';
  import { createCustomPropertyDefinitionAlreadyExistsError } from './custom-properties.errors';
  import { createCustomPropertiesRepository } from './custom-properties.repository';
++import { setUp } from './helpers/set-up';
  
-+async function setUp() {
-+  const orgId = 'org_111111111111111111111111';
-+  const docId = 'doc_111111111111111111111111';
-+
-+  const { db } = await createInMemoryDatabase({
-+    organizations: [{ id: orgId, name: 'Test Org' }],
-+    documents: [
-+      {
-+        id: docId,
-+        organizationId: orgId,
-+        name: 'test.pdf',
-+        originalName: 'test.pdf',
-+        mimeType: 'application/pdf',
-+        originalSha256Hash: 'abc',
-+        originalSize: 100,
-+        originalStorageKey: 'key',
-+      },
-+    ],
-+  });
-+
-+  const repository = createCustomPropertiesRepository({ db });
-+
-+  return { orgId, repository } as const;
-+}
-+
  describe('custom-properties repository', () => {
    describe('property definitions', () => {
      test('can create and retrieve a property definition', async () => {
@@ -3084,13 +3094,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: created } = await repository.createPropertyDefinition({
-         definition: {
-@@ -47,26 +53,7 @@
+       const repository = createCustomPropertiesRepository({ db });
+ 
+@@ -47,24 +30,7 @@
      });
  
      test('can get a single property definition by ID', async () => {
@@ -3112,13 +3120,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: created } = await repository.createPropertyDefinition({
-         definition: { organizationId: orgId, name: 'Amount', type: CUSTOM_PROPERTY_TYPES.NUMBER },
-@@ -80,26 +67,7 @@
+       const repository = createCustomPropertiesRepository({ db });
+ 
+@@ -80,24 +46,7 @@
      });
  
      test('returns undefined for non-existent definition', async () => {
@@ -3140,13 +3146,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { definition } = await repository.getPropertyDefinitionById({
-         propertyDefinitionId: 'cpd_nonexistent000000000000',
-@@ -109,26 +77,7 @@
+       const repository = createCustomPropertiesRepository({ db });
+ 
+@@ -109,24 +58,7 @@
      });
  
      test('can count property definitions', async () => {
@@ -3168,13 +3172,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       await repository.createPropertyDefinition({
-         definition: { organizationId: orgId, name: 'A', type: CUSTOM_PROPERTY_TYPES.TEXT },
-@@ -144,26 +93,7 @@
+       const repository = createCustomPropertiesRepository({ db });
+ 
+@@ -144,24 +76,7 @@
      });
  
      test('can update a property definition', async () => {
@@ -3196,13 +3198,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: created } = await repository.createPropertyDefinition({
-         definition: { organizationId: orgId, name: 'Old Name', type: CUSTOM_PROPERTY_TYPES.TEXT },
-@@ -179,26 +109,7 @@
+       const repository = createCustomPropertiesRepository({ db });
+ 
+@@ -179,24 +94,7 @@
      });
  
      test('can delete a property definition', async () => {
@@ -3224,13 +3224,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: created } = await repository.createPropertyDefinition({
-         definition: { organizationId: orgId, name: 'To Delete', type: CUSTOM_PROPERTY_TYPES.TEXT },
-@@ -216,26 +127,7 @@
+       const repository = createCustomPropertiesRepository({ db });
+ 
+@@ -216,24 +114,7 @@
      });
  
      test('throws on duplicate name within organization', async () => {
@@ -3252,12 +3250,10 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.r
 -          },
 -        ],
 -      });
--
--      const repository = createCustomPropertiesRepository({ db });
-+      const { orgId, repository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       await repository.createPropertyDefinition({
-         definition: { organizationId: orgId, name: 'Unique', type: CUSTOM_PROPERTY_TYPES.TEXT },
+       const repository = createCustomPropertiesRepository({ db });
+ 
 diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.table.test.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.table.test.ts
 --- a/apps/papra-server/src/modules/custom-properties/custom-properties.table.test.ts
 +++ b/apps/papra-server/src/modules/custom-properties/custom-properties.table.test.ts
@@ -3381,36 +3377,18 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.t
 diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.usecases.test.ts b/apps/papra-server/src/modules/custom-properties/custom-properties.usecases.test.ts
 --- a/apps/papra-server/src/modules/custom-properties/custom-properties.usecases.test.ts
 +++ b/apps/papra-server/src/modules/custom-properties/custom-properties.usecases.test.ts
-@@ -15,30 +15,36 @@
+@@ -1,5 +1,4 @@
+ import { describe, expect, test } from 'vitest';
+-import { createInMemoryDatabase } from '../app/database/database.test-utils';
+ import { overrideConfig } from '../config/config.test-utils';
+ import { createDocumentsRepository } from '../documents/documents.repository';
+ import { createOrganizationsRepository } from '../organizations/organizations.repository';
+@@ -14,28 +13,12 @@
+   updatePropertyDefinition,
  } from './custom-properties.usecases';
  import { createCustomPropertiesOptionsRepository } from './options/custom-properties-options.repository';
++import { setUp } from './helpers/set-up';
  
-+async function setUp() {
-+  const orgId = 'org_111111111111111111111111';
-+  const docId = 'doc_111111111111111111111111';
-+
-+  const { db } = await createInMemoryDatabase({
-+    organizations: [{ id: orgId, name: 'Test Org' }],
-+    documents: [
-+      {
-+        id: docId,
-+        organizationId: orgId,
-+        name: 'test.pdf',
-+        originalName: 'test.pdf',
-+        mimeType: 'application/pdf',
-+        originalSha256Hash: 'abc',
-+        originalSize: 100,
-+        originalStorageKey: 'key',
-+      },
-+    ],
-+  });
-+
-+  const customPropertiesRepository = createCustomPropertiesRepository({ db });
-+  const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+
-+  return { orgId, docId, db, customPropertiesRepository, customPropertiesOptionsRepository } as const;
-+}
-+
  describe('custom-properties usecases', () => {
    describe('createPropertyDefinition', () => {
      test('creates a property definition successfully', async () => {
@@ -3432,14 +3410,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: definition } = await createPropertyDefinition({
-         organizationId: orgId,
-@@ -52,27 +58,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -52,24 +35,7 @@
      });
  
      test('enforces organization limit', async () => {
@@ -3461,14 +3436,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const config = overrideConfig({
-         customProperties: {
-@@ -111,27 +97,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -111,24 +77,7 @@
  
    describe('updatePropertyDefinition', () => {
      test('updates a property definition', async () => {
@@ -3490,14 +3462,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: created } = await createPropertyDefinition({
-         organizationId: orgId,
-@@ -153,27 +119,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -153,24 +102,7 @@
      });
  
      test('throws when definition does not exist', async () => {
@@ -3519,14 +3488,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       await expect(
-         updatePropertyDefinition({
-@@ -189,27 +135,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -189,24 +121,7 @@
  
    describe('deletePropertyDefinition', () => {
      test('deletes a property definition', async () => {
@@ -3548,14 +3514,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
++      const { orgId, db } = await setUp();
  
-       const { propertyDefinition: created } = await createPropertyDefinition({
-         organizationId: orgId,
-@@ -237,27 +163,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -237,24 +152,7 @@
  
    describe('setDocumentCustomPropertyValue', () => {
      test('sets a text value on a document', async () => {
@@ -3577,14 +3540,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, docId, db, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
-       const organizationsRepository = createOrganizationsRepository({ db });
-       const documentsRepository = createDocumentsRepository({ db });
++      const { orgId, docId, db } = await setUp();
  
-@@ -288,27 +194,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -288,24 +186,7 @@
      });
  
      test('rejects invalid select option ID', async () => {
@@ -3606,14 +3566,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, docId, db, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
-       const organizationsRepository = createOrganizationsRepository({ db });
-       const documentsRepository = createDocumentsRepository({ db });
++      const { orgId, docId, db } = await setUp();
  
-@@ -335,27 +221,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -335,24 +216,7 @@
      });
  
      test('rejects invalid value type', async () => {
@@ -3635,14 +3592,11 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, docId, db, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
-       const organizationsRepository = createOrganizationsRepository({ db });
-       const documentsRepository = createDocumentsRepository({ db });
++      const { orgId, docId, db } = await setUp();
  
-@@ -384,27 +250,7 @@
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
+@@ -384,24 +248,7 @@
  
    describe('deleteDocumentCustomPropertyValue', () => {
      test('removes a value from a document', async () => {
@@ -3664,13 +3618,10 @@ diff --git a/apps/papra-server/src/modules/custom-properties/custom-properties.u
 -          },
 -        ],
 -      });
--
--      const customPropertiesRepository = createCustomPropertiesRepository({ db });
--      const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
-+      const { orgId, docId, db, customPropertiesRepository, customPropertiesOptionsRepository } = await setUp();
-       const organizationsRepository = createOrganizationsRepository({ db });
-       const documentsRepository = createDocumentsRepository({ db });
++      const { orgId, docId, db } = await setUp();
  
+       const customPropertiesRepository = createCustomPropertiesRepository({ db });
+       const customPropertiesOptionsRepository = createCustomPropertiesOptionsRepository({ db });
 diff --git a/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts b/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts
 --- a/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts
 +++ b/apps/papra-server/src/modules/custom-properties/e2e/custom-properties-definitions.e2e.test.ts
@@ -3857,6 +3808,35 @@ diff --git a/apps/papra-server/src/modules/custom-properties/e2e/documents-custo
  
        await app.request(
          `/api/organizations/${ORG_ID}/documents/${DOC_ID}/custom-properties/${propertyDefinition.id}`,
+diff --git a/apps/papra-server/src/modules/custom-properties/helpers/set-up.ts b/apps/papra-server/src/modules/custom-properties/helpers/set-up.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/custom-properties/helpers/set-up.ts
+@@ -0,0 +1,24 @@
++import { createInMemoryDatabase } from '../../app/database/database.test-utils';
++
++export async function setUp() {
++  const orgId = 'org_111111111111111111111111';
++  const docId = 'doc_111111111111111111111111';
++
++  const { db } = await createInMemoryDatabase({
++    organizations: [{ id: orgId, name: 'Test Org' }],
++    documents: [
++      {
++        id: docId,
++        organizationId: orgId,
++        name: 'test.pdf',
++        originalName: 'test.pdf',
++        mimeType: 'application/pdf',
++        originalSha256Hash: 'abc',
++        originalSize: 100,
++        originalStorageKey: 'key',
++      },
++    ],
++  });
++
++  return { orgId, docId, db } as const;
++}
 diff --git a/apps/papra-server/src/modules/custom-properties/options/custom-properties-options.repository.test.ts b/apps/papra-server/src/modules/custom-properties/options/custom-properties-options.repository.test.ts
 --- a/apps/papra-server/src/modules/custom-properties/options/custom-properties-options.repository.test.ts
 +++ b/apps/papra-server/src/modules/custom-properties/options/custom-properties-options.repository.test.ts
@@ -5203,6 +5183,44 @@ diff --git a/apps/papra-server/src/modules/documents/documents-batch/documents-b
  
        const documentsRepository = createDocumentsRepository({ db });
        const { services } = createStubSearchServices();
+diff --git a/apps/papra-server/src/modules/documents/documents.repository.test.ts b/apps/papra-server/src/modules/documents/documents.repository.test.ts
+--- a/apps/papra-server/src/modules/documents/documents.repository.test.ts
++++ b/apps/papra-server/src/modules/documents/documents.repository.test.ts
+@@ -5,17 +5,12 @@
+ import { createDocumentAlreadyExistsError } from './documents.errors';
+ import { createDocumentsRepository } from './documents.repository';
+ import { documentsTable } from './documents.table';
++import { makeDb } from '../shared/make-db';
+ 
+ describe('documents repository', () => {
+   describe('crud operations on document collection', () => {
+     test('a document can be created, retrieved, and soft deleted', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'user-1', email: 'user-1@example.com' }],
+-        organizations: [{ id: 'organization-1', name: 'Organization 1' }],
+-        organizationMembers: [
+-          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
+-        ],
+-      });
++      const { db } = await makeDb();
+ 
+       const documentsRepository = createDocumentsRepository({ db });
+ 
+@@ -219,13 +214,7 @@
+     });
+ 
+     test('returns 0 count and size when no documents are present', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'user-1', email: 'user-1@example.com' }],
+-        organizations: [{ id: 'organization-1', name: 'Organization 1' }],
+-        organizationMembers: [
+-          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
+-        ],
+-      });
++      const { db } = await makeDb();
+ 
+       const documentsRepository = createDocumentsRepository({ db });
+ 
 diff --git a/apps/papra-server/src/modules/documents/documents.services.ts b/apps/papra-server/src/modules/documents/documents.services.ts
 deleted file mode 100644
 --- a/apps/papra-server/src/modules/documents/documents.services.ts
@@ -5218,34 +5236,13 @@ deleted file mode 100644
 diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts b/apps/papra-server/src/modules/documents/documents.usecases.test.ts
 --- a/apps/papra-server/src/modules/documents/documents.usecases.test.ts
 +++ b/apps/papra-server/src/modules/documents/documents.usecases.test.ts
-@@ -34,28 +34,109 @@
+@@ -33,29 +33,88 @@
+ } from './documents.usecases';
  import { createStorageService } from '../storage/storage.services';
  import { createInMemoryStorageService } from '../storage/storage.test-utils';
- 
-+async function makeDb() {
-+  const { db } = await createInMemoryDatabase({
-+    users: [{ id: 'user-1', email: 'user-1@example.com' }],
-+    organizations: [{ id: 'organization-1', name: 'Organization 1' }],
-+    organizationMembers: [
-+      { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
-+    ],
-+  });
-+
-+  return { db };
-+}
++import { makeDb } from '../shared/make-db';
 +
 +async function setUp() {
-+  const { db } = await makeDb();
-+
-+  const config = overrideConfig({
-+    organizationPlans: { isFreePlanUnlimited: true },
-+    documentsStorage: { driver: 'in-memory' },
-+  });
-+
-+  return { db, config };
-+}
-+
-+async function setUpDocumentsRepository() {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'user-1', email: 'user-1@example.com' }],
 +    organizations: [{ id: 'organization-1', name: 'Organization 1' }],
@@ -5296,7 +5293,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 +  return { db, documentsStorageService, createDocument };
 +}
 +
-+async function setUpDocumentsRepository2() {
++async function setUpDocumentsRepository() {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'user-1', email: 'user-1@example.com' }],
 +    organizations: [{ id: 'organization-1', name: 'Organization 1' }],
@@ -5320,7 +5317,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 +
 +  return { db, documentsRepository };
 +}
-+
+ 
  describe('documents usecases', () => {
    describe('createDocument', () => {
      test('new uploads use the current organization name while older uploads retain their keys', async () => {
@@ -5347,7 +5344,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
  
        const { document: firstDocument } = await createDocument({
          fileStream: createReadableStream({ content: 'First upload' }),
-@@ -93,26 +174,7 @@
+@@ -93,26 +152,7 @@
      });
  
      test('a new document key uses its persisted creation timestamp and the missing-date fallback', async () => {
@@ -5375,7 +5372,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
  
        const { document } = await createDocument({
          fileStream: createReadableStream({ content: 'Hello, world!' }),
-@@ -129,18 +191,7 @@
+@@ -129,13 +169,7 @@
  
      test('creating a document save the file to the storage and registers a record in the db', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5386,16 +5383,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -        ],
 -      });
--
--      const config = overrideConfig({
--        organizationPlans: { isFreePlanUnlimited: true },
--        documentsStorage: { driver: 'in-memory' },
--      });
-+      const { db, config } = await setUp();
-       const documentsStorageService = createStorageService({
-         storageConfig: config.documentsStorage,
-         encryptionOptions: {
-@@ -199,18 +250,7 @@
++      const { db } = await makeDb();
+ 
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
+@@ -199,13 +233,7 @@
  
      test('in the same organization, we should not be able to have two documents with the same content, an error is raised if the document already exists', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5406,16 +5398,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -        ],
 -      });
--
--      const config = overrideConfig({
--        organizationPlans: { isFreePlanUnlimited: true },
--        documentsStorage: { driver: 'in-memory' },
--      });
-+      const { db, config } = await setUp();
++      const { db } = await makeDb();
  
-       const documentsStorageService = createStorageService({
-         storageConfig: config.documentsStorage,
-@@ -400,18 +440,7 @@
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
+@@ -400,13 +428,7 @@
  
      test('when restoring a deleted document via duplicate upload, the optimistically saved new file should be cleaned up to prevent orphan files', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5426,16 +5413,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -        ],
 -      });
--
--      const config = overrideConfig({
--        organizationPlans: { isFreePlanUnlimited: true },
--        documentsStorage: { driver: 'in-memory' },
--      });
-+      const { db, config } = await setUp();
-       const documentsRepository = createDocumentsRepository({ db });
-       const inMemoryDocumentsStorageService = createInMemoryStorageService();
++      const { db } = await makeDb();
  
-@@ -478,18 +507,7 @@
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
+@@ -478,13 +500,7 @@
  
      test('when there is an issue when inserting the document in the db, the file should not be saved in the storage', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5446,16 +5428,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -        ],
 -      });
--
--      const config = overrideConfig({
--        organizationPlans: { isFreePlanUnlimited: true },
--        documentsStorage: { driver: 'in-memory' },
--      });
-+      const { db, config } = await setUp();
++      const { db } = await makeDb();
  
-       const documentsRepository = createDocumentsRepository({ db });
-       const documentsStorageService = createStorageService({
-@@ -539,13 +557,7 @@
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
+@@ -539,13 +555,7 @@
  
      test('if the document size exceeds the organization storage limit, an error is thrown and nothing is saved in the db', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5470,7 +5447,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
  
        const inMemoryDocumentsStorageService = createInMemoryStorageService();
  
-@@ -588,13 +600,7 @@
+@@ -588,13 +598,7 @@
  
      test('when on the verge of reaching the organization storage limit, if multiple documents, with the sum of the size exceeding the limit, are uploaded at the same time, the quota is not exceeded and only the first to be inserted is saved', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5485,7 +5462,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
  
        // Quota is 100 bytes
        // Upload file-1.txt (60 bytes) ------####################---->
-@@ -670,13 +676,7 @@
+@@ -670,13 +674,7 @@
  
      test('when a document is created that exceeds the file size limit, an error is thrown and nothing is saved in the db', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5500,7 +5477,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
  
        const inMemoryDocumentsStorageService = createInMemoryStorageService();
  
-@@ -720,13 +720,7 @@
+@@ -720,13 +718,7 @@
  
      test('when a document is added, a "document.created" event is triggered', async () => {
        const taskServices = createInMemoryTaskServices();
@@ -5515,7 +5492,7 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
  
        const config = overrideConfig({
          organizationPlans: { isFreePlanUnlimited: true },
-@@ -771,18 +765,7 @@
+@@ -771,13 +763,7 @@
  
    describe('extractAndSaveDocumentFileContent', () => {
      test('given a stored document, its content is extracted and saved in the db', async () => {
@@ -5526,16 +5503,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -        ],
 -      });
--
--      const config = overrideConfig({
--        organizationPlans: { isFreePlanUnlimited: true },
--        documentsStorage: { driver: 'in-memory' },
--      });
-+      const { db, config } = await setUp();
++      const { db } = await makeDb();
  
-       const documentsRepository = createDocumentsRepository({ db });
-       const documentsStorageService = createStorageService({
-@@ -836,18 +819,7 @@
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
+@@ -836,13 +822,7 @@
      });
  
      test('a document.updated event is emitted when the document content is extracted and saved', async () => {
@@ -5546,16 +5518,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -        ],
 -      });
--
--      const config = overrideConfig({
--        organizationPlans: { isFreePlanUnlimited: true },
--        documentsStorage: { driver: 'in-memory' },
--      });
-+      const { db, config } = await setUp();
++      const { db } = await makeDb();
  
-       const documentsRepository = createDocumentsRepository({ db });
-       const documentsStorageService = createStorageService({
-@@ -900,26 +872,7 @@
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
+@@ -900,26 +880,7 @@
  
    describe('trashDocument', () => {
      test('users can soft delete a document by moving it to the trash', async () => {
@@ -5579,11 +5546,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -      });
 -
 -      const documentsRepository = createDocumentsRepository({ db });
-+      const { db, documentsRepository } = await setUpDocumentsRepository2();
++      const { db, documentsRepository } = await setUpDocumentsRepository();
  
        await trashDocument({
          documentId: 'document-1',
-@@ -941,26 +894,7 @@
+@@ -941,26 +902,7 @@
      });
  
      test('when a document is trashed, a "documents.trashed" event is triggered', async () => {
@@ -5607,11 +5574,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -      });
 -
 -      const documentsRepository = createDocumentsRepository({ db });
-+      const { documentsRepository } = await setUpDocumentsRepository2();
++      const { documentsRepository } = await setUpDocumentsRepository();
        const eventServices = createTestEventServices();
  
        await trashDocument({
-@@ -987,28 +921,7 @@
+@@ -987,28 +929,7 @@
  
    describe('restoreDocument', () => {
      test('users can restore a document from the trash, the document is no longer marked as deleted and the deletedBy and deletedAt fields are cleared', async () => {
@@ -5637,11 +5604,11 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -      });
 -
 -      const documentsRepository = createDocumentsRepository({ db });
-+      const { db, documentsRepository } = await setUpDocumentsRepository();
++      const { db, documentsRepository } = await setUp();
  
        await restoreDocument({
          documentId: 'document-1',
-@@ -1031,28 +944,7 @@
+@@ -1031,28 +952,7 @@
      });
  
      test('when a document is restored, a "document.restored" event is triggered', async () => {
@@ -5667,45 +5634,19 @@ diff --git a/apps/papra-server/src/modules/documents/documents.usecases.test.ts 
 -      });
 -
 -      const documentsRepository = createDocumentsRepository({ db });
-+      const { documentsRepository } = await setUpDocumentsRepository();
++      const { documentsRepository } = await setUp();
        const eventServices = createTestEventServices();
  
        await restoreDocument({
 diff --git a/apps/papra-server/src/modules/documents/e2e/upload-documents.e2e.test.ts b/apps/papra-server/src/modules/documents/e2e/upload-documents.e2e.test.ts
 --- a/apps/papra-server/src/modules/documents/e2e/upload-documents.e2e.test.ts
 +++ b/apps/papra-server/src/modules/documents/e2e/upload-documents.e2e.test.ts
-@@ -9,32 +9,38 @@
+@@ -8,33 +8,12 @@
+ import { PLAN_IDS } from '../../plans/plans.constants';
  import { documentsTable } from '../documents.table';
  import { createInMemoryStorageService } from '../../storage/storage.test-utils';
++import { makeApp } from '../../shared/make-app';
  
-+async function makeApp() {
-+  const { db } = await createInMemoryDatabase({
-+    users: [{ id: 'usr_111111111111111111111111', email: 'user@example.com' }],
-+    organizations: [{ id: 'org_222222222222222222222222', name: 'Org 1' }],
-+    organizationMembers: [
-+      {
-+        organizationId: 'org_222222222222222222222222',
-+        userId: 'usr_111111111111111111111111',
-+        role: ORGANIZATION_ROLES.OWNER,
-+      },
-+    ],
-+  });
-+
-+  const { app } = createServer(
-+    createTestServerDependencies({
-+      db,
-+      config: overrideConfig({
-+        env: 'test',
-+        documentsStorage: {
-+          driver: 'in-memory',
-+        },
-+      }),
-+    }),
-+  );
-+
-+  return { app };
-+}
-+
  describe('documents e2e', () => {
    describe('document upload', () => {
      test('upload and retrieve a document', async () => {
@@ -5736,7 +5677,7 @@ diff --git a/apps/papra-server/src/modules/documents/e2e/upload-documents.e2e.te
  
        const formData = new FormData();
        formData.append(
-@@ -209,29 +215,7 @@
+@@ -209,29 +188,7 @@
  
      // https://github.com/papra-hq/papra/issues/519
      test('uploading documents with various UTF-8 characters in filenames', async () => {
@@ -5767,6 +5708,40 @@ diff --git a/apps/papra-server/src/modules/documents/e2e/upload-documents.e2e.te
  
        // Various UTF-8 characters that cause encoding issues
        const testCases = [
+diff --git a/apps/papra-server/src/modules/documents/events/activity-log.document-created.test.ts b/apps/papra-server/src/modules/documents/events/activity-log.document-created.test.ts
+--- a/apps/papra-server/src/modules/documents/events/activity-log.document-created.test.ts
++++ b/apps/papra-server/src/modules/documents/events/activity-log.document-created.test.ts
+@@ -1,9 +1,7 @@
+ import { createNoopLogger } from '@crowlog/logger';
+ import { describe, expect, test } from 'vitest';
+-import { createInMemoryDatabase } from '../../app/database/database.test-utils';
+ import { createEventServices } from '../../app/events/events.services';
+ import { overrideConfig } from '../../config/config.test-utils';
+-import { ORGANIZATION_ROLES } from '../../organizations/organizations.constants';
+ import { nextTick } from '../../shared/async/defer.test-utils';
+ import { createDeterministicIdGenerator } from '../../shared/random/ids';
+ import { createReadableStream } from '../../shared/streams/readable-stream';
+@@ -12,18 +10,13 @@
+ import { createDocumentCreationUsecase } from '../documents.usecases';
+ import { createInMemoryStorageService } from '../../storage/storage.test-utils';
+ import { registerInsertActivityLogOnDocumentCreatedHandler } from './activity-log.document-created';
++import { makeDb } from '../../shared/make-db';
+ 
+ describe('activity-log document-created', () => {
+   describe('registerInsertActivityLogOnDocumentCreatedHandler', () => {
+     test('when a document is created, a document activity log is registered', async () => {
+       const taskServices = createInMemoryTaskServices();
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'user-1', email: 'user-1@example.com' }],
+-        organizations: [{ id: 'organization-1', name: 'Organization 1' }],
+-        organizationMembers: [
+-          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
+-        ],
+-      });
++      const { db } = await makeDb();
+ 
+       const config = overrideConfig({
+         organizationPlans: { isFreePlanUnlimited: true },
 diff --git a/apps/papra-server/src/modules/ingestion-folders/ingestion-folders.usecases.test.ts b/apps/papra-server/src/modules/ingestion-folders/ingestion-folders.usecases.test.ts
 --- a/apps/papra-server/src/modules/ingestion-folders/ingestion-folders.usecases.test.ts
 +++ b/apps/papra-server/src/modules/ingestion-folders/ingestion-folders.usecases.test.ts
@@ -6249,25 +6224,13 @@ diff --git a/apps/papra-server/src/modules/kv-store/drivers/libsql/libsql.kv-sto
 diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.test.ts b/apps/papra-server/src/modules/organizations/organizations.usecases.test.ts
 --- a/apps/papra-server/src/modules/organizations/organizations.usecases.test.ts
 +++ b/apps/papra-server/src/modules/organizations/organizations.usecases.test.ts
-@@ -44,19 +44,88 @@
+@@ -43,18 +43,90 @@
+   sendOrganizationInvitationEmail,
    softDeleteOrganization,
  } from './organizations.usecases';
- 
-+async function setUp(id: 'user-1' | 'usr_1', email: 'user-1@example.com' | 'owner@example.com', name: string) {
-+  const { db } = await createInMemoryDatabase({
-+    users: [{ id, email }],
-+    organizations: [{ id: 'organization-1', name }],
-+    organizationMembers: [
-+      { organizationId: 'organization-1', userId: id, role: ORGANIZATION_ROLES.OWNER },
-+    ],
-+  });
++import { makeDb } from '../shared/make-db';
 +
-+  const organizationsRepository = createOrganizationsRepository({ db });
-+
-+  return { db, organizationsRepository };
-+}
-+
-+async function setUpConfig(status: 'active' | 'canceled') {
++async function setUp(status: 'active' | 'canceled') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_1', email: 'owner@example.com' }],
 +    organizations: [{ id: 'organization-1', name: 'Test Org', customerId: 'cus_123' }],
@@ -6330,6 +6293,20 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 +  return { logger, db, documentsRepository, organizationsRepository, deletedFiles, documentsStorageService };
 +}
 +
++async function setUpOrganizationsRepository(id: 'user-1' | 'usr_1', name: string) {
++  const { db } = await createInMemoryDatabase({
++    users: [{ id, email: 'owner@example.com' }],
++    organizations: [{ id: 'organization-1', name }],
++    organizationMembers: [
++      { organizationId: 'organization-1', userId: id, role: ORGANIZATION_ROLES.OWNER },
++    ],
++  });
++
++  const organizationsRepository = createOrganizationsRepository({ db });
++
++  return { db, organizationsRepository };
++}
+ 
  describe('organizations usecases', () => {
    describe('ensureUserIsInOrganization', () => {
      describe('checks if user is in organization and the organization exists, an error is thrown if the user is not in the organization', async () => {
@@ -6341,13 +6318,11 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 -            { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
 -          ],
 -        });
--
--        const organizationsRepository = createOrganizationsRepository({ db });
-+        const { organizationsRepository } = await setUp('user-1', 'user-1@example.com', 'Organization 1');
++        const { db } = await makeDb();
  
-         await expect(
-           ensureUserIsInOrganization({
-@@ -533,15 +602,7 @@
+         const organizationsRepository = createOrganizationsRepository({ db });
+ 
+@@ -533,15 +605,7 @@
  
      test('an invitation for the owner role cannot be created to prevent multiple owners in an organization', async () => {
        const { logger, getLogs } = createTestLogger();
@@ -6360,11 +6335,11 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 -      });
 -
 -      const organizationsRepository = createOrganizationsRepository({ db });
-+      const { organizationsRepository } = await setUp('user-1', 'owner@example.com', 'Organization 1');
++      const { organizationsRepository } = await setUpOrganizationsRepository('user-1', 'Organization 1');
        const inviteMemberToOrganization = buildInviteMemberToOrganization({
          organizationsRepository,
          getOrganizationPlan: async () => ({
-@@ -1165,15 +1226,7 @@
+@@ -1165,15 +1229,7 @@
      });
  
      test('invitations are created with the correct expiration date and an email notification is sent to the invited user', async () => {
@@ -6377,11 +6352,11 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 -      });
 -
 -      const organizationsRepository = createOrganizationsRepository({ db });
-+      const { db, organizationsRepository } = await setUp('user-1', 'owner@example.com', 'Organization 1');
++      const { db, organizationsRepository } = await setUpOrganizationsRepository('user-1', 'Organization 1');
        const config = overrideConfig({
          organizations: { invitationExpirationDelayDays: 7, maxUserInvitationsPerDay: 10 },
          client: { baseUrl: 'https://app.example.com' },
-@@ -1516,15 +1569,7 @@
+@@ -1516,15 +1572,7 @@
    describe('softDeleteOrganization', () => {
      describe('when an organization owner wants to delete their organization, the organization is soft-deleted to allow for recovery within a grace period', () => {
        test('owner can soft-delete organization with all metadata set correctly', async () => {
@@ -6394,11 +6369,11 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 -        });
 -
 -        const organizationsRepository = createOrganizationsRepository({ db });
-+        const { db, organizationsRepository } = await setUp('usr_1', 'owner@example.com', 'Test Org');
++        const { db, organizationsRepository } = await setUpOrganizationsRepository('usr_1', 'Test Org');
          const subscriptionsRepository = createSubscriptionsRepository({ db });
          const config = overrideConfig();
  
-@@ -1679,30 +1724,7 @@
+@@ -1679,30 +1727,7 @@
        });
  
        test('cannot delete organization with an active subscription', async () => {
@@ -6426,11 +6401,11 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 -        const organizationsRepository = createOrganizationsRepository({ db });
 -        const subscriptionsRepository = createSubscriptionsRepository({ db });
 -        const config = overrideConfig();
-+        const { db, organizationsRepository, subscriptionsRepository, config } = await setUpConfig('active');
++        const { db, organizationsRepository, subscriptionsRepository, config } = await setUp('active');
  
          await expect(
            softDeleteOrganization({
-@@ -1761,30 +1783,7 @@
+@@ -1761,30 +1786,7 @@
        });
  
        test('can delete organization after subscription is canceled', async () => {
@@ -6458,11 +6433,11 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
 -        const organizationsRepository = createOrganizationsRepository({ db });
 -        const subscriptionsRepository = createSubscriptionsRepository({ db });
 -        const config = overrideConfig();
-+        const { db, organizationsRepository, subscriptionsRepository, config } = await setUpConfig('canceled');
++        const { db, organizationsRepository, subscriptionsRepository, config } = await setUp('canceled');
  
          await softDeleteOrganization({
            organizationId: 'organization-1',
-@@ -1847,12 +1846,7 @@
+@@ -1847,12 +1849,7 @@
          const documentsRepository = createDocumentsRepository({ db });
          const organizationsRepository = createOrganizationsRepository({ db });
  
@@ -6476,7 +6451,7 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
  
          await purgeExpiredSoftDeletedOrganization({
            organizationId: 'organization-1',
-@@ -2003,29 +1997,7 @@
+@@ -2003,29 +2000,7 @@
        });
  
        test('purges organization even when it has no documents', async () => {
@@ -6507,7 +6482,7 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
  
          await purgeExpiredSoftDeletedOrganization({
            organizationId: 'organization-1',
-@@ -2071,12 +2043,7 @@
+@@ -2071,12 +2046,7 @@
          const documentsRepository = createDocumentsRepository({ db });
          const organizationsRepository = createOrganizationsRepository({ db });
  
@@ -6521,7 +6496,7 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
  
          await purgeExpiredSoftDeletedOrganization({
            organizationId: 'organization-1',
-@@ -2163,12 +2130,7 @@
+@@ -2163,12 +2133,7 @@
          const documentsRepository = createDocumentsRepository({ db });
          const organizationsRepository = createOrganizationsRepository({ db });
  
@@ -6535,7 +6510,7 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
  
          const { purgedOrganizationCount } = await purgeExpiredSoftDeletedOrganizations({
            organizationsRepository,
-@@ -2288,29 +2250,7 @@
+@@ -2288,29 +2253,7 @@
        });
  
        test('returns zero count when no organizations need purging', async () => {
@@ -6566,13 +6541,28 @@ diff --git a/apps/papra-server/src/modules/organizations/organizations.usecases.
  
          const { purgedOrganizationCount } = await purgeExpiredSoftDeletedOrganizations({
            organizationsRepository,
+diff --git a/apps/papra-server/src/modules/plan-entitlements/helpers/make-db2.ts b/apps/papra-server/src/modules/plan-entitlements/helpers/make-db2.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/plan-entitlements/helpers/make-db2.ts
+@@ -0,0 +1,9 @@
++import { createInMemoryDatabase } from '../../app/database/database.test-utils';
++
++export async function makeDb2() {
++  const { db } = await createInMemoryDatabase({
++    users: [{ id: 'usr_1', email: 'user-1@example.com' }],
++  });
++
++  return { db };
++}
 diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.repository.test.ts b/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.repository.test.ts
 --- a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.repository.test.ts
 +++ b/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.repository.test.ts
-@@ -2,6 +2,25 @@
+@@ -2,13 +2,31 @@
  import { createInMemoryDatabase } from '../app/database/database.test-utils';
  import { createTestClock } from '../shared/clock/clock.test-utils';
  import { createPlanEntitlementsRepository } from './plan-entitlements.repository';
++import { makeDb2 } from './helpers/make-db2';
 +
 +async function makeRepository(source: 'user-claim' | 'admin') {
 +  const { db } = await createInMemoryDatabase({
@@ -6595,7 +6585,15 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.r
  
  describe('plan-entitlements repository', () => {
    describe('createPlanEntitlement', () => {
-@@ -25,20 +44,7 @@
+     test('the grantedAt date is taken from the clock', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
+-      });
++      const { db } = await makeDb2();
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const repository = createPlanEntitlementsRepository({ db, clock });
+@@ -25,20 +43,7 @@
      });
  
      test('when the user already has an entitlement of the same type, an already-exists error is raised', async () => {
@@ -6617,7 +6615,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.r
  
        await expect(
          repository.createPlanEntitlement({
-@@ -88,20 +94,7 @@
+@@ -88,20 +93,7 @@
  
    describe('deleteUserPlanEntitlement', () => {
      test('the entitlement is deleted when it belongs to the given user', async () => {
@@ -6639,13 +6637,26 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.r
  
        await repository.deleteUserPlanEntitlement({
          planEntitlementId: 'pla_ent_aaaaaaaaaaaaaaaaaaaaaaaa',
+@@ -143,9 +135,7 @@
+     });
+ 
+     test('when the entitlement does not exist, a not-found error is raised', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
+-      });
++      const { db } = await makeDb2();
+ 
+       const repository = createPlanEntitlementsRepository({ db });
+ 
 diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts b/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts
 --- a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts
 +++ b/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.usecases.test.ts
-@@ -16,6 +16,88 @@
+@@ -15,13 +15,83 @@
+   resolveOrganizationEntitlementCouponId,
    reverifyUserClaimedPlanEntitlements,
  } from './plan-entitlements.usecases';
- 
++import { makeDb2 } from './helpers/make-db2';
++
 +async function makeDb(source: 'admin' | 'user-claim', text: '2026-01-01T00:00:00Z' | '2026-05-01T00:00:00Z', text2: '2026-02-01T00:00:00Z' | '2026-06-10T00:00:00Z' | '2026-07-10T00:00:00Z' | '2026-06-03T00:00:00Z') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [{ id: 'usr_1', email: 'user-1@example.com' }],
@@ -6688,7 +6699,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 +  return { planEntitlementsRepository };
 +}
 +
-+async function makeDb2(source: 'admin' | 'user-claim', text: '2026-04-01T00:00:00Z' | '2026-05-01T00:00:00Z', text2: '2026-05-01T00:00:00Z' | '2026-06-10T00:00:00Z') {
++async function makeDb3(source: 'admin' | 'user-claim', text: '2026-04-01T00:00:00Z' | '2026-05-01T00:00:00Z', text2: '2026-05-01T00:00:00Z' | '2026-06-10T00:00:00Z') {
 +  const { db } = await createInMemoryDatabase({
 +    users: [
 +      { id: 'usr_1', email: 'user-1@example.com' },
@@ -6716,78 +6727,84 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 +
 +  return { db };
 +}
-+
-+async function setUp() {
-+  const { db } = await createInMemoryDatabase({
-+    users: [{ id: 'usr_1', email: 'user-1@example.com' }],
-+  });
-+
-+  const usersRepository = createUsersRepository({ db });
-+  const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+
-+  return { usersRepository, planEntitlementsRepository };
-+}
-+
+ 
  describe('plan-entitlements usecases', () => {
    describe('grantUserPlanEntitlement', () => {
      test('when the user is eligible, the entitlement is created and marked as verified', async () => {
-@@ -46,12 +128,7 @@
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
+-      });
++      const { db } = await makeDb2();
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -46,9 +116,7 @@
      });
  
      test('when the user is not eligible, a not-eligible error is raised and no entitlement is created', async () => {
 -      const { db } = await createInMemoryDatabase({
 -        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 -      });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUp();
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({ verifyEligibility: async () => false }),
-       });
-@@ -103,12 +180,7 @@
++      const { db } = await makeDb2();
+ 
+       const usersRepository = createUsersRepository({ db });
+       const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
+@@ -74,9 +142,7 @@
+     });
+ 
+     test('the eligibility is verified with the target user id and email', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
+-      });
++      const { db } = await makeDb2();
+ 
+       const verifiedUsers: { id: string; email: string }[] = [];
+       const usersRepository = createUsersRepository({ db });
+@@ -103,9 +169,7 @@
      });
  
      test('when no driver exists for the entitlement type, an unknown-type error is raised', async () => {
 -      const { db } = await createInMemoryDatabase({
 -        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 -      });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUp();
-       const planEntitlementDefinitionRegistry = createEmptyTestPlanEntitlementRegistry();
++      const { db } = await makeDb2();
  
-       await expect(
-@@ -154,12 +226,7 @@
+       const usersRepository = createUsersRepository({ db });
+       const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
+@@ -126,9 +190,7 @@
+ 
+   describe('claimUserPlanEntitlement', () => {
+     test('when the user is eligible, the entitlement is created with the user-claim source and expires at the end of the driver validity window', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
+-      });
++      const { db } = await makeDb2();
+       const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
+ 
+       const usersRepository = createUsersRepository({ db });
+@@ -154,9 +216,7 @@
      });
  
      test('when new claims are disabled for the driver, a claims-not-enabled error is raised and no entitlement is created', async () => {
 -      const { db } = await createInMemoryDatabase({
 -        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 -      });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUp();
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({
-           getIsEnabledForNewClaims: async () => false,
-@@ -183,12 +250,7 @@
++      const { db } = await makeDb2();
+ 
+       const usersRepository = createUsersRepository({ db });
+       const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
+@@ -183,9 +243,7 @@
      });
  
      test('when the user is not eligible, a not-eligible error is raised', async () => {
 -      const { db } = await createInMemoryDatabase({
 -        users: [{ id: 'usr_1', email: 'user-1@example.com' }],
 -      });
--
--      const usersRepository = createUsersRepository({ db });
--      const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
-+      const { usersRepository, planEntitlementsRepository } = await setUp();
-       const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
-         driver: createTestPlanEntitlementDriver({ verifyEligibility: async () => false }),
-       });
-@@ -244,20 +306,7 @@
++      const { db } = await makeDb2();
+ 
+       const usersRepository = createUsersRepository({ db });
+       const planEntitlementsRepository = createPlanEntitlementsRepository({ db });
+@@ -244,20 +302,7 @@
      });
  
      test('when the user has an expired entitlement of the same type, it is re-activated in place instead of raising an already-exists error', async () => {
@@ -6809,7 +6826,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const usersRepository = createUsersRepository({ db });
-@@ -292,20 +341,7 @@
+@@ -292,20 +337,7 @@
  
    describe('reverifyUserClaimedPlanEntitlements', () => {
      test('active user-claimed entitlements of still-eligible users get their expiration rolled forward and verification date updated', async () => {
@@ -6831,7 +6848,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const usersRepository = createUsersRepository({ db });
-@@ -333,20 +369,7 @@
+@@ -333,20 +365,7 @@
      });
  
      test('entitlements of no-longer-eligible users get their expiration capped to the grace period', async () => {
@@ -6853,7 +6870,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const usersRepository = createUsersRepository({ db });
-@@ -374,20 +397,7 @@
+@@ -374,20 +393,7 @@
      });
  
      test('the ineligibility grace period never extends an entitlement that already expires sooner', async () => {
@@ -6875,7 +6892,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const usersRepository = createUsersRepository({ db });
-@@ -415,20 +425,7 @@
+@@ -415,20 +421,7 @@
      });
  
      test('when the eligibility verification fails, the entitlement is left untouched to be retried on the next run', async () => {
@@ -6897,7 +6914,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const usersRepository = createUsersRepository({ db });
-@@ -457,30 +454,7 @@
+@@ -457,30 +450,7 @@
      });
  
      test('admin-granted and already-expired entitlements are not re-verified', async () => {
@@ -6925,11 +6942,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
-+      const { db } = await makeDb2('admin', '2026-04-01T00:00:00Z', '2026-05-01T00:00:00Z');
++      const { db } = await makeDb3('admin', '2026-04-01T00:00:00Z', '2026-05-01T00:00:00Z');
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const verifiedUserIds: string[] = [];
-@@ -506,30 +480,7 @@
+@@ -506,30 +476,7 @@
      });
  
      test('a failure while re-verifying one entitlement does not prevent the re-verification of the others', async () => {
@@ -6957,11 +6974,11 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
 -          },
 -        ],
 -      });
-+      const { db } = await makeDb2('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
++      const { db } = await makeDb3('user-claim', '2026-05-01T00:00:00Z', '2026-06-10T00:00:00Z');
        const { clock } = createTestClock({ now: Temporal.Instant.from('2026-06-01T12:00:00Z') });
  
        const baseUsersRepository = createUsersRepository({ db });
-@@ -569,24 +520,7 @@
+@@ -569,24 +516,7 @@
  
    describe('resolveOrganizationEntitlementCouponId', () => {
      test('when the organization owner has an active entitlement whose driver defines a subscription discount coupon, the coupon id is resolved', async () => {
@@ -6987,7 +7004,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({ subscriptionDiscountCouponId: 'coupon-1' }),
        });
-@@ -601,24 +535,7 @@
+@@ -601,24 +531,7 @@
      });
  
      test('when the entitlement driver does not define a subscription discount coupon, no coupon id is resolved', async () => {
@@ -7013,7 +7030,7 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const planEntitlementDefinitionRegistry = createTestPlanEntitlementRegistry({
          driver: createTestPlanEntitlementDriver({ subscriptionDiscountCouponId: undefined }),
        });
-@@ -656,24 +573,7 @@
+@@ -656,24 +569,7 @@
      });
  
      test('when no driver exists for the entitlement type, no coupon id is resolved', async () => {
@@ -7039,6 +7056,32 @@ diff --git a/apps/papra-server/src/modules/plan-entitlements/plan-entitlements.u
        const planEntitlementDefinitionRegistry = createEmptyTestPlanEntitlementRegistry();
  
        const { couponId } = await resolveOrganizationEntitlementCouponId({
+diff --git a/apps/papra-server/src/modules/plans/plans.usecases.test.ts b/apps/papra-server/src/modules/plans/plans.usecases.test.ts
+--- a/apps/papra-server/src/modules/plans/plans.usecases.test.ts
++++ b/apps/papra-server/src/modules/plans/plans.usecases.test.ts
+@@ -8,6 +8,7 @@
+ import { getOrganizationPlan } from './plans.usecases';
+ import { createPlanEntitlementDefinitionRegistry } from '../plan-entitlements/plan-entitlements.registry';
+ import { createPlanEntitlementsRepository } from '../plan-entitlements/plan-entitlements.repository';
++import { makeDb } from '../shared/make-db';
+ 
+ describe('plans usecases', () => {
+   describe('getOrganizationPlan', () => {
+@@ -57,13 +58,7 @@
+     });
+ 
+     test('an organization may not have any subscription, in this case the organization is considered to be on the free plan', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'user-1', email: 'user-1@example.com' }],
+-        organizations: [{ id: 'organization-1', name: 'Organization 1' }],
+-        organizationMembers: [
+-          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
+-        ],
+-      });
++      const { db } = await makeDb();
+ 
+       const config = overrideConfig({
+         organizationPlans: {
 diff --git a/apps/papra-server/src/modules/roles/event-handlers/first-user-admin.user-created.test.ts b/apps/papra-server/src/modules/roles/event-handlers/first-user-admin.user-created.test.ts
 --- a/apps/papra-server/src/modules/roles/event-handlers/first-user-admin.user-created.test.ts
 +++ b/apps/papra-server/src/modules/roles/event-handlers/first-user-admin.user-created.test.ts
@@ -7231,6 +7274,63 @@ diff --git a/apps/papra-server/src/modules/shared/headers/headers.models.ts b/ap
  }
  
  export function getContentLengthHeader({
+diff --git a/apps/papra-server/src/modules/shared/make-app.ts b/apps/papra-server/src/modules/shared/make-app.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/shared/make-app.ts
+@@ -0,0 +1,33 @@
++import { createInMemoryDatabase } from '../app/database/database.test-utils';
++import { createServer } from '../app/server';
++import { createTestServerDependencies } from '../app/server.test-utils';
++import { overrideConfig } from '../config/config.test-utils';
++import { ORGANIZATION_ROLES } from '../organizations/organizations.constants';
++
++export async function makeApp() {
++  const { db } = await createInMemoryDatabase({
++    users: [{ id: 'usr_111111111111111111111111', email: 'user@example.com' }],
++    organizations: [{ id: 'org_222222222222222222222222', name: 'Org 1' }],
++    organizationMembers: [
++      {
++        organizationId: 'org_222222222222222222222222',
++        userId: 'usr_111111111111111111111111',
++        role: ORGANIZATION_ROLES.OWNER,
++      },
++    ],
++  });
++
++  const { app } = createServer(
++    createTestServerDependencies({
++      db,
++      config: overrideConfig({
++        env: 'test',
++        documentsStorage: {
++          driver: 'in-memory',
++        },
++      }),
++    }),
++  );
++
++  return { app };
++}
+diff --git a/apps/papra-server/src/modules/shared/make-db.ts b/apps/papra-server/src/modules/shared/make-db.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/papra-server/src/modules/shared/make-db.ts
+@@ -0,0 +1,14 @@
++import { createInMemoryDatabase } from '../app/database/database.test-utils';
++import { ORGANIZATION_ROLES } from '../organizations/organizations.constants';
++
++export async function makeDb() {
++  const { db } = await createInMemoryDatabase({
++    users: [{ id: 'user-1', email: 'user-1@example.com' }],
++    organizations: [{ id: 'organization-1', name: 'Organization 1' }],
++    organizationMembers: [
++      { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
++    ],
++  });
++
++  return { db };
++}
 diff --git a/apps/papra-server/src/modules/shared/schemas/number.schemas.ts b/apps/papra-server/src/modules/shared/schemas/number.schemas.ts
 --- a/apps/papra-server/src/modules/shared/schemas/number.schemas.ts
 +++ b/apps/papra-server/src/modules/shared/schemas/number.schemas.ts
@@ -8008,6 +8108,32 @@ diff --git a/apps/papra-server/src/modules/tags/tags.usecases.test.ts b/apps/pap
  
        await expect(
          createTag({
+diff --git a/apps/papra-server/src/modules/users/users.usecases.test.ts b/apps/papra-server/src/modules/users/users.usecases.test.ts
+--- a/apps/papra-server/src/modules/users/users.usecases.test.ts
++++ b/apps/papra-server/src/modules/users/users.usecases.test.ts
+@@ -8,6 +8,7 @@
+ import { createUsersNotFoundError, createUserStillOwnsOrganizationsError } from './users.errors';
+ import { createUsersRepository } from './users.repository';
+ import { deleteUser } from './users.usecases';
++import { makeDb } from '../shared/make-db';
+ 
+ describe('users usecases', () => {
+   describe('deleteUser', () => {
+@@ -114,13 +115,7 @@
+     });
+ 
+     test('throws an error when the user still owns an organization', async () => {
+-      const { db } = await createInMemoryDatabase({
+-        users: [{ id: 'user-1', email: 'user-1@example.com' }],
+-        organizations: [{ id: 'organization-1', name: 'Organization 1' }],
+-        organizationMembers: [
+-          { organizationId: 'organization-1', userId: 'user-1', role: ORGANIZATION_ROLES.OWNER },
+-        ],
+-      });
++      const { db } = await makeDb();
+ 
+       const usersRepository = createUsersRepository({ db });
+       const organizationsRepository = createOrganizationsRepository({ db });
 diff --git a/apps/papra-server/src/modules/users/users.usecases.ts b/apps/papra-server/src/modules/users/users.usecases.ts
 --- a/apps/papra-server/src/modules/users/users.usecases.ts
 +++ b/apps/papra-server/src/modules/users/users.usecases.ts
@@ -8078,6 +8204,69 @@ diff --git a/packages/cli/src/commands/import/paperless/paperless.types.ts b/pac
 -  tagsCreated: number;
 -  errors: Array<{ fileName: string; error: string }>;
 -};
+diff --git a/packages/lecture/src/extractors/doc.extractor.ts b/packages/lecture/src/extractors/doc.extractor.ts
+--- a/packages/lecture/src/extractors/doc.extractor.ts
++++ b/packages/lecture/src/extractors/doc.extractor.ts
+@@ -1,7 +1,7 @@
+ import { XMLParser } from 'fast-xml-parser';
+ import { defineTextExtractor } from '../extractors.models';
+ import { getFileContentFromArchive } from '../utils/archive';
+-import { stringify } from '@papra/std';
++import { extractTextFromNode } from './helpers/extract-text-from-node';
+ 
+ export const docExtractorDefinition = defineTextExtractor({
+   name: 'doc',
+@@ -39,50 +39,6 @@
+   // We extract text from each paragraph separately to preserve structure
+ 
+   const paragraphs: string[] = [];
+-
+-  function extractTextFromNode(obj: unknown): string {
+-    const texts: string[] = [];
+-
+-    function traverse(node: unknown): void {
+-      if (node === null || node === undefined) {
+-        return;
+-      }
+-
+-      if (typeof node === 'string') {
+-        const trimmed = node.trim();
+-        if (trimmed) {
+-          texts.push(trimmed);
+-        }
+-        return;
+-      }
+-
+-      if (Array.isArray(node)) {
+-        node.forEach(traverse);
+-        return;
+-      }
+-
+-      if (typeof node === 'object') {
+-        // Handle text nodes
+-        const nodeObj = node as Record<string, unknown>;
+-        if (nodeObj['#text']) {
+-          const trimmed = stringify(nodeObj['#text']).trim();
+-          if (trimmed) {
+-            texts.push(trimmed);
+-          }
+-        }
+-
+-        // Traverse all other properties
+-        Object.keys(nodeObj).forEach((key) => {
+-          if (key !== '#text') {
+-            traverse(nodeObj[key]);
+-          }
+-        });
+-      }
+-    }
+-
+-    traverse(obj);
+-    return texts.join(' ').replace(/\s+/g, ' ').trim();
+-  }
+ 
+   function findParagraphs(obj: unknown): void {
+     if (obj === null || obj === undefined) {
 diff --git a/packages/lecture/src/extractors/helpers/as-array.ts b/packages/lecture/src/extractors/helpers/as-array.ts
 new file mode 100644
 --- /dev/null
@@ -8092,6 +8281,121 @@ new file mode 100644
 +  }
 +  return [];
 +}
+diff --git a/packages/lecture/src/extractors/helpers/extract-text-from-node.ts b/packages/lecture/src/extractors/helpers/extract-text-from-node.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/lecture/src/extractors/helpers/extract-text-from-node.ts
+@@ -0,0 +1,46 @@
++import { stringify } from '@papra/std';
++
++export function extractTextFromNode(obj: unknown): string {
++  const texts: string[] = [];
++
++  function traverse(node: unknown): void {
++    if (node === null || node === undefined) {
++      return;
++    }
++
++    if (typeof node === 'string') {
++      const trimmed = node.trim();
++      if (trimmed) {
++        texts.push(trimmed);
++      }
++      return;
++    }
++
++    if (Array.isArray(node)) {
++      node.forEach(traverse);
++      return;
++    }
++
++    if (typeof node === 'object') {
++      const nodeObj = node as Record<string, unknown>;
++
++      // Handle text nodes
++      if (nodeObj['#text']) {
++        const trimmed = stringify(nodeObj['#text']).trim();
++        if (trimmed) {
++          texts.push(trimmed);
++        }
++      }
++
++      // Traverse all other properties
++      Object.keys(nodeObj).forEach((key) => {
++        if (key !== '#text') {
++          traverse(nodeObj[key]);
++        }
++      });
++    }
++  }
++
++  traverse(obj);
++  return texts.join(' ').replace(/\s+/g, ' ').trim();
++}
+diff --git a/packages/lecture/src/extractors/odp.extractor.ts b/packages/lecture/src/extractors/odp.extractor.ts
+--- a/packages/lecture/src/extractors/odp.extractor.ts
++++ b/packages/lecture/src/extractors/odp.extractor.ts
+@@ -1,7 +1,7 @@
+ import { XMLParser } from 'fast-xml-parser';
+ import { defineTextExtractor } from '../extractors.models';
+ import { getFileContentFromArchive } from '../utils/archive';
+-import { stringify } from '@papra/std';
++import { extractTextFromNode } from './helpers/extract-text-from-node';
+ 
+ export const odpExtractorDefinition = defineTextExtractor({
+   name: 'odp',
+@@ -28,51 +28,6 @@
+ });
+ 
+ function extractTextFromOdp(parsed: unknown): string {
+-  function extractTextFromNode(obj: unknown): string {
+-    const texts: string[] = [];
+-
+-    function traverse(node: unknown): void {
+-      if (node === null || node === undefined) {
+-        return;
+-      }
+-
+-      if (typeof node === 'string') {
+-        const trimmed = node.trim();
+-        if (trimmed) {
+-          texts.push(trimmed);
+-        }
+-        return;
+-      }
+-
+-      if (Array.isArray(node)) {
+-        node.forEach(traverse);
+-        return;
+-      }
+-
+-      if (typeof node === 'object') {
+-        const nodeObj = node as Record<string, unknown>;
+-
+-        // Handle text nodes
+-        if (nodeObj['#text']) {
+-          const trimmed = stringify(nodeObj['#text']).trim();
+-          if (trimmed) {
+-            texts.push(trimmed);
+-          }
+-        }
+-
+-        // Traverse all other properties
+-        Object.keys(nodeObj).forEach((key) => {
+-          if (key !== '#text') {
+-            traverse(nodeObj[key]);
+-          }
+-        });
+-      }
+-    }
+-
+-    traverse(obj);
+-    return texts.join(' ').replace(/\s+/g, ' ').trim();
+-  }
+-
+   const slides: string[] = [];
+ 
+   function extractSlides(obj: unknown): void {
 diff --git a/packages/lecture/src/extractors/ods.extractor.ts b/packages/lecture/src/extractors/ods.extractor.ts
 --- a/packages/lecture/src/extractors/ods.extractor.ts
 +++ b/packages/lecture/src/extractors/ods.extractor.ts
@@ -8120,6 +8424,133 @@ diff --git a/packages/lecture/src/extractors/ods.extractor.ts b/packages/lecture
  }
  
  // Recursively extract all text content from a parsed XML node,
+diff --git a/packages/lecture/src/extractors/odt.extractor.ts b/packages/lecture/src/extractors/odt.extractor.ts
+--- a/packages/lecture/src/extractors/odt.extractor.ts
++++ b/packages/lecture/src/extractors/odt.extractor.ts
+@@ -1,7 +1,7 @@
+ import { XMLParser } from 'fast-xml-parser';
+ import { defineTextExtractor } from '../extractors.models';
+ import { getFileContentFromArchive } from '../utils/archive';
+-import { stringify } from '@papra/std';
++import { extractTextFromNode } from './helpers/extract-text-from-node';
+ 
+ export const odtExtractorDefinition = defineTextExtractor({
+   name: 'odt',
+@@ -32,50 +32,6 @@
+   // Text is in various elements like text:p (paragraphs), text:h (headings), etc.
+ 
+   const paragraphs: string[] = [];
+-
+-  function extractTextFromNode(obj: unknown): string {
+-    const texts: string[] = [];
+-
+-    function traverse(node: unknown): void {
+-      if (node === null || node === undefined) {
+-        return;
+-      }
+-
+-      if (typeof node === 'string') {
+-        const trimmed = node.trim();
+-        if (trimmed) {
+-          texts.push(trimmed);
+-        }
+-        return;
+-      }
+-
+-      if (Array.isArray(node)) {
+-        node.forEach(traverse);
+-        return;
+-      }
+-
+-      if (typeof node === 'object') {
+-        // Handle text nodes
+-        const nodeObj = node as Record<string, unknown>;
+-        if (nodeObj['#text']) {
+-          const trimmed = stringify(nodeObj['#text']).trim();
+-          if (trimmed) {
+-            texts.push(trimmed);
+-          }
+-        }
+-
+-        // Traverse all other properties
+-        Object.keys(nodeObj).forEach((key) => {
+-          if (key !== '#text') {
+-            traverse(nodeObj[key]);
+-          }
+-        });
+-      }
+-    }
+-
+-    traverse(obj);
+-    return texts.join(' ').replace(/\s+/g, ' ').trim();
+-  }
+ 
+   function findParagraphs(obj: unknown): void {
+     if (obj === null || obj === undefined) {
+diff --git a/packages/lecture/src/extractors/pptx.extractor.ts b/packages/lecture/src/extractors/pptx.extractor.ts
+--- a/packages/lecture/src/extractors/pptx.extractor.ts
++++ b/packages/lecture/src/extractors/pptx.extractor.ts
+@@ -1,7 +1,7 @@
+ import { XMLParser } from 'fast-xml-parser';
+ import JSZip from 'jszip';
+ import { defineTextExtractor } from '../extractors.models';
+-import { stringify } from '@papra/std';
++import { extractTextFromNode } from './helpers/extract-text-from-node';
+ 
+ export const pptxExtractorDefinition = defineTextExtractor({
+   name: 'pptx',
+@@ -50,51 +50,6 @@
+ });
+ 
+ function extractTextFromSlide(parsed: unknown): string {
+-  function extractTextFromNode(obj: unknown): string {
+-    const texts: string[] = [];
+-
+-    function traverse(node: unknown): void {
+-      if (node === null || node === undefined) {
+-        return;
+-      }
+-
+-      if (typeof node === 'string') {
+-        const trimmed = node.trim();
+-        if (trimmed) {
+-          texts.push(trimmed);
+-        }
+-        return;
+-      }
+-
+-      if (Array.isArray(node)) {
+-        node.forEach(traverse);
+-        return;
+-      }
+-
+-      if (typeof node === 'object') {
+-        const nodeObj = node as Record<string, unknown>;
+-
+-        // Handle text nodes
+-        if (nodeObj['#text']) {
+-          const trimmed = stringify(nodeObj['#text']).trim();
+-          if (trimmed) {
+-            texts.push(trimmed);
+-          }
+-        }
+-
+-        // Traverse all other properties
+-        Object.keys(nodeObj).forEach((key) => {
+-          if (key !== '#text') {
+-            traverse(nodeObj[key]);
+-          }
+-        });
+-      }
+-    }
+-
+-    traverse(obj);
+-    return texts.join(' ').replace(/\s+/g, ' ').trim();
+-  }
+-
+   const paragraphs: string[] = [];
+ 
+   function findParagraphs(obj: unknown): void {
 diff --git a/packages/lecture/src/extractors/xlsx.extractor.ts b/packages/lecture/src/extractors/xlsx.extractor.ts
 --- a/packages/lecture/src/extractors/xlsx.extractor.ts
 +++ b/packages/lecture/src/extractors/xlsx.extractor.ts
