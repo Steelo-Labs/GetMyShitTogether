@@ -15,7 +15,7 @@ papra)
 shynet)
   t pre 'poetry run pip install "Cython<3.0" "pyyaml==5.4.1" "django-allauth==0.45.0" --no-build-isolation'
   t install poetry install
-  cp TEMPLATE.env .env
+  sed 's/^DB_HOST=.*/DB_HOST=localhost/' TEMPLATE.env > .env; export DB_HOST=localhost
   t check poetry run ./shynet/manage.py check
   t migrations poetry run ./shynet/manage.py makemigrations --check --dry-run
   t tests "cd shynet && poetry run python manage.py test dashboard core analytics api"
