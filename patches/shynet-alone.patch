@@ -125,6 +125,22 @@ diff --git a/shynet/dashboard/forms.py b/shynet/dashboard/forms.py
  
  
  class ServiceForm(forms.ModelForm):
+diff --git a/shynet/dashboard/templates/dashboard/pages/index.html b/shynet/dashboard/templates/dashboard/pages/index.html
+deleted file mode 100644
+--- a/shynet/dashboard/templates/dashboard/pages/index.html
++++ /dev/null
+@@ -1,10 +0,0 @@
+-{% extends "base.html" %}
+-{% load i18n %}
+-
+-{% block content %}
+-<section class="content">
+-    <h2>{{request.site.name}} {% trans 'Analytics' %}</h2>
+-    <p>{{request.site.name}} uses Shynet. Eventually, more information about Shynet will be available here.</p>
+-    <a href="{% url 'account_login' %}" class="button ~urge !high">{% trans 'Log In' %}</a>
+-</section>
+-{% endblock %}
+\ No newline at end of file
 diff --git a/shynet/dashboard/templates/dashboard/pages/service_session.html b/shynet/dashboard/templates/dashboard/pages/service_session.html
 --- a/shynet/dashboard/templates/dashboard/pages/service_session.html
 +++ b/shynet/dashboard/templates/dashboard/pages/service_session.html
