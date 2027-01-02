@@ -505,6 +505,19 @@ def test_a_folder_that_is_loaded_from_here_is_no_other_folder_of_that_name():
     assert "server/words/count.ts" in got and "src/words/nl.ts" not in got
 
 
+def test_an_example_that_people_copy_keeps_what_it_says():
+    files = {
+        "manage.py": "import os\nos.environ.setdefault('SETTINGS_MODULE', 'garden.settings.garden')\nimport garden.beds\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": "def mow():\n    pass\n\ndef rake():\n    pass\n\nrake()\n",
+        "garden/settings/__init__.py": "",
+        "garden/settings/base.py": "HOSTS = []\nROOT = '/'\n",
+        "garden/settings/garden.py": "from .base import *\ntry:\n    from .local_settings import *\nexcept ImportError:\n    pass\n",
+        "garden/settings/local_settings.example.py": "HOSTS = ['*']\nROOT = '/data'\n",
+    }
+    assert look(files) == {"garden/beds.py:mow": "nobody"}
+
+
 def test_the_pages_of_one_app_say_nothing_of_the_folder_app_in_another_package():
     files = {
         "phone/package.json": '{"name": "phone", "private": true, "dependencies": {"expo-router": "1"}}',

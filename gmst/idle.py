@@ -5,6 +5,7 @@ walk.py finds what is reached. Here is the rest: what of it is a question at all
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,9 @@ from .walk import Place
 
 if TYPE_CHECKING:
     from .unused import File, Piece, Repo
+
+
+_TO_COPY = re.compile(r"[._-](?:example|sample|dist)\.\w+$", re.I)  # settings.example.py: a person copies it, and that one is read
 
 
 def _language(ext: str) -> str:
@@ -52,6 +56,8 @@ class Idle:
 
     def _is_asked_about(self, f: File) -> bool:
         if f.role != "product" and not (f.role == "tool" and f.exact and f.main and not self.repo._loaded(f)):
+            return False
+        if _TO_COPY.search(f.path):
             return False
         # What measures finds its parts by their names.
         return not (f.made or f.alone or {"benchmark", "benchmarks"} & set(f.path.lower().split("/")[:-1]))
