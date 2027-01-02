@@ -37,11 +37,7 @@ def look(
         raise ValueError(f"There is no version “{version}” in {repo}.")
     v = drop.Version(repo, at)
     uses = v.uses(progress, cancelled)
-    kept = keep.read(repo, at)
-
-    def stays(path: str, name: str) -> bool:
-        return keep.why(kept, path, name) is not None
-
+    stays = keep.stays(repo, at)
     found = [
         x
         for x in uses.look()
@@ -271,7 +267,7 @@ def _small(v: drop.Version, texts: dict[str, str | None], said: dict, stays: dro
             i = uses.at.get(path)
             folder, file = posixpath.split(path)
             if (
-                file not in ("__init__.py", "conftest.py")
+                file != "__init__.py"
                 and not text.strip()
                 and f"{folder}/__init__.py" in v.files
                 and (file == "tests.py" or work.role(path) == "product")
@@ -378,8 +374,10 @@ def _unloaded(text: str) -> tuple[str, list[str]]:
 
 def text(got: dict, file: str) -> str:
     done, brought, small = got["done"], got["imports"], got["small"]
+    left = [f"  {path}{f':{line} {name}' if line else ''}: {why}" for path, line, name, why in got["left"]]
     if not got["patch"]:
-        return "Nothing can go without a question. gmst first . says what else there is.\n"
+        left = ["", "Nobody uses these, and they need a person or an agent:", *left] if left else []
+        return "\n".join(["Nothing can go without a question. gmst first . says what else there is.", *left]) + "\n"
     kinds = [many(len(done), "thing that nobody uses", "things that nobody uses")] if done else []
     kinds += (
         [many(len(brought), "import that its file does not use", "imports that their files do not use")]
@@ -418,9 +416,8 @@ def text(got: dict, file: str) -> str:
     if got["look"]:
         out += ["", "Look at these: a call makes them when their file is loaded. Does it do more than give a value?"]
         out += [f"  {path}:{line} {name}" for path, line, name in got["look"]]
-    if got["left"]:
-        out += ["", "Nobody uses these either. They are not in the patch:"]
-        out += [f"  {path}{f':{line} {name}' if line else ''}: {why}" for path, line, name, why in got["left"]]
+    if left:
+        out += ["", "Nobody uses these either. They are not in the patch:", *left]
     out += ["", "Not in it: what only tests use, and code that is there twice. gmst first . has those."]
     return "\n".join(out) + "\n"
 

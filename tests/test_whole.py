@@ -289,7 +289,9 @@ def test_a_file_that_has_to_stay_keeps_what_it_brings_in(tmp_path):
     assert now["src/beds.ts"] == files["src/beds.ts"] and "const mow" in now["src/mow.ts"]
 
 
-@pytest.mark.parametrize("path", ["conftest.py", "tests/data/empty.py", "plugins/noop.py", "garden/told.py"])
+@pytest.mark.parametrize(
+    "path", ["conftest.py", "garden/conftest.py", "tests/data/empty.py", "plugins/noop.py", "garden/told.py"]
+)
 def test_an_empty_file_that_somebody_may_look_for_stays(tmp_path, path):
     files = PY | {"garden/beds.py": "def mow():\n    pass\n", path: "", "setup.cfg": "[tool]\nfile = garden/told.py\n"}
     got, _ = made(tmp_path, files)
@@ -331,3 +333,13 @@ def test_a_page_made_to_be_slow_is_not(tmp_path):
 def test_a_load_in_a_line_leaves_the_line(tmp_path):
     assert whole._unloaded("{% extends 'a' %}{% load static %}\n<p>") == ("{% extends 'a' %}\n<p>", ["static"])
     assert whole._unloaded("{% load static from x %}\n")[1] == []
+
+
+def test_a_file_that_only_hands_on_keeps_what_it_hands_on(tmp_path):
+    files = PY | {
+        "garden/beds.py": "def mow():\n    pass\n",
+        "garden/_core.py": "def run():\n    return 1\n",
+        "garden/api.py": "from ._core import run\n",
+    }
+    got, now = made(tmp_path, files)
+    assert "garden/_core.py" in now and "garden/api.py hands it on" in whole.text(got, "x")

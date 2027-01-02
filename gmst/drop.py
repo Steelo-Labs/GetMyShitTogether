@@ -472,8 +472,8 @@ def _unsaid(v: Version, texts: dict[str, str | None], stays: Stays) -> list[list
         for key in {m[0] for m in word.finditer(text)}:
             at.setdefault(key, []).append(path)
     out = []
-    for key, them in sorted(at.items()):
-        if any(key.startswith(a) and key.endswith(b) for a, b in made) or any(key != x and key in x for x in said):
+    for key, them in sorted(at.items(), key=lambda x: (-len(x[0]), x[0])):  # a.b.c goes before a.b
+        if any(key.startswith(a) and key.endswith(b) for a, b in made):
             continue
         after = {p: _unlined(texts.get(p) or v.text(p), key, p) for p in them if _WORDS.search(p) and not stays(p, "")}
         if len(after) < len(them) or None in after.values():

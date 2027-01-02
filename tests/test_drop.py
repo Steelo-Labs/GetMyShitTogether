@@ -496,9 +496,7 @@ def test_a_text_that_somebody_may_still_ask_for_stays(tmp_path, more):
         {"src/more.ts": "import { t } from './t';\nexport const one = (x: string) => t(`${x}.title`);\none('a');\n"},
         {"src/more.ts": "import { t } from './t';\nexport const one = (x: string) => t('beds.' + x);\none('a');\n"},
         {"src/more.ts": "import { t } from './t';\nt('beds.mow.title.long');\n"},
-        {
-            "package.json": '{\n  "name": "garden",\n  "main": "src/index.ts",\n  "needs": {\n    "beds.mow.title": "1"\n  }\n}\n'
-        },
+        {"data/needs.json": '{\n  "beds.title": "2",\n  "beds.mow.title": "1"\n}\n'},
         {"locales/fr.json": '{\n  "beds": "x",\n  "beds.mow.title": "a", "b": "c"\n}\n'},  # two in a line
     ],
 )
@@ -507,13 +505,25 @@ def test_a_text_stays_when_its_key_can_be_made_or_its_list_is_not_certain(tmp_pa
     files["src/index.ts"] += "import './more';\n" if "src/more.ts" in more else ""
     _, got, now = gone(tmp_path, files)
     assert "mow = " not in now["src/beds.ts"] and not got["texts"]
-    assert all(now[p] == files[p] for p in files if p.startswith("locales/") or p in ("src/en.ts", "package.json"))
+    assert all(now[p] == files[p] for p in files if p.startswith("locales/") or p in ("src/en.ts", "data/needs.json"))
 
 
 def test_a_text_for_one_and_for_many_stays(tmp_path):
     files = {p: t.replace("beds.mow.title", "beds.mow.title_one") for p, t in (START | WORDS).items()}
     _, got, now = gone(tmp_path, files)
     assert "mow = " not in now["src/beds.ts"] and now["locales/nl.json"] == files["locales/nl.json"]
+
+
+def test_two_texts_go_when_one_key_is_a_part_of_the_other(tmp_path):
+    files = START | WORDS
+    files["src/beds.ts"] = files["src/beds.ts"].replace(
+        "t('beds.mow.title')", "[t('beds.mow.title'), t('beds.mow.title.long')]"
+    )
+    files["locales/nl.json"] = files["locales/nl.json"].replace(
+        'Maaien"', 'Maaien",\n  "beds.mow.title.long": "Gras maaien"'
+    )
+    _, got, now = gone(tmp_path, files)
+    assert json.loads(now["locales/nl.json"]) == {"beds.title": "Perken"} and len(got["texts"]) == 2
 
 
 def test_the_last_text_of_a_list_goes_and_the_list_can_still_be_read(tmp_path):

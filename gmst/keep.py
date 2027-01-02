@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import tomllib
+from collections.abc import Callable
 
 from . import git
 
@@ -51,6 +52,12 @@ def why(kept: list[dict], path: str, name: str = "") -> str | None:
         if what.endswith("/") and path.startswith(what) or _fits(what, path) or name and _fits(what, f"{path}:{name}"):
             return x["because"] or "no reason was given"
     return None
+
+
+def stays(repo: str, version: str) -> Callable[[str, str], bool]:
+    """Did somebody say that this one stays? (path, name)"""
+    kept = read(repo, version)
+    return lambda path, name: why(kept, path, name) is not None
 
 
 def _fits(what: str, one: str) -> bool:
