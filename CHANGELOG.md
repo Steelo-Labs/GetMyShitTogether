@@ -2,6 +2,10 @@
 
 ## Not released yet
 
+- **`gmst patch`: one patch for the whole repository.** It takes out all that nobody uses, as far as that is sure, and the Python imports that their file does not use. gmst writes the patch and changes nothing: you put it in place, and run your tests. It says what it left out, and why.
+- **A patch leaves fewer ends behind:** the types and styles that only the removed code used go with it, a file that has nothing left in it goes too, and so does a text for people that nothing shows any more, in every language.
+- **Unused files that were missed:** one app with Expo Router kept every folder named `app` in the repository from being looked at, and a file loaded from `./words/` kept every other folder named `words`.
+- **A false alarm less:** what stands in a file that people copy, such as `settings.example.py`, is not called unused.
 - **The first look at a large repository is faster,** about twice in the two largest of 7 that we timed. It reads with several processes, and one comparison that was worked out again for each function is now worked out once. Small ones take as long as before. The findings are the same: 39 public projects gave what 0.9.0 gives.
 - **Claude Code does not wait for the first look any more:** `gmst check --setup` now also prints a line for the beginning of a session. gmst then reads the repository on the side while the agent works. Did you add the lines of 0.9.0? Put them in again to get this.
 - **`gmst check` asks about more in packages that others install:** code that nothing in the repository uses any more since this change, and new code that nothing uses, no test either. Somebody outside may use it, so these are questions, and do not count as something to mend.

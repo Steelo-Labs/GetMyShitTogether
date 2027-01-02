@@ -180,8 +180,8 @@ class _Out(Exception):
     """This one is not in the draft. Says why."""
 
 
-def draft(v: Version, items: list[dict]) -> dict:
-    """{"patch": bytes, "in": numbers of the items that it takes out, "out": [(number, why)], "files": how many it changes, "calls": those that a call makes when the file is loaded}"""
+def draft(v: Version, items: list[dict], more: Callable[[dict[str, str | None]], None] | None = None) -> dict:
+    """{"patch": bytes, "in": numbers of the items that it takes out, "out": [(number, why)], "files": how many it changes, "calls": those that a call makes when the file is loaded}. more: what else to take out of the texts"""
     left: list[tuple[int, str]] = []
     done: list[int] = []
     calls: list[int] = []
@@ -204,11 +204,11 @@ def draft(v: Version, items: list[dict]) -> dict:
                 mine = [(path, name if line else "") for path, line, name in every[i]]
                 for path in uses:
                     own = [n for p, n in mine if p == path and n and "." not in n]
-                    more = _orphans(v, now, path, uses[path])
-                    _tidy(v.text(path), now, path, uses[path], own + more)
-                    for name in more:
+                    along = _orphans(v, now, path, uses[path])
+                    _tidy(v.text(path), now, path, uses[path], own + along)
+                    for name in along:
                         then.add(path, name)
-                    mine += [(path, name) for name in more]
+                    mine += [(path, name) for name in along]
                     if _is_bare(now[path], path) and then.holders(path, "") <= then.files and not _tests(then, path):
                         now[path] = None  # nothing is left in it but what it brought in
                         then.add(path, "")
@@ -235,6 +235,8 @@ def draft(v: Version, items: list[dict]) -> dict:
         todo = [i for i, _ in left]
         again = len(todo) < before
     _unsaid(v, texts)
+    if more:
+        more(texts)
     patch = b"".join(_diff(v, p, t) for p, t in sorted(texts.items()) if t is None or t != v.text(p))
     return {
         "patch": patch,

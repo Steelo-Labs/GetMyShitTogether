@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -31,6 +32,7 @@ from . import (
     tools,
     tried,
     untangle,
+    whole,
     work,
 )
 from . import git as repo
@@ -1099,6 +1101,21 @@ def _compare(a, line) -> int:
     return 0
 
 
+def _patch(a, line) -> int:
+    """All that can go without a question, in one patch."""
+    if not (own := _one(a.repo)):
+        return 2
+    got = whole.look(own, "HEAD", line)
+    line.end()
+    file = a.file or os.path.relpath(whole.name(os.getcwd()))
+    if got["patch"]:
+        whole.write(got, file)
+    if a.json:
+        return as_data(got | {"patch": file if got["patch"] else ""})
+    sys.stdout.write("\n".join(map(clean, whole.text(got, file).split("\n"))))
+    return 0
+
+
 def _new(a, line) -> int:
     """What a branch adds that is here already."""
     if not (own := _one(a.repo)):
@@ -1261,5 +1278,6 @@ COMMANDS = {
     "new": _new,
     "check": _check,
     "compare": _compare,
+    "patch": _patch,
     "keep": _keep,
 }
