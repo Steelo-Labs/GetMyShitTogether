@@ -481,6 +481,13 @@ def test_what_runs_in_a_page_keeps_all_that_it_needs(head, call):
     assert once_js.merge(text.replace("evaluate", "call").replace("executeScript", "call"), ".ts")[1]
 
 
+def test_a_mock_that_waits_does_not_keep_every_function_that_waits():
+    text = "import { water, vi } from './water';\n\nvi.mock('./x', async () => ({ a: await water() }));\n\n"
+    for name in ("bed", "pot"):
+        text += f"it('{name}', async () => {{\n  const a = 1;\n{_STEPS}{_END}  water('{name}');\n}});\n\n"
+    assert once_js.merge(text, ".ts")[1]
+
+
 @pytest.mark.parametrize("line", ["water(new.target);", "const f = () => {\n    return\n    a\n  };\n  water(f);"])
 def test_new_target_and_a_return_that_gives_nothing_stay(line):
     assert _twice_in(f"  const a = 1;\n{_STEPS}  {line}\n{_END}", "  return 'NAME';\n")[0].count(line) == 2

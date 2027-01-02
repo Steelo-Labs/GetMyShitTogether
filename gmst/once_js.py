@@ -241,7 +241,7 @@ class _File:
                 o = self.names.angle(o) + 1
             if _ELSEWHERE.fullmatch(x) and self.names.word(o) == "(" and o in self.names.mate:
                 out |= self.roots(o, self.names.mate[o])
-        return out
+        return out - {"async", "function"}
 
     def _head(self, o: int) -> set[str]:
         """The words before this {, back to where what it belongs to begins."""
