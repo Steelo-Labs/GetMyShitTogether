@@ -3,6 +3,7 @@
 ## 0.9.1, 2 January 2027
 
 - **Code in use that was called unused,** in TypeScript without semicolons: a name that stands only in a mark such as `@Component({ imports: [Logo] })`, right after a line without a `;`, was not seen. Projects with Angular or Nest had this most, also in 0.9.0 and before. Did you take something out because gmst called it unused, in such a project? Look at it again.
+- **A part of a photo that was missed now and then,** most of all on a Mac, when the two have few details in common: it was laid a pixel or two off on the whole. gmst now moves it until it fits before it compares them.
 
 ## 0.9.0, 1 January 2027
 
