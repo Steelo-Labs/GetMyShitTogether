@@ -226,8 +226,9 @@ class Repo:
         progress: Progress,
         cancelled: Callable[[], bool],
         texts: dict[str, str | None] | None = None,
+        seen: dict[tuple[str, str], Code] | None = None,
     ):
-        texts = texts or {}
+        texts, self.seen = texts or {}, {} if seen is None else seen
         self.said: set[str] | None = None
         every = [
             (p, b, os.path.splitext(p)[1].lower(), size)
@@ -270,7 +271,9 @@ class Repo:
                 self.put(path, texts.get(path, text))
 
     def put(self, path: str, text: str) -> None:
-        self.code[path] = c = Code(path, text)
+        if (path, text) not in self.seen:
+            self.seen[path, text] = Code(path, text)
+        self.code[path] = c = self.seen[path, text]
         if path in self.at:
             self.known.files[self.at[path]] = c.file
         else:
@@ -303,13 +306,17 @@ class Repo:
         return seen
 
     def pack(self, path: str) -> str:
-        """The nearest folder above it that is a project of its own."""
-        d = posixpath.dirname(path)
-        while d and not any(
-            posixpath.join(d, n) in self.there for n in ("package.json", "tsconfig.json", "pyproject.toml", "setup.py")
-        ):
-            d = posixpath.dirname(d)
-        return d
+        return pack(path, self.there)
+
+
+def pack(path: str, there) -> str:
+    """The nearest folder above it that is a project of its own."""
+    d = posixpath.dirname(path)
+    while d and not any(
+        posixpath.join(d, n) in there for n in ("package.json", "tsconfig.json", "pyproject.toml", "setup.py")
+    ):
+        d = posixpath.dirname(d)
+    return d
 
 
 # ---- the plan ----
@@ -325,9 +332,11 @@ def plan(
     cancelled: Callable[[], bool] = lambda: False,
     only: set[str] | None = None,
     texts: dict[str, str | None] | None = None,
+    seen: dict[tuple[str, str], Code] | None = None,
 ) -> dict:
-    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan. texts: what some files have become already, None for one that is gone"""
-    here, stays = Repo(repo, at, product, progress, cancelled, texts), keep.read(repo, at)
+    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan. texts: what some files have become already, None for one that is gone.
+    seen: for who asks more than once, the files that were taken apart already"""
+    here, stays = Repo(repo, at, product, progress, cancelled, texts, seen), keep.read(repo, at)
     fixes: list[dict] = []
     while True:
         if cancelled():

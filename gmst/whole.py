@@ -13,10 +13,10 @@ import posixpath
 import re
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 
-from . import drop, ends, fix, git, job, keep, once, once_js, once_page, shape, tools, unused, work
+from . import drop, ends, fix, git, job, keep, once, once_js, once_over, once_page, shape, tools, unused, work
 from .steps import many
 
 # Files that are loaded for what they bring in, or that others ask for names that nobody can see.
@@ -24,6 +24,7 @@ _FOR_OTHERS = re.compile(
     r"^(?:__init__|conftest|settings\w*|\w*_settings|urls|models|admin|apps|signals|tasks|celery\w*|[wa]sgi)\.py$", re.I
 )
 MOST = 20  # copies that have to stay, in words
+TURNS = 5  # how often it looks for another way when fix.py does not take what stands in several files
 _QUIET = re.compile(r"#\s*(?:noqa|type:|pylint|pyright|ruff|isort|nopycln|pragma)", re.I)
 
 
@@ -258,47 +259,108 @@ def _merged(
     """Takes the copies out of the texts: [{"name", "to": where it is now, "at": [[path, line]] of each place as it was, "saves"}], and those that
     have to stay: [{"name", "at", "why"}]"""
     out = []
-    plan = fix.plan(v.repo, v.commit, most=200, product=True, cancelled=cancelled, texts=texts)
+    code: dict[tuple[str, str], fix.Code] = {}  # files that were taken apart, as most stay the same from step to step
+    known: dict[tuple[str, str], once_js._File] = {}
+    plan = fix.plan(v.repo, v.commit, most=200, product=True, cancelled=cancelled, texts=texts, seen=code)
     for f in plan["fixes"]:
         at = _were(v, texts, f["at"])
         texts.update({p: t.replace("\r\n", "\n") for p, t in f["texts"].items()} | f["added"])
         out.append({"name": f["name"], "to": f["keep"], "at": at, "saves": f["saves"]})
-    left = [{"name": x["name"], "at": _were(v, texts, x["at"]), "why": x["why"]} for x in plan["edges"]]
     v.ready(tuple(shape.JS))
-    for f in v.uses().files:
-        if (
-            f.ext != ".py"
-            and f.ext not in shape.JS
-            or f.made
-            or f.path.endswith(".d.ts")
-            or work.aside(f.path)
-            or tools._aside(f.path)
-            or stays(f.path, "")
-        ):
-            continue
-        text = texts.get(f.path, v.text(f.path) if f.path in v.files else None)
-        if text is None:
+    files = {
+        f.path: f.ext
+        for f in v.uses().files
+        if (f.ext == ".py" or f.ext in shape.JS)
+        and not (f.made or f.path.endswith(".d.ts") or work.aside(f.path) or tools._aside(f.path) or stays(f.path, ""))
+    }
+
+    def text(path: str) -> str | None:
+        return texts.get(path, v.text(path) if path in v.files else None)
+
+    # Over the files first: then a file says the name of what it shares with others, and keeps nothing of its own that only calls that
+    groups: dict[tuple[str, str], dict[str, tuple[str, str]]] = defaultdict(dict)
+    for path, ext in files.items():
+        if ext != ".py" and (now := text(path)) is not None:
+            groups[fix.pack(path, v.files), work.role(path)][path] = now, ext
+    if over := _over_files(v, texts, groups, stays, cancelled, code, known):
+        out.extend(over[0])
+        plan = over[1]
+    made = {x["name"] for x in over[0]} if over else set()
+    left = [{"name": x["name"], "at": _were(v, texts, x["at"]), "why": x["why"]} for x in plan["edges"]]
+    for path, ext in files.items():
+        if (now := text(path)) is None:
             continue
 
-        def kept(name: str, path: str = f.path) -> bool:
+        def kept(name: str, path: str = path) -> bool:
             return stays(path, name)
 
-        after, done = once.merge(text, kept) if f.ext == ".py" else once_js.merge(text, f.ext, kept)
+        after, done = once.merge(now, kept) if ext == ".py" else once_js.merge(now, ext, kept, made, known)
         try:
             if done:
-                drop._now(v, texts, f.path)
+                drop._now(v, texts, path)
         except drop._Out:
             continue
         for x in done:
-            at = _were(v, texts, [[f.path, n] for n in x["at"]])
-            out.append({"name": x["name"], "to": f.path, "at": at, "saves": x["saves"]})
+            at = _were(v, texts, [[path, n] for n in x["at"]])
+            out.append({"name": x["name"], "to": path, "at": at, "saves": x["saves"]})
         if done:
-            texts[f.path] = after
+            texts[path] = after
     new, done = _pages(v, texts, stays)
     for x in done:
         out.append({"name": "a page", "to": x["name"], "at": _were(v, texts, x["at"]), "saves": x["saves"]})
     texts.update(new)
     return out, left
+
+
+def _over_files(
+    v: drop.Version,
+    texts: dict[str, str | None],
+    groups: dict[tuple[str, str], dict[str, tuple[str, str]]],
+    stays: drop.Stays,
+    cancelled: Callable[[], bool],
+    code: dict[tuple[str, str], fix.Code],
+    known: dict[tuple[str, str], once_js._File],
+) -> tuple[list[dict], dict] | None:
+    """What stands in several files. Changes the texts, and gives the merges and what fix.py says last. None when there is nothing of the kind."""
+    out: set[tuple[int, ...]] = set()
+    for _ in range(TURNS):
+        new: dict[str, str] = {}
+        made: list[dict] = []
+        for some in groups.values():
+            now, done = once_over.merge(some, stays, out, {x["name"] for x in made}, known)
+            new |= now
+            made += done
+        for path in [*new]:
+            try:
+                drop._now(v, texts, path)
+            except drop._Out:
+                out |= {x["key"] for x in made if path in {p for p, _ in x["at"]}}
+        if not made:
+            return None
+        plan = fix.plan(v.repo, v.commit, most=200, product=True, cancelled=cancelled, texts=texts | new, seen=code)
+        got = {f["name"]: f for f in plan["fixes"]}
+        bad = {
+            x["key"]
+            for x in made
+            if x["key"] in out
+            or x["name"] not in got
+            or {p for p, _ in got[x["name"]]["at"]} != {p for p, _ in x["at"]}
+        }
+        if not bad:
+            break
+        out |= bad
+    else:
+        return None
+    mine, before = {x["name"]: x for x in made}, dict(texts)
+    merged = []
+    for f in plan["fixes"]:
+        x = mine.get(f["name"])
+        at = _were(v, before, x["at"]) if x else _were(v, texts | new, f["at"])
+        merged.append({"name": f["name"], "to": f["keep"], "at": at, "saves": x["saves"] if x else f["saves"]})
+    texts.update(new)
+    for f in plan["fixes"]:
+        texts.update({p: t.replace("\r\n", "\n") for p, t in f["texts"].items()} | f["added"])
+    return merged, plan
 
 
 def _pages(v: drop.Version, texts: dict[str, str | None], stays: drop.Stays) -> tuple[dict[str, str], list[dict]]:
