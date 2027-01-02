@@ -26,6 +26,108 @@ diff --git a/core/permissions.py b/core/permissions.py
 -
 -    def has_object_permission(self, request, view, obj):
 -        return request.user.is_superuser
+diff --git a/pinry-spa/src/components/PHeader.vue b/pinry-spa/src/components/PHeader.vue
+--- a/pinry-spa/src/components/PHeader.vue
++++ b/pinry-spa/src/components/PHeader.vue
+@@ -215,7 +215,3 @@
+   },
+ };
+ </script>
+-
+-<style scoped>
+-
+-</style>
+diff --git a/pinry-spa/src/views/Boards4User.vue b/pinry-spa/src/views/Boards4User.vue
+--- a/pinry-spa/src/views/Boards4User.vue
++++ b/pinry-spa/src/views/Boards4User.vue
+@@ -39,5 +39,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Home.vue b/pinry-spa/src/views/Home.vue
+--- a/pinry-spa/src/views/Home.vue
++++ b/pinry-spa/src/views/Home.vue
+@@ -19,5 +19,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/PinCreate.vue b/pinry-spa/src/views/PinCreate.vue
+--- a/pinry-spa/src/views/PinCreate.vue
++++ b/pinry-spa/src/views/PinCreate.vue
+@@ -57,7 +57,3 @@
+   },
+ };
+ </script>
+-
+-<style scoped>
+-
+-</style>
+diff --git a/pinry-spa/src/views/Pins4Board.vue b/pinry-spa/src/views/Pins4Board.vue
+--- a/pinry-spa/src/views/Pins4Board.vue
++++ b/pinry-spa/src/views/Pins4Board.vue
+@@ -36,5 +36,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Pins4Id.vue b/pinry-spa/src/views/Pins4Id.vue
+--- a/pinry-spa/src/views/Pins4Id.vue
++++ b/pinry-spa/src/views/Pins4Id.vue
+@@ -36,5 +36,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Pins4Tag.vue b/pinry-spa/src/views/Pins4Tag.vue
+--- a/pinry-spa/src/views/Pins4Tag.vue
++++ b/pinry-spa/src/views/Pins4Tag.vue
+@@ -36,5 +36,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Pins4User.vue b/pinry-spa/src/views/Pins4User.vue
+--- a/pinry-spa/src/views/Pins4User.vue
++++ b/pinry-spa/src/views/Pins4User.vue
+@@ -39,5 +39,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Profile4User.vue b/pinry-spa/src/views/Profile4User.vue
+--- a/pinry-spa/src/views/Profile4User.vue
++++ b/pinry-spa/src/views/Profile4User.vue
+@@ -56,5 +56,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry-spa/src/views/Search.vue b/pinry-spa/src/views/Search.vue
+--- a/pinry-spa/src/views/Search.vue
++++ b/pinry-spa/src/views/Search.vue
+@@ -43,5 +43,3 @@
+ </script>
+ 
+ <!-- Add "scoped" attribute to limit CSS to this component only -->
+-<style scoped lang="scss">
+-</style>
+diff --git a/pinry_plugins/admin.py b/pinry_plugins/admin.py
+deleted file mode 100644
+diff --git a/pinry_plugins/models.py b/pinry_plugins/models.py
+deleted file mode 100644
+diff --git a/pinry_plugins/tests.py b/pinry_plugins/tests.py
+deleted file mode 100644
+diff --git a/pinry_plugins/views.py b/pinry_plugins/views.py
+deleted file mode 100644
 diff --git a/users/forms.py b/users/forms.py
 deleted file mode 100644
 --- a/users/forms.py

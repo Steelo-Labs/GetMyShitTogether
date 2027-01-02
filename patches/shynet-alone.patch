@@ -125,3 +125,36 @@ diff --git a/shynet/dashboard/forms.py b/shynet/dashboard/forms.py
  
  
  class ServiceForm(forms.ModelForm):
+diff --git a/shynet/dashboard/templates/dashboard/pages/service_session.html b/shynet/dashboard/templates/dashboard/pages/service_session.html
+--- a/shynet/dashboard/templates/dashboard/pages/service_session.html
++++ b/shynet/dashboard/templates/dashboard/pages/service_session.html
+@@ -1,6 +1,6 @@
+ {% extends "dashboard/service_base.html" %}
+ 
+-{% load i18n a17t_tags pagination humanize helpers %}
++{% load i18n a17t_tags pagination helpers %}
+ 
+ {% block head_title %}{{object.name}} Session{% endblock %}
+ 
+diff --git a/shynet/dashboard/templates/dashboard/pages/service_session_list.html b/shynet/dashboard/templates/dashboard/pages/service_session_list.html
+--- a/shynet/dashboard/templates/dashboard/pages/service_session_list.html
++++ b/shynet/dashboard/templates/dashboard/pages/service_session_list.html
+@@ -1,6 +1,6 @@
+ {% extends "dashboard/service_base.html" %}
+ 
+-{% load i18n a17t_tags pagination humanize helpers %}
++{% load i18n a17t_tags pagination helpers %}
+ 
+ {% block head_title %}{{object.name}} {% trans 'Sessions' %}{% endblock %}
+ 
+diff --git a/shynet/dashboard/templates/dashboard/service_base.html b/shynet/dashboard/templates/dashboard/service_base.html
+--- a/shynet/dashboard/templates/dashboard/service_base.html
++++ b/shynet/dashboard/templates/dashboard/service_base.html
+@@ -1,6 +1,6 @@
+ {% extends "base.html" %}
+ 
+-{% load humanize helpers %}
++{% load helpers %}
+ 
+ {% block head_title %}{{service.name}}{% endblock %}
+ 
