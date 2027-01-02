@@ -17,7 +17,7 @@ And it stays. Old functions that had lost their last use were still lying there 
 ## Try it on your code
 
 ```
-uvx --from git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.0 gmst first . --product
+uvx --from git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.1 gmst first . --product
 ```
 
 That says what to do first, with the number, the reason and the command that shows each file and line. It changes nothing in your project, and nothing leaves your computer. It needs git, [uv](https://docs.astral.sh/uv/) and Python 3.12, which uv can fetch. There are [downloads](#other-ways-to-get-it) too.
@@ -85,7 +85,7 @@ So take things out on a branch, and run your build and your tests.
 
 ## Other ways to get it
 
-**To keep the command:** `uv tool install git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.0`, or `pip install` with the same address. The part after `@` holds you on one version.
+**To keep the command:** `uv tool install git+https://github.com/Steelo-Labs/GetMyShitTogether@v0.9.1`, or `pip install` with the same address. The part after `@` holds you on one version.
 
 **The app, for Windows:** [GetMyShitTogether.exe](https://github.com/Steelo-Labs/GetMyShitTogether/releases/latest/download/GetMyShitTogether.exe). Nothing to install. It is not signed, so Windows may say it does not know the program: choose **More info**, then **Run anyway**.
 

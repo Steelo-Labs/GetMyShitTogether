@@ -182,6 +182,22 @@ def seen(im) -> tuple:
     return grey, _corners(grey, 800)
 
 
+def _closer(a, b, lay):
+    """The same lay, moved by a few pixels at most until the greys fit. None when they say nothing better.
+    With few corners it can be a pixel or two off, and on which computer it is differs: enough to make fine lines look different."""
+    import numpy as np
+
+    cv2 = _cv()
+    until = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 50, 1e-4)
+    try:
+        _, new = cv2.findTransformECC(a, b, lay.astype("f4"), cv2.MOTION_AFFINE, until, None, 5)
+    except cv2.error:  # nothing in the greys to go by
+        return None
+    h, w = a.shape
+    ends = np.array([[0, w, 0, w], [0, 0, h, h], [1, 1, 1, 1]], "f4")
+    return new if np.abs(new @ ends - lay @ ends).max() <= 4 else None
+
+
 def lies_in(part, whole) -> float | None:
     """How much of the whole the part covers, when all of it lies in there and looks the same everywhere. 0: it lies there
     and something in it is different. None: that cannot be told, as they share too little. Both come from seen."""
@@ -194,11 +210,18 @@ def lies_in(part, whole) -> float | None:
     share = abs(np.linalg.det(lay[:, :2])) * h * w / (b.shape[0] * b.shape[1]) if n >= SURE else 0
     if share < PART:
         return None
-    under = cv2.warpAffine(b, lay, (w, h), flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP)
-    on = cv2.warpAffine(np.full_like(b, 255), lay, (w, h), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
-    if on.mean() < 0.95:
+
+    def like(lay) -> float | None:
+        under = cv2.warpAffine(b, lay, (w, h), flags=cv2.INTER_AREA | cv2.WARP_INVERSE_MAP)
+        on = cv2.warpAffine(np.full_like(b, 255), lay, (w, h), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
+        return None if on.mean() < 0.95 else worst(a, under, on)
+
+    how = like(lay)
+    if how is None:
         return None
-    return float(min(1, share)) if worst(a, under, on) >= ALIKE else 0
+    if how < ALIKE and (new := _closer(a, b, lay)) is not None:
+        how = like(new) or 0
+    return float(min(1, share)) if how >= ALIKE else 0
 
 
 def worst(a, b, on) -> float:
