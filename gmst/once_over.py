@@ -219,9 +219,7 @@ def _found(files: dict[str, once_js._File], stays, out, made: set[str]) -> list[
     who: dict[int, set[str]] = defaultdict(set)
     blocks = []
     for path, f in files.items():
-        for block in f.blocks():
-            some = f.statements(*block)
-            says = [hash(tuple(f.said[a : b + 1])) for a, b in some]  # the same words, whatever a comment says
+        for block, some, says in f.rows:
             for x in says:
                 who[x].add(path)
             blocks.append((path, f, block, some, says))

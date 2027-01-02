@@ -211,6 +211,12 @@ class _File:
             i = j
         return out
 
+    @cached_property
+    def rows(self) -> list[tuple[tuple[int, int], list[tuple[int, int]], list[int]]]:
+        """Each block, its statements, and a number for the words of each, whatever a comment says."""
+        some = [(block, self.statements(*block)) for block in self.blocks()]
+        return [(block, its, [hash(tuple(self.said[a : b + 1])) for a, b in its]) for block, its in some]
+
     def whole(self, a: int, b: int) -> bool:
         """Do these statements have their lines for themselves, and is it clear where they begin and end?"""
         first, last = self.w.line(a), self.last_line(b)

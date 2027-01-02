@@ -6,11 +6,15 @@
 - **A patch leaves fewer ends behind:** the types and styles that only the removed code used go with it, a file that has nothing left in it goes too, and so does a text for people that nothing shows any more, in every language.
 - **Unused files that were missed:** one app with Expo Router kept every folder named `app` in the repository from being looked at, and a file loaded from `./words/` kept every other folder named `words`.
 - **`gmst fix` leaves a Python function where it is when a test puts something else in place of a name that it uses**, as in `patch("garden.beds.fetch")`: after the merge the test would not reach it.
-- **Code in use that was called unused,** in TypeScript without semicolons: a name that stands only in a mark such as `@Component({ imports: [Logo] })`, right after a line without a `;`, was not seen. Projects with Angular or Nest had this most, also in 0.9.0 and before.
 - **A false alarm less:** what stands in a file that people copy, such as `settings.example.py`, is not called unused.
 - **The first look at a large repository is faster,** about twice in the two largest of 7 that we timed. It reads with several processes, and one comparison that was worked out again for each function is now worked out once. Small ones take as long as before. The findings are the same: 39 public projects gave what 0.9.0 gives.
 - **Claude Code does not wait for the first look any more:** `gmst check --setup` now also prints a line for the beginning of a session. gmst then reads the repository on the side while the agent works. Did you add the lines of 0.9.0? Put them in again to get this.
 - **`gmst check` asks about more in packages that others install:** code that nothing in the repository uses any more since this change, and new code that nothing uses, no test either. Somebody outside may use it, so these are questions, and do not count as something to mend.
+
+## 0.9.1, 2 January 2027
+
+- **Code in use that was called unused,** in TypeScript without semicolons: a name that stands only in a mark such as `@Component({ imports: [Logo] })`, right after a line without a `;`, was not seen. Projects with Angular or Nest had this most, also in 0.9.0 and before. Did you take something out because gmst called it unused, in such a project? Look at it again.
+- **A part of a photo that was missed now and then,** most of all on a Mac, when the two have few details in common: it was laid a pixel or two off on the whole. gmst now moves it until it fits before it compares them.
 
 ## 0.9.0, 1 January 2027
 
