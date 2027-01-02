@@ -8285,7 +8285,7 @@ diff --git a/packages/lecture/src/extractors/helpers/extract-text-from-node.ts b
 new file mode 100644
 --- /dev/null
 +++ b/packages/lecture/src/extractors/helpers/extract-text-from-node.ts
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,45 @@
 +import { stringify } from '@papra/std';
 +
 +export function extractTextFromNode(obj: unknown): string {
@@ -8310,9 +8310,8 @@ new file mode 100644
 +    }
 +
 +    if (typeof node === 'object') {
-+      const nodeObj = node as Record<string, unknown>;
-+
 +      // Handle text nodes
++      const nodeObj = node as Record<string, unknown>;
 +      if (nodeObj['#text']) {
 +        const trimmed = stringify(nodeObj['#text']).trim();
 +        if (trimmed) {
