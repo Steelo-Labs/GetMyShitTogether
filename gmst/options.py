@@ -43,7 +43,7 @@ HELP = {
         "tools": "every script, test, hook and command, and a search",
         "new": "what a branch adds that is here already",
         "check": "what your change leaves behind: unused, no longer used, or here already",
-        "patch": "one patch that takes out all that nobody uses; you put it in place",
+        "patch": "one patch that takes out all that nobody uses, and makes one of what is there twice; you put it in place",
         "compare": "before and after: what there is to read, and what is unused, repeated or hard to follow",
     },
     "Code: make it better": {
@@ -597,11 +597,14 @@ def _better(sub) -> None:
     _program(s)
     s = sub.add_parser(
         "patch",
-        help="one patch that takes out all that nobody uses, as far as that is sure: you put it in place, and run your tests; changes nothing",
+        help="one patch that takes out all that nobody uses and makes one of what is there twice, as far as that is sure: you put it in place, and run your tests; changes nothing",
     )
     s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
     s.add_argument(
         "--to", dest="file", metavar="FILE", default="", help="write it to this new file. Without it: gmst.patch here"
+    )
+    s.add_argument(
+        "--no-merge", action="store_true", help="only take out what nobody uses, and leave copies as they are"
     )
     _program(s)
     s = sub.add_parser(

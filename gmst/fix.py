@@ -214,8 +214,21 @@ def _outside(c: Code, name: str, raw: str) -> set[str]:
 class Repo:
     """The code of one version, and what it would be after some fixes."""
 
-    def __init__(self, repo: str, at: str, product: bool, progress: Progress, cancelled: Callable[[], bool]):
-        every = [(p, b, os.path.splitext(p)[1].lower(), size) for p, b, size in git.files(repo, at)]
+    def __init__(
+        self,
+        repo: str,
+        at: str,
+        product: bool,
+        progress: Progress,
+        cancelled: Callable[[], bool],
+        texts: dict[str, str | None] | None = None,
+    ):
+        texts = texts or {}
+        every = [
+            (p, b, os.path.splitext(p)[1].lower(), size)
+            for p, b, size in git.files(repo, at)
+            if texts.get(p, "") is not None
+        ]
         want = [
             (p, b, e)
             for p, b, e, size in every
@@ -249,7 +262,7 @@ class Repo:
                     self.modern[posixpath.dirname(path)] = bool(re.search(r'"type"\s*:\s*"module"', text))
             elif not path.endswith(".d.ts") and not work.SAYS_MADE.search(text[:600]):
                 self.ends[path] = bool(windows)
-                self.put(path, text)
+                self.put(path, texts.get(path, text))
 
     def put(self, path: str, text: str) -> None:
         self.code[path] = c = Code(path, text)
@@ -297,9 +310,10 @@ def plan(
     progress: Progress = lambda **_: None,
     cancelled: Callable[[], bool] = lambda: False,
     only: set[str] | None = None,
+    texts: dict[str, str | None] | None = None,
 ) -> dict:
-    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan."""
-    here, stays = Repo(repo, at, product, progress, cancelled), keep.read(repo, at)
+    """The fixes in order, each with the texts that it leaves behind, and what is left to people. The same version gives the same plan. texts: what some files have become already, None for one that is gone"""
+    here, stays = Repo(repo, at, product, progress, cancelled, texts), keep.read(repo, at)
     fixes: list[dict] = []
     while True:
         if cancelled():

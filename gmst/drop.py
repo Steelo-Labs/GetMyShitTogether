@@ -41,6 +41,13 @@ class Version:
             self._raw[path] = next(git.read(self.repo, [self.files[path][0]])) if path in self.files else b""
         return self._raw[path]
 
+    def ready(self, ext: str) -> None:
+        """Read all files of this kind at once. One by one, git begins again for each."""
+        some = [
+            p for p, (_, size) in self.files.items() if p.lower().endswith(ext) and size <= MOST and p not in self._raw
+        ]
+        self._raw.update(zip(some, git.read(self.repo, [self.files[p][0] for p in some])))
+
     def text(self, path: str) -> str:
         return self.raw(path).decode("utf-8", "replace").replace("\r\n", "\n")
 
@@ -675,13 +682,22 @@ def _diff(v: Version, path: str, text: str | None) -> bytes:
     a, b = ([f"{x}\n" for x in some[:-1]] + ([some[-1]] if some[-1:] not in ([], [""]) else []) for some in (was, now))
     end = "\t" if " " in path else ""
     out = [f"diff --git a/{path} b/{path}\n"]
+    if path not in v.files:
+        a = []
+        out.append("new file mode 100644\n")
     if text is None:
         out.append(f"deleted file mode {_mode(v, path)}\n")
         if not a:
             return "".join(out).encode("utf-8", "surrogateescape")
     for n, line in enumerate(difflib.unified_diff(a, b, n=3)):
         if n < 2:
-            line = f"--- a/{path}{end}\n" if n == 0 else "+++ /dev/null\n" if text is None else f"+++ b/{path}{end}\n"
+            line = (
+                ("--- /dev/null\n" if path not in v.files else f"--- a/{path}{end}\n")
+                if n == 0
+                else "+++ /dev/null\n"
+                if text is None
+                else f"+++ b/{path}{end}\n"
+            )
         out.append(line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n")
     return "".join(out).encode("utf-8", "surrogateescape")
 

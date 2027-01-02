@@ -343,3 +343,28 @@ def test_a_file_that_only_hands_on_keeps_what_it_hands_on(tmp_path):
     }
     got, now = made(tmp_path, files)
     assert "garden/_core.py" in now and "garden/api.py hands it on" in whole.text(got, "x")
+
+
+ROW = "export function row(a: number) {\n  const b = a + 1;\n  const c = b * 2;\n  return [a, b, c];\n}\n"
+WET = "    total = []\n    for bed in {0}:\n        total.append(bed)\n    total.sort()\n    total.reverse()\n    total.append(0)\n    total.append(1)\n    total.append(2)\n    return sum(total)\n"
+
+
+def test_what_is_there_twice_becomes_one(tmp_path):
+    files = {
+        "package.json": json.dumps({"name": "fence", "private": True, "main": "src/index.ts"}),
+        "src/index.ts": "import { one } from './beds/one';\nimport { two } from './beds/two';\none();\ntwo();\n",
+        "src/beds/one.ts": ROW.replace("export ", "") + "\nexport const one = () => row(1);\n",
+        "src/beds/two.ts": ROW.replace("export ", "") + "\nexport const two = () => row(2);\n\nexport const old = 1;\n",
+        "main.py": "from garden.beds import mow, rake\n\nmow([1])\nrake([2])\n",
+        "garden/__init__.py": "",
+        "garden/beds.py": f"def mow(beds):\n{WET.format('beds')}\n\ndef rake(pots):\n{WET.format('pots')}",
+    }
+    got, now = made(tmp_path / "a", files)
+    assert now["src/beds/helpers/row.ts"] == ROW and "old" not in now["src/beds/two.ts"]
+    assert all("import { row } from './helpers/row';" in now[f"src/beds/{x}.ts"] for x in ("one", "two"))
+    assert now["garden/beds.py"].count("total.sort()") == 1
+    said = whole.text(got, "x")
+    assert "row in src/beds/helpers/row.ts, for 2 places" in said and "2 things that were there more than once" in said
+    files[".gmst.toml"] = '[[keep]]\nwhat = "src/beds/one.ts:row"\n\n[[keep]]\nwhat = "garden/beds.py:mow"\n'
+    got, now = made(tmp_path / "b", files)
+    assert not got["merged"] and len(got["done"]) == 1
