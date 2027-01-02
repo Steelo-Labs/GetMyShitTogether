@@ -16,7 +16,9 @@ if TYPE_CHECKING:
     from .unused import File, Piece, Repo
 
 
-_TO_COPY = re.compile(r"[._-](?:example|sample|dist)\.\w+$", re.I)  # settings.example.py: a person copies it, and that one is read
+_TO_COPY = re.compile(
+    r"[._-](?:example|sample|dist)\.\w+$", re.I
+)  # settings.example.py: a person copies it, and that one is read
 
 
 def _language(ext: str) -> str:

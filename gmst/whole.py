@@ -46,7 +46,13 @@ def look(
     ]
     progress(stage="Making the patch", done=0, total=0)
     brought: list[list] = []
-    got = drop.draft(v, [x | {"also": len(x["with"])} for x in found], lambda texts: brought.extend(_imports(v, texts)))
+    small: list[list] = []
+
+    def more(texts: dict[str, str | None]) -> None:
+        brought.extend(_imports(v, texts))
+        small.extend(x for x in _small(v, texts) if keep.why(stays, x[0], "") is None)
+
+    got = drop.draft(v, [x | {"also": len(x["with"])} for x in found], more)
     return {
         "repo": repo,
         "commit": at,
@@ -54,6 +60,7 @@ def look(
         "files": got["files"],
         "done": [_short(found[i]) for i in got["in"]],
         "imports": brought,
+        "small": small,
         "look": [_short(found[i]) for i in got["calls"]],
         "left": [[*_short(found[i]), why] for i, why in got["out"]],
         "tests": job._tests(repo, at),
@@ -91,7 +98,8 @@ def _imports(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
         mine = {
             (x.lineno, a.asname or a.name)
             for x in top.body
-            if isinstance(x, (ast.Import, ast.ImportFrom)) and not _QUIET.search("\n".join(lines[x.lineno - 1 : x.end_lineno]))
+            if isinstance(x, (ast.Import, ast.ImportFrom))
+            and not _QUIET.search("\n".join(lines[x.lineno - 1 : x.end_lineno]))
             for a in x.names
             if _is_idle(uses, i, x, a, lines, asked)
         }
@@ -99,7 +107,7 @@ def _imports(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
             continue
 
         def dead(x, a) -> bool:
-            return (x.lineno, a.asname or a.name) in mine  # noqa: B023
+            return (x.lineno, a.asname or a.name) in mine
 
         after, _ = ends.python(text, dead)
         left = shape.tree(after)
@@ -133,17 +141,21 @@ def _asked(uses: unused.Repo) -> dict:
     return out
 
 
-def _is_idle(uses: unused.Repo, i: int, x: ast.Import | ast.ImportFrom, a: ast.alias, lines: list[str], asked: dict) -> bool:
+def _is_idle(
+    uses: unused.Repo, i: int, x: ast.Import | ast.ImportFrom, a: ast.alias, lines: list[str], asked: dict
+) -> bool:
     f = uses.files[i]
     name = a.asname or a.name.split(".")[0]
     stem = posixpath.basename(f.path)[:-3]
-    if a.name == "*" or a.asname == a.name or (i, name) in asked["one"] or (stem, name) in asked["said"]:
+    if a.name in ("*", a.asname) or (i, name) in asked["one"] or (stem, name) in asked["said"]:
         return False
     if re.search(rf"\b{re.escape(name)}\b", "\n".join([*lines[: x.lineno - 1], *lines[x.end_lineno :]])):
         return False  # also in a remark or a text: a type can stand there
     if sum(1 for b in x.names if (b.asname or b.name.split(".")[0]) == name) > 1:
         return False
-    base = "." * getattr(x, "level", 0) + (getattr(x, "module", None) or "") if isinstance(x, ast.ImportFrom) else a.name
+    base = (
+        "." * getattr(x, "level", 0) + (getattr(x, "module", None) or "") if isinstance(x, ast.ImportFrom) else a.name
+    )
     if base == "__future__":
         return False
     if base.split(".")[0] in sys.stdlib_module_names:
@@ -159,17 +171,112 @@ def _is_idle(uses: unused.Repo, i: int, x: ast.Import | ast.ImportFrom, a: ast.a
     return not any(uses.acts(j) for j in mine) if mine else not base.startswith(".")
 
 
+# ---- what is empty, and pages ----
+
+_STYLE = re.compile(r"\n*^<style(?![^>]*\bsrc\b)[^>]*>\s*</style>[ \t]*(?:\n|\Z)", re.M)
+_LOAD = re.compile(r"\{%-?\s*load\s+([\w. ]+?)\s*-?%\}[ \t]*\n?")
+_PAGE = re.compile(r"['\"]([\w./-]{1,200}\.(?:html|txt|jinja2?))['\"]")
+_TAGS = {  # Django: what one of these gives to a page. Of another one gmst does not know all names
+    "static": {"static", "get_static_prefix", "get_media_prefix"},
+    "i18n": set(
+        "trans translate blocktrans blocktranslate language language_name language_name_local language_name_translated language_bidi get_available_languages get_language_info get_language_info_list get_current_language get_current_language_bidi".split()
+    ),
+    "humanize": {"apnumber", "intcomma", "intword", "naturalday", "naturaltime", "ordinal"},
+}
+
+
+def _small(v: drop.Version, texts: dict[str, str | None]) -> list[list]:
+    """Takes them out of the texts: [[path, what]]"""
+    uses, out = v.uses(), []
+    brought = {
+        j for i, f in enumerate(uses.files) for where in {*f.takes, *f.later} for j in uses.means(f, where) if j != i
+    }
+    shown = _shown(v, texts)
+    for path, ext, text in v.every(lambda _, e: e in (".py", ".vue", ".svelte", ".html")):
+        after, what = texts.get(path, text), ""
+        if after is None or re.search(r"[\"\\\x00-\x1f]", path):
+            continue
+        if ext == ".py":
+            i = uses.at.get(path)
+            if (
+                posixpath.basename(path) != "__init__.py"
+                and not text.strip()
+                and i is not None
+                and i not in brought
+                and not uses._is_named(path)
+            ):
+                after, what = None, "the file, which is empty"
+        elif ext != ".html":
+            after, n = _STYLE.subn("\n", after)
+            what = "a style block with nothing in it" if n else ""
+        elif path in shown:
+            after, what = None, "the page, which only that code showed"
+        else:
+            after, gone = _unloaded(after)
+            what = f"load {' '.join(gone)}" if gone else ""
+        if what:
+            try:
+                drop._now(v, {}, path)
+            except drop._Out:
+                continue
+            texts[path] = after
+            out.append([path, what])
+    return out
+
+
+def _shown(v: drop.Version, texts: dict[str, str | None]) -> set[str]:
+    """The pages that only the code named that goes now. One that nothing ever named can be found by its name, and is left alone."""
+    said: set[str] = set()
+    for path, now in texts.items():
+        if path.endswith(".py"):
+            said |= {m[1] for m in _PAGE.finditer(v.text(path))} - {m[1] for m in _PAGE.finditer(now or "")}
+    pages = {x: [p for p in v.files if p.endswith(f"/templates/{x}") or p == f"templates/{x}"] for x in said}
+    pages = {x: some[0] for x, some in pages.items() if len(some) == 1}
+    # A list of translations says where each text came from, and that is no use.
+    for path, _, text in v.every(lambda _, e: e not in (".po", ".pot")) if pages else ():
+        text = texts.get(path, text) or ""
+        for x in [
+            x
+            for x in pages
+            if x in text or path != pages[x] and re.search(rf"[\"'/]{re.escape(posixpath.basename(x))}[\"']", text)
+        ]:
+            del pages[x]
+    return set(pages.values())
+
+
+def _unloaded(text: str) -> tuple[str, list[str]]:
+    gone: list[str] = []
+    for m in reversed(list(_LOAD.finditer(text))):
+        names = m[1].split()
+        if "from" in names:
+            continue
+        rest = text[: m.start()] + text[m.end() :]
+        words = set(re.findall(r"\w+", " ".join(re.findall(r"\{[%{].*?[%}]\}", rest, re.S))))
+        idle = [x for x in names if x in _TAGS and not _TAGS[x] & words]
+        if not idle:
+            continue
+        gone += idle
+        left = [x for x in names if x not in idle]
+        text = text[: m.start()] + (m[0].replace(m[1], " ".join(left)) if left else "") + text[m.end() :]
+    return text, sorted(gone)
+
+
 # ---- in words ----
 
 
 def text(got: dict, file: str) -> str:
-    done, brought = got["done"], got["imports"]
+    done, brought, small = got["done"], got["imports"], got["small"]
     if not got["patch"]:
         return "Nothing can go without a question. gmst first . says what else there is.\n"
     kinds = [many(len(done), "thing that nobody uses", "things that nobody uses")] if done else []
-    kinds += [many(len(brought), "import that its file does not use", "imports that their files do not use")] if brought else []
+    kinds += (
+        [many(len(brought), "import that its file does not use", "imports that their files do not use")]
+        if brought
+        else []
+    )
+    kinds += [many(len(small), "small thing", "small things")] if small else []
     out = [
-        f"{file}: {' and '.join(kinds)}, in {many(got['files'], 'file')}. {got['lines']['-']:,} lines go, {got['lines']['+']:,} come. Made in {got['seconds']} seconds.",
+        f"{file}: {', '.join(kinds)}, in {many(got['files'], 'file')}. {got['lines']['-']:,} lines go, {got['lines']['+']:,} come. Made in {got['seconds']} seconds.",
         "",
         "Nothing was changed yet, and nobody ran it. Now:",
         f"  1. git apply --index {tools.quoted(file)}",
@@ -186,6 +293,8 @@ def text(got: dict, file: str) -> str:
         by.setdefault(path, []).append(name or "the whole file")
     for path, name in brought:
         by.setdefault(path, []).append(f"import {name}")
+    for path, name in small:
+        by.setdefault(path, []).append(name)
     out += [f"  {path}: {', '.join(some)}" for path, some in sorted(by.items())]
     if got["look"]:
         out += ["", "Look at these: a call makes them when their file is loaded. Does it do more than give a value?"]

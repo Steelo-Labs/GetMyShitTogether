@@ -361,11 +361,11 @@ def _orphans(v: Version, texts: dict[str, str | None], path: str, uses: set[str]
         handed = {n for where, names in f.gives if not where for n in names or ()} if ext in shape.JS else set()
 
         def idle(p: unused.Piece) -> bool:
-            if p.of >= 0 or p.name not in uses or p.marked or p.offered or p.name in handed:  # noqa: B023
+            if p.of >= 0 or p.name not in uses or p.marked or p.offered or p.name in handed:
                 return False
             if ext not in shape.JS and (not p.name.startswith("_") or p.name.startswith("__")):
                 return False
-            rest = "\n".join([*lines[: p.line - 1], *lines[p.end :]])  # noqa: B023
+            rest = "\n".join([*lines[: p.line - 1], *lines[p.end :]])
             return not re.search(rf"(?<![\w$]){re.escape(p.name)}(?![\w$])", rest)
 
         for p in (p for p in f.pieces if idle(p)):
@@ -408,7 +408,7 @@ def _unsaid(v: Version, texts: dict[str, str | None]) -> None:
     part = re.compile(r"([\w-]+(?:\.[\w:-]+)*\.)(?:\$\{|['\"`]\s{0,9}\+|%s|\{)")  # t(`beds.${what}.title`)
     at: dict[str, dict[str, str]] = {}  # the key: in which files, with their texts
     begins: set[str] = set()
-    for path, ext, text in v.every():
+    for path, _ext, text in v.every():
         text = texts.get(path, text)
         if text is None:
             continue

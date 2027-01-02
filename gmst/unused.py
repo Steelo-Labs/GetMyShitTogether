@@ -2254,7 +2254,9 @@ class Repo:
                     above, start = [*above, start], ""
                 where = "/".join(above)
                 at = posixpath.normpath(posixpath.join(here, *says.split("/")[:-1]))
-                if by.ext != ".py" and where and own and at in self.folders:  # from this file on, so there and nowhere else
+                if (
+                    by.ext != ".py" and where and own and at in self.folders
+                ):  # from this file on, so there and nowhere else
                     if name.startswith(start) and f"{folder}/".startswith(f"{at}/"):
                         return by.path
                     continue

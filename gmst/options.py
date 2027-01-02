@@ -600,7 +600,9 @@ def _better(sub) -> None:
         help="one patch that takes out all that nobody uses, as far as that is sure: you put it in place, and run your tests; changes nothing",
     )
     s.add_argument("repo", nargs="?", default=".", help="which repository. Without it: the one you are in")
-    s.add_argument("--to", dest="file", metavar="FILE", default="", help="write it to this new file. Without it: gmst.patch here")
+    s.add_argument(
+        "--to", dest="file", metavar="FILE", default="", help="write it to this new file. Without it: gmst.patch here"
+    )
     _program(s)
     s = sub.add_parser(
         "untangle",
